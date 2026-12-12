@@ -26,7 +26,6 @@ for test in cases {
     for k in policy.aliases.keys { policy.rules[k] = .include }
     for k in s["blockedCards"] as! [String] { policy.rules[k] = .exclude }
     policy.minimum = s["minimum"] as! Int
-    policy.skipScreenshots = s["skipScreenshots"] as! Bool
     policy.indexAvailable = (s["indexAvailable"] as! Bool) && (s["blockedMappingValid"] as! Bool)
     var shot = Shot(id: test["id"] as! String, cards: Set(a["cards"] as! [String]))
     shot.unnamed = (a["unidentifiedFaces"] as! Int) > 0
@@ -34,7 +33,7 @@ for test in cases {
     shot.screenshot = a["screenshot"] as! Bool
     shot.skippedAlbum = (s["skipPrivateAlbum"] as! Bool) && (a["privateAlbum"] as! Bool)
     shot.rejected = a["previouslyRejected"] as! Bool
-    shot.needsReview = (a["possibleDocument"] as! Bool) || (a["possibleSensitive"] as! Bool)
+    shot.needsReview = a["possibleSensitive"] as! Bool
     shot.known = a["knownRevision"] as! Bool
     precondition(policy.evaluate(shot).rawValue == (test["expected"] as! String), shot.id)
 }
@@ -227,3 +226,18 @@ precondition(reloaded.policy.plan(family).ready.count == 40 && reloaded.policy.a
 groupAnswer.policy.rules["local-group"] = .exclude
 precondition(groupAnswer.policy.plan(family)[.blocked] == 40)
 print("One saved group decision selected 40 synthetic pictures. Crop and veto passed.")
+
+var fixedRules = Policy()
+fixedRules.rules["A"] = .include
+precondition(!fixedRules.favoritesOnly)
+var hidden = old
+hidden.hidden = true
+precondition(fixedRules.evaluate(hidden) == .hidden)
+fixedRules.favoritesOnly = true
+precondition(fixedRules.evaluate(old) == .skip)
+var favorite = old
+favorite.favorite = true
+precondition(fixedRules.evaluate(favorite) == .ready)
+favorite.screenshot = true
+precondition(fixedRules.evaluate(favorite) == .skip)
+print("Hidden, screenshots and favorites passed")

@@ -99,7 +99,6 @@ public struct Policy: Codable, Sendable {
     public var aliases = [String: String]()
     public var minimum = 1
     public var indexAvailable = true
-    public var skipScreenshots = true
     public var favoritesOnly = false
     public init() {}
 
@@ -129,7 +128,7 @@ public struct Policy: Codable, Sendable {
         }
         guard matches.count >= max(1, minimum) || viaPet(shot) else { return .noMatch }
         if let startDate, shot.date.map({ $0 >= startDate }) != true { return .skip }
-        if shot.rejected || shot.skippedAlbum || (shot.screenshot && skipScreenshots)
+        if shot.rejected || shot.skippedAlbum || shot.screenshot
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }
         return shot.known ? .known : .ready

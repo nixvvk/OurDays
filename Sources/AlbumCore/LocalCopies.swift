@@ -1,7 +1,5 @@
 import Foundation
-import ImageIO
 import UniformTypeIdentifiers
-import Vision
 
 public struct Coordinates: Codable, Equatable, Sendable {
     public let latitude, longitude: Double
@@ -44,34 +42,6 @@ public struct Entry: Encodable, Sendable {
 }
 
 public enum LocalCopies {
-    public static func checked(_ input: CurrentFile, checkText: Bool) throws -> CurrentFile? {
-        let data = input.bytes
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil)
-        else { throw ImportProblem.noImage }
-        func decode(_ size: Int) throws -> CGImage {
-            let config: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: size
-            ]
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, config as CFDictionary)
-            else { throw ImportProblem.noImage }
-            return image
-        }
-        if checkText {
-            // Local heuristic only. Recognized text is never persisted.
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .fast
-            request.usesLanguageCorrection = false
-            try VNImageRequestHandler(cgImage: decode(1280)).perform([request])
-            let lines = request.results ?? []
-            if lines.count >= 8 || lines.reduce(0, { $0 + $1.boundingBox.width * $1.boundingBox.height }) > 0.18 {
-                return nil
-            }
-        }
-        return input
-    }
-
     public static func destination(in parent: URL) throws -> URL {
         let path = parent.resolvingSymlinksInPath().standardizedFileURL
         guard !path.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })

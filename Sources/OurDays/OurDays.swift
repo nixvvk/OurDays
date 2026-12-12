@@ -64,8 +64,8 @@ struct WizardView: View {
                     case .start: start
                     case .people: people
                     case .privacy: privacy
-                    case .rules: rules
-                    case .preview: preview
+                    case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
+                    case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
                     case .result: result
                     }
                     if model.stage != .people { Spacer(minLength: 0) }
@@ -293,7 +293,7 @@ struct WizardView: View {
                         displayedComponents: .date).fixedSize()
                 }
             }
-            Toggle("Skip screenshots", isOn: $model.policy.skipScreenshots)
+            Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
             Toggle("Include dogs and cats", isOn: $model.policy.includePets)
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo {
@@ -312,7 +312,7 @@ struct WizardView: View {
     private var preview: some View {
         Group {
             title("\(model.plan.ready.count.formatted()) photos selected.",
-                  "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index. Counts apply before image checks.")
+                  "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
             VStack(spacing: 9) {
                 total("Photos scanned", model.library.shots.count)
                 total("Selected through a dog or cat", model.plan.pets)
@@ -347,8 +347,7 @@ struct WizardView: View {
                   model.demo ? "No files were created." : "No photos were uploaded. Your originals are untouched.")
             ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.plan.ready.count)))
             total(model.demo ? "Simulated copies" : "Files prepared", r.written)
-            total("Skipped by text check", r.held)
-            total("Unavailable or failed checks", r.failed)
+            total("Unavailable or failed files", r.failed)
             if let folder = r.folder {
                 Button("Show folder in Finder") { NSWorkspace.shared.open(folder) }
                 note("Inspect the copies before sharing. Starting another run creates a separate folder.")
