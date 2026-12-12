@@ -33,3 +33,8 @@ private/
 data/
 
 OurDays-Check*.json
+
+# Samsung packages include the household's LAN destination.
+*.wgt
+*.pfx
+profiles.xml
