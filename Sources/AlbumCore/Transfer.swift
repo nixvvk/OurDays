@@ -138,6 +138,18 @@ public struct Transfer {
             work.removeAll { ids.contains($0.sourceID) }
             try await upload(pending, lookup, limits)
         }
+        // Resume an interrupted batch first. It passed preflight when it was
+        // created and may still need finish even if some files are now known.
+        progress.phase = "Checking for photos already in the album…"
+        update(progress)
+        let known = try await client.known(history.library, work)
+        for id in known {
+            if let shot = lookup[id] { history.record(shot, as: .confirmed) }
+        }
+        progress.already += known.count
+        work.removeAll { known.contains($0.sourceID) }
+        if !known.isEmpty { try store.save(history) }
+        update(progress)
         while !work.isEmpty {
             try Task.checkCancellation()
             let items = Array(work.prefix(limits.maxBatch))
