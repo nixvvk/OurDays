@@ -1,0 +1,191 @@
+import Foundation
+
+public struct UploadLimits: Decodable, Sendable {
+    let enabled, indexReady, keepsOriginals: Bool
+    let maxFileBytes, maxBatch: Int
+    let formats: [String]
+    let error: String
+}
+
+public struct ImportItem: Codable, Equatable, Sendable {
+    let sourceID, id: String
+    let revision: Date
+    let members: [String]
+    let pet: Bool
+
+    init(_ shot: Shot, policy: Policy) throws {
+        guard policy.evaluate(shot) == .ready, let date = shot.revision,
+              shot.id.utf8.allSatisfy({ (33...126).contains($0) }) else { throw TransferError.changed }
+        let prefix = String(shot.id.prefix(while: { $0 != "/" }))
+        guard (1...100).contains(prefix.count),
+              prefix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+        else { throw TransferError.changed }
+        sourceID = shot.id
+        id = prefix
+        revision = date
+        pet = policy.viaPet(shot)
+        let cards = shot.cards.intersection(policy.included)
+        let mapped = cards.compactMap { policy.aliases[$0] }
+        guard cards.count == mapped.count, pet || !mapped.isEmpty else { throw TransferError.changed }
+        members = Set(mapped).sorted()
+    }
+
+    var rev: String { ISO8601DateFormatter().string(from: revision) }
+}
+
+public struct PendingBatch: Codable, Sendable {
+    public let id: String
+    let items: [ImportItem]
+    var received = Set<String>()
+    var skipped = Set<String>()
+}
+
+public struct TransferProgress: Sendable {
+    public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
+    public var phase = "Checking the album…"
+    public var issue: String?
+    public init() {}
+}
+
+extension AlbumClient {
+    func limits() async throws -> UploadLimits {
+        let limits = try decode(UploadLimits.self, await request("uploads/status"))
+        guard limits.enabled, limits.indexReady, limits.keepsOriginals,
+              limits.maxBatch > 0, limits.maxFileBytes > 0 else {
+            if !limits.error.isEmpty { throw TransferError.server(String(limits.error.prefix(500))) }
+            throw TransferError.disabled
+        }
+        return limits
+    }
+
+    func create(_ library: String) async throws -> String {
+        struct Created: Decodable { let id: String }
+        let body = try JSONEncoder().encode(["source": "apple-photos", "library": library])
+        let id = try decode(Created.self, await request("import/batches", body: body, expected: 201)).id
+        guard id.count == 32, id.allSatisfy(\.isHexDigit) else { throw TransferError.contract }
+        return id
+    }
+
+    func send(_ file: CurrentFile, shot: Shot, item: ImportItem,
+              batch: String, limits: UploadLimits) async throws {
+        guard file.bytes.count <= limits.maxFileBytes else {
+            throw TransferError.rejected("A photo exceeds the album’s size limit.")
+        }
+        let ext = file.suffix.lowercased()
+        let format = ["jpg": "jpeg", "jpe": "jpeg"][ext] ?? ext
+        guard limits.formats.contains(where: { $0.lowercased() == format }) else {
+            throw TransferError.rejected("The album cannot store this file format.")
+        }
+        let name = item.id + "." + ext
+        var headers = [
+            "Content-Type": "application/octet-stream", "X-Upload-Id": item.id,
+            "X-File-Name": name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name,
+            "X-Source-Id": item.sourceID, "X-Source-Rev": item.rev
+        ]
+        if let date = shot.date { headers["X-Taken-At"] = ISO8601DateFormatter().string(from: date) }
+        if let point = shot.location { headers["X-Location"] = "\(point.latitude),\(point.longitude)" }
+        _ = try await request("uploads/batches/\(batch)/files", body: file.bytes, headers: headers, expected: 202)
+    }
+}
+
+/// A pending batch is checkpointed before sending any bytes. Retrying a
+/// lost acknowledgement uses exactly the same batch and upload ID.
+public struct Transfer {
+    public typealias Reader = @Sendable (Shot) throws -> CurrentFile
+    public typealias Update = @Sendable (TransferProgress) -> Void
+    let client: AlbumClient
+    let store: HistoryFile
+    let read: Reader
+    let update: Update
+    let complete: @Sendable (PendingBatch) async throws -> Void
+    var history: History
+    var progress = TransferProgress()
+
+    public init(client: AlbumClient, store: HistoryFile, history: History,
+                read: @escaping Reader, update: @escaping Update,
+                complete: @escaping @Sendable (PendingBatch) async throws -> Void) {
+        self.client = client
+        self.store = store
+        self.history = history
+        self.read = read
+        self.update = update
+        self.complete = complete
+    }
+
+    public mutating func run(_ shots: [Shot], expected: AlbumInfo) async throws -> TransferProgress {
+        guard history.address == client.address.url.absoluteString, try await client.info() == expected
+        else { throw TransferError.changed }
+        let limits = try await client.limits()
+        let settings = history.policy
+        var work = [ImportItem]()
+        var lookup = [String: Shot]()
+        var uploadIDs = Set<String>()
+        for shot in shots {
+            guard shot.revision != nil else { progress.failed += 1; continue }
+            let item = try ImportItem(shot, policy: settings)
+            guard uploadIDs.insert(item.id).inserted, item.members.allSatisfy({ id in
+                expected.members.contains { $0.id == id }
+            }) else { throw TransferError.changed }
+            work.append(item)
+            lookup[shot.id] = shot
+        }
+        try Task.checkCancellation()
+        if let pending = history.pending {
+            let ids = Set(pending.items.map(\.sourceID))
+            guard !ids.isEmpty, pending.items.count <= limits.maxBatch,
+                  pending.id.count == 32, pending.id.allSatisfy(\.isHexDigit),
+                  work.filter({ ids.contains($0.sourceID) }) == pending.items else { throw TransferError.changed }
+            work.removeAll { ids.contains($0.sourceID) }
+            try await upload(pending, lookup, limits)
+        }
+        while !work.isEmpty {
+            try Task.checkCancellation()
+            let items = Array(work.prefix(limits.maxBatch))
+            let pending = PendingBatch(id: try await client.create(history.library), items: items)
+            history.pending = pending
+            try store.save(history)
+            try await upload(pending, lookup, limits)
+            work.removeFirst(items.count)
+        }
+        return progress
+    }
+
+    mutating func upload(_ batch: PendingBatch, _ lookup: [String: Shot], _ limits: UploadLimits) async throws {
+        var current = batch
+        progress.phase = "Sending photos…"
+        progress.received += batch.received.count
+        update(progress)
+        for item in batch.items where !current.received.contains(item.id) && !current.skipped.contains(item.id) {
+            try Task.checkCancellation()
+            guard let shot = lookup[item.sourceID] else { throw TransferError.changed }
+            do {
+                let file = try autoreleasepool { try read(shot) }
+                try Task.checkCancellation()
+                try await client.send(file, shot: shot, item: item, batch: batch.id, limits: limits)
+                current.received.insert(item.id)
+                progress.received += 1
+            } catch ImportProblem.notLocal {
+                progress.unavailable += 1
+                current.skipped.insert(item.id)
+            } catch ImportProblem.noImage {
+                progress.failed += 1
+                current.skipped.insert(item.id)
+                history.record(shot, as: .failed)
+            } catch TransferError.rejected(let reason) {
+                progress.failed += 1
+                progress.issue = reason
+                current.skipped.insert(item.id)
+                history.record(shot, as: .failed)
+            }
+            history.pending = current
+            try store.save(history)
+            update(progress)
+        }
+        try Task.checkCancellation()
+        if !current.received.isEmpty {
+            try await complete(current)
+        }
+        history.pending = nil
+        try store.save(history)
+    }
+}
