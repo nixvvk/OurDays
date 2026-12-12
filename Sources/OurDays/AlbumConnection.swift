@@ -24,6 +24,9 @@ extension Wizard {
             let info = try await client.info()
             var next = history
             next.policy = policy
+            if next.pending != nil && next.address != client.address.url.absoluteString {
+                throw TransferError.changed
+            }
             next.connect(client.address.url.absoluteString)
             for person in selectedCards {
                 next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])

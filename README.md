@@ -1,8 +1,8 @@
 # Our Days
 
-**Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies.
+**Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies or sending to an album.
 
-Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. The Mac can check your album’s member list at an address you provide. There is no telemetry.
+Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. The Mac can connect to an album that supports import contract v2. There is no telemetry.
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
@@ -42,9 +42,10 @@ For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
 3. Choose **Review largest unnamed groups** to review 20 at a time. Include a group for mapping to an album member, block it, or leave it neutral. Each choice uses the local Photos group identifier. Crops appear only when local previews and valid face coordinates are available. No crop is saved. Check missing names. If necessary, [name a person in Photos](https://support.apple.com/en-asia/guide/photos/phtad9d981ab/mac), let indexing finish, then refresh. Check duplicate cards for the same person.
 4. Choose how many included cards must match and whether to select only favorites. Screenshots and hidden photos always stay out. **Include dogs and cats** is on by default. Photos with no included person are checked with [Apple Vision](https://developer.apple.com/documentation/vision/vnrecognizeanimalsrequest) on this Mac. A dog or cat label at 70% confidence qualifies a picture, even without a named pet. Keep out still wins. Downloads for matching and preparation require opt-in. The first pet check can take a while.
 5. To connect, enter the HTTPS origin on Rules, then choose **Connect**. Grant Local Network access if prompted. For plain HTTP only private IPv4 literals and loopback are accepted. HTTP is unencrypted. Redirects are rejected. The Mac uses normal system certificate checks. Confirm the album name and each match. Add any missing member on the album admin page and choose **Refresh**.
-6. Check counts and recent local thumbnails. Choose an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
+6. Check counts and recent local thumbnails. **Send to album** sends selected IDs and revisions for a duplicate check, then transfers remaining files in batches. The album gets capture dates, location, embedded metadata and approved member IDs. Finishing the import can publish to the family. **Stop** pauses the transfer. Reconnect with the same choices to resume. Keep out rules and face crops are never sent as separate fields.
+7. For private local copies instead, choose **Local copies** and an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
 
-The app reads the index again before writing. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
+The app reads the index again before writing or sending. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
 
 ### Privacy and limits
 
@@ -52,7 +53,7 @@ The app reads the index again before writing. A changed selection stops the run.
 - Only visible still images returned by PhotoKit are considered. A Live Photo contributes its still image. Some assets may be unavailable locally. An unavailable or failed item is counted separately.
 - This Mac does not check for documents, text or sensitive content. Review your selection before sharing.
 - The app preserves the current file exactly as supplied by PhotoKit, including any embedded EXIF, GPS or other metadata. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
-- Preview saves card rules, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Resumable imports, private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
+- Preview saves card rules, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
 
 ## Development
 

@@ -92,7 +92,7 @@ public enum Outcome: String, CaseIterable, Sendable {
     case known = "already_present", ready
 }
 
-public struct Policy: Codable, Sendable {
+public struct Policy: Codable, Sendable, Equatable {
     public var includePets = true
     public var startDate: Date?
     public var rules = [String: Rule]()

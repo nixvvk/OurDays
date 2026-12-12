@@ -276,6 +276,7 @@ let statusPayload = Data("""
  "maxFileBytes":41943040,"formats":["JPEG","PNG"],"error":""}
 """.utf8)
 actor InterruptedConnection {
+    var polls = 0
     var creates = 0
     var uploads = [String]()
     var failOnce = true
@@ -292,6 +293,19 @@ actor InterruptedConnection {
         case "/api/import/batches":
             creates += 1
             return (Data("{\"id\":\"\(String(format: "%032x", creates))\"}".utf8), 201)
+        case let path where path.hasSuffix("/finish"):
+            let object = try JSONSerialization.jsonObject(with: request.httpBody!) as! Dict
+            let rows = object["photos"] as! [Dict]
+            precondition(rows.count == (creates == 1 ? 2 : 1))
+            precondition(rows.allSatisfy { $0["members"] as? [String] == ["a"] && $0["pet"] as? Bool == false })
+            precondition(polls >= 3)
+            return (Data("{\"added\":1,\"waiting\":\(rows.count - 1),\"alreadyInAlbum\":0,\"failed\":0,\"events\":[]}".utf8), 200)
+        case let path where !path.hasSuffix("/files"):
+            precondition(request.httpMethod == "GET")
+            polls += 1
+            if creates == 2 { return (Data(#"{"files":[{"id":"test-2","status":"ready"}]}"#.utf8), 200) }
+            let state = polls == 1 ? "queued" : polls == 2 ? "processing" : "ready"
+            return (Data("{\"files\":[{\"id\":\"test-0\",\"status\":\"\(state)\"},{\"id\":\"test-1\",\"status\":\"unfamiliar\"}]}".utf8), 200)
         default:
             let id = request.value(forHTTPHeaderField: "X-Upload-Id")!
             precondition(request.url!.path == "/api/uploads/batches/\(String(format: "%032x", creates))/files")
@@ -325,7 +339,7 @@ func resumeTest(_ state: History, input: [Shot]) async throws -> TransferProgres
     var session = Transfer(client: sendClient, store: storage, history: state, read: { item in
         if item.id.hasPrefix("test-3/") { throw ImportProblem.notLocal }
         return received
-    }, update: { _ in }, complete: { _ in })
+    }, update: { _ in })
     return try await session.run(input, expected: album)
 }
 do { _ = try await resumeTest(sendHistory, input: selected); fatalError("missing stop") }
@@ -341,6 +355,10 @@ precondition(done.received == 3 && done.unavailable == 1 && wireBatches == 2)
 precondition(wireItems == ["test-0", "test-1", "test-1", "test-2"])
 let remaining = try storage.load()
 precondition(remaining.pending == nil)
+precondition(done.added == 2 && done.waiting == 1 && done.issue != nil)
+precondition(remaining.receipts["test-1/L0/001"]?.result == .waiting)
+precondition(remaining.receipts["test-3/L0/001"] == nil)
+print("Queued and processing states drained before finish. Unknown status flagged for review.")
 print("Raw files, headers, batch limit, interrupted acknowledgement, resume and cloud-only skip passed")
 
 actor KnownProbe {
@@ -370,7 +388,7 @@ let many = (0..<4001).map { n -> Shot in
     return image
 }
 var onlyKnown = Transfer(client: preflight, store: storage, history: sendHistory,
-                         read: { _ in fatalError("read known bytes") }, update: { _ in }, complete: { _ in })
+                         read: { _ in fatalError("read known bytes") }, update: { _ in })
 let knownProgress = try await onlyKnown.run(many, expected: album)
 let sizes = await probe.sizes
 let confirmed = try storage.load()
