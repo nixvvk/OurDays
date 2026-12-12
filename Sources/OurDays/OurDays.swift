@@ -54,7 +54,10 @@ struct WizardView: View {
                 }
                 if model.busy {
                     Spacer()
-                    ProgressView("Reading the local People index…").frame(maxWidth: .infinity)
+                    if model.scanningPets {
+                        ProgressView(model.petStatus).frame(maxWidth: .infinity)
+                        Button("Stop") { model.petWorker?.cancel() }
+                    } else { ProgressView("Reading the local People index…").frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
                     switch model.stage {
@@ -178,7 +181,7 @@ struct WizardView: View {
     private var people: some View {
         Group {
             title("Who should be in the album?",
-                  "Include someone to select their photos. Keep out blocks the entire picture, even when someone included is in it. No rule is neutral.")
+                  "Include someone to select their photos. Pet matching is on by default. Keep out blocks the entire picture, even when someone included is in it. No rule is neutral.")
             HStack {
                 TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 260)
@@ -251,9 +254,10 @@ struct WizardView: View {
                 }
             }
             Toggle("Skip screenshots", isOn: $model.policy.skipScreenshots)
+            Toggle("Include dogs and cats", isOn: $model.policy.includePets)
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo {
-                Toggle("Allow downloads from iCloud during preparation", isOn: $model.download)
+                Toggle("Allow iCloud downloads for pet checks and preparation", isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
             note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
@@ -271,6 +275,10 @@ struct WizardView: View {
                   "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index. Counts apply before image checks.")
             VStack(spacing: 9) {
                 total("Photos scanned", model.library.shots.count)
+                total("Selected through a dog or cat", model.plan.pets)
+                if !model.demo && model.policy.includePets {
+                    total("Pet previews unavailable", model.library.shots.filter(model.policy.needsPetCheck).count)
+                }
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
                 total("Other filters", model.plan[.skip] + model.plan[.hidden])
@@ -348,7 +356,7 @@ private struct PersonRow: View {
 
     var body: some View {
         HStack {
-            Text(String(person.name.prefix(1))).font(.title3.bold())
+            Text(person.pet ? "🐾" : String(person.name.prefix(1))).font(.title3.bold())
                 .frame(width: 34, height: 34).background(pine.opacity(0.1), in: Circle())
             VStack(alignment: .leading) {
                 Text(person.name).bold().lineLimit(1)

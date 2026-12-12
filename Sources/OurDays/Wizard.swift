@@ -29,6 +29,9 @@ final class Wizard: ObservableObject {
     @Published var check: LibraryCheck?
     @Published var exporting = false
     @Published var refreshed = false
+    @Published var scanningPets = false
+    @Published var petStatus = ""
+    var petWorker: Task<Catalog, Error>?
     private var worker: Task<Report, Error>?
 
     var demo: Bool { source == nil }
@@ -36,7 +39,7 @@ final class Wizard: ObservableObject {
         library.people.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
     }
     var allowed: Bool {
-        !plan.paused && !policy.included.isEmpty && policy.included.count >= policy.minimum
+        !plan.paused && ((!demo && policy.includePets) || (!policy.included.isEmpty && policy.included.count >= policy.minimum))
     }
 
     func reset() {
@@ -151,6 +154,27 @@ final class Wizard: ObservableObject {
         history.policy = policy
         do { try store?.save(history) }
         catch { message = "Your settings could not be saved. Check Application Support and try again."; return }
+        if let source, policy.includePets {
+            busy = true
+            scanningPets = true
+            petStatus = "Checking for dogs and cats on this Mac…"
+            defer { busy = false; scanningPets = false; petWorker = nil }
+            let current = library, settings = policy, network = download
+            let update: @Sendable (Int, Int) -> Void = { [weak self] done, count in
+                Task { @MainActor in
+                    self?.petStatus = "Checking for dogs and cats · \(done.formatted()) of \(count.formatted())"
+                }
+            }
+            let work = Task.detached(priority: .utility) {
+                try source.recognizePets(in: current, policy: settings, download: network, update: update)
+            }
+            petWorker = work
+            do {
+                library = try await work.value
+                plan = policy.plan(library)
+            } catch is CancellationError { return }
+              catch { message = "Could not finish the pet check. Refresh Photos or turn off pet matching."; return }
+        }
         stage = .preview
     }
 

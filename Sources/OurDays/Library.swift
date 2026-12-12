@@ -18,14 +18,17 @@ struct SourceLibrary: Sendable {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
+        var unmatched = false
         var available = Set<String>()
         assets.enumerateObjects { asset, _, _ in
             guard !asset.isHidden else { return }
             let id = asset.localIdentifier
             let key = id.prefix(while: { $0 != "/" }).uppercased()
+            guard index.assets.contains(key) else { unmatched = true; return }
             let cards = index.membership[key] ?? []
             available.formUnion(cards)
             var shot = Shot(id: id, cards: cards)
+            shot.petCards = cards.intersection(index.pets)
             shot.unnamed = index.unnamed.contains(key)
             shot.date = asset.creationDate
             shot.revision = asset.modificationDate
@@ -39,9 +42,9 @@ struct SourceLibrary: Sendable {
             shots.append(shot)
         }
         guard !index.names.isEmpty else { throw ImportProblem.noNames }
-        guard !available.isEmpty else { throw ImportProblem.mismatch }
+        guard !unmatched, !available.isEmpty else { throw ImportProblem.mismatch }
         let people = available.compactMap { id in
-            index.names[id].map { Person(id: id, name: $0) }
+            index.names[id].map { Person(id: id, name: $0, pet: index.pets.contains(id)) }
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         return Catalog(people: people, shots: shots)
     }
@@ -69,7 +72,13 @@ struct SourceLibrary: Sendable {
 
     func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
                  download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
-        let fresh = try history.applying(to: scan())
+        var fresh = try history.applying(to: scan())
+        let recognized = Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
+        for i in fresh.shots.indices {
+            if let approved = recognized[fresh.shots[i].id], approved.revision == fresh.shots[i].revision {
+                fresh.shots[i].animal = approved.animal
+            }
+        }
         let current = policy.plan(fresh)
         guard !current.paused, people == fresh.people,
               Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
