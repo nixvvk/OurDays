@@ -20,12 +20,16 @@ FAMILY_FILE = 'family-settings.json'
 # root, so no browser can download it. See UploadStore.trip_settings().
 HOMES = []     # [{'id','name','place','lat','lon','from','until'}], dates as YYYY-MM-DD
 AWAY_KM = 60.0
+# Placing new photos by itself (UploadStore.auto_groups): trip days with one empty day between them join when
+# closer than BRIDGE_KM; WEEKLY puts photos taken at home into one event per week. See UploadStore.group_settings().
+BRIDGE_KM = 300.0
+WEEKLY = True
 TRIP_EVIDENCE = 5  # photos taken away from home with people in them, before the trip rule judges photos without coordinates
 
 def load_family(webroot=None):
  """Read the family settings: `<webroot>/family-settings.json`, written by the site build on the server,
  or `config/family.json` beside this code when running from a checkout (tests, previews)."""
- global MEMBERS,ALIASES,COAST_KM,HOMES,AWAY_KM
+ global MEMBERS,ALIASES,COAST_KM,HOMES,AWAY_KM,BRIDGE_KM,WEEKLY
  places=([Path(webroot)/FAMILY_FILE] if webroot else [])+[Path(__file__).resolve().parent.parent/'config'/'family.json',Path(__file__).resolve().parent.parent/'config'/'family.example.json']
  path=next((p for p in places if p.is_file()),None)
  if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places))+'. The site build writes this file; deploy the site first.')
@@ -33,6 +37,7 @@ def load_family(webroot=None):
  if not data['members']:raise RuntimeError(f'{path}: no family members')
  set_members(data['members'],source);COAST_KM=float(data.get('grouping',{}).get('coastKm',25))
  HOMES=clean_homes(data.get('homes',[]));AWAY_KM=float(data.get('grouping',{}).get('awayKm',60))
+ BRIDGE_KM=float(data.get('grouping',{}).get('bridgeKm',300));WEEKLY=data.get('grouping',{}).get('weeklyHomeGroups',True) is not False
  return path
 
 # What the service writes when a photo has no location or an event has no place yet.
@@ -268,12 +273,50 @@ def save_homes(db,settings):
  if not isinstance(settings,dict) or not isinstance(settings.get('grouping',{}),dict):raise ValueError('Expected a family settings file')
  homes=clean_homes(settings.get('homes',[]));away_km=settings.get('grouping',{}).get('awayKm',60)
  if type(away_km) not in (int,float) or not 1<=away_km<=1000:raise ValueError('grouping.awayKm: expected a number of kilometres')
+ bridge_km=settings.get('grouping',{}).get('bridgeKm',300);weekly=settings.get('grouping',{}).get('weeklyHomeGroups',True)
+ if type(bridge_km) not in (int,float) or not 0<=bridge_km<=20000:raise ValueError('grouping.bridgeKm: expected a number of kilometres')
+ if type(weekly) is not bool:raise ValueError('grouping.weeklyHomeGroups: expected true or false')
  stamp=dt.datetime.now(dt.timezone.utc).isoformat()
  with sqlite3.connect(db,timeout=30) as con:
   con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.homes',json.dumps(homes,ensure_ascii=False),stamp))
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.awayKm',json.dumps(away_km),stamp))
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.bridgeKm',json.dumps(bridge_km),stamp))
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.weeklyHomeGroups',json.dumps(weekly),stamp))
  return len(homes)
+# --- What an import app may say about a file, next to its bytes. -----------------------------------------------------
+def instant(value):
+ """An ISO 8601 time such as 2026-07-04T18:30:00Z, with or without fractions of a second and an offset."""
+ m=re.fullmatch(r'(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?',str(value).strip())
+ if not m:raise ValueError('Expected a time such as 2026-07-04T18:30:00Z')
+ zone=m[4] or '';zone='+00:00' if zone=='Z' else zone if ':' in zone or not zone else zone[:3]+':'+zone[3:]
+ return dt.datetime.fromisoformat(m[1]+'T'+m[2]+'.'+(m[3] or '0')[:6].ljust(6,'0')+zone)
+def clean_hints(source_id=None,rev=None,taken=None,location=None):
+ """Check what a sender says about a file: its id and edit time in the sender's library (X-Source-Id, X-Source-Rev),
+ and the capture time and place the library records (X-Taken-At, X-Location). Returns only the values given, as
+ {'asset','rev','taken','lat','lon'}. `rev` is kept in one fixed UTC form, so two of them compare as text. `taken`
+ keeps the clock time as the sender wrote it; a time sent in UTC therefore stays in UTC."""
+ out={}
+ try:
+  if source_id:
+   if not re.fullmatch(r'[\x21-\x7e]{1,200}',source_id):raise ValueError
+   out['asset']=source_id
+  if rev:
+   t=instant(rev);out['rev']=(t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+  if taken:out['taken']=instant(taken).replace(tzinfo=None).isoformat(timespec='seconds')
+  if location:
+   lat,lon=(float(v) for v in location.split(','))
+   if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):raise ValueError
+   out.update(lat=lat,lon=lon)
+ except (ValueError,TypeError,OverflowError):raise ValueError('Check the details sent with the file: its source id, edit time, capture time or location')
+ if ('asset' in out)!=('rev' in out):raise ValueError('A source id and its edit time are sent together')
+ return out
+def span(a,b):
+ """A range of days in words, as event titles carry it: 7–13 December 2026."""
+ if a==b:return f'{a.day} {MONTHS[a.month-1]} {a.year}'
+ if a.year!=b.year:return f'{a.day} {MONTHS[a.month-1]} {a.year} — {b.day} {MONTHS[b.month-1]} {b.year}'
+ if a.month==b.month:return f'{a.day}–{b.day} {MONTHS[a.month-1]} {a.year}'
+ return f'{a.day} {MONTHS[a.month-1]} — {b.day} {MONTHS[b.month-1]} {b.year}'
 class TripDoubt(ValueError):
  """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
  message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
@@ -355,6 +398,8 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
    ''')
    if start_worker:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
@@ -430,15 +475,16 @@ class UploadStore:
   return self.batch(ident)
  def list_batches(self):
   with self.connect() as con:
-   return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_batches ORDER BY created DESC LIMIT 100')]
+   # Batches that an import app opened are its own: the upload page has nothing to do in them.
+   return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute("SELECT * FROM upload_batches WHERE json_extract(payload,'$.import') IS NULL ORDER BY created DESC LIMIT 100")]
  def batch(self,ident):
   with self.connect() as con:
    b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
    if not b:raise LookupError('Batch not found')
-   files=[{'id':r['id'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
+   files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
   for f in files:f.pop('fingerprint',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
- def receive(self,batch,client,name,reader,size):
+ def receive(self,batch,client,name,reader,size,hints=None):
   if not self.available:raise ValueError('Document checks unavailable')
   if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',client):raise ValueError('Invalid file ID')
   if not 0<size<=MAX_FILE:raise ValueError('Files must not exceed 40 MB')
@@ -458,7 +504,9 @@ class UploadStore:
       chunk=reader.read(min(1024*1024,remaining))
       if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
       dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
-    with self.connect() as con:con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
+    with self.connect() as con:
+     con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
+     if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
    except Exception:path.unlink(missing_ok=True);raise
   self.wake.set();return {'id':ident}
  def process_one(self):
@@ -484,6 +532,10 @@ class UploadStore:
       if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
       kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
       data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
+    # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
+    with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
+    if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
+    if hint and hint['lat'] is not None and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
     # Fresh RGB images, no inherited EXIF/XMP/IPTC/profile/comment.
     for label,limit in [('full',2000),('preview',800),('thumb',400)]:
@@ -526,7 +578,10 @@ class UploadStore:
     except OSError:pass
    if kept:data['original']=kind
    else:path.unlink(missing_ok=True)
-  with self.connect() as con:con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+  with self.connect() as con:
+   con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+   # Time and place now live with the photo, or nowhere when the album does not keep it. Only the source id stays.
+   con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
   return True
  def publish(self,ident,payload):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
@@ -555,13 +610,15 @@ class UploadStore:
     if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
     if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
     people=item.get('members',[])
-    if not isinstance(people,list) or not people or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+    # A photo of the family's dog or cat may show no person: the sender says so with pet.
+    if not isinstance(people,list) or (not people and item.get('pet') is not True) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
     supplied=item.get('date') or d.get('date')
     if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
     date=capture_date(supplied)
     if not date:raise ValueError('Enter the capture date for undated photos')
     p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
     p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+    if item.get('pet') is True:p['pet']=True
     photos.append(p)
    if not photos:raise ValueError('Select at least one reviewed photo')
    groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
@@ -574,10 +631,13 @@ class UploadStore:
     target=group.get('target','');title=group.get('title','').strip();place=group.get('place','').strip()
     if target and target not in existing_events:raise ValueError('The original event has changed. Refresh the plan.')
     if not target and not title:raise ValueError('A new event needs a title')
+    # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
+    own=group.get('id','')
+    if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
     if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
     assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
     if not selected:raise ValueError('Empty event')
-    event_id=target or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
+    event_id=target or own or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
     for p in selected:
      p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
     existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
@@ -941,7 +1001,10 @@ class UploadStore:
      elif stack[0] not in fresh:grown[stack[0]]=stack[1]
      stack[1].append(photo)
     p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
-    p.update(id=photo,date=date,people=list(t.get('people',[])),selections=[],country=t.get('country') or NO_LOCATION,place=t.get('place',''))
+    # An import app named the people in the frame; otherwise the frame shows whom the photo it repeats shows.
+    named=[MEMBERS[m] for m in d['members'] if m in MEMBERS] if isinstance(d.get('members'),list) else list(t.get('people',[]))
+    p.update(id=photo,date=date,people=named,selections=[],country=t.get('country') or NO_LOCATION,place=t.get('place',''))
+    if d.get('pet') is True:p['pet']=True
     if t.get('onTrip'):p['onTrip']=True
     if e['id'] not in rows:
      existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(e['id'],)).fetchone()
@@ -999,6 +1062,216 @@ class UploadStore:
    try:return self.publish(r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]})
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
   return self.publish(r['batch'],{'photos':[item],'groups':[own]})
+ # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
+ def create_import(self,payload):
+  """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
+  for that library. Nobody types a title: finishing the batch places the photos into events."""
+  if not self.available:raise ValueError('Document recognition is not enabled yet')
+  if not isinstance(payload,dict) or set(payload)-{'source','library'}:raise ValueError('Invalid batch')
+  source,library=payload.get('source'),payload.get('library')
+  if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
+  ident=uuid.uuid4().hex;spec={'title':'','place':'','notes':'','target':'','kind':'day','import':{'source':source,'library':library}}
+  with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
+  return {'id':ident}
+ def sender_view(self,ident):
+  """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
+  (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
+  state=self.batch(ident)
+  if 'import' in state:
+   for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
+  return state
+ def known(self,payload):
+  """Which of these photos of a library the album has received before, in the same or a newer edit. A photo counts
+  once its batch was finished and its file was read: placed, waiting for a parent, a copy, or refused for good. One
+  that failed, or sits in a batch nobody finished, is not known, so the app sends it again."""
+  if not isinstance(payload,dict) or set(payload)-{'source','library','photos'} or not isinstance(payload.get('source'),str) or not isinstance(payload.get('library'),str):raise ValueError('Invalid request')
+  photos=payload.get('photos')
+  if not isinstance(photos,list) or len(photos)>2000:raise ValueError('Ask about at most 2,000 photos at a time')
+  asked={}
+  for item in photos:
+   if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not isinstance(item.get('rev'),str) or not item['id'] or not item['rev']:raise ValueError('Invalid photo list')
+   hint=clean_hints(item['id'],item['rev']);asked[hint['asset']]=hint['rev']
+  have={};ids=list(asked)
+  with self.connect() as con:
+   for n in range(0,len(ids),400):
+    part=ids[n:n+400]
+    for asset,rev in con.execute("SELECT h.asset,max(h.rev) FROM upload_hints h JOIN upload_files f ON f.id=h.file JOIN upload_batches b ON b.id=f.batch WHERE h.asset IN (%s) AND b.published=1 AND json_extract(b.payload,'$.import.source')=? AND json_extract(b.payload,'$.import.library')=? AND f.status IN ('published','similar','document','duplicate','dismissed','removed','deleted') GROUP BY h.asset"%','.join('?'*len(part)),(*part,payload['source'],payload['library'])):have[asset]=rev
+  return {'known':[a for a in ids if a in have and have[a]>=asked[a]]}
+ def group_settings(self):
+  """(bridge km, weekly home groups) for placing new photos: what `homes-set` stored in the service database, else
+  the family settings of a checkout, else the defaults."""
+  try:
+   with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
+  except sqlite3.OperationalError:rows={}
+  return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
+ def auto_groups(self,photos,tag,off_trip=frozenset()):
+  """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
+  The rules are the ones the family's regrouping follows:
+  - A photo taken at home joins an event that already holds photos of that day nearby, else the week group of that
+    home ("Porto · 7–13 July 2026"), or an event of that one day where weekly groups are off. It never joins a trip.
+  - A photo taken away from home joins the trip that covers its day, else an event with photos of that day nearby,
+    else the trip that ended the day before or starts the day after (one empty day is bridged when the places are
+    closer than the bridge distance). Otherwise it starts a new event with the other new photos of that run of days;
+    three photos or two days make it a trip.
+  - A photo without a place joins a trip of its day only when it shows somebody who travelled. Otherwise it joins
+    the only everyday event of that day, else the week group of the home of that day.
+  - Where no home is known for the day, a photo joins an event with photos of that day nearby, else a new everyday
+    event of its place.
+  `off_trip`: photos the trip rule refused; they are placed as if no trip existed. `tag` makes the ids of new trips
+  unique. Returns groups for publish()."""
+  D=dt.date.fromisoformat;homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings()
+  everything=self.events();taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
+  for e in everything:
+   if e.get('deleted') or not e['photos']:continue
+   g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}
+   pool.append(g);by_id[e['id']]=g
+   # A place name the album already uses within about 20 km names a new event better than the country does.
+   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
+    for q in g['photos']:
+     if located(q):cells.setdefault((round(q['lat'],1),round(q['lon'],1)),(q,g['place']))
+  def place_of(p):
+   best=None
+   for a in (-.2,-.1,0,.1,.2):
+    for b in (-.2,-.1,0,.1,.2):
+     hit=cells.get((round(p['lat']+a,1),round(p['lon']+b,1)))
+     if hit and distance(p,hit[0])<20 and (best is None or distance(p,hit[0])<best[0]):best=(distance(p,hit[0]),hit[1])
+   return best[1] if best else (self.country(p) or '')
+  def reach(g,p):
+   ds=[distance(p,q) for q in g['photos'] if located(q)];return min(ds) if ds else None
+  def within(g,p,km):
+   r=reach(g,p);return r is not None and r<km
+  def closest(groups,p):
+   ranked=sorted(((reach(g,p),n) for n,g in enumerate(groups)),key=lambda r:(r[0] is None,r[0] or 0,r[1]))
+   return groups[ranked[0][1]] if ranked else None
+  def put(g,p):
+   d=D(p['date'][:10]);g['photoIds'].append(p['id'].removeprefix('upload-'));g['photos'].append(p)
+   g['start']=min(g['start'],d) if g['start'] else d;g['end']=max(g['end'],d) if g['end'] else d
+  def fresh(**kw):
+   g={'target':'','id':'','title':'','name':'','place':'','kind':'day','photoIds':[],'start':None,'end':None,'photos':[],**kw};pool.append(g);return g
+  def week(home,d):
+   mon=d-dt.timedelta(days=d.weekday());a=max(mon,dt.date(d.year,1,1),D(home['from']));b=min(mon+dt.timedelta(days=6),dt.date(d.year,12,31),D(home['until']))
+   ident='uploaded-event-week-%s-%s'%(re.sub('[^a-z0-9-]','',home['id'].lower()) or 'home',a.isoformat())
+   if ident in by_id:return by_id[ident]
+   if ident not in weeks:weeks[ident]=fresh(title=(home['name'] or 'Family days')+' · '+span(a,b),place=home['place'],id='' if ident in taken else ident)
+   return weeks[ident]
+  def plain(p,name,place,run=3):
+   """A new everyday event of one place: the photos of a day, and of the next days (at most `run` days apart) when
+   they were taken close by."""
+   d=D(p['date'][:10])
+   for g in reversed(pool):
+    if g['target'] or g['id'] or g['title'] or g.get('away') or g['name']!=name or g['place']!=place or not g['start']:continue
+    step=distance(p,g['photos'][-1])
+    if g['start']<=d<=g['end'] or (0<(d-g['end']).days<=run and (d-g['start']).days<=14 and step is not None and step<120):return g
+   return fresh(name=name,place=place)
+  two=dt.timedelta(days=2)
+  def around(d):return [g for g in pool if g['start'] and g['start']-two<=d<=g['end']+two]
+  def is_trip(g):return g['kind']=='trip' or bool(g.get('away'))
+  def gap(g,d):return (g['start']-d).days if d<g['start'] else (d-g['end']).days if d>g['end'] else 0
+  def on_trip(g):
+   key=(id(g),len(g['photos']))
+   if key not in who:who[key]=travellers(g['photos'],homes,away_km)[0]
+   return who[key]
+  for p in sorted((p for p in photos if located(p)),key=lambda p:p['date']):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);where=whereabouts(p,homes,away_km);near=around(d);trips=p['id'] not in off_trip
+   same=lambda with_trips:[g for g in near if gap(g,d)==0 and (with_trips or not is_trip(g)) and within(g,p,35)]
+   if where=='home':g=closest(same(False),p) or (week(home,d) if weekly else plain(p,home['name'],home['place'],0))
+   elif where=='away' and trips:
+    g=closest([g for g in near if is_trip(g) and gap(g,d)==0],p) or closest(same(True),p) or closest([g for g in near if is_trip(g) and (gap(g,d)==1 or (gap(g,d)==2 and within(g,p,bridge_km)))],p) or fresh(away=True,place=place_of(p))
+   else:g=closest(same(trips),p) or plain(p,'',place_of(p))
+   put(g,p)
+  for p in sorted((p for p in photos if not located(p)),key=lambda p:p['date']):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);people=set(family(p));g=None
+   if homes and people and p['id'] not in off_trip:g=next((g for g in around(d) if is_trip(g) and gap(g,d)==0 and people&on_trip(g)),None)
+   if not g:
+    everyday=[g for g in around(d) if not is_trip(g) and gap(g,d)==0]
+    g=everyday[0] if len(everyday)==1 else week(home,d) if home and weekly else plain(p,home['name'],home['place'],0) if home else plain(p,'','')
+   put(g,p)
+  out=[];n=0
+  for g in pool:
+   if not g['photoIds']:continue
+   if g['target']:out.append({'target':g['target'],'title':'','place':g['place'],'kind':g['kind'],'notes':'','photoIds':g['photoIds']});continue
+   place=g['place'] if g['place'] not in (PLACE_UNSET,NO_LOCATION) else '';days=span(g['start'],g['end']);ident=g['id'];kind='day'
+   title=g['title'] or (g['name'] or place or ('Family day' if g['start']==g['end'] else 'Family days'))+' · '+days
+   if g.get('away') and (len(g['photoIds'])>=3 or g['start']!=g['end']):
+    kind='trip';ident='uploaded-event-trip-%s-%s'%(g['start'].isoformat(),tag[:8])
+    while ident in taken:n+=1;ident='uploaded-event-trip-%s-%s-%d'%(g['start'].isoformat(),tag[:8],n)
+    taken.add(ident)
+   out.append({'target':'','id':ident,'title':title[:160],'place':place or PLACE_UNSET,'kind':kind,'notes':'','photoIds':g['photoIds']})
+  return out
+ def adopt(self,ident,files):
+  """A file that is, byte for byte, one the album read earlier in an import that never placed it would be lost: the
+  album calls it a duplicate, of a photo that is in no event. The earlier file takes its place in this batch."""
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for f in files:
+    first=con.execute("SELECT f.id FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND f.status='ready' AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
+    if not first:continue
+    con.execute('DELETE FROM upload_files WHERE id=?',(f['id'],));con.execute('UPDATE upload_files SET batch=?,client=?,name=? WHERE id=?',(ident,f['upload'],f['name'],first['id']))
+    con.execute('DELETE FROM upload_hints WHERE file=?',(first['id'],));con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
+ def import_finish(self,ident,payload,settle=None):
+  """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
+  Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it
+  looks like another, or like a document, waits on the parents' list with the people the app named; `settle`, given
+  the ids of such photos, may settle the plain repeats at once. A photo with no capture date at all fails. Asking
+  again changes nothing: each photo is placed once. Returns the counts for the photos asked about, and the events
+  that received them."""
+  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+  if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list) or len(payload['photos'])>MAX_BATCH:raise ValueError('Invalid photo list')
+  asked={}
+  for item in payload['photos']:
+   if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',item['id']) or item['id'] in asked:raise ValueError('Invalid photo list')
+   members=item.get('members',[]);pet=item.get('pet',False)
+   if type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
+   if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
+   if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
+   asked[item['id']]={'members':sorted(members),'pet':pet}
+  with self.lock:
+   state=self.batch(ident)
+   if 'import' not in state:raise LookupError('Batch not found')
+   if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')
+   self.adopt(ident,[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate'])
+   files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   ready=[(u,f) for u,f in files.items() if f['status']=='ready'];undated=[f['id'] for u,f in ready if not capture_date(f.get('date'))]
+   ready=[(u,f) for u,f in ready if f['id'] not in undated]
+   if ready:
+    photos=[{'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}} for u,f in ready]
+    items=[{'id':f['id'],'members':asked[u]['members'],'pet':asked[u]['pet']} for u,f in ready];off=set()
+    for attempt in range(6):
+     try:self.publish(ident,{'photos':items,'groups':self.auto_groups(photos,ident,off)});break
+     except TripDoubt as e:
+      if attempt==5:raise
+      off|={'upload-'+i for i in e.photos}
+   held=[f for f in files.values() if f['status'] in ('similar','document') and 'members' not in f]
+   with self.connect() as con:
+    con.execute('BEGIN IMMEDIATE')
+    for u,f in files.items():
+     if f in held:con.execute("UPDATE upload_files SET payload=json_set(payload,'$.members',json(?),'$.pet',json(?)) WHERE id=?",(json.dumps(asked[u]['members']),json.dumps(asked[u]['pet']),f['id']))
+    for i in undated:con.execute("UPDATE upload_files SET status='error',payload=? WHERE id=?",(json.dumps({'reason':'This photo has no capture date. Add it on the upload page, where the date can be entered'}),i))
+    con.execute('UPDATE upload_batches SET published=1 WHERE id=?',(ident,))
+   for i in undated:
+    for size in ('full','preview','thumb'):(self.root/'images'/f'{i}-{size}.jpg').unlink(missing_ok=True)
+    for kept in (self.root/'originals').glob(i+'.*'):kept.unlink(missing_ok=True)
+   if settle and held:settle([f['id'] for f in held])
+   new={e['id'] for e in self.events()}-before
+   if new:
+    with self.connect() as con:
+     con.execute('BEGIN IMMEDIATE');spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(ident,)).fetchone()[0])
+     spec['import']['newEvents']=sorted(set(spec['import'].get('newEvents',[]))|new);con.execute('UPDATE upload_batches SET payload=? WHERE id=?',(json.dumps(spec),ident))
+   return self.import_summary(ident,list(asked))
+ def import_summary(self,ident,asked):
+  """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
+  behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
+  `waiting`: on the parents' list. `failed`: unreadable, undated, or never received."""
+  state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
+  for u in asked:
+   status=files.get(u,{}).get('status')
+   counts['added' if status=='published' else 'alreadyInAlbum' if status in ('duplicate','dismissed','removed','deleted') else 'waiting' if status in ('similar','document') else 'failed']+=1
+   if status=='published':placed.add('upload-'+files[u]['id'])
+  new=set(state['import'].get('newEvents',[]));titles=self.edits_store.all() if getattr(self,'edits_store',None) else {};events=[]
+  for e in self.events():
+   n=0 if e.get('deleted') else sum(1 for p in e['photos'] if p['id'] in placed)
+   if n:events.append({'id':e['id'],'title':titles.get(e['id'],{}).get('title') or e.get('title',''),'new':e['id'] in new,'photos':n})
+  return {**counts,'events':sorted(events,key=lambda e:e['id'])}
  def plan(self,ident):
   """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
   batch=self.batch(ident);events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]

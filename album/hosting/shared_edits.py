@@ -91,7 +91,7 @@ class Store:
   for key in ('title','caption','uploadNote','festive'):
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
-  return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases']} for m in members]}
+  return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
  def set_setting(self,key,value):
   if key not in SETTING_KEYS:raise ValueError('Unknown setting')
   with self.lock,self.connect() as db:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
@@ -645,7 +645,10 @@ class Admin:
    aliases=list({person_key(a):a for a in aliases}.values())
    for a in aliases:
     if owner.setdefault(person_key(a),m['id'])!=m['id']:raise ValueError(f'The name “{a}” is given to two family members')
-   members.append({'id':m['id'],'name':name,'aliases':aliases})
+   # A member is a person unless marked as a pet. The admin page does not edit this yet, so the stored mark stays.
+   kind=m.get('kind',old.get(m['id'],{}).get('kind','person'))
+   if kind not in ('person','pet'):raise ValueError('A family member is a person or a pet')
+   members.append({'id':m['id'],'name':name,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {})})
   # A name that photos carry cannot be dropped: those photos would silently lose the person.
   use=self.name_use()
   for m in old.values():
@@ -1029,6 +1032,33 @@ class Admin:
   done=uploads.held_return(batch,self.hidden_ids())
   if not done['returned'] and not done['taken']:raise LookupError('This step can no longer be undone. Refresh the page.')
   self.held_cache=None;self.log('held-undo',str(done['returned']+done['taken']),'','');return {'ok':True,**done}
+ def import_settle(self,ids):
+  """Right after an import, settle the uploads that were held back only because they repeat a picture, the way an
+  administrator does with the two group buttons of the held list: a copy of a picture the album has is set aside, and
+  another frame of a moment the album shows goes behind that photo. Anything that looks like a document, and anything
+  unsure, waits for a parent. Each step shows as the last step on the admin page and can be taken back there."""
+  uploads=self.store.uploads;ids=set(ids);done={'copies':0,'frames':0}
+  for _ in range(4):   # a frame may repeat a frame that was itself just added
+   items=[i for i in (self.held_sorted(fresh=True) or []) if i['id'] in ids and i['status']=='similar']
+   copies=[i['id'] for i in items if i['group']=='copy'];frames=[(i['id'],i['twin']) for i in items if i['group']=='frame'];moved=0
+   step=lambda:'held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+   if copies:n=uploads.held_dismiss(copies,step());moved+=n;done['copies']+=n
+   if frames:
+    with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
+    result=uploads.held_add_behind(frames,step(),active);moved+=result['added']+result['refused'];done['frames']+=result['added']
+   self.held_cache=None
+   if not moved:break
+  if done['copies']:self.log('held-dismiss',str(done['copies']),'','import')
+  if done['frames']:self.log('held-stack',str(done['frames']),'','import')
+  return done
+ def import_finish(self,batch,payload):
+  """An import app finishes a batch: the album places the photos (UploadStore.import_finish) and settles plain repeats."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  self.actor.name=''   # an import is nobody's act as an administrator: its log lines carry no name
+  result=uploads.import_finish(batch,payload,self.import_settle);self.held_cache=None
+  # The log records counts only.
+  self.log('import-finish',str(result['added']),'',str(result['waiting']));return result
  def series_history(self, db, wider):
   # Legacy main-queue decisions remain in their own table. The new pass starts
   # from visible photos, carrying over the independently recorded event pilot.
@@ -1542,6 +1572,10 @@ class Handler(BaseHTTPRequestHandler):
   if uploads:
    try:
     if path=='/api/uploads/status':return self.reply(200,uploads.status())
+    if path=='/api/import/info':
+     # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
+     live=self.server.store.site_settings();source=live['site']['sourceLanguage']
+     return self.reply(200,{'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.reply(200,{'batches':uploads.list_batches()})
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -1549,7 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/uploads/events':
      edits=self.server.store.all()
      return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')}} for e in uploads.events() if not e.get('deleted')]})
-    if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.batch(path.rsplit('/',1)[1]))
+    if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.sender_view(path.rsplit('/',1)[1]))
     if path=='/api/library':return self.reply(200,uploads.catalog(self.server.admin.hidden_ids()))
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
     if re.fullmatch('/api/library/year/[0-9]{4}',path):return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if e['start'].startswith(path.rsplit('/',1)[1])])})
@@ -1564,7 +1598,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed():return
   path=urlsplit(self.path).path
   if path.startswith('/api/admin/'):return self.admin_request('POST',path)
-  if path.startswith('/api/uploads/'):
+  if path.startswith('/api/uploads/') or path.startswith('/api/import/'):
    return self.upload_request(path)
   if path not in ('/api/favourites','/api/download') and not path.startswith('/api/events/'):return self.reply(404,{'error':'Not found'})
   if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
@@ -1689,10 +1723,20 @@ class Handler(BaseHTTPRequestHandler):
    if match:
     if not self.headers.get('X-Upload-Id'):raise ValueError('Missing upload ID')
     self.connection.settimeout(45)
-    return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),self.rfile,size))
+    # An import app may say what its library records about the photo; it fills gaps in what the file itself says.
+    try:
+     from .uploads import clean_hints
+    except ImportError:
+     from uploads import clean_hints
+    hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
+    return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),self.rfile,size,hints))
    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
-   if not 0<size<=262144:raise ValueError('Invalid request size')
+   if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')
    payload=json.loads(self.rfile.read(size))
+   if path=='/api/import/known':return self.reply(200,uploads.known(payload))
+   if path=='/api/import/batches':return self.reply(201,uploads.create_import(payload))
+   match=re.fullmatch('/api/import/batches/([a-f0-9]{32})/finish',path)
+   if match:return self.reply(200,self.server.admin.import_finish(match[1],payload))
    if path=='/api/uploads/batches':return self.reply(201,uploads.create(payload))
    if path=='/api/uploads/people':return self.reply(200,uploads.add_people(payload.get('photos')))
    match=re.fullmatch('/api/uploads/events/(uploaded-event-[a-z0-9-]{1,120})/merge',path)
@@ -1791,7 +1835,7 @@ if __name__=='__main__':
  if sys.argv[1:2]==['homes-set']:
   # Tell the album service where home is, for the trip rule (photos taken at home stay out of trips).
   #   shared_edits.py homes-set FILE [--db FILE]      FILE is a family settings file (config/family.json); - reads it from standard input
-  # Only `homes` and `grouping.awayKm` are read. They are kept in the service database, never in the web root.
+  # Only `homes` and the `grouping` distances and weekly switch are read. They are kept in the service database, never in the web root.
   p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
   if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
   from uploads import save_homes

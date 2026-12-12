@@ -302,7 +302,7 @@ class ServiceMessagesTests(unittest.TestCase):
         # Start-up and set-up errors go to the service log and the installer, never to a page.
         internal = {'', 'Album manifest missing', 'Focus: x and y are numbers from 0 to 1', 'Family settings not found: expected ', 'Family settings: no server names (server.url, server.host)', '{}: no family members',
                     # The homes-set command on the server:
-                    'Expected a family settings file', 'Homes: expected a list', 'Homes: each home needs lat and lon', 'Homes: dates look like 2019-09-01, or null for no limit', 'grouping.awayKm: expected a number of kilometres',
+                    'Expected a family settings file', 'Homes: expected a list', 'Homes: each home needs lat and lon', 'Homes: dates look like 2019-09-01, or null for no limit', 'grouping.awayKm: expected a number of kilometres', 'grouping.bridgeKm: expected a number of kilometres', 'grouping.weeklyHomeGroups: expected true or false',
                     # The archive-fold command on the server:
                     'The album files hold the same event or photo twice', 'The album files of the first archive are not there', 'The album would not come out the same: nothing was changed', 'The album did not come out the same after the change: it was taken back'}
         self.assertGreater(len(found), 90)
