@@ -21,15 +21,16 @@ python3 album_config.py
 | `members[].name` | Display name per language. Photos store the source-language name, so changing that one needs a data migration. |
 | `members[].aliases` | Every name this person has in the family's photo libraries (People cards). Matching ignores case. An alias can belong to one person only. |
 | `members[].born` | Optional birth date. Used to drop wrong face matches dated before the person was born. |
+| `members[].kind` | Optional: `"pet"` for the family's dog or cat. Left out, the member is a person. Import apps are told which is which (`IMPORT.md`). |
 | `homes[]` | Where the family lived and when: `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
 | `grouping.awayKm` | Distance from home beyond which photos count as a trip. Default 60. |
 | `grouping.bridgeKm` | Two trip days with one empty day between them join when they are closer than this. Default 300. |
 | `grouping.coastKm` | A photo just off a country outline (coasts) still gets that country within this distance. Default 25. |
-| `grouping.weeklyHomeGroups` | `true` groups home photos by week. |
+| `grouping.weeklyHomeGroups` | `true` groups home photos by week. `false` gives every day at home its own event when an app imports photos. |
 | `server.url`, `server.host` | Where the album runs, for the scripts on a computer: the address to call and the host name the web server expects. |
 | `server.otherHosts` | Other names the same server answers to. The upload helper refuses any address that is not one of these. |
 | `server.ssh` | Optional ssh name of the server, used by the read-only drift check. |
 
 ## Privacy
 
-Homes are never sent to browsers. The album service needs them for one rule (photos taken at home stay out of trips), so it keeps its own copy in its database, stored once with `shared_edits.py homes-set` (see `hosting/README.md`) and again whenever `homes` or `grouping.awayKm` change here. That copy is not part of any answer the service gives. Pages get only `Config.public()` (site texts and members). The file the site build writes for the service, `/family-settings.json`, adds the coast tolerance and the names the server answers to, which anyone opening the album already knows. Keep your own `family.json` and `album.tsv` private.
+Homes are never sent to browsers. The album service needs them for one rule (photos taken at home stay out of trips), so it keeps its own copy in its database, stored once with `shared_edits.py homes-set` (see `hosting/README.md`) and again whenever `homes`, `grouping.awayKm`, `grouping.bridgeKm` or `grouping.weeklyHomeGroups` change here. That copy is not part of any answer the service gives. Pages get only `Config.public()` (site texts and members). The file the site build writes for the service, `/family-settings.json`, adds the coast tolerance and the names the server answers to, which anyone opening the album already knows. Keep your own `family.json` and `album.tsv` private.
