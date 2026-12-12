@@ -189,3 +189,34 @@ precondition(!pets.needsPetCheck(blockedPet))
 pets.includePets = false
 precondition(pets.evaluate(petOnly) == .noMatch)
 print("Pet-only, blocked pet and disabled pet rule passed")
+
+let groupsDB = work.appendingPathComponent("groups.sqlite")
+var groupDB: OpaquePointer?
+precondition(sqlite3_open(groupsDB.path, &groupDB) == SQLITE_OK)
+let groupSchema = """
+CREATE TABLE ZASSET(Z_PK,ZUUID);
+CREATE TABLE ZDETECTEDFACE(ZASSETFORFACE,ZPERSONFORFACE,ZCENTERX,ZCENTERY,ZSIZE);
+CREATE TABLE ZPERSON(Z_PK,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
+INSERT INTO ZPERSON VALUES(1,'local-group',NULL,NULL);
+WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<40)
+INSERT INTO ZASSET SELECT x,'A'||x FROM seq;
+INSERT INTO ZDETECTEDFACE SELECT Z_PK,1,0.25,0.75,0.2 FROM ZASSET;
+"""
+precondition(sqlite3_exec(groupDB, groupSchema, nil, nil, nil) == SQLITE_OK)
+sqlite3_close(groupDB)
+let groups = try PeopleIndex.read(database: groupsDB)
+precondition(groups.groups == ["local-group"])
+let region = groups.regions["A1"]!["local-group"]!.crop(width: 100, height: 100)
+precondition(region.midX == 25 && region.midY == 25)
+let family = Catalog(people: [Person(id: "local-group", name: "Group", unnamed: true)],
+                     shots: groups.membership.map { Shot(id: $0.key, cards: $0.value) })
+var groupAnswer = History()
+precondition(groupAnswer.policy.plan(family).ready.isEmpty)
+groupAnswer.policy.rules["local-group"] = .include
+groupAnswer.policy.aliases["local-group"] = "ivy"
+try storage.save(groupAnswer)
+let reloaded = try storage.load()
+precondition(reloaded.policy.plan(family).ready.count == 40 && reloaded.policy.aliases["local-group"] == "ivy")
+groupAnswer.policy.rules["local-group"] = .exclude
+precondition(groupAnswer.policy.plan(family)[.blocked] == 40)
+print("One saved group decision selected 40 synthetic pictures. Crop and veto passed.")
