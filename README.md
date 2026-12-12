@@ -6,6 +6,18 @@ Our Days is an early macOS app built with SwiftUI. The first milestone is select
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
+## Build on another Mac
+
+On macOS 14 or newer, start from a clean checkout with Apple’s Command Line Tools installed. Full Xcode and third-party packages are unnecessary. From the repository root, run one command.
+
+```sh
+bash scripts/build-app.sh
+```
+
+Open **build → Our Days.app** in Finder. This is a local development build with an ad hoc signature and no notarization. A local build may open immediately. If macOS says it cannot verify the developer or check the app for malicious software, first confirm that you built it from a trusted checkout. After attempting to open it, use **System Settings → Privacy & Security → Open Anyway** and confirm **Open** for this app only. Stop if macOS reports damage or malware. See [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445).
+
+Choose **Try the demo** before granting Photos access. For the numbers-only diagnostic directly, use `bash scripts/library-check.sh`. The library owner selects the package and saves the report privately.
+
 ## Try it
 
 Use macOS 14 or newer and a Swift 5.9+ toolchain with the macOS SDK. From the repository root, run
