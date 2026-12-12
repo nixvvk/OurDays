@@ -8,6 +8,13 @@ import UniformTypeIdentifiers
 typealias Dict = [String: Any]
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
+var availability = LibraryCheck()
+precondition(availability.notOnMac == -1)
+availability.startAvailability()
+availability.record(.local)
+availability.record(.unknown)
+availability.record(.requiresNetwork)
+precondition(availability.checkedStills == 3 && availability.notOnMac == 1 && availability.availabilityUnknown == 1)
 let file = root.appendingPathComponent("Fixtures/Import-Cases.json")
 let tests = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Dict
 let cases = tests["cases"] as! [Dict]

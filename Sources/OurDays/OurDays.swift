@@ -82,11 +82,23 @@ struct WizardView: View {
                 VStack(alignment: .leading, spacing: 15) {
                     Text("Library check").font(.title2.bold())
                     Text(report.failedCheck == 0 ? "Counts only. A value of −1 means unavailable." :
-                         "Check failed at " + ["", "read-only open", "face keys", "assets", "cards", "groups", "Photos access"][report.failedCheck])
+                         "Check failed at " + ["", "read-only open", "face keys", "assets", "cards", "groups", "Photos access", "local availability"][report.failedCheck])
                     ScrollView {
                         Text(String(decoding: report.json, as: UTF8.self))
                             .font(.system(.body, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let progress = model.availabilityProgress {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text(progress)
+                            Button("Stop") { model.probe?.cancel() }
+                        }
+                    } else if report.failedCheck == 0 && report.checkedStills < 0 {
+                        Text("Optional check reads each visible still locally. It may take a long time. No downloads or exports.").font(.callout)
+                        Button("Check which photos need iCloud") {
+                            Task { await model.measureAvailability() }
+                        }
                     }
                     HStack {
                         Button("Close") { model.check = nil }
@@ -100,7 +112,9 @@ struct WizardView: View {
                             }
                         }
                     }
-                }.padding(24).frame(width: 475, height: 565)
+                    .disabled(model.availabilityProgress != nil)
+                }.padding(24).frame(width: 475, height: 595)
+                .interactiveDismissDisabled(model.availabilityProgress != nil)
             }
         }
         .alert("Our Days", isPresented: Binding(get: { model.message != nil },

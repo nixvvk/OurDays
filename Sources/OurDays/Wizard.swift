@@ -25,6 +25,9 @@ final class Wizard: ObservableObject {
     @Published var message: String?
     @Published var report = Report()
     @Published var check: LibraryCheck?
+    var checkPackage: URL?
+    @Published var availabilityProgress: String?
+    var probe: Task<LibraryCheck, Error>?
     @Published var exporting = false
     @Published var refreshed = false
     private var worker: Task<Report, Error>?
@@ -79,6 +82,7 @@ final class Wizard: ObservableObject {
     func connect(checkOnly: Bool = false) async {
         guard !busy else { return }
         reset()
+        checkPackage = nil
         busy = true
         defer { busy = false }
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -97,6 +101,7 @@ final class Wizard: ObservableObject {
         if let type = UTType(filenameExtension: "photoslibrary") { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if checkOnly {
+            checkPackage = url
             check = await Task.detached { LibraryCheck.run(package: url) }.value
             return
         }
