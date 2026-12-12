@@ -1,0 +1,72 @@
+{
+ "site": {
+  "title": {
+   "en": "Our Days"
+  },
+  "caption": {
+   "en": "Smith family album"
+  },
+  "sourceLanguage": "en",
+  "languages": [
+   "en"
+  ],
+  "festive": false
+ },
+ "members": [
+  {
+   "id": "anna",
+   "name": {
+    "en": "Anna"
+   },
+   "aliases": [
+    "Anna",
+    "Anna Smith",
+    "Me"
+   ],
+   "born": "1985-04-12"
+  },
+  {
+   "id": "ben",
+   "name": {
+    "en": "Ben"
+   },
+   "aliases": [
+    "Ben",
+    "Benjamin Smith"
+   ]
+  },
+  {
+   "id": "mia",
+   "name": {
+    "en": "Mia"
+   },
+   "aliases": [
+    "Mia"
+   ],
+   "born": "2015-09-01"
+  }
+ ],
+ "homes": [
+  {
+   "id": "bristol",
+   "name": "Bristol",
+   "place": "Bristol and around, United Kingdom",
+   "lat": 51.45,
+   "lon": -2.59,
+   "from": null,
+   "until": null
+  }
+ ],
+ "grouping": {
+  "awayKm": 60,
+  "bridgeKm": 300,
+  "coastKm": 25,
+  "weeklyHomeGroups": true
+ },
+ "server": {
+  "url": "http://album.local",
+  "host": "album.local",
+  "otherHosts": [],
+  "ssh": "album@album.local"
+ }
+}

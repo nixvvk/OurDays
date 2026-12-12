@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101614"><title data-site-title="{name} · TV">Our Days · TV</title><link rel="stylesheet" href="/tv.css"><script defer src="/api/settings.js"></script><script defer src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/tv.js"></script></head>
+<body>
+<main id="browse" aria-label="Family album">
+ <header class="bar">
+  <div class="brand"><span class="brand-icon" data-site="icon">o.</span><span data-site="name">our days</span></div>
+  <div id="years" class="years" role="tablist" aria-label="Years"></div>
+ </header>
+ <p id="status" class="status" role="status">Loading the album…</p>
+ <div id="events" class="events" aria-label="Events"></div>
+ <footer class="hints"><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> open</span><span><b>Back</b> go back</span></footer>
+</main>
+<section id="player" class="player" hidden aria-label="Slideshow">
+ <img id="frame-a" class="frame" alt=""><img id="frame-b" class="frame" alt="">
+ <div id="title-card" class="title-card"><p id="card-date"></p><h1 id="card-title"></h1><p id="card-place"></p></div>
+ <div id="caption" class="caption"><span id="caption-text"></span><span id="caption-count"></span></div>
+ <div id="paused" class="paused" hidden>Paused · press OK to continue</div>
+ <div class="progress"><i id="progress-bar"></i></div>
+</section>
+</body></html>
