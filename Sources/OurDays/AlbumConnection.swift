@@ -1,0 +1,91 @@
+import AlbumCore
+import SwiftUI
+
+extension Wizard {
+    var selectedCards: [Person] {
+        let ids = policy.included
+        return library.people.filter { ids.contains($0.id) }
+    }
+
+    var mapped: Bool {
+        guard let album else { return false }
+        return selectedCards.allSatisfy { card in
+            album.choices(for: card).contains { $0.id == policy.aliases[card.id] }
+        }
+    }
+
+    func connectAlbum() async {
+        guard !demo, !connecting, !busy else { return }
+        connecting = true
+        album = nil
+        defer { connecting = false }
+        do {
+            let client = try AlbumClient(address)
+            let info = try await client.info()
+            var next = history
+            next.policy = policy
+            next.connect(client.address.url.absoluteString)
+            for person in selectedCards {
+                next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])
+            }
+            try store?.save(next)
+            if history.address != next.address {
+                var current = library
+                for i in current.shots.indices { current.shots[i].known = false }
+                library = current
+            }
+            history = next
+            policy = next.policy
+            address = next.address
+            album = info
+        } catch { message = error.localizedDescription }
+    }
+}
+
+struct AlbumConnection: View {
+    @ObservedObject var model: Wizard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Family album · optional").font(.headline)
+            HStack {
+                TextField("https://album.local", text: $model.address)
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: model.address) { _, value in
+                        if value != model.history.address { model.album = nil }
+                    }
+                Button(model.connecting ? "Connecting…" : model.album == nil ? "Connect" : "Refresh") {
+                    Task { await model.connectAlbum() }
+                }
+            }.disabled(model.connecting)
+            if let album = model.album {
+                Text("Connected to \(album.album)").bold()
+                if model.address.hasPrefix("http:") {
+                    Text("HTTP sends files and locations unencrypted on your network.").foregroundStyle(.orange)
+                }
+                ForEach(model.selectedCards) { card in
+                    HStack {
+                        if card.unnamed, let crop = model.library.crops[card.id] {
+                            LocalThumbnail(id: crop.id, region: crop.region)
+                        }
+                        Text(card.unnamed ? "Group …\(card.id.suffix(5))" : card.name)
+                        Spacer()
+                        Picker("Album member", selection: Binding(
+                            get: { model.policy.aliases[card.id] ?? "" },
+                            set: { model.policy.aliases[card.id] = $0.isEmpty ? nil : $0 })) {
+                            Text("Choose a member").tag("")
+                            ForEach(album.choices(for: card)) { member in
+                                Text(member.name).tag(member.id)
+                            }
+                        }.labelsHidden().frame(maxWidth: 250)
+                    }
+                }
+                if !model.mapped {
+                    Text("Missing someone? Add them on the album’s admin page, then press Refresh. Match each included card before sending.")
+                }
+            } else {
+                Text("Connect to check album members. Allow Local Network access if asked. You can also prepare private local copies.")
+            }
+        }
+    }
+}
