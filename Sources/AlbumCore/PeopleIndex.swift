@@ -20,6 +20,8 @@ public enum ImportProblem: LocalizedError {
 /// PhotoKit provides image access. This optional, unsupported schema bridge
 /// reads the People associations for the library explicitly chosen by the user.
 public struct PeopleIndex {
+    public var pets = Set<String>()
+    public var assets = Set<String>()
     public var names = [String: String]()
     public var membership = [String: Set<String>]()
     public var unnamed = Set<String>()
@@ -56,12 +58,14 @@ public struct PeopleIndex {
             columns.contains($0.0) && columns.contains($0.1)
         }
         guard keys.count == 1, let (asset, person) = keys.first else { throw ImportProblem.unsupported }
+        let detection = columns.contains("ZDETECTIONTYPE") ? "f.ZDETECTIONTYPE" : "NULL"
         let query = """
-        SELECT a.ZUUID, f.\(person), p.Z_PK, p.ZPERSONUUID, p.ZFULLNAME, p.ZDISPLAYNAME
+        SELECT a.ZUUID, f.\(person), p.Z_PK, p.ZPERSONUUID, p.ZFULLNAME, p.ZDISPLAYNAME, \(detection)
         FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK=f.\(asset)
         LEFT JOIN ZPERSON p ON p.Z_PK=f.\(person)
         """
         var result = PeopleIndex()
+        try rows("SELECT ZUUID FROM ZASSET") { result.assets.insert(value($0, 0).uppercased()) }
         try rows(query) { row in
             let key = value(row, 0).uppercased()
             guard !key.isEmpty else { throw ImportProblem.unsupported }
@@ -76,6 +80,7 @@ public struct PeopleIndex {
             } else {
                 guard !personID.isEmpty, result.names[personID].map({ $0 == name }) ?? true
                 else { throw ImportProblem.unsupported }
+                if [3, 4].contains(sqlite3_column_int(row, 6)) { result.pets.insert(personID) }
                 result.names[personID] = name
                 result.membership[key, default: []].insert(personID)
             }

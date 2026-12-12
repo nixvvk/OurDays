@@ -3,7 +3,9 @@ import Foundation
 public struct Person: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
-    public init(id: String, name: String) {
+    public let pet: Bool
+    public init(id: String, name: String, pet: Bool = false) {
+        self.pet = pet
         self.id = id
         self.name = name
     }
@@ -20,6 +22,8 @@ public struct Shot: Equatable, Sendable {
     public var cards: Set<String>
     public var date: Date?
     public var revision: Date?
+    public var petCards = Set<String>()
+    public var animal: Bool?
     public var location: Coordinates?
     public var width = 0
     public var height = 0
@@ -86,6 +90,7 @@ public enum Outcome: String, CaseIterable, Sendable {
 }
 
 public struct Policy: Codable, Sendable {
+    public var includePets = true
     public var startDate: Date?
     public var rules = [String: Rule]()
     public var aliases = [String: String]()
@@ -97,6 +102,17 @@ public struct Policy: Codable, Sendable {
 
     public var included: Set<String> { Set(rules.compactMap { $1 == .include ? $0 : nil }) }
     public var blocked: Set<String> { Set(rules.compactMap { $1 == .exclude ? $0 : nil }) }
+    public func viaPet(_ shot: Shot) -> Bool {
+        includePets && shot.animal == true && shot.cards.subtracting(shot.petCards).isDisjoint(with: included)
+    }
+
+    public func needsPetCheck(_ item: Shot) -> Bool {
+        guard includePets, item.animal == nil, !item.screenshot, item.revision != nil else { return false }
+        var candidate = item
+        candidate.animal = true
+        return viaPet(candidate) && evaluate(candidate) == .ready
+    }
+
     public func evaluate(_ shot: Shot) -> Outcome {
         guard indexAvailable else { return .pause }
         if shot.hidden { return .hidden }
@@ -104,11 +120,11 @@ public struct Policy: Codable, Sendable {
         for card in shot.cards {
             switch rules[card] {
             case .exclude: return .blocked
-            case .include: matches.insert(aliases[card] ?? card)
+            case .include: if !shot.petCards.contains(card) { matches.insert(aliases[card] ?? card) }
             default: break
             }
         }
-        guard matches.count >= max(1, minimum) else { return .noMatch }
+        guard matches.count >= max(1, minimum) || viaPet(shot) else { return .noMatch }
         if let startDate, shot.date.map({ $0 >= startDate }) != true { return .skip }
         if shot.rejected || shot.skippedAlbum || (shot.screenshot && skipScreenshots)
             || (favoritesOnly && !shot.favorite) { return .skip }
@@ -127,6 +143,7 @@ public struct Policy: Codable, Sendable {
             result.counts[reason, default: 0] += 1
             if reason == .ready {
                 result.ready.append(item)
+                if checked.viaPet(item) { result.pets += 1 }
                 if item.unnamed { result.unnamed += 1 }
             }
         }
@@ -137,6 +154,7 @@ public struct Policy: Codable, Sendable {
 public struct Plan: Sendable {
     public var paused = false
     public var ready = [Shot]()
+    public var pets = 0
     public var unnamed = 0
     public var counts = [Outcome: Int]()
     public init() {}
