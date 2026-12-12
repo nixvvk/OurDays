@@ -70,7 +70,7 @@ struct WizardView: View {
                     }
                     if model.stage != .people { Spacer(minLength: 0) }
                     Divider()
-                    footer
+                    footer.disabled(model.connecting)
                 }
             }
             .padding(.horizontal, 34).padding(.vertical, 26)
@@ -286,6 +286,7 @@ struct WizardView: View {
                 Toggle("Allow iCloud downloads for pet checks and preparation", isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
+            if !model.demo { Divider(); AlbumConnection(model: model) }
             note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
                  "This version prepares full-size local copies. A text check skips likely documents. It can miss documents and does not detect sensitive content. Review the folder before sharing.", warning: !model.demo)
         }
@@ -413,7 +414,7 @@ private final class Thumbnail: ObservableObject {
     @Published var image: NSImage?
 }
 
-private struct LocalThumbnail: View {
+struct LocalThumbnail: View {
     let id: String
     var region: PeopleIndex.Region?
     @StateObject private var thumbnail = Thumbnail()

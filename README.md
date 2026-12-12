@@ -2,7 +2,7 @@
 
 **Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies.
 
-Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. Everything in this build runs on the Mac. It has no upload client, accounts, telemetry or album server.
+Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. The Mac can check your album’s member list at an address you provide. There is no telemetry.
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
@@ -41,7 +41,8 @@ For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
 2. Use **Include**, **No rule** or **Keep out** for each named card. Nothing is selected initially. One included card qualifies a photo by default. An exclusion blocks the entire picture, even when other people are included.
 3. Choose **Review largest unnamed groups** to review 20 at a time. Include a group for mapping to an album member, block it, or leave it neutral. Each choice uses the local Photos group identifier. Crops appear only when local previews and valid face coordinates are available. No crop is saved. Check missing names. If necessary, [name a person in Photos](https://support.apple.com/en-asia/guide/photos/phtad9d981ab/mac), let indexing finish, then refresh. Check duplicate cards for the same person.
 4. Choose how many included cards must match and whether to select only favorites. Screenshots and hidden photos always stay out. **Include dogs and cats** is on by default. Photos with no included person are checked with [Apple Vision](https://developer.apple.com/documentation/vision/vnrecognizeanimalsrequest) on this Mac. A dog or cat label at 70% confidence qualifies a picture, even without a named pet. Keep out still wins. Downloads for matching and preparation require opt-in. The first pet check can take a while.
-5. Check counts and recent local thumbnails. Choose an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
+5. To connect, enter the HTTPS origin on Rules, then choose **Connect**. Grant Local Network access if prompted. For plain HTTP only private IPv4 literals and loopback are accepted. HTTP is unencrypted. Redirects are rejected. The Mac uses normal system certificate checks. Confirm the album name and each match. Add any missing member on the album admin page and choose **Refresh**.
+6. Check counts and recent local thumbnails. Choose an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
 
 The app reads the index again before writing. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
 
