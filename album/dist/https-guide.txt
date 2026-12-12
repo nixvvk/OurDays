@@ -1,0 +1,31 @@
+OUR DAYS — HTTPS ON HOME DEVICES
+
+HTTPS needs to be enabled by the home server administrator first. If {{album_https}}/ is unavailable, the server setup is still pending. Do not click through certificate warnings.
+
+Once enabled, each family device must trust the home certificate authority once. Download the PUBLIC certificate while on the home Wi-Fi:
+{{album}}/api/tls/ca
+
+Before trusting it, compare its SHA-256 fingerprint with the fingerprint provided by the server administrator through a trusted channel. On a Mac:
+openssl x509 -in ~/Downloads/family-album-ca.crt -noout -fingerprint -sha256
+
+Mac
+Open the certificate in Keychain Access, add it to the System keychain with administrator approval, then open “Our Days Home CA”, expand Trust and set Secure Sockets Layer (SSL) to Always Trust. Close and confirm with your password. Reopen {{album_https}}/ in your browser.
+
+If Safari's download flow does not offer a certificate profile, save the certificate first and open it from Files/Downloads. This is a certificate, not an app or VPN profile.
+
+iPhone / iPad
+Open the certificate link in Safari on the home Wi-Fi. Allow the profile download. In Settings, open Profile Downloaded (or General > VPN & Device Management), review the certificate and install it. Then open Settings > General > About > Certificate Trust Settings and enable full trust for “Our Days Home CA”. Installation alone does not enable SSL trust. Reopen {{album_https}}/.
+Apple's instructions: https://support.apple.com/en-us/102390
+
+Only install the public home CA received from your own server. Trusting a CA allows that CA to authenticate HTTPS sites on the device; the administrator keeps its private key protected on the home server. Never download or share a .key file.
+
+Use the HTTPS bookmark from then on:
+{{album_https}}/
+The old http:// address remains unencrypted and may still say Not Secure. Both addresses work only on the home network. HTTPS does not make the album public.
+
+Language preference and unfinished browser-upload selection are stored per address (origin), so switching HTTP to HTTPS may reset those device preferences. Published photos and shared edits remain on the same server. Finish an in-progress upload before changing addresses, or select its batch from “Continue an upload”.
+
+Python assistant uploads
+Python may use a different trust store. Supply the verified public CA file explicitly:
+python3 agent_upload.py upload '/path/to/photos' --server {{album_https}} --ca-file '/path/to/family-album-ca.crt'
+Do not use an insecure flag or disable certificate checks. Existing HTTP upload-state files must keep their original address until completed; start a separate --state file for a new HTTPS upload.

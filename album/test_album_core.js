@@ -1,0 +1,36 @@
+const test=require('node:test'),assert=require('node:assert/strict'),C=require('./dist/album-core'),F=require('./dist/family-filter');
+test('URL roundtrip preserves mode, family, place and year',()=>{const s={year:'2018',place:'Portugal',family:['anna','ben'],match:'all',query:'sea',kind:'trip',mode:'places',fav:true};assert.deepEqual(C.urlState(C.searchState(s),[{year:'2026'},{year:'2018'}]),s);assert.equal(C.urlState('?year=2018',[{year:'2018'}]).fav,false);assert.ok(!C.searchState({...s,fav:false}).includes('fav'))});
+test('default mode is any and empty family stays empty',()=>{assert.equal(C.urlState('',[{year:'2020'}]).match,'any');assert.deepEqual(C.urlState('?people=',[{year:'2020'}]).family,[]);assert.deepEqual(C.urlState('',[{year:'2020'}]).family,F.all())});
+test('unknown year falls back to newest',()=>assert.equal(C.urlState('?year=1999',[{year:'2026'}]).year,'2026'));
+test('place and exact family apply together',()=>{const e={photos:[{id:'a',people:['Anna','Бенджамін Сміт'],country:'Spain'},{id:'b',people:['Anna','Бенджамін Сміт','Mia'],country:'Spain'},{id:'c',people:['Anna','Бенджамін Сміт'],country:'Португалія'}]};assert.deepEqual(C.visible(e,['anna','ben'],'Spain','all').map(p=>p.id),['a']);assert.equal(C.visible(e,['anna'],'Spain','any').length,2)});
+test('year facets reflect either mode and place',()=>{const year={facets:{A:{'anna,ben':5,'anna,ben,mia':4},B:{'anna,ben':3}}};assert.equal(C.countYear(year,['anna','ben'],'all','all'),8);assert.equal(C.countYear(year,['anna','ben'],'A','all'),5);assert.equal(C.countYear(year,['anna','ben'],'A','any'),9);assert.equal(C.countYear(year,F.all(),'all','all'),0);assert.equal(C.countYear(year,[]),0)});
+test('card titles drop the repeated year and report their own dates',()=>{const en=['January','October','December'],uk=['січня','листопада','грудня'];assert.deepEqual(C.cardTitle('Porto · 7–13 December 2026','2026',en),{title:'Porto · 7–13 December',dated:true});assert.deepEqual(C.cardTitle('Порту · 30 листопада — 6 грудня 2026','2026',uk),{title:'Порту · 30 листопада — 6 грудня',dated:true});assert.deepEqual(C.cardTitle('December in Braga','2026',en),{title:'December in Braga',dated:false});assert.deepEqual(C.cardTitle('New Year 2025','2026',en),{title:'New Year 2025',dated:false});assert.deepEqual(C.cardTitle('2026','2026',en),{title:'2026',dated:false});assert.deepEqual(C.cardTitle('Trip','2026',[]),{title:'Trip',dated:false})});
+test('a photo without its own place falls back to country, event place, then the English marker',()=>{assert.equal(C.photoPlace({place:'Braga'},{}),'Braga');assert.equal(C.photoPlace({place:'Location on the map',country:'Portugal'},{}),'Portugal');assert.equal(C.photoPlace({},{place:'Porto'}),'Porto');assert.equal(C.photoPlace({},{}),'Location not yet set');assert.equal(C.photoCountry({country:'Spain',place:'Girona'},{}),'Spain')});
+test('stack covers preserve order and filtered or hidden partners render alone',()=>{
+ const alt={id:'a'},single={id:'b'},cover={id:'c'};
+ const stacks=[{id:'one',cover:'c',alternate:'a'}];
+ assert.deepEqual(C.stackTiles([alt,single,cover],stacks),[{photo:cover,alternate:alt,others:[alt],stack:'one'},{photo:single}]);
+ // A stack of three: the shown photo stands for all; a filtered-out member just leaves the stack; without its shown photo the rest render alone.
+ const third={id:'d'},three=[{id:'big',cover:'c',alternate:'a',photos:['c','a','d']}];
+ assert.deepEqual(C.stackTiles([alt,single,cover,third],three),[{photo:cover,alternate:alt,others:[alt,third],stack:'big'},{photo:single}]);
+ assert.deepEqual([...C.tucked([alt,single,cover,third],three)],['a','d']);
+ assert.deepEqual(C.stackTiles([single,cover,third],three),[{photo:single},{photo:cover,alternate:third,others:[third],stack:'big'}]);
+ assert.deepEqual(C.stackTiles([alt,third],three),[{photo:alt},{photo:third}]);
+ assert.equal(C.tucked([alt,third],three).size,0);
+ assert.deepEqual(C.stackTiles([alt,single],stacks),[{photo:alt},{photo:single}]);
+ assert.deepEqual(C.stackTiles([cover]),[{photo:cover}]);
+});
+test('a crop is held where the faces are',()=>{
+ const near=(got,want)=>got.forEach((v,i)=>assert.ok(Math.abs(v-want[i])<1e-9,`${got} vs ${want}`));
+ // A portrait photo (3:4) in a 4:3 card shows 56% of its height. Faces near the top: the crop starts at the top.
+ near(C.cropPosition(3/4,4/3,[.5,.2]),[.5,0]);
+ // Faces in the middle stay in the middle; faces low in the picture pull the crop down, never past the edge.
+ near(C.cropPosition(3/4,4/3,[.5,.5]),[.5,.5]);near(C.cropPosition(3/4,4/3,[.5,.95]),[.5,1]);
+ near(C.cropPosition(3/4,4/3,[.5,.4]),[.5,(.4-.5625/2)/(1-.5625)]);
+ // A wide photo in a tall tile is cropped left and right instead.
+ near(C.cropPosition(4/3,3/4,[.6,.5]),[(.6-.5625/2)/(1-.5625),.5]);near(C.cropPosition(4/3,3/4,[.8,.5]),[1,.5]);
+ // Without a focus: a crop that cuts top and bottom leans upward, one that cuts the sides stays centred.
+ near(C.cropPosition(3/4,4/3,null),[.5,.35]);near(C.cropPosition(4/3,3/4,null),[.5,.5]);
+ // The same shape as the frame, or nonsense, needs no shift.
+ near(C.cropPosition(4/3,4/3,[.1,.1]),[.5,.5]);near(C.cropPosition(0,4/3,[.1,.1]),[.5,.5]);
+});

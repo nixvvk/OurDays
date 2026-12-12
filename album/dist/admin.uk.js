@@ -1,0 +1,409 @@
+'use strict';
+/* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
+const actions={'stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
+const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
+// How the service's log wording for family changes is shown (the Ukrainian copy translates these).
+const logWords=['Додано: ','Прибрано: ','Змінено: ','Порядок'];
+let data=null,events=new Map();const picked=new Set();
+async function api(path,body){
+ const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin'}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ let d={};try{d=await r.json()}catch{}
+ if(r.status===401&&!path.endsWith('/login')){showLogin('Сесія закінчилася. Увійдіть знову.');throw Error('Потрібно увійти')}
+ if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status});return d;
+}
+function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
+let byName=false;
+function showLogin(message=''){if(eventReview)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Введіть пароль адміністратора.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
+const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
+function render(){
+ events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
+ $('#admin-summary').textContent=data.total?`Зараз приховано: ${photoWord(data.total)}. Подій із прихованими фото: ${events.size}.`:'Прихованих фото немає.';
+ $('#admin-pending').hidden=!data.albumDeletionsPending;
+ $('#admin-pending').innerHTML=`Приховано назавжди з основного архіву: ${photoWord(data.albumDeletionsPending)}. В альбомі їх немає й повернути їх не можна, але файли поки що залишаються на сервері: видалення файлів архіву ще не налаштовано. <a href="/api/admin/album-deletions" download>Список номерів цих фото</a>`;
+ const listed=new Set(data.years.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
+ // Keep the years the admin has open, and the place on the page, across the reload that follows every action.
+ const seen=$('#admin-years').children.length>0,open=new Set([...document.querySelectorAll('.admin-year[open]')].map(d=>d.dataset.year)),top=scrollY;
+ $('#admin-years').innerHTML=data.years.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${photoWord(y.photos)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Вибрати всі</button><button type="button" class="admin-restore" data-act="restore-event">Повернути всі (${e.photos.length})</button>`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · подію видалено повністю':''}</p><div class="admin-grid">${e.photos.map(p=>`<article class="admin-photo${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Приховане фото, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.kind==='upload'?'завантажено':'архів'}</small><button type="button" class="admin-restore" data-act="restore">Повернути</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Видалити назавжди':'Приховати назавжди'}</button></div></article>`).join('')}</div></section>`).join('')}</details>`).join('');
+ const removed=data.removedEvents||[];$('#admin-removed').hidden=!removed.length;
+ $('#admin-removed-list').innerHTML=removed.map(e=>`<section class="admin-event" data-removed="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3><button type="button" class="admin-restore" data-restore-removed>Повернути подію</button></div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''} · ${photoWord(e.photos)}</p></section>`).join('');
+ if(seen)scrollTo(0,top);
+ showPicked();
+ $('#admin-log').innerHTML=data.log.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
+}
+// "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
+const reviewKinds={document:['Можливі документи','Схоже на документ'],sensitive:['Можливо інтимні фото','Можливо інтимне']};
+let review=null;const reviewPicked=new Set();
+function renderReview(){
+ const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=!kinds.length;
+ const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
+ const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
+ $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head"><h3></h3><button type="button" class="text-button" data-review-all>Вибрати всі показані</button><button type="button" class="admin-delete" data-review-many="hide">Приховати вибрані</button><button type="button" class="admin-restore" data-review-many="keep">Залишити вибрані</button></div>${r.total>r.items.length?`<p class="muted">Показано найімовірніші: ${r.items.length}. Інші з’являться, коли ви вирішите щодо цих.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Фото на перегляд, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}: ${Math.round(p.score*100)}%</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Без назви')}</small><small>${p.hidden?'Зараз приховано':'Зараз в альбомі'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Відкрити більшим</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Залишити прихованим':'Приховати з альбому'}</button><button type="button" class="admin-restore" data-review-act="keep">${p.hidden?'Повернути в альбом':'Залишити в альбомі'}</button></div></article>`}).join('')}</div></details>`}).join('');
+}
+async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview();renderInbox()}
+// "Waiting for you": what an administrator has to look at, with a link to each place.
+function renderInbox(){
+ if(!review||!held)return;
+ const waiting=Object.values(review.kinds||{}).reduce((n,k)=>n+k.total,0),c=held.available?held.counts:{copy:0,frame:0,unsure:0},lines=[];
+ if(waiting)lines.push(`<li><a href="#admin-review">Фото, які перевірки позначили для перегляду: ${waiting}</a></li>`);
+ if(c.copy+c.frame)lines.push(`<li><a href="#admin-held">Притримано під час завантаження, вирішується двома кліками: ${c.copy+c.frame}</a></li>`);
+ if(c.unsure)lines.push(`<li><a href="#admin-held">Притримано під час завантаження, вирішувати по одному: ${c.unsure}</a></li>`);
+ $('#admin-inbox').hidden=false;$('#admin-inbox-list').innerHTML=lines.join('')||'<li>На вас нічого не чекає.</li>';
+}
+// "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
+let held=null,heldOffset=0;const heldPeople=new Map();  // held photo -> the family members ticked on its card
+function renderHeld(){
+ const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last);
+ if(!c)return;
+ const more=c.unsure>held.page?'<button type="button" class="text-button" data-held-next>Показати інші</button>':'';
+ $('#held-groups').innerHTML=`<div class="held-group"><p><strong>Те саме зображення вже є в альбомі: ${c.copy}</strong><small>Збережено або надіслано двічі. Якщо їх відкласти, в альбомі нічого не зміниться.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Відкласти їх</button></div>
+<div class="held-group"><p><strong>Інший кадр моменту, який уже є в альбомі: ${c.frame}</strong><small>Зроблено в межах хвилини від фото, яке є в альбомі. Кожен кадр додається за цим фото, з його людьми й місцем. Альбом і далі показує те саме фото, а додані кадри відкриваються зі значка серії на ньому.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Додати їх за їхніми фото</button></div>
+<div class="held-group"><p><strong>Вирішувати по одному: ${c.unsure}</strong><small>В альбомі немає фото того самого моменту, або щодо групи, до якої вони належать, уже вирішено. Позначте, хто на фото, і додайте його або відкладіть.</small></p>${more}</div>`;
+ const last=held.last;$('#held-last').hidden=!last;
+ if(last){const what=last.added?`додано за їхніми фото: ${last.added}`:`відкладено: ${last.photos}`;$('#held-last').innerHTML=`Останній крок, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Скасувати цей крок</button>`}
+ const family=(window.AlbumSettings||{}).members||[];
+ $('#held-unsure').innerHTML=held.unsure.length?`<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Схоже на фото з події ${esc(Locale.content(p.twin.eventTitle)||'Без назви')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Притримане фото, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'Без дати зйомки'}${p.document?' · Схоже на документ':''}</small>${twin}<div class="held-people" role="group" aria-label="Хто на фото">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`}).join('')}</div>`:'';
+}
+async function loadHeld(){try{held=await api('/api/admin/held?offset='+heldOffset)}catch(err){if(err.status!==404)throw err;held={available:false}}renderHeld();renderInbox()}
+async function heldStep(action,photos){
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:photos.length;
+ const ask=action==='add-frames'?`Додати ці фото (${n}) до альбому за фото, які вони повторюють? Альбом і далі показуватиме ті самі фото. Цей крок можна скасувати.`:n>1?`Відкласти ці фото (${n})? Вони залишаються на сервері, і цей крок можна скасувати.`:'';
+ if(ask&&!confirm(ask))return;
+ try{const r=await api('/api/admin/held/decide',photos?{action,photos}:{action});toast(action==='add-frames'?`Додано за їхніми фото: ${r.added}`:`Відкладено: ${r.dismissed}`);await load()}catch(err){toast(err.message)}
+}
+$('#admin-held').addEventListener('click',async ev=>{
+ const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);
+ const undo=ev.target.closest('[data-held-undo]');
+ if(undo){try{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Крок скасовано. Знову чекають фото: ${r.returned+r.taken}`);await load()}catch(err){toast(err.message)}return}
+ if(ev.target.closest('[data-held-next]')){heldOffset=heldOffset+held.page<held.counts.unsure?heldOffset+held.page:0;return loadHeld()}
+ const card=ev.target.closest('.held-card');if(!card)return;
+ const id=card.dataset.held,person=ev.target.closest('[data-person]');
+ if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);person.classList.toggle('on',who.has(m));person.setAttribute('aria-pressed',who.has(m));card.querySelector('[data-held-add]').disabled=!who.size;return}
+ if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
+ if(ev.target.closest('[data-held-add]')){try{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()}catch(err){toast(err.message)}}
+});
+async function decideReview(kind,photos,action){
+ const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
+ if(action==='keep'&&back&&!confirm(`Фото, які зараз приховані (${back}), знову з’являться в альбомі, і їх побачать усі, хто його відкриє. Продовжити?`))return;
+ if(action==='hide'&&photos.length>1&&!confirm(`Приховати вибрані фото (${photos.length}) з альбому? Їх можна повернути з прихованих фото.`))return;
+ try{const r=await api('/api/admin/review/decide',{kind,photos,action});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:`Залишено в альбомі фото: ${r.decided}`);await load()}catch(err){toast(err.message)}
+}
+$('#admin-review-list').addEventListener('click',ev=>{
+ const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;
+ const pick=(c,on)=>{c.classList.toggle('picked',on);c.querySelector('[data-pick]').checked=on;if(on)reviewPicked.add(key(c));else reviewPicked.delete(key(c))};
+ if(ev.target.closest('[data-review-all]')){const on=!cards.every(c=>reviewPicked.has(key(c)));for(const c of cards)pick(c,on);return}
+ const many=ev.target.closest('[data-review-many]');
+ if(many){const ids=cards.filter(c=>reviewPicked.has(key(c))).map(c=>c.dataset.review);return ids.length?decideReview(kind,ids,many.dataset.reviewMany):toast('Спершу позначте фото або клацніть по них.')}
+ const card=ev.target.closest('.admin-photo');if(!card)return;
+ const act=ev.target.closest('[data-review-act]');if(act)return decideReview(kind,[card.dataset.review],act.dataset.reviewAct);
+ if(ev.target.matches('[data-pick]')||ev.target.tagName==='IMG')pick(card,ev.target.matches('[data-pick]')?ev.target.checked:!reviewPicked.has(key(card)));
+});
+// "Similar frames": one series at a time. The administrator chooses the frames to keep; the rest are hidden on confirm.
+let series=null,seriesShown='';const seriesKeep=new Set();
+const reviewParams = new URLSearchParams(location.search);
+const eventReview = reviewParams.has('event');
+const widerReview = !eventReview || reviewParams.get('match') !== 'standard';
+const reviewEventId = reviewParams.get('event') || '';
+const eventSeriesPath = '/api/admin/event-series/' + encodeURIComponent(reviewEventId);
+const albumSeriesPath = '/api/admin/series/wider';
+function eventReviewUrl(action='', focus='') {
+ const url = new URL(eventSeriesPath + action, location.origin);
+ if (widerReview) url.searchParams.set('match', 'wider');
+ if (focus) url.searchParams.set('focus', focus);
+ return url.pathname + url.search;
+}
+function eventReturnLink(year) {
+ const base = Locale.lang === 'uk' ? '/uk.html' : '/';
+ return base + '?year=' + encodeURIComponent(year) + '#event=' + encodeURIComponent(reviewEventId);
+}
+if (eventReview) {
+ document.body.classList.add('event-review');
+ document.querySelector('.admin-main h1').textContent = 'Переглянути схожі фото';
+ const back = document.querySelector('header a.private');
+ back.textContent = 'До події';
+ back.href = eventReturnLink(reviewParams.get('year') || '');
+ const modeLink = $('#series-switch-mode');
+ const target = new URL(location.href);
+ if (widerReview) target.searchParams.set('match','standard');
+ else target.searchParams.set('match', 'wider');
+ modeLink.href = target.pathname + target.search;
+ modeLink.textContent = widerReview ? 'До звичайного перегляду' : 'Знайти більше схожих фото';
+}
+function renderSeries(){
+ $('#admin-series').hidden=!series.available;const s=series.series[0],box=$('#series-current');
+ $('#series-undo').hidden = !series.undo;
+ $('#series-status').textContent = series.open
+  ? `Груп до перегляду за всі роки: ${series.open}`
+  : 'Перегляд усіх років завершено.';
+ if (eventReview) {
+  $('#series-switch-mode').hidden = !widerReview && series.open > 0;
+  document.querySelector('header a.private').href = eventReturnLink(series.year);
+  document.querySelector('.admin-main h1').textContent = Locale.content(series.title);
+  $('#series-status').textContent = series.open
+   ? `Груп до перегляду в цій події: ${series.open}`
+   : widerReview ? 'Розширений перегляд завершено.' : 'Звичайний перегляд завершено.';
+ }
+ if(!s){box.innerHTML='';seriesShown='';return}
+ if(s.id!==seriesShown){seriesShown=s.id;seriesKeep.clear();for(const p of s.photos)if(p.keep)seriesKeep.add(p.id)}
+ const top=Math.max(...s.photos.map(p=>p.sharp)),kept=s.photos.filter(p=>seriesKeep.has(p.id)).length,back=s.photos.filter(p=>seriesKeep.has(p.id)&&p.hidden).length;
+ box.innerHTML=`<h3>${esc(Locale.content(s.eventTitle)||'Без назви')}</h3><p class="muted">${esc(fmt(s.date))} · ${photoWord(s.photos.length)}</p><div class="series-grid">${s.photos.map(p=>{const on=seriesKeep.has(p.id);return `<article class="admin-photo series-frame${on?' kept':' dropped'}" data-frame="${esc(p.id)}"><img decoding="async" src="${esc(p.preview)}" alt="Кадр серії, ${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}"><div class="admin-photo-body"><button type="button" aria-pressed="${on}">${on?'Залишається в альбомі':'Буде приховано'}</button><small>${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}${p.sharp===top?' · Найчіткіший':''}${p.cover?' · Обкладинка події':''}${p.hidden?' · Зараз приховано':''}</small><small><a href="${esc(p.full)}" target="_blank" rel="noopener">Відкрити в повному розмірі</a></small></div></article>`}).join('')}</div><p id="series-error" role="alert"></p><div class="settings-actions"><button type="button" class="primary${kept?'':' danger'}" data-series="confirm">${kept===s.photos.length?'Залишити всі кадри':kept?`Залишити ${kept}, приховати ${s.photos.length-kept}`:`Приховати всі кадри: ${s.photos.length}`}</button><button type="button" class="text-button" data-series="none">Не залишати жодного</button><button type="button" class="text-button" data-series="all">Різні миті</button><button type="button" class="text-button" data-series="skip">Переглянути пізніше</button></div>${back?`<p class="muted">Кадри, які зараз приховані й позначені «залишити» (${back}), знову з’являться в альбомі.</p>`:''}`;
+ box.querySelector('[data-series="skip"]').disabled = series.open < 2;
+}
+async function loadSeries(focus='', refresh=false) {
+ if (eventReview) {
+  series = await api(eventReviewUrl('', focus));
+ } else {
+  const query = new URLSearchParams();
+  if (focus) query.set('focus',focus);
+  if (refresh) query.set('refresh','1');
+  try { series = await api(albumSeriesPath + '?' + query); }
+  catch (err) {
+   if (err.status !== 503) throw err;
+   series = {available:true,open:0,series:[],undo:null};
+   renderSeries();
+   $('#series-status').textContent = err.message;
+   return;
+  }
+ }
+ renderSeries();
+}
+let seriesBusy=false;
+async function decideSeries(how){
+ const s=series&&series.series[0];if(!s||seriesBusy)return;const keep=how==='all'?s.photos.map(p=>p.id):s.photos.filter(p=>seriesKeep.has(p.id)).map(p=>p.id);
+ if (how === 'skip') {
+  const next = eventReview ? series.groups[(series.groups.indexOf(s.id)+1) % series.groups.length] : series.next;
+  if (series.open < 2 || !next) return;
+  seriesBusy = true;
+  try { await loadSeries(next); }
+  catch (err) { toast(err.message); }
+  finally { seriesBusy = false; }
+  return;
+ }
+ if(!keep.length&&!confirm(`Жоден із цих кадрів (${s.photos.length}) не залишиться в альбомі. Їх можна повернути з прихованих фото. Продовжити?`))return;seriesBusy=true;
+ try {
+  const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
+  const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
+  toast(r.hidden ? `Приховано кадрів: ${r.hidden}. Повернено: ${r.returned}.` : 'Усі кадри залишено');
+  await loadSeries();
+  if (!eventReview) {data=await api('/api/admin/hidden');render()}
+ } catch(err) {
+  if(err.status===409)await loadSeries();
+  const e=$('#series-error');if(e)e.textContent=err.message;else toast(err.message)
+ } finally {seriesBusy=false}
+
+}
+$('#series-current').addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-series]');if(b&&b.dataset.series==='none'){seriesKeep.clear();return renderSeries()}
+ if(b)return decideSeries(b.dataset.series);
+ if(ev.target.closest('a'))return;const card=ev.target.closest('[data-frame]');if(!card)return;
+ const id=card.dataset.frame;if(seriesKeep.has(id))seriesKeep.delete(id);else seriesKeep.add(id);renderSeries();
+ boxFocusFrame(id);
+});
+function boxFocusFrame(id) {
+ for (const frame of $('#series-current').querySelectorAll('[data-frame]')) {
+  if (frame.dataset.frame === id) frame.querySelector('button').focus({preventScroll:true});
+ }
+}
+$('#series-undo').onclick = async () => {
+ if (seriesBusy || !series.undo) return;
+ seriesBusy = true;
+ try {
+  if (eventReview) await api(eventReviewUrl('/undo'), {choice:series.undo});
+  else await api(albumSeriesPath+'/undo',series.undo);
+  await loadSeries();
+  if (!eventReview) {data=await api('/api/admin/hidden');render()}
+  toast('Рішення скасовано');
+ } catch (err) {
+  toast(err.message);
+  if (err.status === 409) await loadSeries();
+ } finally { seriesBusy = false; }
+};
+$('#series-scan').onclick = async ev => {
+ const button=ev.target;
+ button.disabled=true;
+ $('#series-status').textContent='Переглядаємо альбом…';
+ try {await loadSeries('',true)} catch(err) {toast(err.message);if(series)renderSeries()}
+ finally {button.disabled=false}
+};
+document.addEventListener('keydown',ev=>{
+ if(ev.ctrlKey||ev.metaKey||ev.altKey||/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(ev.target.tagName)||document.querySelector('dialog[open]')||$('#admin-workspace').hidden||!series||!series.series.length)return;
+ const box=$('#series-current').getBoundingClientRect();if(box.bottom<0||box.top>innerHeight)return;
+ const how={Enter:'confirm',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
+});
+let settings=null;
+function renderSettings(){
+ const f=$('#settings-form'),site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${lang}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
+ $('#settings-languages').innerHTML=site.languages.map(l=>`<fieldset class="settings-language"><legend>${esc(languageNames[l]||l)}${l===site.sourceLanguage?' · основна мова':''}</legend>${field(l,'title','Назва альбому',60)}${field(l,'caption','Підпис під назвою',80)}${field(l,'uploadNote','Пояснення на сторінці завантаження (можна залишити порожнім)',300)}</fieldset>`).join('');
+ f.elements.festive.checked=site.festive;$('#settings-error').textContent='';
+ // Show the new name on this page too, without a reload.
+ if(window.AlbumSettings&&window.SiteSettings){Object.assign(window.AlbumSettings.site,site);window.SiteSettings.apply(document,window.AlbumSettings)}
+}
+async function loadSettings(){settings=await api('/api/admin/settings');renderSettings()}
+$('#settings-form').onsubmit=async ev=>{
+ ev.preventDefault();const f=ev.target,body={festive:f.elements.festive.checked};
+ for(const key of ['title','caption','uploadNote']){body[key]={};for(const l of settings.site.languages)body[key][l]=f.elements[key+'.'+l].value}
+ try{const r=await api('/api/admin/settings',body);toast(r.changed.length?'Налаштування збережено':'Змін немає');await load()}catch(err){$('#settings-error').textContent=err.message}
+};
+$('#settings-reset').onclick=async()=>{if(!confirm('Повернути назву, підписи й оформлення до тих, що були задані під час встановлення альбому?'))return;try{await api('/api/admin/settings/reset',{});toast('Налаштування повернуто до початкових');await load()}catch(err){$('#settings-error').textContent=err.message}};
+let family=null;
+function memberBlock(m,isNew){
+ const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${l}" maxlength="40" value="${esc(m.name[l]||'')}"></label>`).join('');
+ return `<fieldset class="settings-language member" data-member="${esc(m.id)}"><legend>${isNew?'Нова людина':esc(m.name[family.sourceLanguage]||m.id)}</legend><label>Код${isNew?' (латинські літери, наприклад anna)':''}<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>${names}<label>Імена у фототеці, через кому<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label><p class="muted member-use">${isNew?'Поки без фото.':used?'Позначено на: '+photoWord(used)+'.':'Фото з цією людиною поки немає.'} ${used?'':'<button type="button" class="text-button" data-member-remove>Прибрати з родини</button>'}</p></fieldset>`;
+}
+function renderMembers(){$('#members-list').innerHTML=family.members.map(m=>memberBlock(m,false)).join('');$('#members-error').textContent=''}
+async function loadMembers(){family=await api('/api/admin/members');renderMembers()}
+$('#member-add').onclick=()=>{$('#members-list').insertAdjacentHTML('beforeend',memberBlock({id:'',name:{},aliases:[],use:{}},true));$('#members-list').lastElementChild.querySelector('[name=id]').focus()};
+$('#members-list').addEventListener('click',ev=>{const b=ev.target.closest('[data-member-remove]');if(b)b.closest('.member').remove()});
+$('#members-form').onsubmit=async ev=>{
+ ev.preventDefault();
+ const members=[...document.querySelectorAll('#members-list .member')].map(f=>({id:f.querySelector('[name=id]').value.trim(),name:Object.fromEntries(family.languages.map(l=>[l,f.querySelector(`[name="name.${l}"]`).value])),aliases:f.querySelector('[name=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean)}));
+ try{const r=await api('/api/admin/members',{members});toast(r.changed.length?'Склад родини збережено':'Змін немає');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,...m})=>m);await load()}catch(err){$('#members-error').textContent=err.message}
+};
+let accounts=null;
+function renderAccounts(){
+ const shared=accounts.shared,day=d=>new Date(d).toLocaleDateString(Locale.locale);
+ $('#accounts-note').textContent=shared?'Зараз вхід за спільним паролем, який задали під час встановлення альбому. Створіть власний обліковий запис з іменем: тоді в журналі буде видно, хто що зробив, а пароль можна буде змінювати тут. Після створення спільний пароль перестане діяти, і потрібно буде увійти знову вже за іменем.':'Кожен адміністратор входить під своїм іменем і паролем. Забутий пароль можна задати знову лише командою на сервері (див. hosting/README.md).';
+ $('#accounts-list').innerHTML=accounts.accounts.map(a=>`<div class="account" data-account="${esc(a.name)}"><strong>${esc(a.name)}</strong>${a.name===accounts.me?' <span class="muted">(це ви)</span>':''}<span class="muted">додано ${esc(day(a.created))}${a.updated!==a.created?', пароль змінено '+esc(day(a.updated)):''}</span>${accounts.accounts.length>1?'<button type="button" class="text-button" data-account-remove>Прибрати</button>':''}</div>`).join('');
+ $('#password-form').hidden=shared;$('#account-form-title').textContent=shared?'Створити власний обліковий запис':'Додати адміністратора';
+ $('#account-current-label').firstChild.textContent=shared?'Спільний пароль, яким ви увійшли':'Ваш поточний пароль';
+ $('#admin-status').textContent=accounts.me?`Ви увійшли як ${accounts.me}.`:'Ви увійшли як адміністратор.';
+}
+let backup=null;
+const size=b=>b>=1e9?(b/1e9).toFixed(1)+' ГБ':Math.max(1,Math.round(b/1e6))+' МБ';
+function renderBackup(){
+ const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
+ if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
+ $('#backup-run').hidden=!b.folder;$('#backup-run').disabled=b.running;
+ let text;
+ if(b.running)text=b.progress&&b.progress.step==='photos'?`Копіюю файли: ${b.progress.done} з ${b.progress.of}`:'Роблю резервну копію…';
+ else if(!b.folder)text='Теку резервної копії не вказано. Альбом і його фото існують лише в одному примірнику.';
+ else if(!last)text='Резервної копії ще не було. Перша почнеться сама за кілька хвилин.';
+ else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
+ else text=`Остання резервна копія не вдалася, ${at}: ${Locale.error(last.error)}`;
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!b.running&&!!b.folder&&!!last&&!last.ok);
+ const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
+ const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
+ if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
+ clearTimeout(renderBackup.timer);if(b.running)renderBackup.timer=setTimeout(loadBackup,2000);
+}
+async function loadBackup(){try{backup=await api('/api/admin/backup');renderBackup()}catch(err){$('#backup-status').textContent=err.message}}
+$('#backup-form').onsubmit=async ev=>{
+ ev.preventDefault();$('#backup-error').textContent='';
+ try{backup=await api('/api/admin/backup',{folder:ev.target.elements.folder.value.trim()});ev.target.elements.folder.blur();toast(backup.folder?'Теку резервної копії збережено':'Резервне копіювання вимкнено');await load()}catch(err){$('#backup-error').textContent=err.message}
+};
+async function startBackup(removals){$('#backup-error').textContent='';try{backup=await api('/api/admin/backup/run',{removals});renderBackup();loadBackup()}catch(err){$('#backup-error').textContent=err.message}}
+$('#backup-run').onclick=()=>startBackup(false);
+$('#backup-removals').onclick=()=>{if(confirm('Вилучити з резервної копії файли, яких уже немає в альбомі? Робіть це, лише якщо ті фото видалено навмисно.'))startBackup(true)};
+async function loadAccounts(){accounts=await api('/api/admin/accounts');byName=!accounts.shared;renderAccounts()}
+const formError=(f,text)=>{f.querySelector('.account-error').textContent=text};
+$('#password-form').onsubmit=async ev=>{
+ ev.preventDefault();const f=ev.target,v=n=>f.elements[n].value;formError(f,'');
+ if(v('password')!==v('repeat'))return formError(f,'Новий пароль введено по-різному');
+ try{await api('/api/admin/accounts/password',{current:v('current'),password:v('password')});f.reset();toast('Пароль змінено');await load()}catch(err){formError(f,err.message)}
+};
+$('#account-form').onsubmit=async ev=>{
+ ev.preventDefault();const f=ev.target,v=n=>f.elements[n].value;formError(f,'');
+ if(v('password')!==v('repeat'))return formError(f,'Пароль введено по-різному');
+ try{const r=await api('/api/admin/accounts/add',{name:v('name'),password:v('password'),current:v('current')});const name=v('name').trim();f.reset();
+  if(r.signedOut){byName=true;$('#admin-login').elements.name.value=name;return showLogin('Обліковий запис створено. Увійдіть під своїм іменем і новим паролем.')}
+  toast('Адміністратора додано');await load()}catch(err){formError(f,err.message)}
+};
+$('#accounts-list').addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-account-remove]');if(!b)return;const name=b.closest('.account').dataset.account,dialog=$('#account-remove'),f=dialog.querySelector('form'),ok=$('#account-remove-ok');
+ $('#account-remove-title').textContent=`Прибрати адміністратора “${name}”?`;f.reset();formError(f,'');
+ ok.onclick=async e=>{e.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/accounts/remove',{name,current:f.elements.current.value});dialog.close();f.reset();if(r.signedOut)return showLogin('Ви прибрали свій обліковий запис.');toast('Адміністратора прибрано');await load()}catch(err){formError(f,err.message)}finally{ok.disabled=false}};
+ dialog.showModal();
+});
+async function load(){
+ if (eventReview) {
+  const focus=reviewParams.get('focus')||'';
+  await loadSeries(focus);
+  if(focus && series?.series[0]?.id!==focus)toast('Ця пара вже змінилася.');
+  $('#sign-in-hint').hidden = true;
+  $('#admin-login').hidden = true;
+  $('#admin-workspace').hidden = false;
+  $('#admin-logout').hidden = false;
+  $('#admin-status').textContent = widerReview
+   ? 'Розширений перегляд. Спочатку вибрано всі кадри. Зніміть позначки з тих, які хочете приховати, і підтвердьте вибір.'
+   : 'Виберіть кадри, які хочете залишити, і підтвердьте вибір.';
+  return;
+ }
+ data=await api('/api/admin/hidden');await loadReview();await loadHeld();await loadSeries();await loadStacks();await loadSettings();await loadMembers();await loadBackup();await loadAccounts();$('#admin-login').hidden=true;$('#admin-workspace').hidden=false;$('#admin-logout').hidden=false;$('#admin-status').textContent=accounts.me?`Ви увійшли як ${accounts.me}.`:'Ви увійшли як адміністратор.';render()}
+// "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.
+let stacks=null;const stackFocus=new URLSearchParams(location.search).get('stack')||'';
+const stackMark='<strong>Показано в альбомі</strong>';
+function stackCard(s){return `<div class="stack-row" data-stack="${esc(s.id)}"><p class="muted">${esc(fmt(s.date))} · ${esc(Locale.content(s.eventTitle)||'Без назви')}</p><div class="stack-frames">${s.photos.map(p=>`<button type="button" class="stack-frame${p.shown?' shown':''}" data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${esc(p.preview)}" alt="">${p.shown?stackMark:''}</button>`).join('')}</div><div class="stack-acts"><button type="button" class="text-button" data-stack-act="separate">Показувати всі окремо</button><button type="button" class="text-button" data-stack-act="hide">Приховати решту</button></div></div>`}
+function renderStacks(append){
+ $('#admin-stacks').hidden=!stacks.available;$('#stacks-undo').hidden=!stacks.last;
+ $('#stacks-status').textContent=stacks.total?`Стосів зараз: ${stacks.total}. Фото за показаним: ${stacks.tucked}.`:'Стосів ще немає.';
+ const html=stacks.stacks.map(stackCard).join('');if(append)$('#stacks-list').insertAdjacentHTML('beforeend',html);else $('#stacks-list').innerHTML=html;
+ $('#stacks-more').hidden=stacks.offset+stacks.stacks.length>=stacks.total;
+}
+async function loadStacks(offset=0){
+ try{stacks=await api('/api/admin/stacks?offset='+offset+(stackFocus?'&focus='+encodeURIComponent(stackFocus):''))}catch(err){if(err.status!==404)throw err;stacks={available:false,total:0,tucked:0,offset:0,stacks:[]}}
+ renderStacks(offset>0);
+}
+$('#stacks-more').onclick=()=>loadStacks(stacks.offset+stacks.stacks.length).catch(err=>toast(err.message));
+$('#stacks-run').onclick=async ev=>{
+ const button=ev.currentTarget;button.disabled=true;let batch='',count=0;
+ try{for(;;){const r=await api('/api/admin/stacks/run',{batch});batch=r.batch;count+=r.stacked;$('#stacks-status').textContent=`Складаю схожі фото… Нових стосів: ${count}`;if(!r.more)break}
+  toast(count?`Нових стосів: ${count}`:'Нічого нового для складання.');await loadStacks();await loadSeries()}catch(err){toast(err.message)}finally{button.disabled=false}
+};
+$('#stacks-undo').onclick=async()=>{
+ if(!stacks.last||!confirm(`Скасувати останній автоматичний запуск? Його стоси (${stacks.last.stacks}) розкриються, і кожне фото знову показуватиметься окремо. Нічого не приховується і не видаляється.`))return;
+ try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(`Розкрито стосів: ${r.removed}`);await loadStacks();await loadSeries()}catch(err){toast(err.message)}
+};
+$('#stacks-list').addEventListener('click',async ev=>{
+ const row=ev.target.closest('.stack-row');if(!row)return;const frame=ev.target.closest('.stack-frame'),act=ev.target.closest('[data-stack-act]');
+ try{
+  if(act){
+   const hide=act.dataset.stackAct==='hide';
+   if(hide&&!confirm('Приховати решту фото цього стосу з альбому? Їх можна повернути з прихованих фото.'))return;
+   await api('/api/admin/stacks/decide',{stack:row.dataset.stack,action:act.dataset.stackAct});row.remove();
+   toast(hide?'Решту фото приховано.':'Тепер ці фото показуються окремо.');loadSeries().catch(()=>{});
+  }else if(frame&&!frame.classList.contains('shown')){
+   await api('/api/admin/stacks/cover',{stack:row.dataset.stack,photo:frame.dataset.photo});
+   for(const f of row.querySelectorAll('.stack-frame')){f.classList.toggle('shown',f===frame);f.querySelector('strong')?.remove()}
+   frame.insertAdjacentHTML('beforeend',stackMark);
+  }
+ }catch(err){toast(err.message)}
+});
+function photoOf(id){for(const y of data.years)for(const e of y.events){const p=e.photos.find(p=>p.id===id);if(p)return {e,p}}}
+function confirmAction(act,id){
+ const dialog=$('#admin-confirm'),ok=$('#confirm-ok');let e,p,body,done;
+ if(act==='restore-event'){e=events.get(id);p=e.photos[0];body={event:id,confirm:id};done=`Повернуто фото: ${e.photos.length}`}
+ else{({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};done=act==='restore'?'Фото повернуто до альбому':p.kind==='upload'?'Фото видалено назавжди':'Фото приховано назавжди'}
+ $('#confirm-image').src=p.preview;$('#confirm-error').textContent='';
+ if(act==='restore-event'){$('#confirm-title').textContent=`Повернути всі приховані фото події (${e.photos.length})?`;$('#confirm-text').textContent=`Ці фото (${e.photos.length}) знову з’являться в події “${Locale.content(e.title)||'Без назви'}”, і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.`;ok.textContent='Так, повернути всі';ok.classList.remove('danger')}
+ else if(act==='restore'){$('#confirm-title').textContent='Повернути фото до альбому?';$('#confirm-text').textContent=`Фото знову з’явиться в події “${Locale.content(e.title)||'Без назви'}”, і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.`;ok.textContent='Так, повернути';ok.classList.remove('danger')}
+ else if(p.kind==='upload'){$('#confirm-title').textContent='Видалити фото назавжди?';$('#confirm-text').textContent='Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.';ok.textContent='Так, видалити назавжди';ok.classList.add('danger')}
+ else{$('#confirm-title').textContent='Приховати фото з архіву назавжди?';$('#confirm-text').textContent='Фото залишиться прихованим назавжди: повернути його звідси буде не можна, і завантажити його знову теж не вдасться. Сам файл поки що залишається на сервері: видалення файлів основного архіву ще не налаштовано.';ok.textContent='Так, приховати назавжди';ok.classList.add('danger')}
+ ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{await api('/api/admin/'+act,body);dialog.close();toast(done);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
+ dialog.showModal();
+}
+function showPicked(){const n=picked.size,kinds=[...picked].map(id=>photoOf(id)?.p.kind);$('#admin-bar').hidden=!n;$('#admin-bar-count').textContent=`Вибрано: ${photoWord(n)}`;$('#bar-delete').textContent=kinds.every(k=>k==='album')?'Приховати назавжди':'Видалити назавжди'}
+function setPicked(card,on){card.classList.toggle('picked',on);card.querySelector('[data-pick]').checked=on;if(on)picked.add(card.dataset.photo);else picked.delete(card.dataset.photo)}
+function confirmMany(act){
+ const dialog=$('#admin-confirm'),ok=$('#confirm-ok'),ids=[...picked],n=ids.length,first=photoOf(ids[0]),uploads=ids.filter(id=>photoOf(id)?.p.kind==='upload').length,album=n-uploads;
+ $('#confirm-image').src=first.p.preview;$('#confirm-error').textContent='';
+ if(act==='restore-many'){$('#confirm-title').textContent=`Повернути вибрані фото (${n})?`;$('#confirm-text').textContent=`Вибрані фото (${n}) знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.`;ok.textContent='Так, повернути';ok.classList.remove('danger')}
+ else{$('#confirm-title').textContent=`Видалити вибрані фото (${n}) назавжди?`;$('#confirm-text').textContent=(uploads?`Завантажені фото (${uploads}) буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться. `:'')+(album?`Фото з основного архіву (${album}) залишаться прихованими назавжди: повернути їх буде не можна, а їхні файли поки що залишаються на сервері. `:'')+'На зображенні перше з вибраних.';ok.textContent=`Так, видалити ${n}`;ok.classList.add('danger')}
+ ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/'+act,act==='delete-many'?{photos:ids,confirm:n}:{photos:ids});picked.clear();dialog.close();toast(act==='restore-many'?`Повернуто фото: ${r.restored}`:`Видалено фото: ${r.deleted}`);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
+ dialog.showModal();
+}
+$('#admin-years').addEventListener('click',ev=>{
+ const all=ev.target.closest('[data-pick-event]');
+ if(all){const cards=[...all.closest('.admin-event').querySelectorAll('.admin-photo')],on=!cards.every(c=>picked.has(c.dataset.photo));for(const c of cards)setPicked(c,on);return showPicked()}
+ const card=ev.target.closest('.admin-photo');
+ if(card&&(ev.target.matches('[data-pick]')||ev.target.tagName==='IMG')){setPicked(card,ev.target.matches('[data-pick]')?ev.target.checked:!picked.has(card.dataset.photo));return showPicked()}
+});
+$('#bar-restore').onclick=()=>confirmMany('restore-many');$('#bar-delete').onclick=()=>confirmMany('delete-many');
+$('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('.admin-photo.picked'))setPicked(c,false);picked.clear();showPicked()};
+$('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
+$('#admin-confirm').addEventListener('close',()=>{$('#confirm-image').removeAttribute('src')});
+$('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
+$('#admin-logout').onclick=async()=>{try{await api('/api/admin/logout',{})}catch{}data=null;$('#admin-years').innerHTML='';showLogin('Ви вийшли.')};
+(async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Вхід для адміністратора ще не налаштовано. Попросіть того, хто встановлював альбом, створити адміністратора.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'Сторінка запрацює після оновлення сервісу на домашньому сервері.':err.message}})();
+$('#admin-removed-list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-restore-removed]');if(!b)return;const s=b.closest('[data-removed]'),id=s.dataset.removed;if(!confirm('Повернути подію “'+s.querySelector('h3').textContent+'” до альбому?'))return;b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Подію повернуто до альбому');await load()}catch(err){toast(err.message);b.disabled=false}});
