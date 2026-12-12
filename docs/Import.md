@@ -25,3 +25,9 @@ The Mac only contacts the origin the owner chooses. It requests album informatio
 - Apply changes only with appropriate consent. Another contributor’s copy has its own visibility and ownership. New rules must never silently remove other people's contributions.
 
 The first end-to-end milestone is a synthetic two-camera weekend. One event occurs at home while another occurs on a trip. A late contribution should preserve titles, notes, covers, original exclusions and manual splits.
+
+## Check the illustrated weekend
+
+With the demo generator from C3 available, run `bash scripts/check-weekend.sh` on a Mac with Node and Apple’s Command Line Tools. The command creates temporary fictional pictures, starts a loopback-only fake album on an ephemeral port and runs the Swift client. The fixture checks raw PNG bytes, two library IDs, a private veto, pet flags, member IDs, capture times, coordinates, bounded batches, late arrivals and repeat imports. It needs no Photos access or real album settings.
+
+Event placement and manual edits here belong to the fake server. Repeat this scenario against the real service before drawing conclusions about its grouping, edit preservation or storage.
