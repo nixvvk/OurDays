@@ -225,7 +225,7 @@
     },
     {
       "id": "I14",
-      "focus": "Possible document stays in local review",
+      "focus": "No text filtering on this Mac",
       "basis": "prototype",
       "settings": {},
       "asset": {
@@ -234,7 +234,7 @@
         ],
         "possibleDocument": true
       },
-      "expected": "hold_local"
+      "expected": "ready"
     },
     {
       "id": "I15",
@@ -324,7 +324,7 @@
     },
     {
       "id": "I21",
-      "focus": "An allowed screenshot still needs screening",
+      "focus": "Legacy screenshot setting cannot override mandatory exclusion",
       "basis": "proposal",
       "settings": {
         "skipScreenshots": false
@@ -336,7 +336,7 @@
         "screenshot": true,
         "possibleDocument": true
       },
-      "expected": "hold_local"
+      "expected": "skip"
     },
     {
       "id": "I22",
