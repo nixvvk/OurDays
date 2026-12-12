@@ -12,6 +12,9 @@ struct OurDaysApp: App {
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate(ignoringOtherApps: true)
+                    if CommandLine.arguments.contains("--library-check") {
+                        Task { await wizard.connect(checkOnly: true) }
+                    }
                     if CommandLine.arguments.contains("--demo") { wizard.sample() }
                     #if DEBUG
                     if CommandLine.arguments.contains("--verify-demo") {
@@ -74,6 +77,32 @@ struct WizardView: View {
         .font(.system(size: 14))
         .frame(minWidth: 928, minHeight: 678)
         .background(paper).tint(pine).environment(\.colorScheme, .light).preferredColorScheme(.light)
+        .sheet(isPresented: Binding(get: { model.check != nil }, set: { if !$0 { model.check = nil } })) {
+            if let report = model.check {
+                VStack(alignment: .leading, spacing: 15) {
+                    Text("Library check").font(.title2.bold())
+                    Text(report.failedCheck == 0 ? "Counts only. A value of −1 means unavailable." :
+                         "Check failed at " + ["", "read-only open", "face keys", "assets", "cards", "groups", "Photos access"][report.failedCheck])
+                    ScrollView {
+                        Text(String(decoding: report.json, as: UTF8.self))
+                            .font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack {
+                        Button("Close") { model.check = nil }
+                        Spacer()
+                        Button("Save numbers…") {
+                            let panel = NSSavePanel()
+                            panel.nameFieldStringValue = "OurDays-Check.json"
+                            if panel.runModal() == .OK, let url = panel.url {
+                                do { try report.json.write(to: url, options: .atomic) }
+                                catch { model.check = nil; model.message = "Could not save the report." }
+                            }
+                        }
+                    }
+                }.padding(24).frame(width: 475, height: 565)
+            }
+        }
         .alert("Our Days", isPresented: Binding(get: { model.message != nil },
                 set: { if !$0 { model.message = nil } })) {
             Button("OK") { model.message = nil }
@@ -278,6 +307,7 @@ struct WizardView: View {
             }
             switch model.stage {
             case .start:
+                Button("Library check…") { Task { await model.connect(checkOnly: true) } }
                 Button("Try the demo") { model.sample() }
                 Button("Connect Apple Photos…") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)

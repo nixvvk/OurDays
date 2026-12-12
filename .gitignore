@@ -31,3 +31,5 @@ manifest.json
 imports/
 private/
 data/
+
+OurDays-Check*.json

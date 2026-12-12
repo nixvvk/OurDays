@@ -19,6 +19,8 @@ Choose **Try the demo**. No Photos permission is needed. Select the sample famil
 
 The build script creates an ad hoc signed development app. It has no third-party package dependencies. It is intended for local builds and has not been notarized.
 
+For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
+
 ## Try a real library carefully
 
 **Experimental reader.** The app combines PhotoKit and a read-only query of an Apple Photos database. Apple's internal schema and identifier mapping can change. Start with a test library that contains only non-sensitive sample photos. Real-library compatibility and large iCloud libraries still need validation.

@@ -24,6 +24,7 @@ final class Wizard: ObservableObject {
     @Published var busy = false
     @Published var message: String?
     @Published var report = Report()
+    @Published var check: LibraryCheck?
     @Published var exporting = false
     @Published var refreshed = false
     private var worker: Task<Report, Error>?
@@ -75,22 +76,30 @@ final class Wizard: ObservableObject {
         policy = p
     }
 
-    func connect() async {
+    func connect(checkOnly: Bool = false) async {
         guard !busy else { return }
         reset()
         busy = true
         defer { busy = false }
         let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        guard status == .authorized else { message = ImportProblem.access.localizedDescription; return }
+        guard status == .authorized else {
+            if checkOnly { var r = LibraryCheck(); r.failedCheck = 6; check = r }
+            else { message = ImportProblem.access.localizedDescription }
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = "Choose your System Photo Library"
         panel.message = "Select the active .photoslibrary package so Our Days can read its People index locally."
-        panel.prompt = "Read People"
+        panel.prompt = checkOnly ? "Check library" : "Read People"
         panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = false
         if let type = UTType(filenameExtension: "photoslibrary") { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        if checkOnly {
+            check = await Task.detached { LibraryCheck.run(package: url) }.value
+            return
+        }
         source = SourceLibrary(package: url)
         await load()
     }
