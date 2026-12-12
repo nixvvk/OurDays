@@ -1,0 +1,132 @@
+import AlbumCore
+import Foundation
+import Photos
+
+struct SourceLibrary: Sendable {
+    let package: URL
+
+    // PhotoKit identifiers are opaque. Support only libraries whose asset
+    // UUIDs can actually be matched to the local identifiers on this Mac.
+    func scan() throws -> Catalog {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+        else { throw ImportProblem.access }
+        guard package.pathExtension.lowercased() == "photoslibrary" else { throw ImportProblem.unavailable }
+        let db = package.appendingPathComponent("database/Photos.sqlite")
+        let index = try PeopleIndex.read(database: db)
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = false
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        let assets = PHAsset.fetchAssets(with: .image, options: options)
+        var shots = [Shot]()
+        var available = Set<String>()
+        assets.enumerateObjects { asset, _, _ in
+            guard !asset.isHidden else { return }
+            let id = asset.localIdentifier
+            let key = id.prefix(while: { $0 != "/" }).uppercased()
+            let cards = index.membership[key] ?? []
+            available.formUnion(cards)
+            var shot = Shot(id: id, cards: cards)
+            shot.unnamed = index.unnamed.contains(key)
+            shot.date = asset.creationDate
+            shot.revision = asset.modificationDate
+            shot.favorite = asset.isFavorite
+            shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
+            shots.append(shot)
+        }
+        guard !index.names.isEmpty else { throw ImportProblem.noNames }
+        guard !available.isEmpty else { throw ImportProblem.mismatch }
+        let people = available.compactMap { id in
+            index.names[id].map { Person(id: id, name: $0) }
+        }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+        return Catalog(people: people, shots: shots)
+    }
+
+    private func image(_ shot: Shot, network: Bool) throws -> Data {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
+        else { throw ImportProblem.access }
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
+              !asset.isHidden, asset.modificationDate == shot.revision
+        else { throw ImportProblem.changed }
+        let options = PHImageRequestOptions()
+        options.isSynchronous = true
+        options.isNetworkAccessAllowed = network
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        var data: Data?
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, _, _, _ in
+            data = bytes
+        }
+        guard let data else { throw ImportProblem.noImage }
+        return data
+    }
+
+    func prepare(selection: [Shot], people: [Person], policy: Policy, parent: URL,
+                 download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
+        let fresh = try scan()
+        let current = policy.plan(fresh)
+        guard !current.paused, people == fresh.people,
+              Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
+                == Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
+        else { throw ImportProblem.changed }
+        try Task.checkCancellation()
+        let folder = try LocalCopies.destination(in: parent)
+        var report = Report(folder: folder)
+        updates(report)
+        let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
+        let included = policy.included
+        var entries = [Entry]()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        func save() throws {
+            let bytes = try encoder.encode(entries)
+            try bytes.write(to: folder.appendingPathComponent("manifest.json"), options: .atomic)
+        }
+        defer { try? save() }
+        for item in selection {
+            if Task.isCancelled { report.stopped = true; break }
+            let rendered: Data?
+            do {
+                rendered = try autoreleasepool {
+                    let bytes = try image(item, network: download)
+                    return try LocalCopies.render(bytes, checkText: true)
+                }
+            } catch ImportProblem.changed { throw ImportProblem.changed }
+              catch ImportProblem.access { throw ImportProblem.access }
+              catch {
+                report.failed += 1
+                updates(report)
+                continue
+            }
+            if Task.isCancelled { report.stopped = true; break }
+            if let rendered {
+                let filename = String(format: "%06d.jpg", entries.count + 1)
+                try rendered.write(to: folder.appendingPathComponent(filename), options: .atomic)
+                let tags = item.cards.intersection(included).compactMap { names[$0] }.sorted()
+                entries.append(Entry(file: filename, date: item.date, people: tags))
+                report.written += 1
+                if entries.count.isMultiple(of: 50) { try save() }
+            } else {
+                report.held += 1
+            }
+            updates(report)
+        }
+        try save()
+        return report
+    }
+}
+
+struct Report: Sendable {
+    var folder: URL?
+    var written = 0
+    var held = 0
+    var failed = 0
+    var stopped = false
+    var completed: Int { written + held + failed }
+}
+
+private struct Entry: Encodable {
+    let file: String
+    let date: Date?
+    let people: [String]
+}

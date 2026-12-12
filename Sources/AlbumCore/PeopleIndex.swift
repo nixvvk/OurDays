@@ -1,0 +1,85 @@
+import Foundation
+import SQLite3
+
+public enum ImportProblem: LocalizedError {
+    case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
+        case .unsupported: return "This People index is incomplete or has an unsupported layout. Import has stopped."
+        case .access: return "Full Photos access is required. Check Privacy & Security → Photos in System Settings, or use the demo."
+        case .mismatch: return "No matching assets. Choose the active System Photo Library and check that People has finished indexing."
+        case .changed: return "Your selection or People cards changed. Refresh the library and review the preview again."
+        case .noNames: return "No named people found in visible still photos. Name people in Photos, then try again."
+        case .noImage: return "The current image could not be decoded."
+        case .unsafeFolder: return "Choose a private destination outside any Photos library."
+        }
+    }
+}
+
+/// PhotoKit provides image access. This optional, unsupported schema bridge
+/// reads the People associations for the library explicitly chosen by the user.
+public struct PeopleIndex {
+    public var names = [String: String]()
+    public var membership = [String: Set<String>]()
+    public var unnamed = Set<String>()
+
+    public static func read(database: URL) throws -> PeopleIndex {
+        var handle: OpaquePointer?
+        let status = sqlite3_open_v2(database.path, &handle, SQLITE_OPEN_READONLY, nil)
+        defer { if let handle { sqlite3_close(handle) } }
+        guard status == SQLITE_OK, let db = handle, sqlite3_db_readonly(db, "main") == 1
+        else { throw ImportProblem.unavailable }
+        sqlite3_busy_timeout(db, 1500)
+        guard sqlite3_exec(db, "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN", nil, nil, nil) == SQLITE_OK
+        else { throw ImportProblem.unavailable }
+
+        func rows(_ sql: String, visit: (OpaquePointer) throws -> Void) throws {
+            var raw: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &raw, nil) == SQLITE_OK, let stmt = raw
+            else { throw ImportProblem.unsupported }
+            defer { sqlite3_finalize(stmt) }
+            while true {
+                let code = sqlite3_step(stmt)
+                if code == SQLITE_DONE { return }
+                guard code == SQLITE_ROW else { throw ImportProblem.unavailable }
+                try visit(stmt)
+            }
+        }
+        func value(_ stmt: OpaquePointer, _ column: Int32) -> String {
+            guard let ptr = sqlite3_column_text(stmt, column) else { return "" }
+            return String(cString: ptr).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var columns = Set<String>()
+        try rows("PRAGMA table_info(ZDETECTEDFACE)") { columns.insert(value($0, 1)) }
+        let keys = [("ZASSETFORFACE", "ZPERSONFORFACE"), ("ZASSET", "ZPERSON")].filter {
+            columns.contains($0.0) && columns.contains($0.1)
+        }
+        guard keys.count == 1, let (asset, person) = keys.first else { throw ImportProblem.unsupported }
+        let query = """
+        SELECT a.ZUUID, f.\(person), p.Z_PK, p.ZPERSONUUID, p.ZFULLNAME, p.ZDISPLAYNAME
+        FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK=f.\(asset)
+        LEFT JOIN ZPERSON p ON p.Z_PK=f.\(person)
+        """
+        var result = PeopleIndex()
+        try rows(query) { row in
+            let key = value(row, 0).uppercased()
+            guard !key.isEmpty else { throw ImportProblem.unsupported }
+            if sqlite3_column_int64(row, 1) > 0 && sqlite3_column_type(row, 2) == SQLITE_NULL {
+                throw ImportProblem.unsupported
+            }
+            let personID = value(row, 3)
+            let full = value(row, 4)
+            let name = full.isEmpty ? value(row, 5) : full
+            if name.isEmpty {
+                result.unnamed.insert(key)
+            } else {
+                guard !personID.isEmpty, result.names[personID].map({ $0 == name }) ?? true
+                else { throw ImportProblem.unsupported }
+                result.names[personID] = name
+                result.membership[key, default: []].insert(personID)
+            }
+        }
+        return result
+    }
+}

@@ -1,0 +1,123 @@
+{
+  "version": "1.0",
+  "type": "Proposed acceptance scenarios for automatic local personalization. These describe future behavior.",
+  "signals": [
+    "group_membership",
+    "multiple_visible",
+    "cover_preference"
+  ],
+  "invariants": [
+    "Manual choices outrank predictions.",
+    "A model suggestion alone is never a new training label.",
+    "No automatic hard deletion.",
+    "New versions affect new and undecided groups by default.",
+    "Private household histories never become a public training set."
+  ],
+  "scenarios": [
+    {
+      "id": "L01",
+      "title": "Clean install",
+      "given": "No local decisions exist.",
+      "when": "Open an event with eligible near-identical frames.",
+      "expect": "Use the bundled versioned baseline, keep all alternates accessible and require no labeling session."
+    },
+    {
+      "id": "L02",
+      "title": "Preserve existing work",
+      "given": "An installation has historical review records and manual selections.",
+      "when": "Upgrade and index those decisions twice.",
+      "expect": "Import eligible effective labels exactly once. Keep prior covers, exclusions, hidden items and rejected groupings intact. Private history remains local."
+    },
+    {
+      "id": "L03",
+      "title": "Uncertain grouping resolved",
+      "given": "An undecided series has A, B and C.",
+      "when": "Confirm one stack with an explicit choice of B over A.",
+      "expect": "One display-count signal and one preference for B over A. Do not compare unreviewed C without evidence. Start an automatic update cycle."
+    },
+    {
+      "id": "L04",
+      "title": "Change an existing cover",
+      "given": "An accepted stack has cover A.",
+      "when": "An identified reviewer switches the cover to B.",
+      "expect": "Pin B immediately. Record a preference for B over A. Leave the existing grouping label untouched. Schedule the relevant model update."
+    },
+    {
+      "id": "L05",
+      "title": "Show several together",
+      "given": "A and B capture the same occasion.",
+      "when": "Choose to display both.",
+      "expect": "Train the multiple-visible outcome. Do not infer different occasions or a preferred cover."
+    },
+    {
+      "id": "L06",
+      "title": "Split sequence",
+      "given": "An automatic stack contains A, B and C.",
+      "when": "Confirm A and B belong together and C is a separate moment.",
+      "expect": "Preserve the split. No future automatic run undoes the explicit separation. Avoid manufacturing a ranking label."
+    },
+    {
+      "id": "L07",
+      "title": "No human input",
+      "given": "A model auto-stacks several groups or a reviewer skips an uncertain question.",
+      "when": "Reopen the album and scroll through it.",
+      "expect": "No synthetic approval or preference is added to the training set."
+    },
+    {
+      "id": "L08",
+      "title": "Undo and retries",
+      "given": "The same cover-change event is delivered twice.",
+      "when": "Undo that change after a retraining attempt.",
+      "expect": "Deduplicate the action, invalidate its evidence on undo, restore the previous explicit state and automatically schedule reevaluation. No stale preference remains."
+    },
+    {
+      "id": "L09",
+      "title": "Sparse feedback",
+      "given": "The household has fewer than 200 usable display decisions or fewer than 20 of either outcome.",
+      "when": "Record an explicit selection.",
+      "expect": "Honor the choice now. Continue with the bundled display model under the current threshold policy. Avoid pressuring the user for labels."
+    },
+    {
+      "id": "L10",
+      "title": "Automatic update",
+      "given": "A session yields sufficient valid decisions and the service restarts just afterward.",
+      "when": "Resume service without opening the training interface.",
+      "expect": "Finish a queued background fit and validation without a manual Train step. Multiple edits to the same decision count only once."
+    },
+    {
+      "id": "L11",
+      "title": "Safe promotion",
+      "given": "The candidate reduces questions but causes more incorrect merges than the allowed tolerance on unseen events.",
+      "when": "Run validation.",
+      "expect": "Reject the candidate, keep the last good version active and record why. Reevaluate the ranking model separately."
+    },
+    {
+      "id": "L12",
+      "title": "Future scope",
+      "given": "A stronger validated model is available. Old events have manual notes, pinned covers, rejections and hidden frames.",
+      "when": "Promote and process the next eligible event.",
+      "expect": "Use the improved model for undecided groups only. Never blindly rerun past reviews, resurrect hidden photos or overwrite manual decisions."
+    },
+    {
+      "id": "L13",
+      "title": "Profile separation",
+      "given": "Two identified reviewers intentionally choose different covers in their personal views.",
+      "when": "Collect comparisons for both reviewers.",
+      "expect": "If individual profiles are enabled, keep their preferences separate. Preserve the shared album cover until someone explicitly changes it."
+    },
+    {
+      "id": "L14",
+      "title": "Privacy boundary",
+      "given": "A locally excluded photo would score highly for a learned preference.",
+      "when": "Run import and model updates.",
+      "expect": "Never upload the photo, include it in album training or expand sharing permissions from model output."
+    },
+    {
+      "id": "L15",
+      "title": "Reset and rollback",
+      "given": "The family has a working personalized model and many manual choices.",
+      "when": "Reset personalization or revert a model version.",
+      "expect": "Return to a known baseline or last good version. Keep manual decisions. Do not immediately retrain on history that the user chose to forget."
+    }
+  ]
+}

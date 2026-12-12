@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Our Days</string>
+  <key>CFBundleIdentifier</key><string>com.github.nixvvk.OurDays</string>
+  <key>CFBundleExecutable</key><string>OurDays</string>
+  <key>CFBundleIconFile</key><string>OurDays.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPhotoLibraryUsageDescription</key><string>Read photo details to match the people you select and prepare local copies of the photos you approve. Our Days does not change your Photos library.</string>
+</dict></plist>

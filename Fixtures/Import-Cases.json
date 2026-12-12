@@ -1,0 +1,413 @@
+{
+  "version": "1.0",
+  "type": "Design acceptance cases for Our Days import. Fictional data only. No executable code or live configuration.",
+  "basis": {
+    "owner": "User-selected rules",
+    "prototype": "Wizard behavior or UI default",
+    "proposal": "Suggested engineering safeguards to evaluate"
+  },
+  "instructions": [
+    "Apply settings and asset overrides to their respective defaults for each independent case. Card IDs belong to one fictional source. Resolve distinct included family IDs before applying the minimum.",
+    "An unidentified face adds no positive or negative match. A recognized blocked person always vetoes the entire photo.",
+    "All outcomes are preflight results. Even a ready item requires approval before any transfer. No other outcome authorizes sending a file or identifiable metadata. Only ready items can proceed.",
+    "Stateful scenarios describe desired end-to-end behavior. They are separate from the independent cases and have no dependency on a repository."
+  ],
+  "settingsDefaults": {
+    "source": "sample-library-1",
+    "includedCardsToFamilyIds": {
+      "A": "member1",
+      "A2": "member1",
+      "B": "member2"
+    },
+    "blockedCards": [
+      "X"
+    ],
+    "neutralCards": [
+      "C"
+    ],
+    "minimum": 1,
+    "indexAvailable": true,
+    "blockedMappingValid": true,
+    "skipScreenshots": true,
+    "skipPrivateAlbum": true
+  },
+  "assetDefaults": {
+    "cards": [],
+    "unidentifiedFaces": 0,
+    "hidden": false,
+    "screenshot": false,
+    "privateAlbum": false,
+    "previouslyRejected": false,
+    "possibleDocument": false,
+    "possibleSensitive": false,
+    "knownRevision": false
+  },
+  "priority": [
+    "pause if the people index is unavailable or a saved exclusion cannot be resolved",
+    "hidden",
+    "blocked",
+    "no_match",
+    "skip",
+    "hold_local",
+    "already_present",
+    "ready"
+  ],
+  "cases": [
+    {
+      "id": "I01",
+      "focus": "A single included person qualifies",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ]
+      },
+      "expected": "ready"
+    },
+    {
+      "id": "I02",
+      "focus": "One qualifying photo with a stranger",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "unidentifiedFaces": 1
+      },
+      "expected": "ready"
+    },
+    {
+      "id": "I03",
+      "focus": "Unnamed faces alone do not qualify",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "unidentifiedFaces": 2
+      },
+      "expected": "no_match"
+    },
+    {
+      "id": "I04",
+      "focus": "Whole picture veto even with several relatives",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A",
+          "B",
+          "X"
+        ]
+      },
+      "expected": "blocked"
+    },
+    {
+      "id": "I05",
+      "focus": "A neutral person does not veto a relative",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "B",
+          "C"
+        ]
+      },
+      "expected": "ready"
+    },
+    {
+      "id": "I06",
+      "focus": "Neutral person alone",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "C"
+        ]
+      },
+      "expected": "no_match"
+    },
+    {
+      "id": "I07",
+      "focus": "A blocked person with no family present",
+      "basis": "owner",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "X"
+        ]
+      },
+      "expected": "blocked"
+    },
+    {
+      "id": "I08",
+      "focus": "Optional two-person rule counts different family IDs",
+      "basis": "prototype",
+      "settings": {
+        "minimum": 2
+      },
+      "asset": {
+        "cards": [
+          "A",
+          "B"
+        ]
+      },
+      "expected": "ready"
+    },
+    {
+      "id": "I09",
+      "focus": "A neutral person cannot satisfy the two-person rule",
+      "basis": "prototype",
+      "settings": {
+        "minimum": 2
+      },
+      "asset": {
+        "cards": [
+          "B",
+          "C"
+        ]
+      },
+      "expected": "no_match"
+    },
+    {
+      "id": "I10",
+      "focus": "Two cards for the same relative count once",
+      "basis": "proposal",
+      "settings": {
+        "minimum": 2
+      },
+      "asset": {
+        "cards": [
+          "A",
+          "A2"
+        ]
+      },
+      "expected": "no_match"
+    },
+    {
+      "id": "I11",
+      "focus": "Hidden item stays private",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "B"
+        ],
+        "hidden": true
+      },
+      "expected": "hidden"
+    },
+    {
+      "id": "I12",
+      "focus": "Skip a selected private album",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "privateAlbum": true
+      },
+      "expected": "skip"
+    },
+    {
+      "id": "I13",
+      "focus": "Skip screenshot by default",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "screenshot": true
+      },
+      "expected": "skip"
+    },
+    {
+      "id": "I14",
+      "focus": "Possible document stays in local review",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "possibleDocument": true
+      },
+      "expected": "hold_local"
+    },
+    {
+      "id": "I15",
+      "focus": "Sensitive flag stays in local review",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "B"
+        ],
+        "possibleSensitive": true
+      },
+      "expected": "hold_local"
+    },
+    {
+      "id": "I16",
+      "focus": "Reject before duplicate lookup or screening",
+      "basis": "proposal",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A",
+          "X"
+        ],
+        "possibleDocument": true,
+        "knownRevision": true
+      },
+      "expected": "blocked"
+    },
+    {
+      "id": "I17",
+      "focus": "Unchanged previously imported item",
+      "basis": "prototype",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "B"
+        ],
+        "knownRevision": true
+      },
+      "expected": "already_present"
+    },
+    {
+      "id": "I18",
+      "focus": "Failed people index cannot be treated as an unnamed face",
+      "basis": "proposal",
+      "settings": {
+        "indexAvailable": false
+      },
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "unidentifiedFaces": 1
+      },
+      "expected": "pause"
+    },
+    {
+      "id": "I19",
+      "focus": "A saved exclusion no longer resolves",
+      "basis": "proposal",
+      "settings": {
+        "blockedMappingValid": false
+      },
+      "asset": {
+        "cards": [
+          "A"
+        ]
+      },
+      "expected": "pause"
+    },
+    {
+      "id": "I20",
+      "focus": "Disabled screenshot filter cannot override a blocked person",
+      "basis": "proposal",
+      "settings": {
+        "skipScreenshots": false
+      },
+      "asset": {
+        "cards": [
+          "X",
+          "B"
+        ],
+        "screenshot": true
+      },
+      "expected": "blocked"
+    },
+    {
+      "id": "I21",
+      "focus": "An allowed screenshot still needs screening",
+      "basis": "proposal",
+      "settings": {
+        "skipScreenshots": false
+      },
+      "asset": {
+        "cards": [
+          "B"
+        ],
+        "screenshot": true,
+        "possibleDocument": true
+      },
+      "expected": "hold_local"
+    },
+    {
+      "id": "I22",
+      "focus": "Do not retry a rejected contribution on rescan",
+      "basis": "proposal",
+      "settings": {},
+      "asset": {
+        "cards": [
+          "A"
+        ],
+        "previouslyRejected": true
+      },
+      "expected": "skip"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "S01",
+      "basis": "owner",
+      "given": "An included relative and a person the contributor wants to exclude are in one photo. The second person is unnamed.",
+      "when": "Choose to pause for naming. Name that person in the source library and refresh.",
+      "expect": "Preserve old choices. Show the new card and ask for confirmation. Choosing Keep out removes the photo from the preview before transfer."
+    },
+    {
+      "id": "S02",
+      "basis": "prototype",
+      "given": "Two contributors have separate source libraries and different rules for the same person.",
+      "when": "Each previews a copy of the same shot.",
+      "expect": "Evaluate each library independently and explain that one contributor's exclusion does not prevent another contributor from sharing their own copy. Keep the lists private."
+    },
+    {
+      "id": "S03",
+      "basis": "proposal",
+      "given": "The uploader lost the connection after the server accepted a photo but before the Mac received confirmation.",
+      "when": "Restart and resume.",
+      "expect": "One published photo and one contribution record. Reconcile before resending. Verify that no new event or changed cover results."
+    },
+    {
+      "id": "S04",
+      "basis": "proposal",
+      "given": "A second contributor adds a late eligible photo, an identical copy and a similar frame to a previously curated trip.",
+      "when": "Process the batch, then process it again.",
+      "expect": "Keep the distinct late contribution, one visible tile for the exact copy, and a reversible alternate if appropriate. Retain the approved title, note, chosen cover and prior decisions."
+    },
+    {
+      "id": "S05",
+      "basis": "proposal",
+      "given": "One eligible edited photo exists only in iCloud and the Mac is offline.",
+      "when": "Run the job and reconnect later.",
+      "expect": "Finish other eligible items, report the waiting item, retry on reconnection and use the intended edited rendition. Never silently substitute the wrong file or date."
+    },
+    {
+      "id": "S06",
+      "basis": "proposal",
+      "given": "The contributor changes a person to Keep out after a preview was generated.",
+      "when": "Resume with queued and previously shared photos.",
+      "expect": "Invalidate stale approval and reevaluate pending transfers before sending. Show a private impact preview of prior shares. Make no automatic retroactive deletion."
+    },
+    {
+      "id": "S07",
+      "basis": "proposal",
+      "given": "A blocked asset and a private review item appear alongside an eligible file.",
+      "when": "Observe a complete run against a disposable test server.",
+      "expect": "Only the approved item's allowed fields and media cross the boundary. No blocked names, filenames, tags, thumbnails, fingerprints, coordinates or source paths are disclosed by uploads, logs or diagnostics."
+    },
+    {
+      "id": "S08",
+      "basis": "proposal",
+      "given": "A GPS-tagged event at home and two trips in distant cities overlap on the same weekend. Some photos lack location.",
+      "when": "One camera has a time offset and an ambiguous photo is added later.",
+      "expect": "Keep separate events. Ask about ambiguous placement without guessing from the date alone. A later correction survives rescan."
+    }
+  ]
+}

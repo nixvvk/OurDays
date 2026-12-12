@@ -1,0 +1,46 @@
+#if DEBUG
+import AlbumCore
+import SwiftUI
+
+/// Run with swift run OurDays --verify-demo. No Photos authorization requests.
+@MainActor
+func verifyDemo(_ wizard: Wizard) async {
+    guard wizard.source == nil && wizard.stage == .start else { exit(2) }
+    wizard.sample()
+    wizard.selectExamples()
+    let count = wizard.plan.ready.count
+    wizard.role(wizard.library.people[4]).wrappedValue = .exclude
+    precondition(wizard.plan.ready.count < count && wizard.allowed)
+    let before = wizard.plan.ready.count
+    wizard.stage = .privacy
+    wizard.needsNaming = true
+    await wizard.refresh()
+    precondition(wizard.stage == .people && wizard.needsNaming == nil)
+    precondition(wizard.policy.blocked.count == 1 && wizard.library.people.count == 8)
+    wizard.role(wizard.library.people[7]).wrappedValue = .exclude
+    precondition(wizard.plan.ready.count < before && wizard.policy.included.count == 4)
+    if CommandLine.arguments.contains("--render-sample") {
+        let view = NSHostingView(rootView: WizardView(model: wizard).frame(width: 1000, height: 714))
+        view.appearance = NSAppearance(named: .aqua)
+        view.frame = NSRect(x: 0, y: 0, width: 1000, height: 714)
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let output = URL(fileURLWithPath: "build/demo.png")
+        try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! rep.representation(using: .png, properties: [:])!.write(to: output)
+    }
+    wizard.stage = .preview
+    wizard.startExport()
+    precondition(!wizard.exporting, "Privacy step must be confirmed")
+    wizard.needsNaming = false
+    wizard.startExport()
+    precondition(wizard.exporting && wizard.demo)
+    for _ in 0..<120 where wizard.exporting { try? await Task.sleep(nanoseconds: 100_000_000) }
+    precondition(!wizard.exporting && wizard.report.folder == nil && wizard.report.written == wizard.plan.ready.count)
+    wizard.reset()
+    precondition(wizard.plan.ready.isEmpty && wizard.stage == .start)
+    print("Wizard demo passed with two exclusions, refresh, confirmation, simulated export and reset")
+    exit(0)
+}
+#endif

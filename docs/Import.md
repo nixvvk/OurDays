@@ -1,0 +1,23 @@
+# Selective import
+
+A contributor chooses what to share from their own library. They should never have to export the same group picture once for every person in it. The long-term destination is a privately hosted family album, with each contributor controlling their own exclusions.
+
+## Current implementation
+
+1. The native app can run entirely on synthetic records. Only a deliberate connection asks for [Photos access](https://developer.apple.com/documentation/photos/phphotolibrary).
+2. The user selects a Photos library package. A read-only SQLite connection inspects the People index using one of two recognized combinations of face keys. The reader fails on unknown layouts instead of guessing. It does not open paths to originals from the database.
+3. The app intersects indexed asset UUIDs with visible still-image records returned by PhotoKit. The identifier prefix is an implementation assumption. Any two libraries with partial overlap deserve particular scrutiny. Use only the active System Photo Library.
+4. Selection has three states. A neutral card contributes no vote. A blocked card vetoes the picture. Otherwise the minimum count of included people must be satisfied. Unknown faces are allowed. The core can represent aliases. The current UI treats separate People cards as distinct.
+5. Before preparation, read the index again and compare the selected metadata and names against the approved snapshot. Render each approved asset individually, apply a local text check, write fresh JPEGs and record only included names and dates in the manifest.
+
+Apple provides [PhotoKit asset access](https://developer.apple.com/documentation/photos/phasset). The People mapping depends on a nonpublic database layout. The [OSXPhotos project](https://github.com/RhetTbull/osxphotos) documents a broader adapter and provides a useful [schema reference](https://github.com/RhetTbull/osxphotos/blob/main/osxphotos/_constants.py). Our Days does not bundle it.
+
+## Before automated publication
+
+- Verify an unambiguous binding to the active library and test permission revocation, renamed and merged People cards, partial indexing, shared libraries and iCloud-only assets. Ordinary unknown faces differ from a failed index. Stop on lost exclusion mappings.
+- Add a private preview of ambiguous matches, configurable album exclusions and local review of documents or sensitive content. Keep rejected photos and their fingerprints off the server.
+- Persist resumable jobs keyed by source, asset, revision and policy version. Recheck permissions and exclusion rules before every transfer. Do not re-publish an earlier rejection.
+- Define contributor pairing, server identity, access control, exact-copy reconciliation and retention. Keep source material read-only. Adding an exclusion should offer a private preview of existing contributions impacted by the change.
+- Apply changes only with appropriate consent. Another contributor’s copy has its own visibility and ownership. New rules must never silently remove other people's contributions.
+
+The first end-to-end milestone is a synthetic two-camera weekend. One event occurs at home while another occurs on a trip. A late contribution should preserve titles, notes, covers, original exclusions and manual splits.

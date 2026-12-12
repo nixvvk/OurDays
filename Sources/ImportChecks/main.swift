@@ -1,0 +1,102 @@
+import AlbumCore
+import Foundation
+import ImageIO
+import SQLite3
+import UniformTypeIdentifiers
+
+// Executable checks also run with just Apple's Command Line Tools.
+typealias Dict = [String: Any]
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+let file = root.appendingPathComponent("Fixtures/Import-Cases.json")
+let tests = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Dict
+let cases = tests["cases"] as! [Dict]
+for test in cases {
+    let a = (tests["assetDefaults"] as! Dict).merging(test["asset"] as! Dict) { _, v in v }
+    let s = (tests["settingsDefaults"] as! Dict).merging(test["settings"] as! Dict) { _, v in v }
+    var policy = Policy()
+    policy.aliases = s["includedCardsToFamilyIds"] as! [String: String]
+    for k in policy.aliases.keys { policy.rules[k] = .include }
+    for k in s["blockedCards"] as! [String] { policy.rules[k] = .exclude }
+    policy.minimum = s["minimum"] as! Int
+    policy.skipScreenshots = s["skipScreenshots"] as! Bool
+    policy.indexAvailable = (s["indexAvailable"] as! Bool) && (s["blockedMappingValid"] as! Bool)
+    var shot = Shot(id: test["id"] as! String, cards: Set(a["cards"] as! [String]))
+    shot.unnamed = (a["unidentifiedFaces"] as! Int) > 0
+    shot.hidden = a["hidden"] as! Bool
+    shot.screenshot = a["screenshot"] as! Bool
+    shot.skippedAlbum = (s["skipPrivateAlbum"] as! Bool) && (a["privateAlbum"] as! Bool)
+    shot.rejected = a["previouslyRejected"] as! Bool
+    shot.needsReview = (a["possibleDocument"] as! Bool) || (a["possibleSensitive"] as! Bool)
+    shot.known = a["knownRevision"] as! Bool
+    precondition(policy.evaluate(shot).rawValue == (test["expected"] as! String), shot.id)
+}
+print("\(cases.count) import rules passed")
+
+let demo = Catalog.example()
+let refreshed = Catalog.example(refreshed: true)
+var policy = Policy()
+precondition(policy.plan(demo).ready.isEmpty)
+policy.rules[demo.people[0].id] = .include
+let first = policy.plan(demo)
+precondition(first.unnamed > 0 && first.counts.values.reduce(0, +) == demo.shots.count)
+policy.rules[refreshed.people[7].id] = .exclude
+precondition(policy.plan(demo).paused)
+let second = policy.plan(refreshed)
+precondition(!second.paused && second.ready.count < first.ready.count)
+precondition(second.ready.allSatisfy { $0.cards.isDisjoint(with: policy.blocked) })
+print("Demo, refresh and missing exclusion passed")
+
+let work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+defer { try? FileManager.default.removeItem(at: work) }
+
+func fixture(_ suffix: String) throws {
+    let url = work.appendingPathComponent("test-\(suffix).sqlite")
+    var db: OpaquePointer?
+    precondition(sqlite3_open(url.path, &db) == SQLITE_OK)
+    let query = """
+    CREATE TABLE ZASSET(Z_PK INTEGER PRIMARY KEY,ZUUID);
+    CREATE TABLE ZDETECTEDFACE(ZASSET\(suffix), ZPERSON\(suffix));
+    CREATE TABLE ZPERSON(Z_PK INTEGER PRIMARY KEY,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
+    INSERT INTO ZASSET VALUES(1,'abc');
+    INSERT INTO ZPERSON VALUES(1,'AA','Alex','Alex'), (2,'BB',NULL,'Alex');
+    INSERT INTO ZDETECTEDFACE VALUES(1,1),(1,1),(1,2),(1,NULL);
+    """
+    precondition(sqlite3_exec(db, query, nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(db)
+    let before = try Data(contentsOf: url)
+    let index = try PeopleIndex.read(database: url)
+    let after = try Data(contentsOf: url)
+    precondition(before == after)
+    precondition(index.names.count == 2 && index.membership["ABC"] == Set(["AA", "BB"]))
+    precondition(index.unnamed.contains("ABC"))
+}
+try fixture("")
+try fixture("FORFACE")
+do { try fixture("OTHER"); fatalError("Unknown schema accepted") } catch ImportProblem.unsupported {}
+print("Synthetic People indexes passed")
+
+let canvas = CGContext(data: nil, width: 36, height: 24, bitsPerComponent: 8, bytesPerRow: 0,
+                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+let buffer = NSMutableData()
+let writer = CGImageDestinationCreateWithData(buffer, UTType.jpeg.identifier as CFString, 1, nil)!
+let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 30, kCGImagePropertyGPSLatitudeRef: "N"]
+let metadata: [CFString: Any] = [kCGImagePropertyGPSDictionary: gps, kCGImagePropertyOrientation: 6]
+CGImageDestinationAddImage(writer, canvas.makeImage()!, metadata as CFDictionary)
+precondition(CGImageDestinationFinalize(writer))
+func props(_ data: Data) -> [String: Any] {
+    let image = CGImageSourceCreateWithData(data as CFData, nil)!
+    return CGImageSourceCopyPropertiesAtIndex(image, 0, nil)! as! [String: Any]
+}
+precondition(props(buffer as Data)[kCGImagePropertyGPSDictionary as String] != nil)
+let jpeg = try LocalCopies.render(buffer as Data, checkText: false)!
+let info = props(jpeg)
+precondition(info[kCGImagePropertyGPSDictionary as String] == nil)
+precondition(info[kCGImagePropertyPixelWidth as String] as? Int == 24)
+precondition(info[kCGImagePropertyPixelHeight as String] as? Int == 36)
+do {
+    _ = try LocalCopies.destination(in: work.appendingPathComponent("fake.photoslibrary"))
+    fatalError("unsafe destination")
+} catch ImportProblem.unsafeFolder {}
+print("Orientation, GPS stripping and destination checks passed")

@@ -1,0 +1,361 @@
+import AlbumCore
+import SwiftUI
+import Photos
+
+@main
+struct OurDaysApp: App {
+    @StateObject private var wizard = Wizard()
+
+    var body: some Scene {
+        Window("Our Days", id: "import") {
+            WizardView(model: wizard)
+                .onAppear {
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate(ignoringOtherApps: true)
+                    if CommandLine.arguments.contains("--demo") { wizard.sample() }
+                    #if DEBUG
+                    if CommandLine.arguments.contains("--verify-demo") {
+                        Task { await verifyDemo(wizard) }
+                    }
+                    #endif
+                }
+        }
+        .defaultSize(width: 1000, height: 714)
+        .windowResizability(.contentMinSize)
+        .commands { CommandGroup(replacing: .newItem) {} }
+    }
+}
+
+private let ink = Color(red: 0.09, green: 0.23, blue: 0.21)
+private let pine = Color(red: 0.035, green: 0.39, blue: 0.31)
+private let muted = Color(red: 0.28, green: 0.37, blue: 0.35)
+private let rust = Color(red: 0.68, green: 0.25, blue: 0.11)
+private let paper = Color(red: 0.995, green: 0.99, blue: 0.965)
+
+struct WizardView: View {
+    @ObservedObject var model: Wizard
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text(model.stage == .result ? "LOCAL PREPARATION" : "STEP \(model.stage.number) OF 5")
+                        .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
+                    Spacer()
+                    if model.stage != .start {
+                        Label(model.demo ? "Demo · fictional library" : "Apple Photos · this Mac",
+                              systemImage: model.demo ? "sparkles" : "photo.on.rectangle")
+                            .foregroundStyle(muted)
+                    }
+                }
+                if model.busy {
+                    Spacer()
+                    ProgressView("Reading the local People index…").frame(maxWidth: .infinity)
+                    Spacer()
+                } else {
+                    switch model.stage {
+                    case .start: start
+                    case .people: people
+                    case .privacy: privacy
+                    case .rules: rules
+                    case .preview: preview
+                    case .result: result
+                    }
+                    if model.stage != .people { Spacer(minLength: 0) }
+                    Divider()
+                    footer
+                }
+            }
+            .padding(.horizontal, 34).padding(.vertical, 26)
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .font(.system(size: 14))
+        .frame(minWidth: 928, minHeight: 678)
+        .background(paper).tint(pine).environment(\.colorScheme, .light).preferredColorScheme(.light)
+        .alert("Our Days", isPresented: Binding(get: { model.message != nil },
+                set: { if !$0 { model.message = nil } })) {
+            Button("OK") { model.message = nil }
+        } message: { Text(model.message ?? "") }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Our Days", systemImage: "rectangle.stack.fill")
+                .font(.system(size: 24, weight: .semibold, design: .serif))
+                .padding(.bottom, 30)
+            ForEach(Stage.allCases.dropLast(), id: \.self) { item in
+                let current = item == model.stage
+                let complete = item.number < model.stage.number
+                HStack(spacing: 12) {
+                    Image(systemName: complete ? "checkmark.circle.fill" : "\(item.number).circle")
+                        .font(.title2)
+                    Text(item.rawValue).fontWeight(current ? .semibold : .regular)
+                }
+                .foregroundStyle(.white.opacity(current ? 1 : 0.76))
+                .padding(11).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(current ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 11))
+            }
+            Spacer()
+            Image(systemName: "lock.shield").font(.title2)
+            Text("Local by design").fontWeight(.semibold)
+            Text("No album uploads. Your exclusion list stays in memory on this Mac.")
+                .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(24).frame(width: 222).frame(maxHeight: .infinity)
+        .foregroundStyle(.white).background(ink)
+    }
+
+    private func title(_ text: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(text).font(.system(size: 32, weight: .medium, design: .serif)).foregroundStyle(ink)
+            Text(detail).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func note(_ text: String, warning: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: warning ? "exclamationmark.triangle" : "info.circle")
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(warning ? rust : ink).background((warning ? rust : pine).opacity(0.07),
+                                                         in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var start: some View {
+        Group {
+            title("Make room for the family moments.",
+                  "Keep your personal library. Pick who belongs in the album and who should stay out.")
+            HStack(spacing: 22) {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .font(.system(size: 54)).foregroundStyle(pine)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Apple Photos on this Mac").font(.title2.bold())
+                    Text("Allow full Photos access, then choose your System Photo Library to read its People cards.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            .background(pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            Label("Scan names and metadata first. Your originals stay untouched.", systemImage: "person.2")
+            Label("Preview the selection before making any local copies.", systemImage: "photo.stack")
+            Label("Prepare still photos in a new folder you choose.", systemImage: "folder")
+            note("The demo uses fictional records and never requests Photos access. The Apple Photos reader is experimental and may stop on unsupported libraries.")
+        }
+    }
+
+    private var people: some View {
+        Group {
+            title("Who should be in the album?",
+                  "Include someone to select their photos. Keep out blocks the entire picture, even when someone included is in it. No rule is neutral.")
+            HStack {
+                TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 260)
+                Spacer()
+                if model.demo { Button("Select sample family") { model.selectExamples() } }
+                Button("Refresh") { Task { await model.refresh() } }
+            }
+            if model.plan.paused {
+                note("A saved card could not be verified. Refresh or start over before continuing.", warning: true)
+            } else if model.refreshed {
+                Text("List refreshed. Check new names and choose Keep out where needed.").foregroundStyle(pine)
+            }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(model.shown) { person in
+                        PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
+                                  ambiguous: model.library.people.contains { $0.id != person.id && $0.name == person.name },
+                                  role: model.role(person))
+                        Divider()
+                    }
+                    if model.shown.isEmpty { Text("No matches. Check the name in Photos.").padding() }
+                }
+            }
+            HStack {
+                Text("\(model.policy.included.count) included").foregroundStyle(pine)
+                Text("·  \(model.policy.blocked.count) kept out").foregroundStyle(rust)
+                Spacer()
+                Text("\(model.plan.ready.count) matching photos").bold()
+            }.monospacedDigit()
+        }
+    }
+
+    private var privacy: some View {
+        Group {
+            title("Anyone else to keep out?",
+                  "Is someone you want to exclude still unnamed in Photos?")
+            Picker("Unnamed people", selection: $model.needsNaming) {
+                Text("No, continue with my choices").tag(Optional(false))
+                Text("Yes, I need to name someone first").tag(Optional(true))
+            }.pickerStyle(.radioGroup).labelsHidden()
+            if model.needsNaming == true {
+                note(model.demo ? "Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue." :
+                     "In Photos, open a picture of that person. Choose View → Show Face Names. Name the face and check the matches in People & Pets. Then refresh and mark the new card Keep out.")
+                Button(model.demo ? "Simulate refresh with Taylor" : "Refresh and check People") {
+                    Task { await model.refresh() }
+                }
+            }
+            note("Unnamed bystanders are allowed. If Photos misses or misidentifies a person, their picture could be included. Check the People cards before proceeding.", warning: true)
+            Text("These rules apply only to this library. A second contributor may have a separate copy.")
+                .foregroundStyle(muted)
+        }
+    }
+
+    private var rules: some View {
+        Group {
+            title("Choose your rules.", "Apply these settings to this run. Hidden photos stay out.")
+            Picker("Included people per photo", selection: $model.policy.minimum) {
+                Text("At least one").tag(1)
+                Text("At least two").tag(2).disabled(model.policy.included.count < 2)
+            }.fixedSize()
+            Toggle("Skip screenshots", isOn: $model.policy.skipScreenshots)
+            Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
+            if !model.demo {
+                Toggle("Allow downloads from iCloud during preparation", isOn: $model.download)
+                Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
+            }
+            note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
+                 "This version prepares local JPEGs only. A text check skips likely documents. It can miss documents and does not detect sensitive content. Review the folder before sharing.", warning: !model.demo)
+        }
+    }
+
+    private func total(_ label: String, _ count: Int) -> some View {
+        HStack { Text(label); Spacer(); Text(count, format: .number).monospacedDigit().bold() }
+    }
+
+    private var preview: some View {
+        Group {
+            title("\(model.plan.ready.count.formatted()) photos selected.",
+                  "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index. Counts apply before image checks.")
+            VStack(spacing: 9) {
+                total("Photos scanned", model.library.shots.count)
+                total("Blocked by Keep out", model.plan[.blocked])
+                total("Too few included people", model.plan[.noMatch])
+                total("Other filters", model.plan[.skip] + model.plan[.hidden])
+                if model.demo {
+                    total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
+                }
+            }
+            if model.demo {
+                note("Run a simulation with synthetic records. No Photos access, files or uploads.")
+            } else {
+                Text("Recent matches · local previews only").font(.headline)
+                HStack(spacing: 6) {
+                    ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                }
+                note("Choose a private, unsynced folder. It will contain JPEG copies plus a manifest with the capture dates and included names. Preparing files does not publish them.", warning: true)
+            }
+        }
+    }
+
+    private var result: some View {
+        let r = model.report
+        return Group {
+            title(model.exporting ? "Preparing your selection…" : r.stopped ? "Preparation stopped." :
+                    model.demo ? "Simulation complete." : "Local preparation finished.",
+                  model.demo ? "No files were created." : "No photos were uploaded. Your originals are untouched.")
+            ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.plan.ready.count)))
+            total(model.demo ? "Simulated copies" : "JPEGs prepared", r.written)
+            total("Skipped by text check", r.held)
+            total("Unavailable or failed checks", r.failed)
+            if let folder = r.folder {
+                Button("Show folder in Finder") { NSWorkspace.shared.open(folder) }
+                note("Inspect the copies before sharing. Starting another run creates a separate folder.")
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            if model.stage != .start && !model.exporting {
+                Button("Start over") { model.reset() }.buttonStyle(.plain)
+            }
+            Spacer()
+            if model.stage != .start && model.stage != .result && model.stage != .people {
+                Button("Back") { model.stage = Stage.allCases[model.stage.number - 2] }
+            }
+            switch model.stage {
+            case .start:
+                Button("Try the demo") { model.sample() }
+                Button("Connect Apple Photos…") { Task { await model.connect() } }
+                    .buttonStyle(.borderedProminent)
+            case .result:
+                if model.exporting { Button("Stop") { model.stop() } }
+            case .preview:
+                Button(model.demo ? "Run simulation" : "Choose destination…") { model.startExport() }
+                    .buttonStyle(.borderedProminent).disabled(model.plan.ready.isEmpty || !model.allowed)
+            default:
+                Button(model.stage == .rules ? "Preview" : "Continue") {
+                    model.stage = Stage.allCases[model.stage.number]
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.allowed || (model.stage == .privacy && model.needsNaming != false))
+            }
+        }.controlSize(.large)
+    }
+}
+
+private struct PersonRow: View {
+    let person: Person
+    let count: Int
+    let ambiguous: Bool
+    @Binding var role: Rule
+
+    var body: some View {
+        HStack {
+            Text(String(person.name.prefix(1))).font(.title3.bold())
+                .frame(width: 34, height: 34).background(pine.opacity(0.1), in: Circle())
+            VStack(alignment: .leading) {
+                Text(person.name).bold().lineLimit(1)
+                Text(ambiguous ? "\(count.formatted()) photos · card …\(person.id.suffix(5))" : "\(count.formatted()) photos")
+                    .font(.caption).foregroundStyle(muted)
+            }
+            Spacer()
+            HStack(spacing: 2) {
+                ForEach(Rule.allCases, id: \.self) { option in
+                    let selected = option == role
+                    let color = option == .exclude ? rust : (option == .include ? pine : Color.white)
+                    Button { role = option } label: {
+                        Text(option.rawValue).font(.callout.weight(.medium))
+                            .frame(width: 82, height: 30)
+                            .foregroundStyle(selected && option != .neutral ? .white : ink)
+                            .background(selected ? color : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(person.name), \(option.rawValue)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.padding(3).background(.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+        }.padding(.vertical, 8)
+    }
+}
+
+private final class Thumbnail: ObservableObject {
+    @Published var image: NSImage?
+}
+
+private struct LocalThumbnail: View {
+    let id: String
+    @StateObject private var thumbnail = Thumbnail()
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8).fill(pine.opacity(0.1))
+            if let image = thumbnail.image { Image(nsImage: image).resizable().scaledToFill() }
+            else { Image(systemName: "photo").foregroundStyle(.secondary) }
+        }
+        .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 8))
+        .onAppear {
+            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+                  !asset.isHidden else { return }
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = false
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 160, height: 160),
+                                                  contentMode: .aspectFill, options: options) { item, _ in
+                if let item { DispatchQueue.main.async { thumbnail.image = item } }
+            }
+        }
+    }
+}

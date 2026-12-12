@@ -1,0 +1,57 @@
+# Our Days
+
+**Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies.
+
+Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. Everything in this build runs on the Mac. It has no upload client, accounts, telemetry or album server.
+
+![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
+
+## Try it
+
+Use macOS 14 or newer and a Swift 5.9+ toolchain with the macOS SDK. From the repository root, run
+
+```sh
+bash scripts/build-app.sh
+open "build/Our Days.app"
+```
+
+Choose **Try the demo**. No Photos permission is needed. Select the sample family, set Jo to **Keep out**, and try the missing-person step. Refresh to add Taylor, exclude that card and compare the totals. A simulated run writes no photos.
+
+The build script creates an ad hoc signed development app. It has no third-party package dependencies. It is intended for local builds and has not been notarized.
+
+## Try a real library carefully
+
+**Experimental reader.** The app combines PhotoKit and a read-only query of an Apple Photos database. Apple's internal schema and identifier mapping can change. Start with a test library that contains only non-sensitive sample photos. Real-library compatibility and large iCloud libraries still need validation.
+
+1. Choose **Connect Apple Photos**. Allow full access and select the active System Photo Library package. macOS calls the access level read/write. Our Days makes no change requests.
+2. Use **Include**, **No rule** or **Keep out** for each named card. Nothing is selected initially. One included card qualifies a photo by default. An exclusion blocks the entire picture, even when other people are included.
+3. Check missing names. If necessary, [name a person in Photos](https://support.apple.com/en-asia/guide/photos/phtad9d981ab/mac), let indexing finish, then refresh. Check duplicate cards for the same person.
+4. Choose how many included cards must match, whether to skip screenshots and whether to select only favorites. Downloading unavailable assets from iCloud during preparation is opt-in.
+5. Check counts and recent local thumbnails. Choose an **unsynced private folder**. Each run creates a new subfolder with full-size JPEG renditions and a local manifest listing file names, capture dates when available and included names.
+
+The app reads the index again before writing. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
+
+### Privacy and limits
+
+- An unnamed bystander is allowed. Missed faces, mistaken labels or a stale index can let a person through. A rule applies only to this contributor’s library. The reader cannot guarantee exclusion by identity.
+- Only visible still images returned by PhotoKit are considered. A Live Photo contributes its still image. Some assets may be unavailable locally. An unavailable or failed item is counted separately.
+- A local Vision text-density heuristic skips some possible documents. It can miss documents and skip ordinary photos. There is no sensitive-image classifier in this build.
+- The app re-encodes current renditions without copying source EXIF or GPS. The manifest contains names and dates. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
+- Choices last for the current session. Resumable imports, private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
+
+## Development
+
+```sh
+swift run ImportChecks
+swift run OurDays --verify-demo
+```
+
+The first command runs the selection fixtures, temporary SQLite compatibility checks, and synthetic image tests. The second runs a DEBUG-only wizard check in a macOS GUI session without requesting Photos access. Add `--render-sample` to capture a fictional People screen under the ignored build directory.
+
+- [Import and privacy design](docs/Import.md)
+- [Learning from series decisions](docs/Series.md)
+- [Selection examples](Fixtures/Import-Cases.json) and [future personalization scenarios](Fixtures/Series-Cases.json)
+
+Please use fictional data in issues, screenshots and tests. Do not attach real libraries, photo databases, manifests, faces or unredacted logs.
+
+[MIT license](LICENSE)
