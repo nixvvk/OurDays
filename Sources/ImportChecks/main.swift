@@ -270,3 +270,74 @@ let refused = try AlbumClient("https://album.invalid") { _ in
 do { _ = try await refused.info(); fatalError("accepted error") }
 catch TransferError.server(let sentence) { precondition(sentence == "Check home Wi-Fi.") }
 print("Connection, address policy, member matching and server errors passed")
+
+let statusPayload = Data("""
+{"enabled":true,"indexReady":true,"keepsOriginals":true,"maxBatch":2,
+ "maxFileBytes":41943040,"formats":["JPEG","PNG"],"error":""}
+""".utf8)
+actor InterruptedConnection {
+    var creates = 0
+    var uploads = [String]()
+    var failOnce = true
+    let picture: Data
+    let info, limits: Data
+    init(_ data: Data, _ info: Data, _ limits: Data) {
+        picture = data; self.info = info; self.limits = limits
+    }
+    func exchange(_ request: URLRequest) throws -> (Data, Int) {
+        switch request.url!.path {
+        case "/api/import/info": return (info, 200)
+        case "/api/uploads/status": return (limits, 200)
+        case "/api/import/batches":
+            creates += 1
+            return (Data("{\"id\":\"\(String(format: "%032x", creates))\"}".utf8), 201)
+        default:
+            let id = request.value(forHTTPHeaderField: "X-Upload-Id")!
+            precondition(request.url!.path == "/api/uploads/batches/\(String(format: "%032x", creates))/files")
+            precondition(request.httpBody == picture && request.httpMethod == "POST")
+            precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream")
+            precondition(request.value(forHTTPHeaderField: "X-Source-Id") == id + "/L0/001")
+            precondition(request.value(forHTTPHeaderField: "X-File-Name")?.removingPercentEncoding?.hasPrefix(id + ".") == true)
+            precondition(request.value(forHTTPHeaderField: "X-Source-Rev") == "1970-01-01T00:01:40Z")
+            precondition(request.value(forHTTPHeaderField: "X-Taken-At") != nil)
+            precondition(request.value(forHTTPHeaderField: "X-Location") == "30.0,-35.0")
+            uploads.append(id)
+            if failOnce && uploads.count == 2 { failOnce = false; throw CancellationError() }
+            return (Data(), 202)
+        }
+    }
+}
+var sendHistory = History()
+sendHistory.connect("https://album.invalid")
+sendHistory.policy.rules["A"] = .include
+sendHistory.policy.aliases["A"] = "a"
+try storage.save(sendHistory)
+let fakeWire = InterruptedConnection(saved, infoPayload, statusPayload)
+let sendClient = try AlbumClient(sendHistory.address) { request in try await fakeWire.exchange(request) }
+let selected = (0..<4).map { n -> Shot in
+    var image = old
+    image.id = "test-\(n)/L0/001"
+    image.location = picture.location
+    return image
+}
+func resumeTest(_ state: History, input: [Shot]) async throws -> TransferProgress {
+    var session = Transfer(client: sendClient, store: storage, history: state, read: { item in
+        if item.id.hasPrefix("test-3/") { throw ImportProblem.notLocal }
+        return received
+    }, update: { _ in }, complete: { _ in })
+    return try await session.run(input, expected: album)
+}
+do { _ = try await resumeTest(sendHistory, input: selected); fatalError("missing stop") }
+catch is CancellationError {}
+let interrupted = try storage.load()
+precondition(interrupted.pending != nil)
+do { _ = try await resumeTest(interrupted, input: Array(selected.dropFirst())); fatalError("changed selection resumed") }
+catch TransferError.changed {}
+let done = try await resumeTest(interrupted, input: selected)
+let wireBatches = await fakeWire.creates
+let wireItems = await fakeWire.uploads
+precondition(done.received == 3 && done.unavailable == 1 && wireBatches == 2)
+precondition(wireItems == ["test-0", "test-1", "test-1", "test-2"])
+let remaining = try storage.load()
+precondition(remaining.pending == nil)
+print("Raw files, headers, batch limit, interrupted acknowledgement, resume and cloud-only skip passed")

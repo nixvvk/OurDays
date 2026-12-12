@@ -3,7 +3,7 @@ import Foundation
 import SQLite3
 
 public enum ImportProblem: LocalizedError {
-    case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder
+    case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder, notLocal
     public var errorDescription: String? {
         switch self {
         case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
@@ -12,6 +12,7 @@ public enum ImportProblem: LocalizedError {
         case .mismatch: return "No matching assets. Choose the active System Photo Library and check that People has finished indexing."
         case .changed: return "Your selection or People cards changed. Refresh the library and review the preview again."
         case .noNames: return "No named people found in visible still photos. Name people in Photos, then try again."
+        case .notLocal: return "This photo is not on this Mac."
         case .noImage: return "The current image could not be decoded."
         case .unsafeFolder: return "Choose a private destination outside any Photos library."
         }

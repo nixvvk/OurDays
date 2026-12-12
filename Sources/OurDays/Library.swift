@@ -75,12 +75,15 @@ struct SourceLibrary: Sendable {
         options.isNetworkAccessAllowed = network
         options.deliveryMode = .highQualityFormat
         options.version = .current
+        var inCloud = false
         var type: String?
         var data: Data?
-        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, uti, _, _ in
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, uti, _, info in
+            inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
             type = uti
             data = bytes
         }
+        if data == nil && inCloud && !network { throw ImportProblem.notLocal }
         guard let data else { throw ImportProblem.noImage }
         return try CurrentFile(bytes: data, type: type)
     }

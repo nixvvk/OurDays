@@ -9,6 +9,7 @@ public struct History: Codable, Sendable {
     }
 
     public private(set) var library = UUID().uuidString
+    public var pending: PendingBatch?
     public var policy = Policy()
     public private(set) var address = ""
     public private(set) var receipts = [String: Receipt]()
@@ -19,6 +20,7 @@ public struct History: Codable, Sendable {
             address = newAddress
             policy.aliases.removeAll()
             receipts.removeAll()
+            pending = nil
         }
     }
 
