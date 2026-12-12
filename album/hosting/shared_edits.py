@@ -1,0 +1,1827 @@
+#!/usr/bin/env python3
+"""LAN family-album editing API. Bind to loopback and expose only through private nginx."""
+import argparse,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs,quote,urlsplit,unquote
+PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
+# Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
+ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
+ADMIN_COOKIE='album_admin';ADMIN_SESSION_SECONDS=12*3600;ADMIN_MAX_FAILURES=5;ADMIN_FAILURE_WINDOW=900;PBKDF2_ROUNDS=600000
+PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
+# What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
+REVIEW_KINDS=('document','sensitive')
+# Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
+ADMIN_REQUEST_LIMITS={'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+REVIEW_PAGE=120
+DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
+DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
+DOWNLOAD_ROOM=4*1024**3-64*1024**2   # what a plain zip archive can hold; a photo that would not fit is left out and the archive says so
+DOWNLOAD_MINUTES=10        # how long a prepared archive can be fetched
+DOWNLOAD_PENDING=50        # prepared archives remembered at a time
+STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
+STACK_PAGE=24    # automatic stacks sent to the admin page at a time
+HELD_PAGE=24     # held uploads of the unsure kind sent to the admin page at a time
+SERIES_PAGE=6   # series sent to the admin page at a time  # proposals of one kind sent to the admin page at a time
+def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
+def hash_password(password,salt=None,rounds=PBKDF2_ROUNDS):
+ salt=salt or os.urandom(16);digest=hashlib.pbkdf2_hmac('sha256',password.encode(),salt,rounds)
+ return f'pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}'
+def check_password(password,stored):
+ try:
+  algo,rounds,salt,digest=stored.strip().split('$')
+  if algo!='pbkdf2_sha256' or not 100000<=int(rounds)<=10000000:return False
+  return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(rounds)).hex(),digest)
+ except (ValueError,TypeError):return False
+SITE_TEXTS=('title','caption','uploadNote')
+def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
+SETTING_KEYS=('site.title','site.caption','site.uploadNote','site.festive','members')
+def family_file(webroot):
+ """The family settings the site was built from: `<webroot>/family-settings.json` on the server (written by the site
+ build) or `config/family.json` in a checkout."""
+ places=[Path(webroot)/'family-settings.json',Path(__file__).resolve().parent.parent/'config'/'family.json',Path(__file__).resolve().parent.parent/'config'/'family.example.json']
+ path=next((p for p in places if p.is_file()),None)
+ if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places)))
+ return json.loads(path.read_text(encoding='utf-8'))
+
+class Store:
+ def __init__(self,webroot,db):self.migrated=False;self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock();self.db.parent.mkdir(parents=True,exist_ok=True);self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self.connect().close()
+ def connect(self):
+  db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
+  # Admin records hold IDs, actions and times only; never photo contents.
+  db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
+  # Photos the family marked with a heart. One list for the whole family; photo IDs and times only.
+  db.execute('CREATE TABLE IF NOT EXISTS favourites(photo TEXT PRIMARY KEY,at TEXT NOT NULL)')
+  # Where a crop of a photo should stay (the middle of its faces), as fractions of the picture. Numbers only.
+  db.execute('CREATE TABLE IF NOT EXISTS photo_focus(photo TEXT PRIMARY KEY,x REAL NOT NULL,y REAL NOT NULL)')
+  # The first archive once it is folded into the database (archive-fold): its events as the album files held them, in their order.
+  db.execute('CREATE TABLE IF NOT EXISTS archive_events(id TEXT PRIMARY KEY,position INTEGER NOT NULL,payload TEXT NOT NULL)')
+  # Settings changed on the admin page; they win over the family settings file the site was built from.
+  db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
+  # Administrators who sign in by name. Only password hashes are stored, never passwords.
+  db.execute('CREATE TABLE IF NOT EXISTS admins(key TEXT PRIMARY KEY,name TEXT NOT NULL,hash TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)')
+  # Proposals for the administrator's review: photo IDs, the kind of concern and a score. Nothing here hides a photo by itself.
+  db.execute("CREATE TABLE IF NOT EXISTS review_items(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,photo TEXT NOT NULL,score REAL NOT NULL,source TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL,decided_at TEXT NOT NULL DEFAULT '',admin TEXT NOT NULL DEFAULT '',UNIQUE(kind,photo))")
+  # Series of near-identical frames found for review, the administrator's choice for each, and what was proposed (to tune the proposals later).
+  db.execute("CREATE TABLE IF NOT EXISTS series(id TEXT PRIMARY KEY,event TEXT NOT NULL,photos TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL,decided_at TEXT NOT NULL DEFAULT '',admin TEXT NOT NULL DEFAULT '',proposed TEXT NOT NULL DEFAULT '',kept TEXT NOT NULL DEFAULT '')")
+  db.execute("""CREATE TABLE IF NOT EXISTS event_series_choices (
+   id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, photos TEXT NOT NULL, kept TEXT NOT NULL,
+   action TEXT NOT NULL, admin TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL)""")
+  db.execute('CREATE TABLE IF NOT EXISTS photo_quality(photo TEXT PRIMARY KEY,sharp REAL NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS photo_stacks(id TEXT PRIMARY KEY,event TEXT NOT NULL,cover TEXT NOT NULL,alternate TEXT NOT NULL,batch TEXT NOT NULL)')
+  if not self.migrated:
+   if 'admin' not in {r[1] for r in db.execute('PRAGMA table_info(admin_log)')}:db.execute("ALTER TABLE admin_log ADD COLUMN admin TEXT NOT NULL DEFAULT ''")
+   # A stack may hold more than two photos: members lists them all, the shown one first. score is the chance that more
+   # than one frame is wanted (automatic stacks only); picked is the frame the automatic choice showed first.
+   have={r[1] for r in db.execute('PRAGMA table_info(photo_stacks)')}
+   for column,kind in (('members',"TEXT NOT NULL DEFAULT ''"),('score','REAL'),('at',"TEXT NOT NULL DEFAULT ''"),('picked',"TEXT NOT NULL DEFAULT ''")):
+    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
+   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
+    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+   self.migrated=True
+  return db
+ def site_settings(self):
+  """What pages need to know about this album: its name, caption, decoration and family members.
+  The family settings file is the base; values changed on the admin page replace its values."""
+  base=family_file(self.webroot);site=dict(base['site']);members=base['members']
+  with self.connect() as db:changed={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM settings')}
+  site.setdefault('uploadNote',{})
+  for key in ('title','caption','uploadNote','festive'):
+   if 'site.'+key in changed:site[key]=changed['site.'+key]
+  members=changed.get('members',members)
+  return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases']} for m in members]}
+ def set_setting(self,key,value):
+  if key not in SETTING_KEYS:raise ValueError('Unknown setting')
+  with self.lock,self.connect() as db:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
+ def clear_settings(self,keys):
+  with self.lock,self.connect() as db:db.executemany('DELETE FROM settings WHERE key=?',[(k,) for k in keys])
+ def review_add(self,items,source):
+  """Queue proposals for the administrator's review. A photo already proposed for the same kind, decided or not, is not proposed again."""
+  if not isinstance(source,str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,39}',source):raise ValueError('Invalid source name')
+  if not isinstance(items,list) or not items or len(items)>20000:raise ValueError('Invalid review list')
+  rows=[]
+  for item in items:
+   if not isinstance(item,dict) or set(item)-{'kind','photo','score'}:raise ValueError('Invalid review item')
+   kind,photo,score=item.get('kind'),item.get('photo'),item.get('score')
+   if kind not in REVIEW_KINDS or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo) or type(score) not in (int,float) or not 0<=score<=1:raise ValueError('Invalid review item')
+   rows.append((kind,photo,float(score),source,now()))
+  with self.connect() as db:
+   before=db.total_changes;db.executemany('INSERT OR IGNORE INTO review_items(kind,photo,score,source,created_at) VALUES(?,?,?,?,?)',rows);added=db.total_changes-before
+  return {'added':added,'known':len(rows)-added}
+ def catalog(self):
+  with self.lock:
+   with self.connect() as db:
+    key=archive_key(self.webroot,db)
+    if key!=self.catalog_key:m,events=archive_load(self.webroot,db,key)
+   if key!=self.catalog_key:
+    ids={e['id'] for e in events};self.photo_ids={e['id']:{p['id'] for p in e.get('photos',[])} for e in events}
+    self.ids=ids;self.redirects=m.get('eventRedirects',{});self.base_events=events;self.catalog_key=key
+   return self.ids,self.redirects
+ def focus_add(self,rows,apply=False):
+  """Store where crops of photos should stay. rows: {"photo": id, "x": 0..1, "y": 0..1}, fractions of the picture from its
+  left and top edge. A later row for the same photo replaces the earlier one. Without apply it only checks and counts."""
+  clean={}
+  for row in rows:
+   photo=row.get('photo') if isinstance(row,dict) else None
+   if not isinstance(photo,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,200}',photo):raise ValueError('Invalid photo ID')
+   point=[row.get('x'),row.get('y')]
+   if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not 0<=v<=1 for v in point):raise ValueError('Focus: x and y are numbers from 0 to 1')
+   clean[photo]=point
+  with self.connect() as db:
+   have={r[0]:(r[1],r[2]) for r in db.execute('SELECT photo,x,y FROM photo_focus')}
+   new=sum(1 for p in clean if p not in have);changed=sum(1 for p,v in clean.items() if p in have and tuple(v)!=have[p])
+   if apply:
+    db.executemany('INSERT OR REPLACE INTO photo_focus(photo,x,y) VALUES(?,?,?)',[(p,float(v[0]),float(v[1])) for p,v in clean.items()])
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'focus-add','','',str(len(clean)),''))
+  return {'rows':len(clean),'new':new,'changed':changed,'applied':bool(apply)}
+ def all(self):
+  with self.connect() as db:return {i:{**json.loads(p),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
+ def purged(self,db=None):
+  if db is None:
+   with self.connect() as db:return self.purged(db)
+  return {r[0] for r in db.execute('SELECT photo FROM admin_purged')}
+ def events(self):
+  """All events with saved hiddenPhotos/deleted applied (album and uploaded)."""
+  if getattr(self,'uploads',None):return self.uploads.events()
+  self.catalog();events={e['id']:copy.deepcopy(e) for e in self.base_events}
+  for ident,edit in self.all().items():
+   if ident in events:
+    for key in ('hiddenPhotos','deleted'):
+     if key in edit:events[ident][key]=edit[key]
+  return list(events.values())
+ def row_hidden(self,event_id):
+  return self.uploads.row_hidden(event_id) if getattr(self,'uploads',None) else []
+ def save(self,event_id,payload,admin=False):
+  ids,redirects=self.catalog();event_id=redirects.get(event_id,{}).get('id',event_id)
+  upload_ids={e['id'] for e in self.uploads.events()} if getattr(self,'uploads',None) else set()
+  if event_id not in ids and event_id not in upload_ids:raise LookupError('Event not found. Refresh the album.')
+  if not isinstance(payload,dict) or set(payload)-{'title','place','notes','revision','hiddenPhotos','deleted'}:raise ValueError('Invalid fields')
+  revision=payload.get('revision')
+  if type(revision) is not int or revision<0:raise ValueError('Missing event version')
+  updates={}
+  for field,limit in [('title',160),('place',160),('notes',20000)]:
+   if field in payload:
+    value=payload[field]
+    if not isinstance(value,str) or len(value)>limit:raise ValueError('A field is too long or invalid')
+    value=value.strip()
+    if field=='title' and not value:raise ValueError('The title cannot be empty')
+    updates[field]=value
+  if 'deleted' in payload:
+   if type(payload['deleted']) is not bool:raise ValueError('Invalid event state')
+   updates['deleted']=payload['deleted']
+  allowed=set()
+  if 'hiddenPhotos' in payload:
+   hidden=payload['hiddenPhotos'];allowed=set(self.photo_ids.get(event_id,set()))
+   if getattr(self,'uploads',None):
+    for event in self.uploads.events():
+     if event['id']==event_id:allowed.update(p['id'] for p in event['photos'])
+   if not isinstance(hidden,list) or len(hidden)>20000 or any(not isinstance(i,str) for i in hidden) or len(hidden)!=len(set(hidden)):raise ValueError('Invalid event photo list')
+   updates['hiddenPhotos']=hidden
+  if not updates:raise ValueError('No changes')
+  with self.connect() as db:
+   db.execute('BEGIN IMMEDIATE');row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(event_id,)).fetchone();old=json.loads(row[0]) if row else {};current=row[1] if row else 0
+   if revision!=current:raise FileExistsError('Someone else changed this event. Copy your text, close the editor and open it again.')
+   if 'hiddenPhotos' in updates:
+    before=set(old['hiddenPhotos'] if 'hiddenPhotos' in old else self.row_hidden(event_id));purged=self.purged(db)
+    stale=set(updates['hiddenPhotos'])-before-allowed
+    # Photos deleted for good may still be listed by an open page; drop them quietly. Anything else unknown is an error.
+    if stale-purged:raise ValueError('Invalid event photo list')
+    updates['hiddenPhotos']=[i for i in updates['hiddenPhotos'] if i not in stale]
+    # A photo deleted for good stays hidden wherever it still exists, whatever an open page sends.
+    updates['hiddenPhotos']+=[i for i in before if i in purged and i in allowed and i not in updates['hiddenPhotos']]
+    if not admin and before-set(updates['hiddenPhotos'])-purged:raise PermissionError('Only an administrator can return hidden photos: use the admin page (/admin.html).')
+   if not admin and old.get('deleted') and updates.get('deleted') is False:raise PermissionError('Only an administrator can restore a removed event: use the admin page (/admin.html).')
+   old.update(updates);stamp=now();current+=1
+   db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(event_id,json.dumps(old,ensure_ascii=False),current,stamp))
+  return {'ok':True,'id':event_id,**old,'revision':current,'updatedAt':stamp}
+# --- downloads: photos handed out as files, for printing -----------------------------------------------------
+def orientation(segment):
+ """How an Exif block says the picture is stored turned: 1 (upright) to 8."""
+ try:
+  t=segment[6:];order='little' if t[:2]==b'II' else 'big';u=lambda b:int.from_bytes(b,order);at=u(t[4:8])
+  for k in range(u(t[at:at+2])):
+   entry=t[at+2+12*k:at+14+12*k]
+   if u(entry[:2])==0x0112:
+    way=u(entry[8:10]);return way if 1<=way<=8 else 1
+ except Exception:pass
+ return 1
+def turn_block(way):
+ """The smallest Exif block there is: it says how to turn the picture and nothing else."""
+ body=b'Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01'+bytes([0,way,0,0])+b'\x00\x00\x00\x00'
+ return b'\xff\xe1'+(len(body)+2).to_bytes(2,'big')+body
+def print_copy(path):
+ """A photo file as it is handed out for download, made from the album's copy or from the original as it was uploaded.
+ A plain JPEG keeps its picture as it is, not recompressed; every descriptive block is removed (place, camera, date,
+ comments, previews). Only what is needed to draw the picture stays: JFIF, the colour profile, the Adobe colour marker,
+ and how to turn the picture when it is stored turned. Anything else is redrawn upright as a JPEG without any such
+ block: another format (HEIC, PNG, WebP), a file with a second picture or other data inside (a gain map, a moving
+ photo), or a file this cannot read."""
+ data=Path(path).read_bytes();kept=[];turn=1;i=2;plain=data[:2]==b'\xff\xd8' and data.rstrip(b'\x00')[-2:]==b'\xff\xd9'
+ while plain:
+  if i+4>len(data) or data[i]!=0xFF:plain=False;break
+  marker=data[i+1]
+  if marker==0xFF:i+=1;continue                      # fill byte
+  if marker==0xDA:                                   # the picture itself follows
+   if data.find(b'\xff\xd8',i)!=-1:plain=False      # ... and a second picture after it
+   break
+  size=int.from_bytes(data[i+2:i+4],'big');block=data[i+4:i+2+size]
+  if size<2 or i+2+size>len(data) or (marker==0xE2 and block[:4]==b'MPF\x00'):plain=False;break
+  if marker==0xE1 and block[:4]==b'Exif':turn=orientation(block)
+  if not (0xE0<=marker<=0xEF or marker==0xFE) or marker==0xE0 or marker==0xEE or (marker==0xE2 and block[:11]==b'ICC_PROFILE'):kept.append(data[i:i+2+size])
+  i+=2+size
+ if plain:
+  first=1 if kept and kept[0][1]==0xE0 else 0   # JFIF stays first
+  return b'\xff\xd8'+b''.join(kept[:first])+(turn_block(turn) if turn!=1 else b'')+b''.join(kept[first:])+data[i:]
+ from PIL import Image,ImageOps
+ try:
+  import pillow_heif;pillow_heif.register_heif_opener()
+ except ImportError:pass
+ try:
+  with Image.open(path) as image:
+   profile=image.info.get('icc_profile');image=ImageOps.exif_transpose(image).convert('RGB');target=io.BytesIO()
+   image.save(target,'JPEG',quality=95,exif=b'',**({'icc_profile':profile} if profile else {}));return target.getvalue()
+ except Exception:raise LookupError('Photo not found')
+def zip_stream(write,files):
+ """Writes a plain zip archive (stored, not compressed: JPEGs do not shrink) to write(), one file at a time.
+ files yields (name, bytes, (year, month, day, hour, minute, second)). Every header is complete, so it opens everywhere."""
+ entries=[];offset=0
+ for name,data,(y,mo,d,h,mi,s) in files:
+  raw=name.encode();crc=zlib.crc32(data);clock=h<<11|mi<<5|s//2;day=(min(max(y,1980),2107)-1980)<<9|mo<<5|d
+  head=struct.pack('<4sHHHHHIIIHH',b'PK\x03\x04',20,0x0800,0,clock,day,crc,len(data),len(data),len(raw),0)+raw
+  write(head);write(data);entries.append((raw,crc,len(data),clock,day,offset));offset+=len(head)+len(data)
+ start=offset
+ for raw,crc,size,clock,day,at in entries:
+  record=struct.pack('<4sHHHHHHIIIHHHHHII',b'PK\x01\x02',20,20,0x0800,0,clock,day,crc,size,size,len(raw),0,0,0,0,0,at)+raw;write(record);offset+=len(record)
+ write(struct.pack('<4sHHHHIIH',b'PK\x05\x06',0,0,len(entries),len(entries),offset-start,start,0))
+def archive_title(text):
+ """A safe file name for a downloaded archive, from the title the page shows."""
+ text=''.join(c if c.isalnum() or c in '-_.,()·–' else ' ' for c in unicodedata.normalize('NFC',str(text)));return ' '.join(text.split())[:80].strip(' .') or 'photos'
+def archive_key(webroot,con):
+ """Which copy of the first archive is in force: 'db:<when>' once it was folded into the database (archive-fold),
+ else the album file the published page names."""
+ try:row=con.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
+ except sqlite3.OperationalError:row=None   # a database the album service has not opened yet
+ if row:return 'db:'+json.loads(row[0])['at']
+ match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text())
+ if not match:raise ValueError('Album manifest missing')
+ return match[1]
+def archive_load(webroot,con,key):
+ """(manifest, events) of the first archive for a key from archive_key: from the database, or from the album files."""
+ if key.startswith('db:'):
+  return json.loads(con.execute("SELECT value FROM settings WHERE key='archive.manifest'").fetchone()[0]),[json.loads(r[0]) for r in con.execute('SELECT payload FROM archive_events ORDER BY position')]
+ webroot=Path(webroot)
+ def read(url):
+  p=(webroot/url.lstrip('/')).resolve()
+  if not p.is_relative_to(webroot.resolve()):raise ValueError('Invalid album path')
+  return json.loads(p.read_text())
+ m=read(key);return m,[e for y in m['years'] for e in read(y['url'])['events']]
+def album_snapshot(webroot,db):
+ """Everything the album serves from its events, as one text: used to prove that a change of storage changed nothing."""
+ store=Store(webroot,db);ids,redirects=store.catalog();shown={'ids':sorted(ids),'redirects':redirects}
+ try:
+  try:from .uploads import UploadStore
+  except ImportError:from uploads import UploadStore
+ except ImportError:shown['events']=store.events()   # no image libraries here: the album without its uploads
+ else:
+  store.uploads=UploadStore(webroot,db,start_worker=False);store.uploads.edits_store=store
+  shown['events']=store.uploads.events();shown['catalog']=store.uploads.catalog()
+ return json.dumps(shown,sort_keys=True,ensure_ascii=False)
+def archive_fold(webroot,db,apply=False,undo=False):
+ """Fold the first archive (the album files a computer built once) into the album database, every ID kept, or take that
+ back with undo. Nothing but the place the events are read from changes: before anything is written the album is
+ computed both ways on a private copy of the database and must come out identical, and again after writing; a
+ difference undoes the step. The album files and the photos stay where they are."""
+ db=Path(db);store=Store(webroot,db)
+ with store.connect() as con:
+  key=archive_key(webroot,con);folded=key.startswith('db:')
+  match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text())
+  try:manifest,events=archive_load(webroot,con,match[1]) if match else (None,None)
+  except (OSError,ValueError,KeyError):manifest,events=None,None
+ report={'folded':folded,'applied':False,'albumFiles':events is not None}
+ if events is not None:
+  photos=[p['id'] for e in events for p in e.get('photos',[])]
+  report.update(events=len(events),photos=len(photos),redirects=len(manifest.get('eventRedirects',{})))
+  if len({e['id'] for e in events})!=len(events) or len(set(photos))!=len(photos):raise ValueError('The album files hold the same event or photo twice')
+ if undo and not folded:return {**report,'note':'The first archive is not folded into the database: nothing to undo'}
+ if not undo and folded:
+  with store.connect() as con:same=events is None or archive_load(webroot,con,key)[1]==events
+  return {**report,'sameAsFiles':same,'note':'The first archive is already folded into the database'}
+ if events is None:raise ValueError('The album files of the first archive are not there' if undo else 'Album manifest missing')
+ def write(con):
+  if undo:con.execute('DELETE FROM archive_events');con.execute("DELETE FROM settings WHERE key IN ('archive.folded','archive.manifest')");return
+  con.execute('DELETE FROM archive_events')
+  con.executemany('INSERT INTO archive_events(id,position,payload) VALUES(?,?,?)',[(e['id'],n,json.dumps(e,ensure_ascii=False)) for n,e in enumerate(events)])
+  for name,value in (('archive.manifest',{**manifest,'years':[]}),('archive.folded',{'at':now(),'from':key,'events':len(events),'photos':len(photos)})):
+   con.execute('INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)',(name,json.dumps(value,ensure_ascii=False),now()))
+ before=album_snapshot(webroot,db)
+ with tempfile.TemporaryDirectory() as folder:   # the trial: a private copy of the database
+  trial=Path(folder)/'trial.sqlite3'
+  with sqlite3.connect(db) as source,sqlite3.connect(trial) as target:source.backup(target)
+  with sqlite3.connect(trial) as con:write(con)
+  report['identical']=album_snapshot(webroot,trial)==before
+ if not report['identical']:raise ValueError('The album would not come out the same: nothing was changed')
+ if not apply:return report
+ copy_to=db.with_name('edits-before-archive-fold.sqlite3')
+ with sqlite3.connect(db) as source,sqlite3.connect(copy_to) as target:source.backup(target)
+ with store.connect() as con:
+  write(con);con.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'archive-unfold' if undo else 'archive-fold','','','',''))
+ if album_snapshot(webroot,db)!=before:   # must not happen after the trial; take it back rather than leave a doubt
+  with sqlite3.connect(copy_to) as source,sqlite3.connect(db) as target:
+   rows=list(source.execute('SELECT id,position,payload FROM archive_events'));kept=list(source.execute("SELECT key,value,updated_at FROM settings WHERE key IN ('archive.folded','archive.manifest')"))
+   target.execute('DELETE FROM archive_events');target.execute("DELETE FROM settings WHERE key IN ('archive.folded','archive.manifest')")
+   target.executemany('INSERT INTO archive_events VALUES(?,?,?)',rows);target.executemany('INSERT INTO settings VALUES(?,?,?)',kept)
+  raise ValueError('The album did not come out the same after the change: it was taken back')
+ return {**report,'applied':True,'folded':not undo,'databaseCopy':str(copy_to)}
+BACKUP_FOLDER='album-backup'   # the album writes only inside this folder of the place the family chose
+BACKUP_MARK='ALBUM-BACKUP.json'
+BACKUP_DATABASES=7             # dated copies of the database kept
+BACKUP_EVERY=24*3600           # a backup is due this long after the last good one
+BACKUP_RETRY=3600              # ... and this long after a failed one (a network folder may be offline for a while)
+BACKUP_README="""This folder is a backup of a family photo album, written by the album itself.
+
+database/        dated copies of the album database (events, edits, uploads, settings, administrators)
+uploads/images/  every uploaded photo, in the sizes the album shows
+uploads/originals/  uploaded photos as they were received; prints are made from them (they may hold location data)
+site/media/      the photos of the first archive
+site/assets/     the album files of the first archive
+
+To restore on the computer that runs the album:
+1. Stop the album service.
+2. Copy the newest file from database/ to the album's data folder and name it edits.sqlite3.
+3. Copy uploads/images/ and uploads/originals/ into the album's data folder under the same names.
+4. Copy site/media/ and site/assets/ into the album's site folder.
+5. Start the album service and open the album.
+
+Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
+"""
+def tree(folder,keep=None):
+ """{relative path: (size, whole seconds of the modification time)} for the files under a folder."""
+ found={};folder=Path(folder)
+ if not folder.is_dir():return found
+ for base,_,names in os.walk(folder):
+  for name in names:
+   if name.endswith('.part') or (keep and not keep(name)):continue
+   path=Path(base)/name
+   try:info=path.stat()
+   except OSError:continue
+   found[path.relative_to(folder).as_posix()]=(info.st_size,int(info.st_mtime))
+ return found
+def same_file(name,here,there):
+ """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
+ it; an album file can change, so its time must match too, within the two seconds some disks round to."""
+ return bool(there) and here[0]==there[0] and (not name.endswith('.json') or abs(here[1]-there[1])<=2)
+class Backup:
+ """A second copy of the album in a folder the family chose: every uploaded photo, the photos and album files of
+ the first archive, and dated copies of the database. It is a plain copy that any file manager can read. The folder
+ is on this computer or on a network share this computer has connected; nothing is sent anywhere else.
+ Settings and the result of the last run are kept in the album database and are shown to administrators only."""
+ def __init__(self,store):
+  self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None
+ # --- settings -----------------------------------------------------------------------------------------------
+ def read(self,key,default=None):
+  with self.store.connect() as db:row=db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
+  return json.loads(row[0]) if row else default
+ def write(self,key,value):
+  with self.store.lock,self.store.connect() as db:
+   if value is None:db.execute('DELETE FROM settings WHERE key=?',(key,))
+   else:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
+ def folder(self):return self.read('backup.folder','')
+ def sources(self):
+  """What is copied: (name in the backup, folder, which file names). The pages themselves come from the project and are not copied."""
+  uploads=getattr(self.store,'uploads',None);web=Path(self.store.webroot);parts=[]
+  if uploads:parts.append(('uploads/images',uploads.root/'images',None));parts.append(('uploads/originals',uploads.root/'originals',None))
+  parts.append(('site/media',web/'media',None));parts.append(('site/assets',web/'assets',lambda name:name.endswith('.json')))
+  return parts
+ def check(self,folder):
+  """The folder a family typed, checked: it exists on this computer, is not inside the album's own data, and the album can write to it."""
+  if not isinstance(folder,str) or not 0<len(folder)<=500 or re.search(r'[\x00-\x1f\x7f]',folder):raise ValueError('Invalid backup folder')
+  if not os.path.isabs(os.path.expanduser(folder)):raise ValueError('Give the full path of the backup folder, starting from the disk or the root folder')
+  path=Path(os.path.expanduser(folder))
+  if not path.is_dir():raise ValueError('This folder does not exist on the computer that runs the album. Connect the disk or the network folder first')
+  path=path.resolve()
+  own=[Path(self.store.db).resolve().parent,Path(self.store.webroot).resolve()]+[p.resolve() for _,p,_ in self.sources()]
+  if any(path==p or p in path.parents for p in own):raise ValueError('The backup folder cannot be inside the album’s own folders')
+  root=path/BACKUP_FOLDER
+  if root.exists() and any(root.iterdir()) and not (root/BACKUP_MARK).is_file():raise ValueError('This folder already holds an “album-backup” folder that this album did not make. Choose another folder')
+  try:
+   root.mkdir(exist_ok=True);probe=root/('.write-test-'+secrets.token_hex(4));probe.write_bytes(b'ok');probe.unlink()
+  except OSError:raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
+  return path
+ def same_disk(self,path):
+  try:return os.stat(path).st_dev==os.stat(Path(self.store.db).parent).st_dev
+  except OSError:return False
+ def set_folder(self,folder):
+  if folder in ('',None):self.write('backup.folder',None);self.write('backup.home',None);return ''
+  path=self.check(folder);mark=path/BACKUP_FOLDER/BACKUP_MARK
+  # The mark says "a backup of this album lives here". Every run looks for it (`connected`), so a disk or network
+  # folder that is not connected is never taken for an empty backup folder and filled again on the album's own disk.
+  if not mark.is_file():mark.write_text(json.dumps({'album':'family photo album backup','at':now(),'files':0,'bytes':0}),encoding='utf-8')
+  self.write('backup.folder',str(path));self.write('backup.home',self.same_disk(path));return str(path)
+ def connected(self):
+  """The backup's own folder, when the backup that was started there can be reached. Saving the folder made its mark;
+  a run never makes one. A folder that was on another disk when it was saved and is on the album's disk now is the
+  empty place a disconnected disk or network folder leaves behind."""
+  folder=self.folder()
+  if not folder:raise ValueError('No backup folder is set')
+  root=Path(folder)/BACKUP_FOLDER
+  if not (root/BACKUP_MARK).is_file() or (self.read('backup.home') is False and self.same_disk(folder)):
+   raise ValueError('The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page')
+  return root
+ def status(self):
+  folder=self.folder()
+  return {'folder':folder,'running':self.lock.locked(),'progress':self.progress,'last':self.read('backup.last'),'sameDisk':bool(folder) and self.same_disk(folder),'everyHours':BACKUP_EVERY//3600}
+ # --- one run ------------------------------------------------------------------------------------------------
+ def run(self,removals=False):
+  """Copy what changed since the last run, then compare the backup with the album. Photos that left the album are
+  removed from the backup too, unless there are suspiciously many of them: then they wait for an administrator
+  (`removals`). Returns the record of the run, which is also kept for the admin page."""
+  if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
+  started=time.time();result={'at':now(),'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
+  try:
+   root=self.connected()
+   # The database first: it is small, and with it the newest edits are safe even if copying photos is interrupted.
+   # The photos are listed after it, so every photo the copied database knows is in the listing.
+   self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
+   for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
+   if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
+   target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+'.sqlite3');part=target.with_name(target.name+'.part')
+   with sqlite3.connect(self.store.db,timeout=30) as src,sqlite3.connect(part) as dst:src.backup(dst)
+   with sqlite3.connect(part) as copy:
+    if copy.execute('PRAGMA integrity_check').fetchone()[0]!='ok':part.unlink();raise ValueError('The copy of the database did not pass its check; the backup was stopped')
+   os.replace(part,target);copies=sorted(p for p in (root/'database').glob('edits-*.sqlite3'))
+   for old in copies[:-BACKUP_DATABASES]:old.unlink()
+   result['databases']=min(len(copies),BACKUP_DATABASES)
+   self.progress={'step':'compare','done':0,'of':0}
+   plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
+   for name,source,keep in self.sources():
+    have=tree(source,keep);there=tree(root/name)
+    plan.append((source,root/name,[f for f,info in have.items() if not same_file(f,info,there.get(f))],[f for f in there if f not in have],have,len(there)))
+   need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
+   if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
+   total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
+   for source,dest,todo,extra,have,there in plan:
+    for f in todo:
+     if self.stop.is_set():raise ValueError('The backup was stopped')
+     out=dest/f;out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_name(out.name+'.part');shutil.copy2(source/f,tmp);os.replace(tmp,out)
+     done+=1;result['copied']+=1;self.progress={'step':'photos','done':done,'of':total}
+    # A few photos deleted for good leave the backup as well. Many at once is more likely a fault than a decision.
+    if extra and (removals or len(extra)<=max(20,there//20)):
+     for f in extra:(dest/f).unlink(missing_ok=True)
+     result['removed']+=len(extra)
+    else:result['heldRemovals']+=len(extra)
+   self.progress={'step':'check','done':0,'of':0}
+   for (name,source,keep),(_,dest,todo,extra,have,there) in zip(self.sources(),plan):
+    # Compared with the album as it is now: a file that changed or left while the copy ran is settled by the next run.
+    now_here=tree(source,keep);now_there=tree(dest);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
+    if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
+    result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
+   (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
+   (root/BACKUP_MARK).write_text(json.dumps({'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes']}),encoding='utf-8')
+   result['ok']=True
+  except (OSError,sqlite3.Error,ValueError) as e:
+   result.update({'error':str(e)} if isinstance(e,ValueError) else {'error':'The backup folder could not be read or written. Check that the disk or the network folder is connected'})
+  finally:
+   result['seconds']=round(time.time()-started);self.progress=None;self.lock.release()
+  self.write('backup.last',result);return result
+ # --- in the background ----------------------------------------------------------------------------------------
+ def begin(self,removals=False):
+  """Start a run and return at once; the admin page follows it through status()."""
+  if self.lock.locked():raise ValueError('A backup is already running')
+  if not self.folder():raise ValueError('No backup folder is set')
+  self.check(self.folder());threading.Thread(target=self.run,args=(removals,),daemon=True).start()
+ def due(self,at=None):
+  if not self.folder():return False
+  last=self.read('backup.last')
+  if not last:return True
+  age=(at or time.time())-datetime.datetime.fromisoformat(last['at']).timestamp()
+  return age>=(BACKUP_EVERY if last.get('ok') else BACKUP_RETRY)
+ def watch(self):
+  """Run in the album service: a backup a day, without anyone asking."""
+  def loop():
+   while not self.stop.wait(300):
+    try:
+     if self.due():self.run()
+    except Exception:pass
+  self.thread=threading.Thread(target=loop,daemon=True);self.thread.start()
+
+class Admin:
+ """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
+ def __init__(self,store,password_file=None):
+  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
+  self.wider_cache = {}
+  self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
+ def hashes(self):
+  path=self.password_file or ADMIN_PASSWORD_FILE
+  try:return [l.strip() for l in path.read_text().splitlines() if l.strip() and not l.lstrip().startswith('#')]
+  except OSError:return []
+ def accounts(self):
+  with self.store.connect() as db:return [dict(zip(('key','name','hash','created','updated'),r)) for r in db.execute('SELECT key,name,hash,created_at,updated_at FROM admins ORDER BY created_at,key')]
+ def configured(self):return bool(self.accounts() or self.hashes())
+ def guard(self):
+  with self.lock:
+   moment=time.monotonic();self.failures=[t for t in self.failures if moment-t<ADMIN_FAILURE_WINDOW]
+   if len(self.failures)>=ADMIN_MAX_FAILURES:raise TimeoutError('Too many wrong attempts. Wait 15 minutes.')
+ def verify(self,name,password,message='Wrong name or password'):
+  """Check a password; returns the administrator's name ('' for the shared setup password). Wrong tries count
+  against the same limit whether they come from the sign-in form or from a form that asks for the current password."""
+  self.guard();accounts=self.accounts();found=None
+  if isinstance(password,str) and 0<len(password)<=1000:
+   if accounts:
+    account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
+    # Hash against something even for an unknown name, so the reply takes as long either way.
+    if check_password(password,account['hash'] if account else accounts[0]['hash']) and account:found=account['name']
+   elif any(check_password(password,h) for h in self.hashes()):found=''
+  if found is None:
+   with self.lock:self.failures.append(time.monotonic())
+   self.log('login-failed');time.sleep(1);raise PermissionError(message)
+  return found
+ @staticmethod
+ def new_password(password):
+  if not isinstance(password,str) or not 10<=len(password)<=1000:raise ValueError('The new password must be at least 10 characters')
+  return hash_password(password)
+ def account_list(self):
+  accounts=self.accounts()
+  return {'me':getattr(self.actor,'name',''),'shared':not accounts,'accounts':[{k:a[k] for k in ('name','created','updated')} for a in accounts]}
+ def drop_sessions(self,name=None,keep=''):
+  kept=hashlib.sha256(keep.encode()).hexdigest() if keep else None
+  with self.lock:self.sessions={k:v for k,v in self.sessions.items() if k==kept or (name is not None and v[1]!=name)}
+ def add_account(self,name,password,current):
+  """Add an administrator. Asks for the acting administrator's own password again. The first account replaces the
+  shared setup password: from then on everyone signs in by name."""
+  me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password')
+  name=' '.join(name.split()) if isinstance(name,str) else ''
+  if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):raise ValueError('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
+  stored=self.new_password(password);first=not self.accounts()
+  with self.store.lock,self.store.connect() as db:
+   if db.execute('SELECT 1 FROM admins WHERE key=?',(person_key(name),)).fetchone():raise ValueError('An administrator with this name already exists')
+   moment=now();db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(person_key(name),name,stored,moment,moment))
+  self.log('admin-added',name)
+  if first:self.drop_sessions()
+  return {'ok':True,'signedOut':first,**self.account_list()}
+ def change_password(self,current,new,token):
+  me=getattr(self.actor,'name','')
+  if not me:raise ValueError('Create your own administrator account first')
+  self.verify(me,current,'Wrong current password');stored=self.new_password(new)
+  with self.store.lock,self.store.connect() as db:db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),person_key(me)))
+  # Other devices signed in as this administrator must sign in again with the new password.
+  self.drop_sessions(me,keep=token);self.log('password-changed',me);return {'ok':True,**self.account_list()}
+ def remove_account(self,name,current):
+  me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password');accounts=self.accounts()
+  account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
+  if not account:raise LookupError('Administrator not found')
+  if len(accounts)==1:raise ValueError('The only administrator cannot be removed')
+  with self.store.lock,self.store.connect() as db:db.execute('DELETE FROM admins WHERE key=?',(account['key'],))
+  self.drop_sessions(account['name']);self.log('admin-removed',account['name'])
+  return {'ok':True,'signedOut':account['name']==me,**self.account_list()}
+ def settings(self):
+  """The album's texts and decoration as shown now, and as the family settings file has them."""
+  base=family_file(self.store.webroot)['site'];base.setdefault('uploadNote',{})
+  return {'site':self.store.site_settings()['site'],'base':{k:base[k] for k in SITE_TEXTS+('festive',)}}
+ def save_settings(self,payload):
+  site=self.store.site_settings()['site'];languages=site['languages'];source=site['sourceLanguage'];changed=[]
+  for key,limit in zip(SITE_TEXTS,(60,80,300)):
+   if key not in payload:continue
+   value=payload[key]
+   if not isinstance(value,dict) or set(value)-set(languages) or not all(isinstance(t,str) for t in value.values()):raise ValueError('Invalid setting text')
+   value={l:' '.join(t.split()) for l,t in value.items() if t.strip()}
+   if any(len(t)>limit or re.search(r'[\x00-\x1f\x7f<>]',t) for t in value.values()):raise ValueError(f'The text is too long (up to {limit} characters) or contains < >')
+   if key!='uploadNote' and not value.get(source):raise ValueError('The name and caption cannot be empty in the album’s main language')
+   if value!=site[key]:self.store.set_setting('site.'+key,value);changed.append(key)
+  if 'festive' in payload:
+   if type(payload['festive']) is not bool:raise ValueError('Invalid decoration value')
+   if payload['festive']!=site['festive']:self.store.set_setting('site.festive',payload['festive']);changed.append('festive')
+  # The log records which settings changed, never the texts themselves.
+  if changed:self.log('settings',', '.join(changed))
+  return {'ok':True,'changed':changed,**self.settings()}
+ def backup(self):
+  keeper=getattr(self.store,'backup',None)
+  if not keeper:raise ValueError('Backups are not available in this installation')
+  return keeper
+ def backup_status(self):return self.backup().status()
+ def backup_set(self,payload):
+  """Choose, change or clear the backup folder. The log records that it changed, never the folder itself."""
+  keeper=self.backup();before=keeper.folder();after=keeper.set_folder(payload.get('folder'))
+  if after!=before:self.log('backup-folder')
+  return {'ok':True,**keeper.status()}
+ def backup_run(self,payload):
+  keeper=self.backup();keeper.begin(payload.get('removals') is True);self.log('backup-run')
+  return {'ok':True,**keeper.status()}
+ def reset_settings(self):
+  self.store.clear_settings(['site.'+k for k in SITE_TEXTS+('festive',)]);self.log('settings-reset');return {'ok':True,**self.settings()}
+ def name_use(self):
+  uploads=getattr(self.store,'uploads',None)
+  if uploads:return uploads.name_use()
+  self.store.catalog();use={}
+  for e in self.store.base_events:
+   for p in e.get('photos',[]):
+    for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
+  return use
+ def members(self):
+  """Family members as the album uses them now, with how many photos carry each of their names."""
+  live=self.store.site_settings();use=self.name_use()
+  return {'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
+   'members':[{**m,'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
+ def save_members(self,wanted):
+  live=self.store.site_settings();languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
+  if not isinstance(wanted,list) or not 1<=len(wanted)<=40:raise ValueError('At least one family member is needed')
+  clean=lambda t,limit:(' '.join(t.split()) if isinstance(t,str) and len(t)<=limit and not re.search(r'[\x00-\x1f\x7f<>,]',t) else None)
+  members=[];owner={}
+  for m in wanted:
+   if not isinstance(m,dict) or not isinstance(m.get('id'),str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',m['id']):raise ValueError('Family member code: lowercase Latin letters, digits and hyphen, for example anna')
+   if any(x['id']==m['id'] for x in members):raise ValueError(f'The code “{m["id"]}” is listed twice')
+   name=m.get('name')
+   if not isinstance(name,dict) or set(name)-set(languages):raise ValueError('Invalid name')
+   name={l:clean(t,40) for l,t in name.items() if not isinstance(t,str) or t.strip()}
+   if None in name.values() or not name.get(source):raise ValueError('A name in the album’s main language is required (up to 40 characters, no commas or < >)')
+   aliases=m.get('aliases',[])
+   if not isinstance(aliases,list) or len(aliases)>30:raise ValueError('Invalid list of photo-library names')
+   aliases=[clean(a,60) for a in aliases if not isinstance(a,str) or a.strip()]
+   if None in aliases:raise ValueError('Photo-library name: up to 60 characters, no commas or < >')
+   # Photos keep the name they were tagged with, so the display name, and the one it replaces, stay known names.
+   for extra in (name[source],old.get(m['id'],{}).get('name',{}).get(source)):
+    if extra and person_key(extra) not in {person_key(a) for a in aliases}:aliases.append(extra)
+   aliases=list({person_key(a):a for a in aliases}.values())
+   for a in aliases:
+    if owner.setdefault(person_key(a),m['id'])!=m['id']:raise ValueError(f'The name “{a}” is given to two family members')
+   members.append({'id':m['id'],'name':name,'aliases':aliases})
+  # A name that photos carry cannot be dropped: those photos would silently lose the person.
+  use=self.name_use()
+  for m in old.values():
+   for a in m['aliases']:
+    n=use.get(person_key(a),0)
+    if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
+  if members==live['members']:return {'ok':True,'changed':[],**self.members()}
+  new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and new[i]!=old[i]]
+  if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
+  self.store.set_setting('members',members)
+  if getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
+  # The log records member codes only, never names.
+  self.log('members','; '.join(changed));return {'ok':True,'changed':changed,**self.members()}
+ def log(self,action,photo='',event='',kind=''):
+  with self.store.connect() as db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
+ def login(self,password,name=None):
+  if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
+  who=self.verify(name,password);token=secrets.token_urlsafe(32)
+  with self.lock:
+   moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
+  self.actor.name=who;self.log('login');return token
+ def who(self,token):
+  """The signed-in administrator's name ('' for the shared setup password), or None when not signed in."""
+  if not token:return None
+  with self.lock:expires,name=self.sessions.get(hashlib.sha256(token.encode()).hexdigest(),(0,''))
+  return name if expires>time.monotonic() else None
+ def valid(self,token):return self.who(token) is not None
+ def logout(self,token):
+  with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
+  self.log('logout')
+ def fingerprint(self):
+  self.store.catalog()
+  with self.store.connect() as db:
+   key=[self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+   if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+  return json.dumps(key)
+ def hidden_ids(self):
+  """Every photo that is hidden in any event or deleted for good. Used to keep them out of public responses."""
+  key=self.fingerprint()
+  if key!=self.cache_key:
+   ids=set(self.store.purged())
+   for e in self.store.events():ids.update(e.get('hiddenPhotos',[]))
+   self.cache,self.cache_key=frozenset(ids),key
+  return self.cache
+ def public_year(self,events):
+  hidden=self.hidden_ids();out=[]
+  with self.store.connect() as db:
+   stacks=self.active_stacks(db);focus=self.focus_points(db)
+  for e in events:
+   # `focus`: where a crop of the photo should stay, so that cards and tiles keep the faces.
+   e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
+   e.pop('stacks',None)
+   if not e.get('deleted') and e['id'] in stacks:
+    visible={p['id'] for p in e['photos']}
+    e['stacks']=[]
+    for ident,(shown,others) in stacks[e['id']].items():
+     others=[i for i in others if i in visible]
+     if shown in visible and others:e['stacks'].append({'id':ident,'cover':shown,'alternate':others[0],'photos':[shown,*others]})
+   if e['photos'] and e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+   out.append(e)
+  return out
+ def entries(self):
+  """Hidden photos not yet deleted for good: {photo id: (event, photo)}; a photo hidden in several events is listed once, preferring a live event."""
+  purged=self.store.purged();found={}
+  for e in sorted(self.store.events(),key=lambda e:bool(e.get('deleted'))):
+   hidden=set(e.get('hiddenPhotos',[]))
+   for p in e['photos']:
+    if p['id'] in hidden and p['id'] not in purged and p['id'] not in found:found[p['id']]=(e,p)
+  return found
+ def listing(self):
+  edits=self.store.all();years={}
+  for photo_id,(e,p) in self.entries().items():
+   edit=edits.get(e['id'],{});year=years.setdefault((e.get('start') or p.get('date','????'))[:4],{})
+   ev=year.setdefault(e['id'],{'id':e['id'],'title':edit.get('title') or e.get('title',''),'place':edit.get('place') or e.get('place',''),'start':e.get('start',''),'end':e.get('end',''),'deleted':bool(e.get('deleted')),'photos':[]})
+   ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview'})
+  for year in years.values():
+   for ev in year.values():ev['photos'].sort(key=lambda p:p['date'])
+  with self.store.connect() as db:
+   log=[dict(zip(('at','action','photo','event','kind','admin'),r)) for r in db.execute('SELECT at,action,photo,event,kind,admin FROM admin_log ORDER BY id DESC LIMIT 200')]
+  with self.store.connect() as db:pending=db.execute("SELECT count(*) FROM admin_purged WHERE kind='album'").fetchone()[0]
+  titles={e['id']:edits.get(e['id'],{}).get('title') or e.get('title','') for e in self.store.events()}
+  for entry in log:entry['eventTitle']=titles.get(entry['event'],'')
+  return {'years':[{'year':y,'photos':sum(len(e['photos']) for e in years[y].values()),'events':sorted(years[y].values(),key=lambda e:e['start'],reverse=True)} for y in sorted(years,reverse=True)],'total':sum(len(e['photos']) for y in years.values() for e in y.values()),'albumDeletionsPending':pending,'removedEvents':self.removed_events(),'log':log}
+ def removed_events(self):
+  """Events removed whole whose photos are in no live event. Events folded into a week or trip group are not listed: their photos live on there."""
+  events=self.store.events();edits=self.store.all();purged=self.store.purged()
+  live={p['id'] for e in events if not e.get('deleted') for p in e['photos']};out=[]
+  for e in events:
+   if not e.get('deleted'):continue
+   left=[p for p in e['photos'] if p['id'] not in live and p['id'] not in purged]
+   if left:
+    edit=edits.get(e['id'],{});out.append({'id':e['id'],'title':edit.get('title') or e.get('title',''),'place':edit.get('place') or e.get('place',''),'start':e.get('start',''),'end':e.get('end',''),'photos':len(left)})
+  return sorted(out,key=lambda e:e['start'],reverse=True)
+ def restore_removed_event(self,event_id,confirm):
+  """Put a removed event back in the album. Photos hidden inside it stay hidden."""
+  if not isinstance(event_id,str) or not any(e['id']==event_id for e in self.removed_events()):raise LookupError('This event is no longer removed. Refresh the page.')
+  if confirm!=event_id:raise ValueError('Confirm restoring the event')
+  self.store.save(event_id,{'deleted':False,'revision':self.store.all().get(event_id,{}).get('revision',0)},admin=True)
+  self.log('restore-removed-event','',event_id,'event')
+  return {'ok':True,'event':event_id}
+ def find(self,photo):
+  if not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo):raise LookupError('Photo not found')
+  found=self.entries().get(photo)
+  if not found:raise LookupError('This photo is no longer hidden, or was deleted. Refresh the page.')
+  return found
+ def set_hidden(self,photo,hide_where):
+  """Remove `photo` from hiddenPhotos everywhere, except events listed in hide_where where it is kept/added."""
+  if not hide_where:return self.unhide({photo})
+  edits=self.store.all()
+  for e in self.store.events():
+   hidden=list(e.get('hiddenPhotos',[]));want=e['id'] in hide_where
+   if want and photo not in hidden:hidden.append(photo)
+   elif not want and photo in hidden:hidden.remove(photo)
+   else:continue
+   self.store.save(e['id'],{'hiddenPhotos':hidden,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
+ def unhide(self,photos):
+  """Remove every photo in `photos` from hiddenPhotos in all events, with one save per event."""
+  edits=self.store.all()
+  for e in self.store.events():
+   hidden=list(e.get('hiddenPhotos',[]))
+   if not photos&set(hidden):continue
+   self.store.save(e['id'],{'hiddenPhotos':[h for h in hidden if h not in photos],'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
+  uploads=getattr(self.store,'uploads',None)
+  if uploads:
+   for photo in photos:uploads.forget_hidden(photo)
+ def restore(self,photo):
+  e,p=self.find(photo);self.set_hidden(photo,set());self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
+  return {'ok':True,'photo':photo,'event':e['id']}
+ def restore_event(self,event_id,confirm):
+  """Return every photo the admin page lists under one event."""
+  if not isinstance(event_id,str) or not event_id:raise LookupError('Event not found')
+  if confirm!=event_id:raise ValueError('Confirm returning all photos of the event')
+  photos={pid for pid,(e,p) in self.entries().items() if e['id']==event_id}
+  if not photos:raise LookupError('This event has no hidden photos any more. Refresh the page.')
+  self.unhide(photos)
+  for photo in sorted(photos):self.log('restore',photo,event_id,'upload' if photo.startswith('upload-') else 'album')
+  return {'ok':True,'event':event_id,'restored':len(photos)}
+ def delete(self,photo,confirm):
+  e,p=self.find(photo)
+  if confirm!=photo:raise ValueError('Confirm deleting this photo')
+  kind='upload' if photo.startswith('upload-') else 'album';uploads=getattr(self.store,'uploads',None)
+  if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
+  with self.store.connect() as db:db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
+  # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
+  # the photo stays hidden for good in its original event. Its static files stay on the server until a
+  # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
+  if uploads:uploads.remove_photo(photo)
+  self.set_hidden(photo,{ev['id'] for ev in self.store.events() if any(q['id']==photo for q in ev['photos'])})
+  self.log('delete',photo,e['id'],kind);self.cache_key=None
+  return {'ok':True,'photo':photo,'event':e['id'],'kind':kind,'filesKept':kind=='album'}
+ def pick(self,photos):
+  """The listed photos that are still hidden and not deleted for good; a bad list is an error, stale ids are skipped."""
+  if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
+  found=self.entries();return [(i,found[i]) for i in photos if i in found]
+ def restore_many(self,photos):
+  """Return several hidden photos to the album at once."""
+  chosen=self.pick(photos)
+  if not chosen:raise LookupError('These photos are no longer hidden, or were deleted. Refresh the page.')
+  self.unhide({i for i,_ in chosen})
+  for i,(e,p) in chosen:self.log('restore',i,e['id'],'upload' if i.startswith('upload-') else 'album')
+  return {'ok':True,'restored':len(chosen),'skipped':len(photos)-len(chosen)}
+ def delete_many(self,photos,confirm):
+  """Delete several hidden photos for good; `confirm` must be the number of photos sent."""
+  chosen=self.pick(photos)
+  if type(confirm) is not int or confirm!=len(photos):raise ValueError('Confirm deleting the selected photos')
+  if not chosen:raise LookupError('These photos are no longer hidden, or were deleted. Refresh the page.')
+  done=[self.delete(i,i) for i,_ in chosen]
+  return {'ok':True,'deleted':len(done),'filesKept':sum(d['filesKept'] for d in done),'skipped':len(photos)-len(chosen)}
+ def hide(self,photos):
+  """Hide every photo in `photos` in each event that holds it, with one save per event."""
+  edits=self.store.all()
+  for e in self.store.events():
+   hidden=list(e.get('hiddenPhotos',[]));add=sorted((photos&{p['id'] for p in e['photos']})-set(hidden))
+   if add:self.store.save(e['id'],{'hiddenPhotos':hidden+add,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
+ def review_index(self):
+  """{photo id: (event, photo, hidden now)} for every photo not deleted for good, preferring an event that is still in the album."""
+  purged=self.store.purged();found={}
+  for e in sorted(self.store.events(),key=lambda e:bool(e.get('deleted'))):
+   hidden=set(e.get('hiddenPhotos',[]))
+   for p in e['photos']:
+    if p['id'] not in purged and p['id'] not in found:found[p['id']]=(e,p,p['id'] in hidden)
+  return found
+ def review(self):
+  """Open proposals, by kind, strongest first. A proposal whose photo no longer exists is closed quietly."""
+  index=self.review_index();edits=self.store.all();kinds={k:{'total':0,'items':[]} for k in REVIEW_KINDS};gone=[]
+  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score FROM review_items WHERE state='open' ORDER BY score DESC,id").fetchall()
+  for ident,kind,photo,score in rows:
+   if photo not in index or kind not in kinds:gone.append((now(),ident));continue
+   e,p,hidden=index[photo];kinds[kind]['total']+=1
+   if len(kinds[kind]['items'])<REVIEW_PAGE:
+    shown=lambda size:f'/api/admin/media/{photo}/{size}' if hidden else p.get(size) or p['src']
+    kinds[kind]['items'].append({'photo':photo,'score':round(score,3),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
+  if gone:
+   with self.store.connect() as db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
+  return {'kinds':kinds,'page':REVIEW_PAGE}
+ def review_decide(self,kind,photos,action):
+  """The administrator's decision on proposals: 'hide' takes the photos out of the album (they can be returned from the hidden list), 'keep' leaves or puts them in the album. Either way the proposal is closed for good."""
+  if kind not in REVIEW_KINDS or action not in ('hide','keep'):raise ValueError('Invalid review decision')
+  if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
+  index=self.review_index()
+  with self.store.connect() as db:open_now={r[0] for r in db.execute("SELECT photo FROM review_items WHERE kind=? AND state='open'",(kind,))}
+  chosen=[i for i in photos if i in open_now and i in index]
+  if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
+  changed={i for i in chosen if index[i][2]!=(action=='hide')}
+  if changed:self.hide(changed) if action=='hide' else self.unhide(changed)
+  with self.store.connect() as db:db.executemany("UPDATE review_items SET state=?,decided_at=?,admin=? WHERE kind=? AND photo=? AND state='open'",[('hidden' if action=='hide' else 'kept',now(),getattr(self.actor,'name','') or '',kind,i) for i in chosen])
+  for i in chosen:self.log('review-'+action,i,index[i][0]['id'],kind)
+  return {'ok':True,'decided':len(chosen),'changed':len(changed),'skipped':len(photos)-len(chosen)}
+ # --- the inbox: what waits for an administrator ----------------------------------------------------------------
+ def album_index(self):
+  """{photo id: (event, photo, hidden)} for the photos of events that are in the album."""
+  hidden=self.hidden_ids();index={}
+  for e in self.store.events():
+   if e.get('deleted'):continue
+   for p in e['photos']:index.setdefault(p['id'],(e,p,p['id'] in hidden))
+  return index
+ # --- favourites: a heart on a photo, one list for the whole family ------------------------------------------
+ def focus_points(self,db):
+  """{photo id: [x, y]}: where crops should stay, read again only when the table changed."""
+  key=db.execute('SELECT count(*),coalesce(max(rowid),0),coalesce(sum(x+y),0) FROM photo_focus').fetchone()
+  if getattr(self,'focus_cache',(None,))[0]!=key:self.focus_cache=(key,{p:[round(x,3),round(y,3)] for p,x,y in db.execute('SELECT photo,x,y FROM photo_focus')})
+  return self.focus_cache[1]
+ def favourites(self):
+  """{photo id: year of its event} for the hearts on photos the album shows. A heart on a photo that was hidden or
+  whose event was removed is kept but not listed, so it is back when the photo is."""
+  with self.store.connect() as db:marked=[r[0] for r in db.execute('SELECT photo FROM favourites ORDER BY at')]
+  key=json.dumps([marked,self.fingerprint()])
+  if not self.favourite_cache or self.favourite_cache[0]!=key:
+   index=self.album_index() if marked else {}
+   self.favourite_cache=(key,{i:index[i][0]['start'][:4] for i in marked if i in index and not index[i][2]})
+  return self.favourite_cache[1]
+ def favourite(self,payload):
+  """Put a heart on a photo the album shows, or take it off."""
+  photo,on=payload.get('photo'),payload.get('on')
+  if not isinstance(photo,str) or not 0<len(photo)<=200 or not isinstance(on,bool):raise ValueError('Invalid photo ID')
+  if on:
+   found=self.album_index().get(photo)
+   if not found or found[2]:raise LookupError('Photo not found')
+   with self.store.connect() as db:db.execute('INSERT OR IGNORE INTO favourites VALUES(?,?)',(photo,now()))
+  else:
+   with self.store.connect() as db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
+  return {'photo':photo,'on':on,'photos':self.favourites()}
+ # --- downloads: photos as files, for printing; only what the album shows ----------------------------------------
+ @staticmethod
+ def download_stamp(p):
+  """(file name without extension, time) from the capture time: 2024-06-01_10-00-00."""
+  d=re.sub('[^0-9]','',str(p.get('date','')))
+  try:stamp=datetime.datetime(int(d[:4]),int(d[4:6]),int(d[6:8]),*(int(d[k:k+2]) for k in (8,10,12) if len(d)>=14))
+  except ValueError:return 'photo',(1980,1,1,0,0,0)
+  return stamp.strftime('%Y-%m-%d_%H-%M-%S' if len(d)>=14 else '%Y-%m-%d'),stamp.timetuple()[:6]
+ def download_photo(self,photo):
+  found=self.album_index().get(photo)
+  if not found or found[2]:raise LookupError('Photo not found')
+  return self.download_stamp(found[1])[0]+'.jpg',print_copy(self.print_file(found[1]))
+ def print_file(self,p):
+  """The best file a photo can be printed from: the original as it was uploaded when the album kept it, else the album's largest copy."""
+  match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/full',p['src']);uploads=getattr(self.store,'uploads',None)
+  return (match and uploads and uploads.original(match[1])) or self.file_of(p,'full')
+ def download_prepare(self,payload):
+  """Remembers a list of photos for a few minutes and answers with the address their archive is fetched from."""
+  photos,title=payload.get('photos'),payload.get('title','')
+  if not isinstance(photos,list) or not photos or not isinstance(title,str) or len(title)>300 or not all(isinstance(i,str) and 0<len(i)<=200 for i in photos):raise ValueError('Invalid request')
+  if len(photos)>DOWNLOAD_LIMIT:raise ValueError('Too many photos for one download')
+  index=self.album_index();ids=[i for i in dict.fromkeys(photos) if i in index and not index[i][2]];size=0
+  for i in list(ids):
+   try:
+    file=self.print_file(index[i][1]);size+=file.stat().st_size*(1 if file.suffix=='.jpg' else 3)   # another format grows when it is redrawn as a JPEG
+   except (LookupError,OSError):ids.remove(i)
+  if not ids:raise LookupError('Photo not found')
+  if size>DOWNLOAD_BYTES:raise ValueError('Too many photos for one download')
+  token=secrets.token_urlsafe(18);clock=time.time()
+  with self.download_lock:
+   self.downloads={k:v for k,v in self.downloads.items() if v[0]>clock}
+   while len(self.downloads)>=DOWNLOAD_PENDING:self.downloads.pop(next(iter(self.downloads)))
+   self.downloads[token]=(clock+DOWNLOAD_MINUTES*60,ids,archive_title(title))
+  return {'url':'/api/download/'+token,'photos':len(ids),'bytes':size}
+ def download_files(self,token):
+  """(archive name, the files of a prepared download). A photo hidden since it was prepared is left out."""
+  with self.download_lock:entry=self.downloads.get(token)
+  if not entry or entry[0]<time.time():raise LookupError('This download is no longer available. Start it again')
+  def files():
+   index=self.album_index();used={};room=DOWNLOAD_ROOM;left=0
+   for i in entry[1]:
+    found=index.get(i)
+    if not found or found[2]:continue
+    try:data=print_copy(self.print_file(found[1]))
+    except (LookupError,OSError):continue
+    if len(data)+1024>room:left+=1;continue
+    room-=len(data)+1024
+    name,stamp=self.download_stamp(found[1]);used[name]=used.get(name,0)+1
+    yield (name if used[name]==1 else f'{name}_{used[name]}')+'.jpg',data,stamp
+   if left:yield 'NOT-ALL-PHOTOS.txt',f'{left} photos did not fit into this archive. Download them as a second, smaller set.\n'.encode(),time.gmtime()[:6]
+  return entry[2],files()
+ def held_key(self):
+  """Changes whenever something that the sorting of held uploads depends on changes."""
+  with self.store.uploads.connect() as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
+  with self.store.connect() as db:state+=[tuple(db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone()),tuple(db.execute('SELECT count(*) FROM event_series_choices').fetchone())]
+  return json.dumps([state,self.fingerprint()])
+ def held_sorted(self,fresh=False):
+  """Uploads held back at upload time, sorted into copies, frames of a moment the album shows, and unsure ones
+  (UploadStore.held). A frame whose album photo sits in a stack that an administrator ended is unsure: adding it would
+  put a new tile into a group the family has already decided. Remembered until uploads, hidden photos, stacks or
+  series decisions change; None without uploads."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:return None
+  key=self.held_key()
+  if fresh or not self.held_cache or self.held_cache[0]!=key:
+   items=uploads.held(self.album_index())
+   with self.store.connect() as db:
+    live={i for stacks in self.active_stacks(db).values() for i in stacks}
+    ended={p for i,c,a,m in db.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall() if i not in live for p in (json.loads(m) if m else (c,a))}
+   for item in items:
+    if item['group']=='frame' and item['twin'] in ended:item['group']='unsure'
+   self.held_cache=(key,items)
+  return self.held_cache[1]
+ def inbox(self):
+  """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
+  top of the admin page and the mark on its link in the album."""
+  with self.store.connect() as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
+  held={'copy':0,'frame':0,'unsure':0}
+  for item in self.held_sorted() or []:held[item['group']]+=1
+  return {'review':review,'held':held,'total':review+sum(held.values())}
+ def held_list(self,offset=0):
+  """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
+  photo it resembles, and the last step that can be undone."""
+  items=self.held_sorted()
+  if items is None:return {'available':False}
+  index=self.album_index();edits=self.store.all();counts={'copy':0,'frame':0,'unsure':0};cards=[]
+  for i in items:counts[i['group']]+=1
+  unsure=[i for i in items if i['group']=='unsure'];offset=max(0,min(int(offset),max(len(unsure)-1,0)))
+  for i in unsure[offset:offset+HELD_PAGE]:
+   card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
+   if i['twin'] in index:
+    e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
+   cards.append(card)
+  with self.store.uploads.connect() as con:
+   row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published') FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
+  last=None
+  if row:
+   b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
+  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':HELD_PAGE,'unsure':cards,'last':last}
+ def held_decide(self,action,photos=None):
+  """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
+  'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
+  'dismiss': set aside the given held uploads. Nothing is erased, and held_undo takes the step back."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  if action not in ('dismiss-copies','add-frames','dismiss'):raise ValueError('Invalid choice')
+  items=self.held_sorted(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
+  if action=='add-frames':
+   with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
+   result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
+  else:
+   if action=='dismiss':
+    if not isinstance(photos,list) or not photos or len(photos)>500 or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{32}',i) for i in photos):raise ValueError('Invalid photo list')
+    ids=[i['id'] for i in items if i['id'] in set(photos)]
+    if not ids:raise LookupError('These photos are no longer waiting. Refresh the page.')
+   else:ids=[i['id'] for i in items if i['group']=='copy']
+   result['dismissed']=uploads.held_dismiss(ids,batch);self.log('held-dismiss',str(result['dismissed']),'','copy' if action=='dismiss-copies' else 'unsure')
+   # Uploads set aside were never in the album, so the others stay sorted as they are.
+   gone=set(ids);self.held_cache=(self.held_key(),[i for i in items if i['id'] not in gone]);return result
+  self.held_cache=None;return result
+ def held_add(self,photo,members):
+  """Add one held upload to the album with the people the administrator named (UploadStore.held_add chooses the event)."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo):raise ValueError('Invalid photo list')
+  item=next((i for i in self.held_sorted() if i['id']==photo),None);prefer=''
+  if item and item['twin']:
+   twin=self.album_index().get(item['twin'])
+   if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
+  done=uploads.held_add(photo,members,prefer);self.held_cache=None
+  event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
+  self.log('held-add','upload-'+photo,done['eventId'],'unsure')
+  return {'ok':True,'event':done['eventId'],'year':done['year'],'eventTitle':self.store.all().get(done['eventId'],{}).get('title') or event.get('title','')}
+ def held_undo(self,batch):
+  """Take back one step on the held list. Frames that an administrator has hidden since stay where they are."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  if not isinstance(batch,str) or not re.fullmatch(r'held-[0-9]{8}T[0-9]{12}',batch):raise ValueError('Invalid batch')
+  done=uploads.held_return(batch,self.hidden_ids())
+  if not done['returned'] and not done['taken']:raise LookupError('This step can no longer be undone. Refresh the page.')
+  self.held_cache=None;self.log('held-undo',str(done['returned']+done['taken']),'','');return {'ok':True,**done}
+ def series_history(self, db, wider):
+  # Legacy main-queue decisions remain in their own table. The new pass starts
+  # from visible photos, carrying over the independently recorded event pilot.
+  query = "SELECT photos,kept FROM event_series_choices" if wider else """
+   SELECT photos,kept FROM event_series_choices UNION ALL
+   SELECT photos,kept FROM series WHERE state IN ('open','done','skipped')"""
+  reviewed, keepers = {}, set()
+  for encoded, kept in db.execute(query):
+   members = json.loads(encoded)
+   if kept:
+    keepers.update(json.loads(kept))
+   for ident in members:
+    reviewed.setdefault(ident, set()).update(members)
+  return reviewed, keepers
+
+ def active_stacks(self, db, reviewed=None, event=None):
+  """Stacks that stand now, by event: {stack: (shown photo, [the others])}. A stack ends when an administrator decides about its photos together."""
+  query='SELECT id,event,cover,alternate,members FROM photo_stacks'
+  rows=db.execute(query+' WHERE event=?',(event,)).fetchall() if event else db.execute(query).fetchall()
+  if rows and reviewed is None:reviewed,_=self.series_history(db,True)
+  stacks={}
+  for ident,event_id,cover,alternate,members in rows:
+   others=[i for i in json.loads(members) if i!=cover] if members else [alternate]
+   if not any(i in reviewed.get(cover,()) for i in others):
+    stacks.setdefault(event_id,{})[ident]=(cover,others)
+  return stacks
+
+ def several_model(self, db, events):
+  """The "would this family keep more than one frame?" model: learned from the family's own decisions once there are enough, the built-in one until then."""
+  try:from .uploads import group_features,fit_several,SEVERAL_DEFAULT
+  except ImportError:from uploads import group_features,fit_several,SEVERAL_DEFAULT
+  key=db.execute('SELECT max(id),count(*) FROM event_series_choices').fetchone()
+  if getattr(self,'several_cache',None) and self.several_cache[0]==key:return self.several_cache[1]
+  index={p['id']:p for e in events for p in e['photos']};data=[]
+  for encoded,kept in db.execute('SELECT photos,kept FROM event_series_choices').fetchall():
+   members=json.loads(encoded);kept=json.loads(kept) if kept else []
+   if kept and all(i in index for i in members):
+    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1))
+  model=fit_several(data) or SEVERAL_DEFAULT;self.several_cache=(key,model)
+  return model
+
+ def stack_run(self, batch='', seconds=15, apply=True):
+  """Stack groups of near-identical photos automatically. The album then shows one photo of the group and keeps the others
+  one tap away: nothing is hidden. Only groups where the family would most likely keep a single frame are stacked; the shown
+  frame is the sharpest, unless the group holds the event cover, a favourite, a captioned photo or one kept in an earlier decision.
+  Works for at most `seconds`; 'more' asks the caller to call again with the same batch."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  if batch and not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',str(batch)):raise ValueError('Invalid batch')
+  try:from .uploads import group_features,several_probability
+  except ImportError:from uploads import group_features,several_probability
+  events=self.store.events();hidden=self.hidden_ids();stamp=now();deadline=time.monotonic()+seconds;found=[];waiting=loose=0
+  batch=batch or 'auto-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S')
+  with self.store.connect() as db:
+   reviewed,keepers=self.series_history(db,True);stacks=self.active_stacks(db,reviewed);model=self.several_model(db,events)
+   for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
+   used={p for (c,a,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (c,a))}
+  # Two passes: whole groups as the wider review finds them, then, inside the groups left open, the tighter runs of
+  # near-identical frames. A long, varied burst so ends up as a few stacks, not one.
+  open_groups=[]
+  for wider in (True,False):
+   for event in events:
+    if event.get('deleted'):continue
+    groups=self.group_event(event,hidden,reviewed,wider,cached=wider)
+    if not groups:continue
+    visible={p['id']:p for p in event['photos'] if p['id'] not in hidden}
+    event_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
+    for ident,members in groups.items():
+     if ident in stacks.get(event['id'],{}) or any(i in used for i in members):continue
+     if time.monotonic()>deadline:waiting+=1;continue
+     photos=[visible[i] for i in members];features=group_features(photos,uploads.event_fingerprints(photos))
+     chance=several_probability(model,features) if features else 1
+     protected=[i for i in members if i==event_cover or i in keepers or any(visible[i].get(k) for k in ('favorite','favourite','caption','notes'))]
+     if chance>STACK_CHANCE or len(protected)>1:
+      if wider:open_groups.append(members)
+      continue
+     shown=protected[0] if protected else max(members,key=lambda i:(self.sharp(i,visible[i],remember=apply),visible[i].get('date',''),i))
+     others=[i for i in members if i!=shown];used.update(members)
+     found.append((ident,event['id'],shown,others[0],batch,json.dumps([shown,*others]),round(chance,4),stamp,shown))
+  loose=sum(1 for members in open_groups if not used.intersection(members))
+  if apply and found:
+   with self.store.connect() as db:
+    db.execute('BEGIN IMMEDIATE')
+    taken={p for (c,a,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (c,a))}
+    found=[row for row in found if not taken.intersection(json.loads(row[5]))]
+    db.executemany('INSERT OR IGNORE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',found)
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'stack-auto',str(len(found)),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
+  sizes={}
+  for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
+  return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions'))}
+
+ def stack_list(self, offset=0, focus=''):
+  """Stacks that stand now, for a quick look: the least certain automatic choices first. Any frame can be made the shown one."""
+  events={e['id']:e for e in self.store.events() if not e.get('deleted')};hidden=self.hidden_ids();edits=self.store.all()
+  with self.store.connect() as db:
+   active=self.active_stacks(db)
+   rows=db.execute('SELECT id,event,score,picked FROM photo_stacks ORDER BY score DESC,id').fetchall()
+   last=db.execute("SELECT batch,max(at),count(*) FROM photo_stacks WHERE batch LIKE 'auto-%' GROUP BY batch ORDER BY max(at) DESC LIMIT 1").fetchone()
+  live=[]
+  for ident,event_id,score,picked in rows:
+   stack=active.get(event_id,{}).get(ident);event=events.get(event_id)
+   if not stack or not event:continue
+   index={p['id']:p for p in event['photos'] if p['id'] not in hidden};members=[i for i in (stack[0],*stack[1]) if i in index]
+   if stack[0] in index and len(members)>1:live.append((ident,event,score,bool(picked) and picked!=stack[0],stack[0],sorted((index[i] for i in members),key=lambda p:(p.get('date',''),p['id']))))
+  live.sort(key=lambda x:x[0]!=focus)  # a stack opened from the album comes first
+  offset=max(0,min(int(offset),max(len(live)-1,0)))
+  cards=[{'id':ident,'event':event['id'],'eventTitle':edits.get(event['id'],{}).get('title') or event.get('title',''),'date':photos[0].get('date',''),
+   'chance':score,'changed':changed,'photos':[{'id':p['id'],'shown':p['id']==shown,'preview':p.get('preview') or p['src'],'full':p['src']} for p in photos]}
+   for ident,event,score,changed,shown,photos in live[offset:offset+STACK_PAGE]]
+  return {'available':bool(getattr(self.store,'uploads',None)),'total':len(live),'tucked':sum(len(x[5])-1 for x in live),'offset':offset,'page':STACK_PAGE,'stacks':cards,
+          'last':{'batch':last[0],'at':last[1],'stacks':last[2]} if last else None}
+
+ def stack_cover(self, ident, photo):
+  """Show another photo of the stack in the album. Nothing is hidden or returned."""
+  if not isinstance(ident,str) or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo):raise ValueError('Invalid stack choice')
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
+   members=(json.loads(row[3]) if row[3] else [row[1],row[2]]) if row else []
+   if photo not in members:raise LookupError('This stack has changed. Refresh the page.')
+   others=[i for i in members if i!=photo]
+   db.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(photo,others[0],json.dumps([photo,*others]),ident))
+   db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'stack-cover',photo,row[0],'series',getattr(self.actor,'name','') or ''))
+  return {'ok':True}
+
+ def stack_decide(self, ident, action):
+  """End a stack by the administrator's decision. 'separate': its photos show on their own from now on. 'hide': the shown photo
+  stays and the others are hidden (they can be returned from the hidden list). Either way the group is not stacked again, and the
+  decision teaches the "keep more than one?" model."""
+  if action not in ('separate','hide') or not isinstance(ident,str):raise ValueError('Invalid stack choice')
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
+   event=next((e for e in self.store.events() if row and e['id']==row[0] and not e.get('deleted')),None)
+   if not event or ident not in self.active_stacks(db,event=row[0]).get(row[0],{}):raise LookupError('This stack has changed. Refresh the page.')
+   hidden=set(event.get('hiddenPhotos',[]));present={p['id'] for p in event['photos']}-hidden-self.hidden_ids()
+   members=[i for i in (json.loads(row[3]) if row[3] else [row[1],row[2]]) if i in present]
+   if row[1] not in members or len(members)<2:raise LookupError('This stack has changed. Refresh the page.')
+   saved=db.execute('SELECT payload,revision FROM edits WHERE id=?',(row[0],)).fetchone()
+   edit,revision=(json.loads(saved[0]),saved[1]) if saved else ({},0)
+   changed=set(members)-{row[1]} if action=='hide' else set();stamp=now();name=getattr(self.actor,'name','') or ''
+   kind='series-hide' if changed else 'series-different'
+   db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
+              (row[0],json.dumps(members),json.dumps([row[1]] if changed else members),kind,name,revision+bool(changed),stamp,'stack'))
+   if changed:
+    edit['hiddenPhotos']=sorted(hidden|changed)
+    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(row[0],json.dumps(edit,ensure_ascii=False),revision+1,stamp))
+   db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',[(stamp,kind,i,row[0],'series',name) for i in sorted(changed) or ['']])
+  return {'ok':True,'hidden':len(changed)}
+
+ def stack_relink(self, apply=False):
+  """Put stacks back with their photos. Stacks follow photos that move; this repairs stacks left behind by moves
+  made before they did. A stack whose photos sit together in another event goes there. A split stack stays with its
+  shown photo and keeps the photos beside it; a shown photo left alone ends the stack. Counts only unless `apply`."""
+  where={p['id']:e['id'] for e in self.store.events() if not e.get('deleted') for p in e['photos']}
+  moved=trimmed=ended=0
+  with self.store.connect() as db:
+   if apply:db.execute('BEGIN IMMEDIATE')
+   rows=db.execute('SELECT id,event,cover,alternate,members FROM photo_stacks').fetchall()
+   for ident,event,cover,alternate,members in rows:
+    ids=json.loads(members) if members else [cover,alternate];home=where.get(cover)
+    if not home:continue  # the shown photo is in a removed event or gone: there is no place to follow it to
+    # A photo that is in no live event (deleted for good, say) is not a reason to change the stack.
+    side=[i for i in ids if where.get(i,home)==home]
+    if home==event and len(side)==len(ids):continue
+    if not any(i!=cover and where.get(i)==home for i in side):
+     ended+=1
+     if apply:db.execute('DELETE FROM photo_stacks WHERE id=?',(ident,))
+     continue
+    moved+=home!=event;trimmed+=len(side)!=len(ids);others=[i for i in side if i!=cover]
+    if apply:db.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',(home,others[0],json.dumps([cover,*others]),ident))
+   if apply and moved+trimmed+ended:
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'stack-relink',str(moved+ended+trimmed),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
+  return {'ok':True,'stacks':len(rows),'moved':moved,'trimmed':trimmed,'ended':ended,'applied':bool(apply)}
+
+ def stack_undo(self, batch):
+  """Take back one automatic run: its stacks open up again and every photo shows separately, as before the run."""
+  if not isinstance(batch,str) or not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',batch):raise ValueError('Invalid batch')
+  with self.store.connect() as db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(batch,)).rowcount
+  self.log('stack-undo',str(removed),'','series')
+  return {'ok':True,'removed':removed}
+
+ def import_stacks(self, plan, batch, before_year, *, apply=False):
+  """Install only exact pairs that still qualify for the wider review. Write stack metadata only."""
+  if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',batch) or not isinstance(plan,list) or len(plan)>20000:
+   raise ValueError('Invalid review list')
+  requested={}
+  for row in plan:
+   if not isinstance(row,dict) or any(not isinstance(row.get(k),str) or not PHOTO_ID.fullmatch(row[k]) for k in ('event','cover','alternate')):
+    raise ValueError('Invalid review list')
+   a,b=row['cover'],row['alternate']
+   ident=hashlib.sha256('|'.join(sorted((a,b))).encode()).hexdigest()[:24]
+   if a==b or ident!=row.get('id') or ident in requested:raise ValueError('Invalid review list')
+   requested[ident]=row
+  added=[];known=0
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   loaded={r[0] for r in db.execute('SELECT id FROM photo_stacks')}
+   used={p for (a,b,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (a,b))}
+   reviewed,keepers=self.series_history(db,True)
+   for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
+   wanted={r['event'] for r in plan}
+   hidden=self.hidden_ids()
+   for event in self.store.events():
+    if event['id'] not in wanted or event.get('deleted'):continue
+    visible={p['id']:p for p in event['photos'] if p['id'] not in hidden}
+    effective_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
+    for ident,members in self.group_event(event,hidden,reviewed,True).items():
+     row=requested.get(ident)
+     if not row or row['event']!=event['id'] or len(members)!=2:continue
+     if ident in loaded:known+=1;continue
+     a,b=row['cover'],row['alternate']
+     if {a,b}!=set(members) or a in used or b in used:continue
+     t1,t2=(datetime.datetime.fromisoformat(visible[p]['date'][:19]) for p in (a,b))
+     if t1.date()!=t2.date() or t1.year>=before_year or abs((t2-t1).total_seconds())>10:continue
+     protected={p for p in members if p==effective_cover or p in keepers or
+                any(visible[p].get(k) for k in ('favorite','favourite','caption','notes'))}
+     if len(protected)>1:continue
+     if b in protected:a,b=b,a
+     added.append((ident,event['id'],a,b,batch));used.update((a,b))
+   if apply:db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES(?,?,?,?,?)',added)
+  return {'added' if apply else 'eligible':len(added),'existing':known,'skipped':len(plan)-known-len(added)}
+
+ def group_event(self, event, hidden, reviewed, wider, *, cached=False):
+  try:
+   from .uploads import event_series, family
+  except ImportError:
+   from uploads import event_series, family
+  uploads = self.store.uploads
+  visible = [p for p in event['photos'] if p['id'] not in hidden]
+  if len(visible) < 2:
+   return {}
+  if cached:
+   # One album visit reads metadata for every event. Re-read fingerprints only
+   # for events whose visible members, capture data, tags or decisions changed.
+   key = (uploads.base_key, tuple((p['id'],p.get('date'),tuple(family(p)),
+          frozenset(reviewed.get(p['id'],()))) for p in visible))
+   previous = self.wider_cache.get(event['id'])
+   if previous and previous[0] == key:
+    return previous[1]
+  groups = event_series(visible, uploads.event_fingerprints(visible), reviewed, wider=wider)
+  candidates = {hashlib.sha256('|'.join(sorted(group)).encode()).hexdigest()[:24]:group for group in groups}
+  if cached:
+   self.wider_cache[event['id']] = (key,candidates)
+  return candidates
+
+ def review_events(self):
+  uploads = getattr(self.store, 'uploads', None)
+  if not uploads:
+   raise ValueError('Uploaded photos are unavailable')
+  events = self.store.events()
+  if not uploads.index_ready:
+   raise RuntimeError('Photo index is being prepared. Try again shortly.')
+  return events
+
+ def event_candidates(self, db, event_id, *, wider=False):
+  event = next((e for e in self.review_events() if e['id'] == event_id and not e.get('deleted')), None)
+  if event is None:
+   raise LookupError('Event not found. Refresh the album.')
+  reviewed, keepers = self.series_history(db, wider)
+  return event, self.group_event(event, self.hidden_ids(), reviewed, wider), keepers
+
+ def album_series_list(self, focus='', *, refresh=False):
+  """A resumable all-years review over live events. Only explicit choices are persisted."""
+  if not getattr(self.store, 'uploads', None):
+   return {'available':False,'open':0,'series':[],'next':None,'undo':None}
+  events = self.review_events()
+  hidden = self.hidden_ids()
+  with self.store.connect() as db:
+   reviewed, _ = self.series_history(db, True)
+   stacks = self.active_stacks(db,reviewed)
+   last = db.execute("""SELECT id,event,revision FROM event_series_choices c
+    WHERE id=(SELECT max(id) FROM event_series_choices WHERE source='album' AND admin=?)
+    AND NOT EXISTS (SELECT 1 FROM event_series_choices newer WHERE newer.event=c.event AND newer.id>c.id)""",
+    (self.actor.name,)).fetchone()
+  if refresh:
+   self.wider_cache.clear()
+  queue = {}
+  for event in events:
+   if not event.get('deleted'):
+    for ident, group in self.group_event(event, hidden, reviewed, True, cached=True).items():
+     if ident not in stacks.get(event['id'],{}):queue.setdefault(ident, (event,group))
+  edits = self.store.all()
+  undo = {'event':last[1],'choice':last[0]} if last and last[2] == edits.get(last[1],{}).get('revision',0) else None
+  ids = list(queue)
+  chosen = focus if focus in queue else next(iter(queue),None)
+  cards = []
+  if chosen:
+   event, group = queue[chosen]
+   title = edits.get(event['id'],{}).get('title') or event.get('title','')
+   cards.append(self.event_series_card(event,chosen,group,title,True,set()))
+  following = ids[(ids.index(chosen)+1) % len(ids)] if len(ids)>1 else None
+  return {'available':True,'series':cards,'open':len(ids),'next':following,'undo':undo}
+
+ def event_series_list(self, event_id, focus, *, wider=False):
+  with self.store.connect() as db:
+   event, groups, keepers = self.event_candidates(db, event_id, wider=wider)
+   stacks=self.active_stacks(db,event=event_id).get(event_id,{})
+   groups={i:g for i,g in groups.items() if i not in stacks or i==focus}
+   last = db.execute('SELECT id,admin,revision FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
+  edit = self.store.all().get(event_id, {})
+  chosen = focus if focus in groups else next(iter(groups), None)
+  cards = []
+  title = edit.get('title') or event.get('title', '')
+  if chosen:
+   cards.append(self.event_series_card(event, chosen, groups[chosen], title, wider, keepers))
+  undo = last[0] if last and last[1] == self.actor.name and last[2] == edit.get('revision',0) else None
+  return {'available':True,'series':cards,'groups':list(groups),'open':len(groups),'title':title,
+          'year':event['start'][:4],'undo':undo}
+
+ def event_series_card(self, event, chosen, group, title, wider, keepers):
+  index = {p['id']: (event, p, False) for p in event['photos']}
+  frames = self.series_members((chosen, event['id'], json.dumps(group)), index)
+  if wider or keepers.intersection(group):
+   for frame in frames:
+    frame['keep'] = wider or frame['cover'] or frame['id'] in keepers
+  photos = [{**{k:f[k] for k in ('id','date','hidden','cover','sharp','keep')},
+             'preview':f['p'].get('preview') or f['p']['src'], 'full':f['p']['src']} for f in frames]
+  return {'id':chosen,'event':event['id'],'eventTitle':title,'date':photos[0]['date'],'photos':photos}
+
+ def event_series_change(self, event_id, payload, undo=False, *, wider=False, album=False):
+  # Validate membership, record the choice and update visibility in one transaction.
+  # A second admin or a stale tab cannot apply the same suggestion twice.
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   event, groups, _ = self.event_candidates(db, event_id, wider=wider)
+   row = db.execute('SELECT payload,revision FROM edits WHERE id=?', (event_id,)).fetchone()
+   edit, revision = (json.loads(row[0]), row[1]) if row else ({},0)
+   hidden = set(event.get('hiddenPhotos', []))
+   stamp = now()
+   if undo:
+    last = db.execute('SELECT id,admin,revision,photos,kept FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
+    if not last or type(payload.get('choice')) is not int or last[:3] != (payload['choice'],self.actor.name,revision):
+     raise FileExistsError()
+    if album and db.execute("SELECT max(id) FROM event_series_choices WHERE source='album' AND admin=?",
+                            (self.actor.name,)).fetchone()[0] != last[0]:
+     raise FileExistsError()
+    photos, kept = set(json.loads(last[3])), set(json.loads(last[4]))
+    changed = photos - kept
+    if not photos <= {p['id'] for p in event['photos']} or not changed <= hidden or photos & self.store.purged(db):
+     raise FileExistsError()
+    hidden -= changed
+    action = 'series-undo'
+    db.execute('DELETE FROM event_series_choices WHERE id=?', (last[0],))
+   else:
+    group = groups.get(payload.get('series')) if isinstance(payload.get('series'),str) else None
+    if not group:
+     raise FileExistsError()
+    keep = payload.get('keep')
+    if not isinstance(keep,list) or any(not isinstance(i,str) or i not in group for i in keep) or len(set(keep)) != len(keep):
+     raise ValueError('Invalid series choice')
+    different = payload.get('different') is True
+    changed = set(group) - set(keep)
+    if different and changed:
+     raise ValueError('Invalid series choice')
+    hidden.update(changed)
+    action = 'series-different' if different else ('series-hide' if changed else 'series-keep')
+    source = 'album' if album else 'event'
+    db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
+               (event_id,json.dumps(group),json.dumps(keep),action,self.actor.name,revision+bool(changed),stamp,source))
+   if changed:
+    edit['hiddenPhotos'] = sorted(hidden)
+    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)', (event_id,json.dumps(edit,ensure_ascii=False),revision+1,stamp))
+   db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                  [(stamp,action,i,event_id,'series',self.actor.name) for i in sorted(changed) or ['']])
+  return {'ok':True,'hidden':0 if undo else len(changed),'returned':len(changed) if undo else 0}
+
+ def series_scan(self):
+  """Look for series of near-identical frames in the whole album and queue the new ones for review. Hides nothing."""
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  try:from .uploads import find_series
+  except ImportError:from uploads import find_series
+  events=self.store.events();found=find_series(events,uploads.fingerprints(),self.store.purged());stamp=now()
+  # Only series that still have something to compact: at least two frames in the album now.
+  hidden={i for e in events if not e.get('deleted') for i in e.get('hiddenPhotos',[])};found=[s for s in found if sum(i not in hidden for i in s['photos'])>=2]
+  rows=[(hashlib.sha256('|'.join(sorted(s['photos'])).encode()).hexdigest()[:24],s['event'],json.dumps(s['photos']),stamp) for s in found]
+  with self.store.connect() as db:
+   before=db.total_changes;db.executemany('INSERT OR IGNORE INTO series(id,event,photos,created_at) VALUES(?,?,?,?)',rows);added=db.total_changes-before
+   waiting=db.execute("SELECT count(*) FROM series WHERE state='open'").fetchone()[0]
+  self.log('series-scan',str(added),'','series')
+  return {'ok':True,'found':len(found),'added':added,'open':waiting}
+ def sharp(self,photo_id,p,remember=True):
+  """Sharpness of one photo, measured once from its preview file and remembered (a trial run measures without remembering)."""
+  with self.store.connect() as db:row=db.execute('SELECT sharp FROM photo_quality WHERE photo=?',(photo_id,)).fetchone()
+  if row:return row[0]
+  try:from .uploads import sharpness
+  except ImportError:from uploads import sharpness
+  try:value=sharpness(self.file_of(p,'preview'))
+  except (OSError,LookupError,ValueError):return 0
+  if not remember:return value
+  with self.store.connect() as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',(photo_id,value))
+  return value
+ def series_members(self,row,index):
+  """A queued series as it stands now: its frames that still exist, with the proposal of which to keep."""
+  ident,event_id,photos=row;frames=[]
+  for photo in json.loads(photos):
+   if photo in index:e,p,hidden=index[photo];frames.append({'id':photo,'hidden':hidden,'date':p.get('date',''),'cover':e.get('cover')==photo,'sharp':self.sharp(photo,p),'p':p,'e':e})
+  if len(frames)<2:return None
+  # Proposal: the event cover always stays; otherwise the sharpest frame, or the two sharpest of five or more.
+  # Frames an administrator has already hidden are not proposed again: the choice is among those still in the album.
+  pool=[f for f in frames if not f['hidden']] or frames
+  best=sorted(pool,key=lambda f:(-f['sharp'],f['date'],f['id']))[:2 if len(pool)>=5 else 1]
+  for f in frames:f['keep']=f['cover'] or f in best
+  return frames
+ def series_list(self):
+  """Series waiting for a decision, newest first, a few at a time. A series with fewer than two frames left is closed quietly."""
+  index=self.review_index();edits=self.store.all();gone=[];ready=[]
+  with self.store.connect() as db:rows=db.execute("SELECT id,event,photos FROM series WHERE state='open'").fetchall()
+  dated=[]
+  for row in rows:
+   present=[index[i][1].get('date','') for i in json.loads(row[2]) if i in index]
+   if len(present)<2:gone.append((now(),row[0]))
+   else:dated.append((min(present),row))
+  for _,row in sorted(dated,key=lambda x:x[0],reverse=True)[:SERIES_PAGE]:
+   frames=self.series_members(row,index);e=frames[0]['e']
+   shown=lambda f,size:f"/api/admin/media/{f['id']}/{size}" if f['hidden'] else f['p'].get(size) or f['p']['src']
+   ready.append({'id':row[0],'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'date':frames[0]['date'],
+    'photos':[{'id':f['id'],'hidden':f['hidden'],'cover':f['cover'],'keep':f['keep'],'date':f['date'],'sharp':f['sharp'],'preview':shown(f,'preview'),'full':shown(f,'full')} for f in frames]})
+  if gone:
+   with self.store.connect() as db:db.executemany("UPDATE series SET state='gone',decided_at=? WHERE id=?",gone)
+  with self.store.connect() as db:decided=db.execute("SELECT count(*) FROM series WHERE state IN ('done','skipped')").fetchone()[0]
+  return {'open':len(dated),'decided':decided,'series':ready,'available':bool(getattr(self.store,'uploads',None))}
+ def series_decide(self,ident,keep,skip=False):
+  """The administrator's choice for one series: the frames to keep (possibly none) stay in (or return to) the album and the others are hidden;
+  or the series is skipped untouched. Either way it is not offered again. What was proposed is stored next to what was chosen."""
+  if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{24}',ident):raise LookupError('Series not found')
+  with self.store.connect() as db:row=db.execute("SELECT id,event,photos FROM series WHERE id=? AND state='open'",(ident,)).fetchone()
+  index=self.review_index();frames=self.series_members(row,index) if row else None
+  if not frames:raise LookupError('This series is no longer waiting for review. Refresh the page.')
+  members=[f['id'] for f in frames];proposed=[f['id'] for f in frames if f['keep']];who=getattr(self.actor,'name','') or ''
+  if skip is True:
+   with self.store.connect() as db:db.execute("UPDATE series SET state='skipped',decided_at=?,admin=?,proposed=? WHERE id=?",(now(),who,json.dumps(proposed),ident))
+   self.log('series-skip','',row[1],'series');return {'ok':True,'series':ident,'hidden':0,'returned':0}
+  # An empty list is a valid choice: none of the frames stays.
+  if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
+  hide={f['id'] for f in frames if f['id'] not in keep and not f['hidden']};back={f['id'] for f in frames if f['id'] in keep and f['hidden']}
+  if hide:self.hide(hide)
+  if back:self.unhide(back)
+  with self.store.connect() as db:db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=?",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident))
+  events={f['id']:f['e']['id'] for f in frames}
+  for i in sorted(hide):self.log('series-hide',i,events[i],'series')
+  for i in sorted(back):self.log('series-return',i,events[i],'series')
+  if not hide and not back:self.log('series-keep','',row[1],'series')
+  return {'ok':True,'series':ident,'hidden':len(hide),'returned':len(back)}
+ def album_deletions(self):
+  with self.store.connect() as db:return {'photos':[r[0] for r in db.execute("SELECT photo FROM admin_purged WHERE kind='album' ORDER BY at")]}
+ def media(self,photo,size):
+  e,p=self.find(photo);return self.file_of(p,size)
+ def file_of(self,p,size):
+  """The image file of a photo record in the given size (full, preview or thumb)."""
+  url=p['src'] if size=='full' else p.get(size) or p['src']
+  match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb)',url)
+  if match:
+   uploads=getattr(self.store,'uploads',None)
+   if not uploads:raise LookupError('Photo not found')
+   return uploads.media(*match.groups())
+  path=(self.store.webroot/url.lstrip('/')).resolve()
+  if not path.is_relative_to(self.store.webroot.resolve()) or not path.is_file():raise LookupError('Photo not found')
+  return path
+class Handler(BaseHTTPRequestHandler):
+ def log_message(self,*args):pass
+ def reply(self,status,data,headers=()):
+  body=json.dumps(data,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+  for k,v in headers:self.send_header(k,v)
+  self.end_headers();self.wfile.write(body)
+ def send_download(self,kind,name,fallback,body=None):
+  """Headers of a file the browser saves; the body follows here, or is streamed by the caller."""
+  self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Disposition',f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}")
+  if body is not None:self.send_header('Content-Length',str(len(body)))
+  self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
+  if body is not None:self.wfile.write(body)
+ def send_jpeg(self,path,cache):
+  body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body)
+ def allowed(self):
+  host=urlsplit('http://'+self.headers.get('Host','')).hostname
+  if host not in self.server.hosts:self.reply(403,{'error':'Invalid site address'});return False
+  origin=self.headers.get('Origin')
+  if origin and (urlsplit(origin).scheme not in ('http','https') or urlsplit(origin).netloc!=self.headers.get('Host')):self.reply(403,{'error':'Invalid request origin'});return False
+  return True
+ def do_GET(self):
+  if not self.allowed():return
+  path=urlsplit(self.path).path
+  if path.startswith('/api/admin/'):return self.admin_request('GET',path)
+  if path=='/api/tls/ca':
+   certificate=PUBLIC_CA
+   if not certificate.is_file():return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
+   body=certificate.read_bytes();self.send_response(200);self.send_header('Content-Type','application/x-x509-ca-cert');self.send_header('Content-Disposition','attachment; filename="family-album-ca.crt"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+  if path=='/api/settings.js':
+   # Loaded by every page as a script, before it draws: the album's current name, caption, decoration and members.
+   body=('window.AlbumSettings='+json.dumps(self.server.store.site_settings())+';\n').encode()
+   self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+  if path=='/api/settings':return self.reply(200,self.server.store.site_settings())
+  if path=='/api/health':return self.reply(200,{'ok':True,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
+  if path=='/api/album-edits':return self.reply(200,{'edits':self.server.store.all(),'photoRemoval':True,'eventRemoval':True,'downloads':True})
+  if path=='/api/favourites':return self.reply(200,{'photos':self.server.admin.favourites()})
+  if path.startswith('/api/download/'):
+   # Photos as files, for printing: only what the album shows, and without any descriptive data inside the files.
+   try:
+    match=re.fullmatch('/api/download/photo/([A-Za-z0-9_-]{1,160})',path)
+    if match:name,body=self.server.admin.download_photo(match[1]);return self.send_download('image/jpeg',name,name,body)
+    match=re.fullmatch('/api/download/([A-Za-z0-9_-]{20,40})',path)
+    if not match:return self.reply(404,{'error':'Not found'})
+    title,files=self.server.admin.download_files(match[1])
+   except LookupError as e:return self.reply(404,{'error':str(e)})
+   self.send_download('application/zip',title+'.zip','photos.zip')
+   try:zip_stream(self.wfile.write,files)
+   except (BrokenPipeError,ConnectionResetError):pass   # the download was cancelled
+   return
+  uploads=getattr(self.server,'uploads',None)
+  if uploads:
+   try:
+    if path=='/api/uploads/status':return self.reply(200,uploads.status())
+    if path=='/api/uploads/batches':return self.reply(200,{'batches':uploads.list_batches()})
+    match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
+    if match:return self.reply(200,uploads.plan(match[1]))
+    if path=='/api/uploads/trips/review':return self.reply(200,uploads.trip_review())
+    if path=='/api/uploads/events':
+     edits=self.server.store.all()
+     return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')}} for e in uploads.events() if not e.get('deleted')]})
+    if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.batch(path.rsplit('/',1)[1]))
+    if path=='/api/library':return self.reply(200,uploads.catalog(self.server.admin.hidden_ids()))
+    # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
+    if re.fullmatch('/api/library/year/[0-9]{4}',path):return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if e['start'].startswith(path.rsplit('/',1)[1])])})
+    match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb)',path)
+    if match:
+     if 'upload-'+match[1] in self.server.admin.hidden_ids():raise LookupError('Photo not found')
+     return self.send_jpeg(uploads.media(*match.groups()),'private, max-age=2592000')
+   except LookupError as e:return self.reply(404,{'error':str(e)})
+   except Exception:return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
+  self.reply(404,{'error':'Not found'})
+ def do_POST(self):
+  if not self.allowed():return
+  path=urlsplit(self.path).path
+  if path.startswith('/api/admin/'):return self.admin_request('POST',path)
+  if path.startswith('/api/uploads/'):
+   return self.upload_request(path)
+  if path not in ('/api/favourites','/api/download') and not path.startswith('/api/events/'):return self.reply(404,{'error':'Not found'})
+  if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
+  if path in ('/api/favourites','/api/download'):
+   try:
+    size=int(self.headers.get('Content-Length','0'))
+    if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
+    payload=json.loads(self.rfile.read(size))
+    if not isinstance(payload,dict):raise ValueError('Invalid request')
+    return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.download_prepare(payload))
+   except LookupError as e:return self.reply(404,{'error':str(e)})
+   except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
+   except ValueError as e:return self.reply(400,{'error':str(e)})
+  try:
+   size=int(self.headers.get('Content-Length','0'))
+   if not 0<size<=131072:raise ValueError('Request too large')
+   payload=json.loads(self.rfile.read(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload);self.reply(200,answer)
+  except FileExistsError as e:self.reply(409,{'error':str(e)})
+  except PermissionError as e:self.reply(403,{'error':str(e)})
+  except LookupError as e:self.reply(404,{'error':str(e)})
+  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)})
+  except Exception:self.reply(500,{'error':'Could not save. Please try again later.'})
+ def from_lan(self):
+  """nginx already admits only the home networks; if it forwards client addresses, check them again."""
+  values=[self.headers.get('X-Real-IP','')]+self.headers.get('X-Forwarded-For','').split(',')
+  try:return all(ipaddress.ip_address(v.strip()).is_private for v in values if v.strip())
+  except ValueError:return False
+ def admin_token(self):
+  cookie=SimpleCookie()
+  try:cookie.load(self.headers.get('Cookie',''))
+  except Exception:return ''
+  return cookie[ADMIN_COOKIE].value if ADMIN_COOKIE in cookie else ''
+ def admin_request(self,method,path):
+  admin=self.server.admin;robots=[('X-Robots-Tag','noindex, nofollow')]
+  if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
+  token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
+  try:
+   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
+   payload={}
+   if method=='POST':
+    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
+    size=int(self.headers.get('Content-Length','0'))
+    if not 0<size<=ADMIN_REQUEST_LIMITS.get(path,4096):raise ValueError('Invalid request size')
+    payload=json.loads(self.rfile.read(size))
+    if not isinstance(payload,dict):raise ValueError('Invalid request')
+   if method=='POST' and path=='/api/admin/login':
+    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else ''
+    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
+   if method=='POST' and path=='/api/admin/logout':
+    if signed_in:admin.logout(token)
+    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
+   if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='GET' and path=='/api/admin/settings':return self.reply(200,admin.settings(),robots)
+   if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
+   if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
+   if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
+   if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
+   if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)
+   if method=='GET' and path=='/api/admin/accounts':return self.reply(200,admin.account_list(),robots)
+   if method=='POST' and path=='/api/admin/accounts/add':return self.reply(200,admin.add_account(payload.get('name'),payload.get('password'),payload.get('current')),robots)
+   if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)
+   if method=='POST' and path=='/api/admin/accounts/remove':return self.reply(200,admin.remove_account(payload.get('name'),payload.get('current')),robots)
+   if method=='GET' and path=='/api/admin/members':return self.reply(200,admin.members(),robots)
+   if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members')),robots)
+   if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
+   if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
+   if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
+   if method=='GET' and path=='/api/admin/held':
+    offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
+    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0),robots)
+   if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos')),robots)
+   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members')),robots)
+   if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
+   if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action')),robots)
+   event_review = re.fullmatch(r'/api/admin/event-series/([A-Za-z0-9_-]{1,160})(?:/(decide|undo))?', path)
+   if event_review:
+    event_id, action = event_review.groups()
+    query = parse_qs(urlsplit(self.path).query)
+    wider = query.get('match') == ['wider']
+    if method == 'GET' and action is None:
+     focus = query.get('focus', [''])[0]
+     return self.reply(200,admin.event_series_list(event_id,focus,wider=wider),robots)
+    if method == 'POST' and action in ('decide','undo'):
+     return self.reply(200,admin.event_series_change(event_id,payload,undo=action=='undo',wider=wider),robots)
+   if method=='GET' and path=='/api/admin/series/wider':
+    query = parse_qs(urlsplit(self.path).query)
+    return self.reply(200,admin.album_series_list(query.get('focus',[''])[0],refresh=query.get('refresh')==['1']),robots)
+   if method=='POST' and path in ('/api/admin/series/wider/decide','/api/admin/series/wider/undo'):
+    return self.reply(200,admin.event_series_change(payload.get('event'),payload,undo=path.endswith('/undo'),wider=True,album=True),robots)
+   if method=='GET' and path=='/api/admin/stacks':
+    query=parse_qs(urlsplit(self.path).query);offset=query.get('offset',['0'])[0]
+    return self.reply(200,admin.stack_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,query.get('focus',[''])[0]),robots)
+   if method=='POST' and path=='/api/admin/stacks/decide':return self.reply(200,admin.stack_decide(payload.get('stack'),payload.get('action')),robots)
+   if method=='POST' and path=='/api/admin/stacks/run':return self.reply(200,admin.stack_run(payload.get('batch') or ''),robots)
+   if method=='POST' and path=='/api/admin/stacks/cover':return self.reply(200,admin.stack_cover(payload.get('stack'),payload.get('photo')),robots)
+   if method=='POST' and path=='/api/admin/stacks/undo':return self.reply(200,admin.stack_undo(payload.get('batch')),robots)
+   if method=='GET' and path=='/api/admin/series':return self.reply(200,admin.series_list(),robots)
+   if method=='POST' and path=='/api/admin/series/scan':return self.reply(200,admin.series_scan(),robots)
+   if method=='POST' and path=='/api/admin/series/decide':return self.reply(200,admin.series_decide(payload.get('series'),payload.get('keep'),payload.get('skip')),robots)
+   if method=='GET' and path=='/api/admin/album-deletions':return self.reply(200,admin.album_deletions(),robots+[('Content-Disposition','attachment; filename="album-deletions.json"')])
+   match=re.fullmatch('/api/admin/media/([A-Za-z0-9_-]{1,160})/(full|preview|thumb)',path)
+   if method=='GET' and match:return self.send_jpeg(admin.media(*match.groups()),'private, no-store')
+   if method=='POST' and path=='/api/admin/restore':return self.reply(200,admin.restore(payload.get('photo')),robots)
+   if method=='POST' and path=='/api/admin/restore-event':return self.reply(200,admin.restore_event(payload.get('event'),payload.get('confirm')),robots)
+   if method=='POST' and path=='/api/admin/restore-removed-event':return self.reply(200,admin.restore_removed_event(payload.get('event'),payload.get('confirm')),robots)
+   if method=='POST' and path=='/api/admin/restore-many':return self.reply(200,admin.restore_many(payload.get('photos')),robots)
+   if method=='POST' and path=='/api/admin/delete-many':return self.reply(200,admin.delete_many(payload.get('photos'),payload.get('confirm')),robots)
+   if method=='POST' and path=='/api/admin/delete':return self.reply(200,admin.delete(payload.get('photo'),payload.get('confirm')),robots)
+   return self.reply(404,{'error':'Not found'},robots)
+  except RuntimeError as e:self.reply(503,{'error':str(e)},robots)
+  except TimeoutError as e:self.reply(429,{'error':str(e)},robots)
+  except PermissionError as e:self.reply(403,{'error':str(e)},robots)
+  except FileExistsError:self.reply(409,{'error':'The event has just been changed. Refresh the page and try again.'},robots)
+  except LookupError as e:self.reply(404,{'error':str(e)},robots)
+  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
+  except Exception:self.reply(500,{'error':'Could not complete the action. Please try again later.'},robots)
+ def upload_request(self,path):
+  uploads=getattr(self.server,'uploads',None)
+  if not uploads:return self.reply(404,{'error':'Uploads are not enabled yet'})
+  try:
+   size=int(self.headers.get('Content-Length','0'));match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/files',path)
+   if match:
+    if not self.headers.get('X-Upload-Id'):raise ValueError('Missing upload ID')
+    self.connection.settimeout(45)
+    return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),self.rfile,size))
+   if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
+   if not 0<size<=262144:raise ValueError('Invalid request size')
+   payload=json.loads(self.rfile.read(size))
+   if path=='/api/uploads/batches':return self.reply(201,uploads.create(payload))
+   if path=='/api/uploads/people':return self.reply(200,uploads.add_people(payload.get('photos')))
+   match=re.fullmatch('/api/uploads/events/(uploaded-event-[a-z0-9-]{1,120})/merge',path)
+   if match:return self.reply(200,uploads.merge_event(match[1],payload.get('into',''),payload.get('onTrip') is True))
+   match=re.fullmatch('/api/uploads/events/([a-z0-9-]{1,160})/absorb',path)
+   if match:return self.reply(200,uploads.absorb_event(match[1],payload.get('into',''),payload.get('title',''),payload.get('place',''),payload.get('kind','day')))
+   match=re.fullmatch('/api/uploads/events/([a-z0-9-]{1,160})/move',path)
+   if match:return self.reply(200,uploads.move_photos(match[1],payload.get('into',''),payload.get('photos'),payload.get('title',''),payload.get('place',''),payload.get('kind','day'),payload.get('onTrip') is True))
+   match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/publish',path)
+   if match:return self.reply(200,uploads.publish(match[1],payload))
+   return self.reply(404,{'error':'Not found'})
+  except LookupError as e:self.reply(404,{'error':str(e)})
+  # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
+  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})
+  except Exception:self.reply(500,{'error':'Could not receive the file. Please try again.'})
+def family_hosts(webroot):
+ """The names this album answers to, from the family settings. Requests for any other Host are refused."""
+ data=family_file(webroot);server=data.get('server',{})
+ hosts=data.get('hosts') or [server.get('url','').split('//')[-1].split(':')[0],server.get('host','').split(':')[0],*server.get('otherHosts',[])]
+ hosts={h for h in hosts if isinstance(h,str) and re.fullmatch(r'[A-Za-z0-9.-]+',h)}
+ if not hosts:raise RuntimeError('Family settings: no server names (server.url, server.host)')
+ return hosts|{'localhost','127.0.0.1'}
+
+def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None):
+ server=ThreadingHTTPServer(('127.0.0.1',port),Handler);server.store=Store(webroot,db);server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
+ if uploads:
+  try:from .uploads import UploadStore
+  except ImportError:from uploads import UploadStore
+  server.uploads=UploadStore(webroot,db);server.store.uploads=server.uploads;server.uploads.edits_store=server.store
+  # Members changed on the admin page win over the family settings file the upload checks started with.
+  live=server.store.site_settings();server.uploads.set_members(live['members'],live['site']['sourceLanguage'])
+ server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup
+ return server
+if __name__=='__main__':
+ if sys.argv[1:2]==['stacks-auto']:
+  p=argparse.ArgumentParser(description='Stack groups of near-identical photos automatically. Without --apply it only counts and changes nothing.')
+  p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
+  p.add_argument('--apply',action='store_true');a=p.parse_args()
+  if not Path(a.db).is_file():p.error('Invalid database')
+  from uploads import UploadStore
+  store=Store(a.webroot,a.db);store.uploads=UploadStore(a.webroot,a.db,start_worker=False);store.uploads.edits_store=store
+  live=store.site_settings();store.uploads.set_members(live['members'],live['site']['sourceLanguage'])
+  print(json.dumps(Admin(store).stack_run(seconds=3600,apply=a.apply)));sys.exit(0)
+ if sys.argv[1:2]==['archive-fold']:
+  p=argparse.ArgumentParser(description='Fold the first archive (the album files) into the album database, every ID kept. Without --apply it only checks that the album would come out identical and changes nothing. --undo takes it back while the album files are still there.')
+  p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
+  p.add_argument('--apply',action='store_true');p.add_argument('--undo',action='store_true');a=p.parse_args()
+  if not Path(a.db).is_file():p.error('Invalid database')
+  try:print(json.dumps(archive_fold(a.webroot,a.db,apply=a.apply,undo=a.undo)));sys.exit(0)
+  except ValueError as e:print(str(e),file=sys.stderr);sys.exit(1)
+ if sys.argv[1:2]==['stacks-relink']:
+  p=argparse.ArgumentParser(description='Put stacks of similar photos back with their photos after photos moved to another event. Without --apply it only counts and changes nothing.')
+  p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
+  p.add_argument('--apply',action='store_true');a=p.parse_args()
+  if not Path(a.db).is_file():p.error('Invalid database')
+  from uploads import UploadStore
+  store=Store(a.webroot,a.db);store.uploads=UploadStore(a.webroot,a.db,start_worker=False);store.uploads.edits_store=store
+  print(json.dumps(Admin(store).stack_relink(apply=a.apply)));sys.exit(0)
+ if sys.argv[1:2]==['stacks']:
+  p=argparse.ArgumentParser(description='Preview, apply or withdraw a batch of expandable photo stacks.')
+  p.add_argument('command');p.add_argument('batch');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3')
+  p.add_argument('--webroot',default='/srv/family-photos/current')
+  mode=p.add_mutually_exclusive_group();mode.add_argument('--apply',action='store_true');mode.add_argument('--withdraw',action='store_true')
+  p.add_argument('--before-year',type=int);a=p.parse_args()
+  if not Path(a.db).is_file() or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',a.batch):p.error('Invalid database or batch')
+  store=Store(a.webroot,a.db)
+  if a.withdraw:
+   with store.connect() as db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(a.batch,)).rowcount
+   print(json.dumps({'withdrawn':removed}));sys.exit(0)
+  if not a.before_year:p.error('Choose the first year to exclude with --before-year')
+  from uploads import UploadStore
+  store.uploads=UploadStore(a.webroot,a.db,start_worker=False);store.uploads.edits_store=store
+  live=store.site_settings();store.uploads.set_members(live['members'],live['site']['sourceLanguage'])
+  print(json.dumps(Admin(store).import_stacks(json.load(sys.stdin),a.batch,a.before_year,apply=a.apply)));sys.exit(0)
+ if sys.argv[1:2] in (['add-admin'],['remove-admin'],['list-admins']):
+  # Administrators are managed on the admin page; these commands are for setting the album up and for a forgotten password.
+  #   shared_edits.py add-admin NAME [--db FILE]     create an administrator, or set a new password for an existing one
+  #   shared_edits.py remove-admin NAME [--db FILE]  remove one (with none left, the shared setup password works again)
+  #   shared_edits.py list-admins [--db FILE]
+  p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('name',nargs='?');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
+  if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
+  store=Store(Path(a.db).parent,a.db);admin=Admin(store);key=person_key(a.name or '')
+  if a.command=='list-admins':print('\n'.join(x['name'] for x in admin.accounts()) or 'No administrators: the shared set-up password applies, if one is set.');sys.exit(0)
+  if not a.name:sys.exit('Give the administrator name')
+  if a.command=='remove-admin':
+   with store.connect() as db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount
+   sys.exit(0 if removed else 'Administrator not found')
+  name=' '.join(a.name.split())
+  if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
+  first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
+  moment=now()
+  with store.connect() as db:
+   if db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(hash_password(first),now(),key)).rowcount==0:db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(key,name,hash_password(first),moment,moment))
+  print('Done: administrator',name);sys.exit(0)
+ if sys.argv[1:2]==['homes-set']:
+  # Tell the album service where home is, for the trip rule (photos taken at home stay out of trips).
+  #   shared_edits.py homes-set FILE [--db FILE]      FILE is a family settings file (config/family.json); - reads it from standard input
+  # Only `homes` and `grouping.awayKm` are read. They are kept in the service database, never in the web root.
+  p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
+  if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
+  from uploads import save_homes
+  try:count=save_homes(a.db,json.loads(sys.stdin.read() if a.file=='-' else Path(a.file).read_text(encoding='utf-8')))
+  except (OSError,ValueError) as e:sys.exit(f'Nothing was changed: {e}')
+  # The answer never repeats where home is.
+  print(f'Homes stored for the trip rule: {count}' if count else 'No homes stored: the trip rule is off');sys.exit(0)
+ if sys.argv[1:2]==['focus-add']:
+  # Store where crops of photos should stay (the middle of the faces), so that cards and tiles keep the faces.
+  #   shared_edits.py focus-add FILE [--apply] [--db FILE]
+  # FILE holds one JSON object per line: {"photo":"<photo id>","x":0..1,"y":0..1}. Without --apply it only checks and counts.
+  p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--apply',action='store_true');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
+  if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
+  try:
+   rows=[json.loads(line) for line in Path(a.file).read_text().splitlines() if line.strip()];print(json.dumps(Store(Path(a.db).parent,a.db).focus_add(rows,apply=a.apply)))
+  except (OSError,ValueError) as e:sys.exit(f'Nothing was stored: {e}')
+  sys.exit(0)
+ if sys.argv[1:2]==['review-add']:
+  # Queue photos for the administrator's review ("Needs review" on the admin page). It hides nothing.
+  #   shared_edits.py review-add FILE --source NAME [--db FILE]
+  # FILE holds one JSON object per line: {"kind":"document" or "sensitive","photo":"<photo id>","score":0..1}
+  p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--source',required=True);p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
+  if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
+  try:
+   items=[json.loads(line) for line in Path(a.file).read_text().splitlines() if line.strip()];result=Store(Path(a.db).parent,a.db).review_add(items,a.source)
+  except (OSError,ValueError) as e:sys.exit(f'Nothing was added: {e}')
+  print(f"Added for review: {result['added']}; already known: {result['known']}");sys.exit(0)
+ if sys.argv[1:2]==['hash-password']:
+  # Prints a line for the admin password file. The password itself is never stored or printed.
+  first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
+  print(hash_password(first));sys.exit(0)
+ p=argparse.ArgumentParser();p.add_argument('--webroot',default='/srv/family-photos/current');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--port',type=int,default=8767);p.add_argument('--uploads',action='store_true');a=p.parse_args();server=serve(a.webroot,a.db,a.port,uploads=a.uploads);server.backup.watch();server.serve_forever()

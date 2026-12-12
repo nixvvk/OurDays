@@ -1,0 +1,1314 @@
+import io,json,sqlite3,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
+from pathlib import Path
+from unittest.mock import patch
+from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load
+try:
+ import PIL,pillow_heif
+ HAVE_IMAGES=True
+except ImportError:HAVE_IMAGES=False
+PASSWORD='correct horse battery'
+def album_jpeg(name):
+ """A real small JPEG when Pillow is available (the upload index opens archive files), plain bytes otherwise."""
+ if not HAVE_IMAGES:return b'JPEG-'+name.encode()
+ from PIL import Image,ImageDraw
+ seed=ord(name);im=Image.new('RGB',(300,200),(seed*3%255,60,140));d=ImageDraw.Draw(im)
+ for n in range(8):d.ellipse((n*35,(n*seed)%120,n*35+30,(n*seed)%120+60),fill=((n*53+seed*7)%255,(seed*11)%255,n*29))
+ out=io.BytesIO();im.save(out,'JPEG',quality=90);return out.getvalue()
+class AdminBase(unittest.TestCase):
+ uploads=False
+ def extra_events(self,photos):return []
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'media').mkdir()
+  for name in ('a','b','c'):(self.root/f'media/{name}.jpg').write_bytes(album_jpeg(name))
+  photos=[{'id':f'photo-{n}','src':f'/media/{n}.jpg','preview':f'/media/{n}.jpg','thumb':f'/media/{n}.jpg','date':f'2020-05-0{i+1}T10:00:00'} for i,n in enumerate('abc')]
+  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year.json'}]}))
+  events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
+  (self.root/'assets/year.json').write_text(json.dumps({'events':events}))
+  self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n')
+  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
+ def tearDown(self):
+  if getattr(self.server,'uploads',None):self.server.uploads.close()
+  self.server.shutdown();self.server.server_close();self.thread.join();self.tmp.cleanup()
+ def request(self,path,payload=None,headers=None,raw=False):
+  h={'Content-Type':'application/json'} if payload is not None else {}
+  if self.cookie:h['Cookie']=self.cookie
+  h.update(headers or {})
+  req=urllib.request.Request(self.url+path,data=None if payload is None else json.dumps(payload).encode(),headers=h)
+  try:
+   with urllib.request.urlopen(req) as r:
+    if r.headers.get('Set-Cookie'):self.cookie=r.headers['Set-Cookie'].split(';')[0]
+    return (r.status,r.read()) if raw else (r.status,json.load(r))
+  except urllib.error.HTTPError as e:return e.code,(e.read() if raw else json.load(e))
+ def login(self):
+  status,_=self.request('/api/admin/login',{'password':PASSWORD});self.assertEqual(status,200);self.assertTrue(self.cookie.startswith('album_admin='))
+ def hide(self,ids,revision=0):
+  status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
+class AdminAlbumTests(AdminBase):
+ def test_named_administrators_replace_the_shared_password(self):
+  self.login();self.assertEqual(self.request('/api/admin/accounts')[1],{'me':'','shared':True,'accounts':[]})
+  # the first account needs the shared password again, and a decent new password
+  self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 1','current':'wrong'})[0],403)
+  self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'short','current':PASSWORD})[0],400)
+  self.assertEqual(self.request('/api/admin/accounts/add',{'name':'<b>','password':'long enough 1','current':PASSWORD})[0],400)
+  self.assertEqual(self.request('/api/admin/accounts/password',{'current':PASSWORD,'password':'long enough 2'})[0],400)
+  status,r=self.request('/api/admin/accounts/add',{'name':' Мама ','password':'long enough 1','current':PASSWORD});self.assertEqual(status,200,r);self.assertTrue(r['signedOut'])
+  # everyone is signed out, and the shared password no longer opens the page
+  self.assertEqual(self.request('/api/admin/hidden')[0],401);self.assertEqual(self.request('/api/admin/session')[1]['accounts'],True)
+  self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 1'})[0],403)
+  self.assertEqual(self.request('/api/admin/login',{'name':'мама','password':'long enough 1'})[0],200);self.assertEqual(self.request('/api/admin/session')[1]['name'],'Мама')
+  # a second administrator, added by the first
+  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 3','current':'long enough 1'})[0],400)
+  status,r=self.request('/api/admin/accounts/add',{'name':'Тато','password':'long enough 3','current':'long enough 1'});self.assertEqual(status,200,r);self.assertFalse(r['signedOut']);self.assertEqual([a['name'] for a in r['accounts']],['Мама','Тато'])
+  mama=self.cookie;self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 3'})[0],200);papa=self.cookie
+  # changing a password signs that administrator's other devices out, not this one and not the other administrator
+  self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 3'})[0],200);other=self.cookie;self.cookie=papa
+  self.assertEqual(self.request('/api/admin/accounts/password',{'current':'wrong','password':'long enough 4'})[0],403)
+  self.assertEqual(self.request('/api/admin/accounts/password',{'current':'long enough 3','password':'long enough 4'})[0],200)
+  self.assertEqual(self.request('/api/admin/hidden')[0],200);self.cookie=other;self.assertEqual(self.request('/api/admin/hidden')[0],401);self.cookie=mama;self.assertEqual(self.request('/api/admin/hidden')[0],200)
+  self.server.admin.failures.clear()
+  self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 3'})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 4'})[0],200)
+  # the log says who acted and holds no password
+  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual((log[0]['action'],log[0]['admin']),('login','Тато'));self.assertIn(('password-changed','Тато','Тато'),[(l['action'],l['photo'],l['admin']) for l in log]);self.assertNotIn('long enough',json.dumps(log,ensure_ascii=False))
+  with self.server.store.connect() as db:self.assertTrue(all(h.startswith('pbkdf2_sha256$') and 'long enough' not in h for (h,) in db.execute('SELECT hash FROM admins')))
+  # removing: needs the password, signs the removed administrator out, and the last one stays
+  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  self.assertEqual(self.request('/api/admin/accounts/remove',{'name':'Мама','current':'wrong'})[0],403);self.assertEqual(self.request('/api/admin/accounts/remove',{'name':'Ніхто','current':'long enough 4'})[0],404)
+  status,r=self.request('/api/admin/accounts/remove',{'name':'Мама','current':'long enough 4'});self.assertEqual(status,200,r);self.assertFalse(r['signedOut'])
+  papa=self.cookie;self.cookie=mama;self.assertEqual(self.request('/api/admin/hidden')[0],401);self.cookie=papa
+  self.assertEqual(self.request('/api/admin/accounts/remove',{'name':'Тато','current':'long enough 4'})[0],400);self.assertEqual(self.request('/api/admin/hidden')[0],200)
+ def test_wrong_current_password_counts_towards_the_lockout(self):
+  self.login()
+  with patch('hosting.shared_edits.time.sleep'):
+   for _ in range(5):self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 1','current':'wrong'})[0],403)
+   self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 1','current':PASSWORD})[0],429)
+  self.assertEqual(self.request('/api/admin/accounts')[1]['accounts'],[])
+ def test_setup_commands_create_and_remove_administrators(self):
+  import subprocess,sys
+  run=lambda *args,text='':subprocess.run([sys.executable,'-c',"import getpass,sys;answers=iter(sys.stdin.read().splitlines());getpass.getpass=lambda prompt='':next(answers);sys.argv=['shared_edits.py',*sys.argv[1:]];import runpy;runpy.run_module('hosting.shared_edits',run_name='__main__')",*args,'--db',str(self.root/'edits.sqlite3')],input=text,capture_output=True,text=True,cwd=Path(__file__).parent)
+  self.assertNotEqual(run('add-admin','Бабуся',text='short\nshort\n').returncode,0);self.assertNotEqual(run('add-admin','Бабуся',text='long enough 1\nlong enough 2\n').returncode,0)
+  done=run('add-admin','Бабуся',text='long enough 1\nlong enough 1\n');self.assertEqual(done.returncode,0,done.stderr);self.assertNotIn('long enough',done.stdout+done.stderr)
+  self.assertEqual(run('list-admins').stdout.strip(),'Бабуся')
+  # the running service sees the new administrator at once; the same command sets a new password
+  self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Бабуся','password':'long enough 1'})[0],200)
+  self.assertEqual(run('add-admin','бабуся',text='long enough 9\nlong enough 9\n').returncode,0);self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Бабуся','password':'long enough 9'})[0],200)
+  # with no administrators left, the shared setup password works again
+  self.assertEqual(run('remove-admin','Бабуся').returncode,0);self.assertNotEqual(run('remove-admin','Бабуся').returncode,0);self.cookie='';self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],200)
+ def test_members_can_be_added_and_renamed_but_names_on_photos_stay(self):
+  self.assertEqual(self.request('/api/admin/members')[0],401);self.assertEqual(self.request('/api/admin/members',{'members':[]})[0],401)
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']];first=members[0];old_name=first['name'][source]
+  self.assertEqual(self.request('/api/admin/members',{'members':members})[1]['changed'],[])
+  renamed={**first,'name':{**first['name'],source:'Тато'}};added={'id':'nora','name':{source:'Нора'},'aliases':['Anna S.']}
+  status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:],added]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['added: nora','changed: '+first['id']])
+  saved={m['id']:m for m in r['members']};self.assertIn('Тато',saved[first['id']]['aliases']);self.assertIn(old_name,saved[first['id']]['aliases']);self.assertEqual(saved['nora']['aliases'],['Anna S.','Нора'])
+  with urllib.request.urlopen(self.url+'/api/settings') as page:live=json.load(page)
+  self.assertEqual([m['id'] for m in live['members']][-1],'nora');self.assertEqual(Store(self.root,self.root/'edits.sqlite3').site_settings()['members'][0]['name'][source],'Тато')
+  log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('members','added: nora; changed: '+first['id']));self.assertNotIn('Нора',json.dumps(log,ensure_ascii=False))
+  # a member nobody is tagged as can be removed again
+  status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:]]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['removed: nora'])
+ def test_name_that_photos_carry_cannot_be_dropped(self):
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  n,who=next((n,m) for n,m in enumerate(members) if any(a!=m['name'][source] for a in m['aliases']));alias=next(a for a in who['aliases'] if a!=who['name'][source]);rest=members[:n]+members[n+1:]
+  with patch.object(self.server.admin,'name_use',return_value={alias.lower():3}):
+   self.assertEqual(self.request('/api/admin/members')[1]['members'][n]['use'][alias],3)
+   without_alias={**who,'aliases':[a for a in who['aliases'] if a!=alias]}
+   for attempt in (rest,[without_alias,*rest]):
+    status,r=self.request('/api/admin/members',{'members':attempt});self.assertEqual(status,400,r);self.assertIn('3 photos',r['error'])
+   # giving the name to another member keeps those photos matched, so that is allowed
+   other={**rest[0],'aliases':rest[0]['aliases']+[alias]};status,r=self.request('/api/admin/members',{'members':[without_alias,other,*rest[1:]]});self.assertEqual(status,200,r)
+ def test_members_refuse_bad_values(self):
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']];a,b=members[0],members[1]
+  for bad in ([],'x',[{**a,'id':'Nora'},*members[1:]],[a,a],[{**a,'name':{source:''}},*members[1:]],[{**a,'name':{'xx':'A',source:'A'}},*members[1:]],[{**a,'aliases':a['aliases']+[b['aliases'][0].upper()]},*members[1:]],[{**a,'aliases':['<b>']},*members[1:]],[{**a,'name':{source:'A,B'}},*members[1:]]):
+   status,r=self.request('/api/admin/members',{'members':bad});self.assertEqual(status,400,(bad,r))
+  self.assertEqual([m['id'] for m in self.request('/api/admin/members')[1]['members']],[m['id'] for m in members])
+ def test_settings_need_sign_in_and_changes_reach_pages(self):
+  self.assertEqual(self.request('/api/admin/settings')[0],401);self.assertEqual(self.request('/api/admin/settings',{'festive':False})[0],401)
+  self.login();status,d=self.request('/api/admin/settings');self.assertEqual(status,200);source=d['site']['sourceLanguage'];self.assertEqual(d['site'],{**d['site'],**d['base']})
+  title={**d['site']['title'],source:'  Дім   біля моря '};status,r=self.request('/api/admin/settings',{'title':title,'festive':not d['site']['festive'],'caption':d['site']['caption']})
+  self.assertEqual(status,200,r);self.assertEqual(r['changed'],['title','festive']);self.assertEqual(r['site']['title'][source],'Дім біля моря')
+  # Every page picks the change up from the settings script, and it survives a restart of the service.
+  with urllib.request.urlopen(self.url+'/api/settings.js') as page:live=json.loads(page.read().decode()[len('window.AlbumSettings='):-2])
+  self.assertEqual(live['site']['title'][source],'Дім біля моря');self.assertEqual(live['site']['festive'],not d['site']['festive'])
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').site_settings()['site']['title'][source],'Дім біля моря')
+  log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('settings','title, festive'));self.assertNotIn('Дім',json.dumps(log,ensure_ascii=False))
+  self.assertEqual(self.request('/api/admin/settings',{'title':title})[1]['changed'],[])
+  status,r=self.request('/api/admin/settings/reset',{});self.assertEqual(status,200);self.assertEqual(r['site'],{**r['site'],**d['base']})
+ def test_settings_refuse_bad_values(self):
+  self.login();d=self.request('/api/admin/settings')[1]['site'];source=d['sourceLanguage']
+  for bad in ({'title':{source:''}},{'title':{source:'x'*61}},{'caption':{source:'<b>album</b>'}},{'title':{'xx':'Name',source:'Name'}},{'title':'Name'},{'uploadNote':{source:'a\u0000b'}},{'festive':'yes'}):
+   status,r=self.request('/api/admin/settings',bad);self.assertEqual(status,400,(bad,r))
+  self.assertEqual(self.request('/api/admin/settings')[1]['site'],d)
+  # The note may be cleared; name and caption may drop a translation but not the main language.
+  status,r=self.request('/api/admin/settings',{'uploadNote':{},'caption':{source:d['caption'][source]}});self.assertEqual(status,200,r);self.assertEqual(r['site']['uploadNote'],{});self.assertEqual(list(r['site']['caption']),[source])
+ def test_restore_and_delete_several_photos_at_once(self):
+  self.hide(['photo-a','photo-b','photo-c'])
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':['photo-a']})[0],401)
+  self.login()
+  for bad in (None,[],['photo-a','photo-a'],['../x'],[1]):self.assertEqual(self.request('/api/admin/restore-many',{'photos':bad})[0],400,bad)
+  status,d=self.request('/api/admin/restore-many',{'photos':['photo-a','photo-b','photo-z']});self.assertEqual((status,d['restored'],d['skipped']),(200,2,1))
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos'],['photo-c'])
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':['photo-a','photo-b']})[0],404)
+  self.hide(['photo-c','photo-a','photo-b'],2)
+  # Deleting needs the count as confirmation.
+  self.assertEqual(self.request('/api/admin/delete-many',{'photos':['photo-a','photo-b']})[0],400)
+  self.assertEqual(self.request('/api/admin/delete-many',{'photos':['photo-a','photo-b'],'confirm':3})[0],400)
+  status,d=self.request('/api/admin/delete-many',{'photos':['photo-a','photo-b'],'confirm':2});self.assertEqual((status,d['deleted']),(200,2),d)
+  listed=[p['id'] for y in self.request('/api/admin/hidden')[1]['years'] for e in y['events'] for p in e['photos']];self.assertEqual(listed,['photo-c'])
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':['photo-a']})[0],404)
+  log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual([l['action'] for l in log[:4]],['delete','delete','restore','restore'])
+ def test_removed_event_is_restored_only_by_admin(self):
+  self.hide(['photo-a'])
+  status,d=self.request('/api/events/event',{'deleted':True,'revision':1});self.assertEqual(status,200,d)
+  # The public page can remove an event but cannot bring it back.
+  status,d=self.request('/api/events/event',{'deleted':False,'revision':2});self.assertEqual(status,403);self.assertIn('/admin.html',d['error'])
+  self.assertEqual(self.request('/api/admin/restore-removed-event',{'event':'event','confirm':'event'})[0],401)
+  self.login();listed=self.request('/api/admin/hidden')[1]['removedEvents']
+  self.assertEqual([(e['id'],e['title'],e['photos']) for e in listed],[('event','Summer',3)])
+  self.assertEqual(self.request('/api/admin/restore-removed-event',{'event':'event'})[0],400)
+  self.assertEqual(self.request('/api/admin/restore-removed-event',{'event':'other','confirm':'other'})[0],404)
+  self.assertEqual(self.request('/api/admin/restore-removed-event',{'event':'event','confirm':'event'})[0],200)
+  saved=Store(self.root,self.root/'edits.sqlite3').all()['event'];self.assertFalse(saved['deleted']);self.assertEqual(saved['hiddenPhotos'],['photo-a'])
+  d=self.request('/api/admin/hidden')[1];self.assertEqual(d['removedEvents'],[]);self.assertEqual((d['log'][0]['action'],d['log'][0]['event']),('restore-removed-event','event'))
+  self.assertEqual(self.request('/api/admin/restore-removed-event',{'event':'event','confirm':'event'})[0],404)
+ def test_password_hash_roundtrip(self):
+  h=hash_password('secret-pass',rounds=100000);self.assertTrue(check_password('secret-pass',h));self.assertFalse(check_password('other',h));self.assertNotIn('secret-pass',h);self.assertFalse(check_password('x','garbage'))
+ def test_not_configured(self):
+  self.password_file.unlink()
+  self.assertEqual(self.request('/api/admin/session'),(200,{'configured':False,'authenticated':False,'accounts':False,'name':''}))
+  self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],503)
+ def test_requires_login_and_rejects_wrong_password_with_lockout(self):
+  self.hide(['photo-a'])
+  self.assertEqual(self.request('/api/admin/hidden')[0],401);self.assertEqual(self.request('/api/admin/media/photo-a/thumb')[0],401)
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],401)
+  with patch('hosting.shared_edits.time.sleep'):
+   for _ in range(5):self.assertEqual(self.request('/api/admin/login',{'password':'wrong'})[0],403)
+   self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],429)
+  self.assertEqual(self.cookie,'')
+ def test_forged_cookie_and_foreign_client_rejected(self):
+  self.cookie='album_admin=forged';self.assertEqual(self.request('/api/admin/hidden')[0],401)
+  self.cookie='';self.login()
+  self.assertEqual(self.request('/api/admin/hidden',headers={'X-Real-IP':'8.8.8.8'})[0],403)
+  self.assertEqual(self.request('/api/admin/hidden',headers={'X-Forwarded-For':'192.168.0.20, 8.8.4.4'})[0],403)
+  self.assertEqual(self.request('/api/admin/hidden',headers={'X-Real-IP':'192.168.0.20'})[0],200)
+  self.assertEqual(self.request('/api/admin/hidden',headers={'Origin':'http://evil.example'})[0],403)
+ def test_listing_grouped_and_logout(self):
+  self.hide(['photo-a','photo-c']);self.login()
+  status,d=self.request('/api/admin/hidden');self.assertEqual(status,200);self.assertEqual(d['total'],2)
+  self.assertEqual(d['years'][0]['year'],'2020');ev=d['years'][0]['events'][0];self.assertEqual((ev['id'],ev['title']),('event','Summer'))
+  self.assertEqual([p['id'] for p in ev['photos']],['photo-a','photo-c']);self.assertEqual(ev['photos'][0]['kind'],'album')
+  status,body=self.request('/api/admin/media/photo-a/thumb',raw=True);self.assertEqual((status,body),(200,(self.root/'media/a.jpg').read_bytes()))
+  self.assertEqual(self.request('/api/admin/media/photo-b/thumb')[0],404)
+  self.assertEqual(self.request('/api/admin/media/..%2Fedits/thumb')[0],404)
+  self.assertEqual([e['action'] for e in d['log']],['login'])
+  self.request('/api/admin/logout',{});self.assertEqual(self.request('/api/admin/hidden')[0],401)
+ def test_public_cannot_unhide_admin_restores_one_photo(self):
+  self.hide(['photo-a','photo-c'])
+  status,d=self.request('/api/events/event',{'hiddenPhotos':['photo-c'],'revision':1});self.assertEqual(status,403);self.assertIn('/admin.html',d['error'])
+  self.hide(['photo-a','photo-c','photo-b'],1)
+  self.login();self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],200)
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos'],['photo-c','photo-b'])
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],404)
+  log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo'],log['event'],log['kind']),('restore','photo-a','event','album'))
+ def test_restore_all_photos_of_an_event(self):
+  self.hide(['photo-a','photo-b','photo-c']);self.login()
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-c','confirm':'photo-c'})[0],200)
+  self.assertEqual(self.request('/api/admin/restore-event',{'event':'event'})[0],400)
+  self.assertEqual(self.request('/api/admin/restore-event',{'event':'other','confirm':'other'})[0],404)
+  status,d=self.request('/api/admin/restore-event',{'event':'event','confirm':'event'});self.assertEqual((status,d['restored']),(200,2))
+  # The photo hidden for good stays hidden; the other two are public again.
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos'],['photo-c'])
+  listing=self.request('/api/admin/hidden')[1];self.assertEqual(listing['total'],0)
+  self.assertEqual(sorted(l['photo'] for l in listing['log'] if l['action']=='restore'),['photo-a','photo-b'])
+  self.assertEqual(self.request('/api/admin/restore-event',{'event':'event','confirm':'event'})[0],404)
+ def test_restore_event_requires_login(self):
+  self.hide(['photo-a']);self.assertEqual(self.request('/api/admin/restore-event',{'event':'event','confirm':'event'})[0],401)
+ def test_delete_album_photo_needs_confirmation_and_only_keeps_it_hidden(self):
+  self.hide(['photo-a','photo-b']);self.login()
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a'})[0],400)
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-b'})[0],400)
+  status,d=self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'});self.assertEqual(status,200);self.assertTrue(d['filesKept'])
+  self.assertTrue((self.root/'media/a.jpg').exists())
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos'],['photo-a','photo-b'])
+  listing=self.request('/api/admin/hidden')[1];self.assertEqual(listing['total'],1);self.assertEqual(listing['albumDeletionsPending'],1)
+  self.assertEqual(self.request('/api/admin/album-deletions')[1],{'photos':['photo-a']})
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],404)
+  self.assertEqual(self.request('/api/admin/media/photo-a/thumb')[0],404)
+  # A public editor may still drop the purged id from its list; the photo stays hidden anyway.
+  self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':['photo-b'],'revision':1})[0],200)
+  self.assertEqual(sorted(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos']),['photo-a','photo-b'])
+ def test_saves_survive_rebuild_that_excluded_a_hidden_photo(self):
+  self.hide(['photo-a','photo-b'])
+  year=json.loads((self.root/'assets/year.json').read_text());year['events'][0]['photos']=year['events'][0]['photos'][1:]
+  (self.root/'assets/year2.json').write_text(json.dumps(year));(self.root/'assets/index2.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year2.json'}]}));(self.root/'index.html').write_text('<html data-album-url="/assets/index2.json">')
+  self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':['photo-a','photo-b','photo-c'],'revision':1})[0],200)
+  self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':['photo-a','photo-b','photo-c','unknown'],'revision':2})[0],400)
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+def checked(store,batch):
+ """The service's own worker runs beside the test and may take a file before the test's process_one():
+ wait until the album is indexed and every file of the batch has been checked, so publish() cannot race it."""
+ import time
+ for _ in range(400):
+  with store.connect() as con:busy=con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(batch,)).fetchone()
+  if store.index_ready and not busy:return
+  time.sleep(.05)
+ raise AssertionError('upload check did not finish in 20 s')
+
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class ReviewListTests(AdminBase):
+ """"Needs review": checks propose, an administrator decides, and nothing is hidden before that."""
+ uploads=True
+ def visible(self):return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
+ def propose(self,*items,source='test'):return self.server.store.review_add([{'kind':k,'photo':p,'score':s} for k,p,s in items],source)
+ def test_proposals_hide_nothing_and_need_sign_in(self):
+  self.assertEqual(self.propose(('document','photo-a',.9),('document','photo-b',.6),('sensitive','photo-b',.7),('document','photo-zzz',.99)),{'added':4,'known':0})
+  self.assertEqual(self.visible(),{'photo-a','photo-b','photo-c'})
+  self.assertEqual(self.request('/api/admin/review')[0],401);self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-a'],'action':'hide'})[0],401)
+  self.login();r=self.request('/api/admin/review')[1]['kinds']
+  # strongest first; the photo that is in no event is dropped and closed
+  self.assertEqual([(p['photo'],p['score'],p['hidden'],p['eventTitle']) for p in r['document']['items']],[('photo-a',.9,False,'Summer'),('photo-b',.6,False,'Summer')]);self.assertEqual(r['document']['total'],2)
+  self.assertEqual([p['photo'] for p in r['sensitive']['items']],['photo-b']);self.assertEqual(r['document']['items'][0]['thumb'],'/media/a.jpg')
+  with self.server.store.connect() as db:self.assertEqual(db.execute("SELECT state FROM review_items WHERE photo='photo-zzz'").fetchone()[0],'gone')
+  # the same proposal again is not queued twice, whatever its score
+  self.assertEqual(self.propose(('document','photo-a',.2)),{'added':0,'known':1})
+ def test_hide_and_keep_decisions(self):
+  self.propose(('document','photo-a',.9),('document','photo-b',.6),('sensitive','photo-b',.7));self.login()
+  status,r=self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-a','photo-c'],'action':'hide'});self.assertEqual((status,r['decided'],r['changed'],r['skipped']),(200,1,1,1),r)
+  self.assertEqual(self.visible(),{'photo-b','photo-c'})
+  # it is now an ordinary hidden photo: listed, shown only to the administrator, and it can be returned
+  listing=self.request('/api/admin/hidden')[1];self.assertEqual(listing['total'],1);self.assertEqual(listing['log'][0]['action'],'review-hide');self.assertEqual(listing['log'][0]['kind'],'document')
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],200);self.assertEqual(self.visible(),{'photo-a','photo-b','photo-c'})
+  # decided once, never proposed again
+  self.assertEqual([p['photo'] for p in self.request('/api/admin/review')[1]['kinds']['document']['items']],['photo-b']);self.assertEqual(self.propose(('document','photo-a',.95)),{'added':0,'known':1})
+  self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-a'],'action':'hide'})[0],404)
+  # keeping a photo leaves it in the album and closes only that kind of proposal
+  self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[1]['changed'],0);self.assertIn('photo-b',self.visible())
+  r=self.request('/api/admin/review')[1]['kinds'];self.assertEqual(r['document']['total'],0);self.assertEqual(r['sensitive']['total'],1)
+ def test_keep_returns_a_photo_that_was_already_hidden(self):
+  self.hide(['photo-c']);self.propose(('document','photo-c',.8));self.login()
+  item=self.request('/api/admin/review')[1]['kinds']['document']['items'][0];self.assertTrue(item['hidden']);self.assertEqual(item['thumb'],'/api/admin/media/photo-c/thumb')
+  self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-c'],'action':'hide'})[1]['changed'],0);self.assertNotIn('photo-c',self.visible())
+  self.propose(('sensitive','photo-c',.8));self.assertEqual(self.request('/api/admin/review/decide',{'kind':'sensitive','photos':['photo-c'],'action':'keep'})[1]['changed'],1);self.assertIn('photo-c',self.visible())
+ def test_a_photo_deleted_for_good_is_never_offered_or_returned(self):
+  self.hide(['photo-b']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-b','confirm':'photo-b'})[0],200)
+  self.propose(('document','photo-b',.9));self.assertEqual(self.request('/api/admin/review')[1]['kinds']['document']['total'],0)
+  self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[0],404);self.assertNotIn('photo-b',self.visible())
+ def test_bad_proposals_and_decisions_are_refused(self):
+  for bad in ([],[{'kind':'series','photo':'photo-a','score':.5}],[{'kind':'document','photo':'../x','score':.5}],[{'kind':'document','photo':'photo-a','score':2}],[{'kind':'document','photo':'photo-a','score':.5,'note':'text'}]):
+   with self.assertRaises(ValueError):self.server.store.review_add(bad,'test')
+  with self.assertRaises(ValueError):self.server.store.review_add([{'kind':'document','photo':'photo-a','score':.5}],'Bad Source')
+  self.propose(('document','photo-a',.9));self.login()
+  for body in ({'kind':'series','photos':['photo-a'],'action':'hide'},{'kind':'document','photos':['photo-a'],'action':'delete'},{'kind':'document','photos':[],'action':'hide'},{'kind':'document','photos':['photo-a','photo-a'],'action':'hide'}):
+   self.assertEqual(self.request('/api/admin/review/decide',body)[0],400,body)
+  self.assertEqual(self.visible(),{'photo-a','photo-b','photo-c'})
+ def test_long_selections_fit_in_one_request(self):
+  # 1,500 uploaded-photo IDs is about 65 KB; the photo-list routes used to refuse anything over 4 KB
+  self.login();ids=[f'upload-{n:032x}' for n in range(1500)]
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':ids})[0],404);self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':ids,'action':'hide'})[0],404)
+ def test_queue_command_adds_proposals(self):
+  import subprocess,sys
+  listing=self.root/'list.jsonl';listing.write_text('{"kind":"document","photo":"photo-a","score":0.75}\n\n{"kind":"sensitive","photo":"photo-b","score":0.5}\n')
+  run=lambda *a:subprocess.run([sys.executable,'hosting/shared_edits.py','review-add',*a,'--db',str(self.root/'edits.sqlite3')],capture_output=True,text=True)
+  done=run(str(listing),'--source','trial');self.assertEqual((done.returncode,done.stdout.strip()),(0,'Added for review: 2; already known: 0'),done.stderr)
+  listing.write_text('{"kind":"document","photo":"photo-c","score":0.75}\n{"kind":"document","photo":"photo-c","score":7}\n')
+  bad=run(str(listing),'--source','trial');self.assertNotEqual(bad.returncode,0);self.assertIn('Nothing was added',bad.stderr)
+  self.login();self.assertEqual(self.request('/api/admin/review')[1]['kinds']['document']['total'],1);self.assertEqual(self.visible(),{'photo-a','photo-b','photo-c'})
+def series_jpeg(seed,shift=0,blur=False):
+ """Frames of one made-up scene: `shift` moves a detail slightly (a near-identical frame), `blur` softens it, another `seed` is another scene."""
+ from PIL import Image,ImageDraw,ImageFilter
+ im=Image.new('RGB',(400,300),(seed*40%255,120,200-seed*30%200));d=ImageDraw.Draw(im)
+ for n in range(12):d.rectangle((n*33+seed*5,40+(n*seed*17)%180,n*33+seed*5+18,90+(n*seed*17)%180),fill=((n*60+seed*20)%255,(n*35)%255,90))
+ d.ellipse((190+shift,140,200+shift,150),fill=(255,255,255))
+ if blur:im=im.filter(ImageFilter.GaussianBlur(2))
+ out=io.BytesIO();im.save(out,'JPEG',quality=92);return out.getvalue()
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class SeriesReviewTests(AdminBase):
+ """"Similar frames": the finder proposes, the administrator chooses which frames stay, and nothing is hidden before that."""
+ uploads=True
+ def extra_events(self,photos):
+  # one event: a three-frame series (s2 is the blurred one), a different scene seconds later, and the first scene again an hour on
+  frames=[('s1',1,0,False,'10:00:00'),('s2',1,1,True,'10:00:02'),('s3',1,2,False,'10:00:04'),('other',5,0,False,'10:00:06'),('later',1,0,False,'11:30:00')]
+  for name,seed,shift,blur,_ in frames:(self.root/f'media/{name}.jpg').write_bytes(series_jpeg(seed,shift,blur))
+  return [{'id':'burst','title':'Burst','place':'Sea','start':'2020-06-01','end':'2020-06-01','cover':'photo-other','photos':[{'id':f'photo-{n}','src':f'/media/{n}.jpg','preview':f'/media/{n}.jpg','thumb':f'/media/{n}.jpg','date':f'2020-06-01T{t}','people':[]} for n,_,_,_,t in frames]}]
+ def setUp(self):
+  super().setUp()
+  for _ in range(200):
+   if self.server.uploads.status()['indexReady']:break
+   __import__('time').sleep(.05)
+ def visible(self):return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
+ def scan(self):
+  status,r=self.request('/api/admin/series/scan',{});self.assertEqual(status,200,r);return r
+ def test_finder_reports_the_series_and_hides_nothing(self):
+  self.assertEqual(self.request('/api/admin/series')[0],401);self.assertEqual(self.request('/api/admin/series/scan',{})[0],401)
+  before=self.visible();self.login();r=self.scan();self.assertEqual((r['found'],r['added'],r['open']),(1,1,1));self.assertEqual(self.visible(),before)
+  listing=self.request('/api/admin/series')[1];self.assertEqual((listing['open'],listing['decided'],listing['available']),(1,0,True))
+  s=listing['series'][0];self.assertEqual([p['id'] for p in s['photos']],['photo-s1','photo-s2','photo-s3']);self.assertEqual(s['eventTitle'],'Burst')
+  # the blurred frame is never the proposed keeper, and exactly one frame of three is proposed
+  self.assertEqual(sum(p['keep'] for p in s['photos']),1);self.assertFalse(s['photos'][1]['keep']);self.assertLess(s['photos'][1]['sharp'],s['photos'][0]['sharp'])
+  # looking again finds nothing new
+  self.assertEqual(self.scan()['added'],0)
+ def test_choice_hides_the_other_frames_and_is_remembered(self):
+  self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];proposed=[p['id'] for p in s['photos'] if p['keep']]
+  for bad in ({'series':s['id']},{'series':s['id'],'keep':'photo-s1'},{'series':s['id'],'keep':['photo-a']},{'series':s['id'],'keep':['photo-s1','photo-s1']}):self.assertEqual(self.request('/api/admin/series/decide',bad)[0],400,bad)
+  self.assertEqual(self.request('/api/admin/series/decide',{'series':'0'*24,'keep':['photo-s1']})[0],404)
+  # the administrator overrules the proposal and keeps the blurred frame
+  status,r=self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s2']});self.assertEqual((status,r['hidden'],r['returned']),(200,2,0),r)
+  self.assertEqual(self.visible()&{'photo-s1','photo-s2','photo-s3','photo-other','photo-later'},{'photo-s2','photo-other','photo-later'})
+  with self.server.store.connect() as db:row=db.execute('SELECT state,proposed,kept FROM series').fetchone()
+  self.assertEqual((row[0],json.loads(row[1]),json.loads(row[2])),('done',proposed,['photo-s2']))
+  # hidden frames are ordinary hidden photos; the series is closed and is not found again
+  listing=self.request('/api/admin/hidden')[1];self.assertEqual(listing['total'],2);self.assertEqual({l['action'] for l in listing['log'][:2]},{'series-hide'})
+  self.assertEqual(self.request('/api/admin/series')[1]['open'],0);self.assertEqual(self.scan()['added'],0);self.assertEqual(self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s1']})[0],404)
+ def test_no_frame_may_be_kept(self):
+  self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0]
+  status,r=self.request('/api/admin/series/decide',{'series':s['id'],'keep':[]});self.assertEqual((status,r['hidden']),(200,3),r)
+  self.assertEqual(self.visible()&{'photo-s1','photo-s2','photo-s3','photo-other'},{'photo-other'});self.assertEqual(self.request('/api/admin/hidden')[1]['total'],3)
+  with self.server.store.connect() as db:self.assertEqual(json.loads(db.execute('SELECT kept FROM series').fetchone()[0]),[])
+ def test_second_look_offers_only_series_with_something_left(self):
+  # two of three frames hidden by hand: one frame is left in the album, so there is nothing to compact
+  self.request('/api/events/burst',{'hiddenPhotos':['photo-s1','photo-s2'],'revision':0});self.login();self.assertEqual(self.scan()['added'],0)
+  # one returned: two frames are in the album again, and the whole series is offered, with the suggestion among those two
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-s1'})[0],200);self.assertEqual(self.scan()['added'],1)
+  s=self.request('/api/admin/series')[1]['series'][0];self.assertEqual([(p['id'],p['hidden']) for p in s['photos']],[('photo-s1',False),('photo-s2',True),('photo-s3',False)])
+  self.assertFalse(s['photos'][1]['keep']);self.assertEqual(sum(p['keep'] for p in s['photos']),1)
+ def test_long_burst_stays_one_series(self):
+  from hosting.uploads import find_series
+  # six frames two seconds apart; each differs from the one before by 6 of 64 hash bits, so the first and last are far apart
+  fp=lambda bits:{'hash':f'{(1<<bits)-1:016x}','rgb':[100]*768,'ratio':1.5}
+  frames=[{'id':f'f{n}','date':f'2021-03-01T09:00:{n*2:02d}','people':[]} for n in range(6)]
+  prints={f['id']:fp(n*6) for n,f in enumerate(frames)};prints['far']=fp(60);prints['late']=fp(30)
+  event={'id':'e','photos':frames+[{'id':'far','date':'2021-03-01T09:00:12','people':[]},{'id':'late','date':'2021-03-01T09:05:00','people':[]}]}
+  found=find_series([event],prints);self.assertEqual([s['photos'] for s in found],[['f0','f1','f2','f3','f4','f5']])
+  # a frame deleted for good is left out, and a removed event is not looked at
+  self.assertEqual([s['photos'] for s in find_series([event],prints,skip={'f0'})],[['f1','f2','f3','f4','f5']]);self.assertEqual(find_series([{**event,'deleted':True}],prints),[])
+ def test_keep_all_and_skip_leave_the_album_alone(self):
+  self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];before=self.visible()
+  self.assertEqual(self.request('/api/admin/series/decide',{'series':s['id'],'skip':True})[1]['hidden'],0);self.assertEqual(self.visible(),before)
+  self.assertEqual(self.request('/api/admin/series')[1],{'open':0,'decided':1,'series':[],'available':True})
+ def test_frame_hidden_before_can_be_kept_and_returns(self):
+  status,d=self.request('/api/events/burst',{'hiddenPhotos':['photo-s3'],'revision':0});self.assertEqual(status,200,d)
+  self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];self.assertEqual([p['hidden'] for p in s['photos']],[False,False,True])
+  self.assertEqual(s['photos'][2]['preview'],'/api/admin/media/photo-s3/preview')
+  r=self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s3']})[1];self.assertEqual((r['hidden'],r['returned']),(2,1))
+  self.assertEqual(self.visible()&{'photo-s1','photo-s2','photo-s3'},{'photo-s3'})
+ def test_frame_deleted_for_good_leaves_the_series(self):
+  self.request('/api/events/burst',{'hiddenPhotos':['photo-s1'],'revision':0});self.login();self.scan()
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-s1','confirm':'photo-s1'})[0],200)
+  s=self.request('/api/admin/series')[1]['series'][0];self.assertEqual([p['id'] for p in s['photos']],['photo-s2','photo-s3'])
+  self.assertEqual(self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s1']})[0],400)
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-s2','confirm':'photo-s2'})[0],404)  # not hidden, so it cannot be deleted
+ def test_event_finder_bounds_drift_and_handles_interleaving(self):
+  from hosting.uploads import event_series, similarity
+  def fp(bits,colour=100):
+   return {'ratio':1.5,'hash':format((1<<bits)-1,'016x'),'rgb':[colour]*768}
+  def frame(ident,sec,tags=()):
+   return {'id':ident,'date':f'2026-08-12T10:00:{sec:02}','people':list(tags)}
+  photos=[frame('a',0),frame('other',1),frame('b',2),frame('c',4),frame('d',6),
+          frame('late',20),frame('tags',3,['Ben']),{'id':'date-only','date':'2026-08-12'}]
+  fps={p['id']:fp(0) for p in photos}
+  fps.update(other=fp(60), b=fp(12), c=fp(24), d=fp(36),late=fp(36))
+  self.assertIsNone(similarity(fps['a'],fps['b']))
+  self.assertEqual(event_series(photos,fps,{}),[['a','b','c']])
+  prior={'a':{'c'},'c':{'a'}}
+  self.assertFalse(any('a' in group and 'c' in group for group in event_series(photos,fps,prior)))
+  pair=[frame('a',0),frame('b',10)]
+  self.assertEqual(event_series(pair,{'a':fp(0),'b':fp(12,131)},{}),[['a','b']])
+  for bad in [fp(13),fp(12,132),dict(fp(12),ratio=2)]:
+   self.assertEqual(event_series(pair,{'a':fp(0),'b':bad},{}),[])
+  self.assertEqual(event_series([frame('a',0),frame('b',11)],fps,{}),[])
+
+ def test_wider_event_matches_movement_and_requires_closer_matches_after_ten_seconds(self):
+  from hosting.uploads import event_series
+  def matches(seconds, bits, colour, **kwargs):
+   photos = [{'id':'a','date':'2026-08-12T10:00:00'},
+             {'id':'b','date':f'2026-08-12T10:{seconds//60:02}:{seconds%60:02}'}]
+   fps = {'a':{'hash':'0','ratio':1.5,'rgb':[100]*768},
+          'b':{'hash':format((1<<bits)-1,'x'),'ratio':1.5,'rgb':[100+colour]*768}}
+   return bool(event_series(photos,fps,{},**kwargs))
+  self.assertFalse(matches(5,20,47))
+  self.assertTrue(matches(10,20,47,wider=True))
+  for seconds,bits,colour in [(10,21,30),(10,20,48),(11,17,30),(11,16,40),(61,0,0)]:
+   self.assertFalse(matches(seconds,bits,colour,wider=True))
+  self.assertTrue(matches(60,16,39,wider=True))
+
+ def test_wider_review_after_standard_decisions(self):
+  self.login()
+  url='/api/admin/event-series/burst'
+  # Give a fourth frame a fingerprint just outside the original group.
+  with self.server.uploads.connect() as db:
+   for name,bits in [('s1',0),('s2',0),('s3',0),('other',18)]:
+    fp={'hash':format((1<<bits)-1,'x'),'ratio':1.5,'rgb':[100]*768}
+    db.execute('UPDATE photo_fingerprints SET payload=? WHERE id=?',(json.dumps(fp),'photo-'+name))
+  group=self.request(url)[1]['series'][0]
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':['photo-s1']})[0],200)
+  before=self.visible()
+  self.assertEqual(self.request(url)[1]['open'],0)
+  wider=self.request(url+'?match=wider')[1]
+  group=wider['series'][0]
+  self.assertEqual({p['id'] for p in group['photos']},{'photo-s1','photo-other'})
+  self.assertTrue(all(p['keep'] for p in group['photos']))
+  self.assertEqual(self.visible(),before)
+  choice={'series':group['id'],'keep':['photo-s1']}
+  self.assertEqual(self.request(url+'/decide',choice)[0],409)
+  self.assertEqual(self.request(url+'/decide?match=wider',choice)[0],200)
+  done=self.request(url+'?match=wider')[1]
+  self.assertEqual(done['open'],0)
+  self.assertEqual(self.visible(),before-{'photo-other'})
+  self.assertEqual(self.request(url+'/undo?match=wider',{'choice':done['undo']})[0],200)
+  self.assertEqual(self.visible(),before)
+  self.assertEqual(self.request(url)[1]['open'],0)
+  self.assertEqual(self.request(url+'?match=wider')[1]['groups'],wider['groups'])
+
+ def test_event_review_is_private_scoped_resumable_and_undoable(self):
+  url='/api/admin/event-series/burst'
+  self.assertEqual(self.request(url)[0],401)
+  self.assertEqual(self.request(url+'/undo',{'choice':1})[0],401)
+  self.login()
+  self.assertEqual(self.request('/api/admin/event-series/unknown')[0],404)
+  before=self.visible()
+  status,queue=self.request(url)
+  self.assertEqual((status,queue['open'],queue['title']),(200,1,'Burst'))
+  self.assertEqual(self.visible(),before)
+  self.assertEqual(self.request('/api/admin/series')[1]['open'],0)
+  group=queue['series'][0]
+  ids=[p['id'] for p in group['photos']]
+  choice={'series':group['id'],'keep':ids[:1]}
+  self.assertEqual(self.request('/api/admin/event-series/event/decide',choice)[0],409)
+  self.assertEqual(self.request(url+'/decide',{**choice,'keep':['photo-other']})[0],400)
+  self.assertEqual(self.request(url+'/decide',choice)[0],200)
+  self.assertEqual(self.visible(),before-set(ids[1:]))
+  self.assertEqual(self.request(url+'/decide',choice)[0],409)
+  after=self.request(url)[1]
+  self.assertEqual(after['open'],0);self.assertIsInstance(after['undo'],int)
+  self.assertEqual(self.request(url+'/undo',{'choice':after['undo']})[0],200)
+  self.assertEqual(self.visible(),before);again=self.request(url)[1]
+  self.assertEqual(again['groups'],queue['groups'])
+  self.assertEqual(self.request(url+'/decide',{**choice,'different':True,'keep':ids})[0],200)
+  self.assertEqual(self.request(url)[1]['open'],0);self.assertEqual(self.visible(),before)
+  self.assertEqual(self.request(url+'/undo',{'choice':after['undo']})[0],409)
+
+ def test_event_queue_honours_existing_groups_and_manual_edits(self):
+  self.login();url='/api/admin/event-series/burst'
+  self.scan()
+  self.assertEqual(self.request(url)[1]['open'],0)
+  strict=self.request('/api/admin/series')[1]['series'][0]
+  self.request('/api/admin/series/decide',{'series':strict['id'],'keep':[p['id'] for p in strict['photos']]})
+  self.assertEqual(self.request(url)[1]['open'],0)
+
+ def test_new_comparison_preserves_previously_kept_frame(self):
+  self.login()
+  with self.server.store.connect() as db:
+   # The sharper frame is new; preserve the earlier choice unless an admin changes it.
+   db.execute("INSERT INTO series(id,event,photos,state,created_at,kept) VALUES(?,?,?,'done','',?)",
+              ('an-old-set','burst',json.dumps(['photo-s2','old-frame']),json.dumps(['photo-s2'])))
+  group=self.request('/api/admin/event-series/burst')[1]['series'][0]
+  self.assertEqual([p['id'] for p in group['photos'] if p['keep']],['photo-s2'])
+
+ def test_event_decision_rejects_stale_visible_set_and_undo(self):
+  self.login();url='/api/admin/event-series/burst';group=self.request(url)[1]['series'][0]
+  self.request('/api/events/burst',{'hiddenPhotos':['photo-s1'],'revision':0})
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':[]})[0],409)
+  group=self.request(url)[1]['series'][0]
+  self.assertNotIn('photo-s1',[p['id'] for p in group['photos']])
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':[]})[0],200)
+  token=self.request(url)[1]['undo']
+  self.request('/api/events/burst',{'notes':'Manual edit','revision':2})
+  self.assertEqual(self.request(url+'/undo',{'choice':token})[0],409)
+  self.assertIsNone(self.request(url)[1]['undo'])
+
+class AllYearsSeriesTests(AdminBase):
+ uploads=True
+ queue='/api/admin/series/wider'
+ def extra_events(self,photos):
+  events=[]
+  for year in (2014,2026):
+   frames=[{**photos[0],'id':f'frame-{year}-{n}','date':f'{year}-08-01T10:00:0{n}'} for n in range(3)]
+   events.append({'id':f'trip-{year}','title':'Test trip','start':f'{year}-08-01','end':f'{year}-08-01',
+                  'photos':frames,'cover':frames[0]['id']})
+  return events
+ def setUp(self):
+  super().setUp()
+  self.server.uploads.rebuild_index()
+ def test_photo_stacks_apply_review_undo_and_withdraw(self):
+  self.login();admin=self.server.admin
+  # Only close pre-cutoff pairs from the live finder can be installed.
+  pending=[]
+  for year in (2014,2026):
+   event='trip-'+str(year);url='/api/admin/event-series/'+event+'?match=wider'
+   triple=self.request(url)[1]['series'][0]
+   self.request('/api/events/'+event,{'revision':0,'hiddenPhotos':[triple['photos'][2]['id']]})
+   pair=self.request(url)[1]['series'][0];a,b=[p['id'] for p in pair['photos']]
+   pending.append({'event':event,'id':pair['id'],'cover':b,'alternate':a})
+  item=pending[0];event=item['event'];url='/api/admin/event-series/'+event+'?match=wider'
+  def stacks():return self.request('/api/library/year/2014')[1]['events'][0].get('stacks',[])
+  self.assertEqual(admin.import_stacks(pending,'test',2026),{'eligible':1,'skipped':1,'existing':0})
+  self.assertEqual(stacks(),[])
+  self.assertEqual(admin.import_stacks(pending,'test',2026,apply=True)['added'],1)
+  self.assertEqual(admin.import_stacks(pending,'test',2026,apply=True)['existing'],1)
+  self.assertEqual(stacks(),[{'id':item['id'],'cover':item['alternate'],'alternate':item['cover'],'photos':[item['alternate'],item['cover']]}])
+  self.assertEqual(len(self.request('/api/library/year/2014')[1]['events'][0]['photos']),2)
+  self.assertEqual(self.request(self.queue)[1]['open'],1)
+  self.assertEqual(self.request(url)[1]['open'],0)
+  g=self.request(url+'&focus='+item['id'])[1]['series'][0]
+  self.assertTrue(all(p['keep'] for p in g['photos']))
+  self.request('/api/admin/event-series/'+event+'/decide?match=wider',{'series':g['id'],'keep':[p['id'] for p in g['photos']],'different':True})
+  self.assertEqual(stacks(),[])
+  last=self.request(url)[1]['undo'];self.assertEqual(self.request('/api/admin/event-series/'+event+'/undo?match=wider',{'choice':last})[0],200)
+  self.assertEqual(len(stacks()),1)
+  year=self.request('/api/library/year/2014')[1]['events'][0]
+  revision=self.server.store.all()[event]['revision']
+  self.request('/api/events/'+event,{'revision':revision,'hiddenPhotos':year['hiddenPhotos']+[item['cover']]})
+  self.assertEqual(stacks(),[])
+  with self.server.store.connect() as db:db.execute('DELETE FROM photo_stacks WHERE batch=?',('test',))
+  self.assertEqual(len(self.request('/api/library/year/2014')[1]['events'][0]['photos']),1)
+ def test_automatic_stacks_show_one_photo_hide_nothing_and_can_be_corrected(self):
+  self.assertEqual(self.request('/api/admin/stacks')[0],401)
+  self.assertEqual(self.request('/api/admin/stacks/run',{})[0],401)
+  self.login()
+  def event(year):return self.request(f'/api/library/year/{year}')[1]['events'][0]
+  first=self.request('/api/admin/stacks/run',{})[1]
+  self.assertEqual((first['stacked'],first['photos'],first['more']),(2,6,False))
+  # A whole run can be taken back, and run again.
+  self.assertEqual(self.request('/api/admin/stacks/undo',{'batch':first['batch']})[1]['removed'],2)
+  self.assertEqual(event(2014).get('stacks',[]),[])
+  self.assertEqual(self.request('/api/admin/stacks/run',{})[1]['stacked'],2)
+  self.assertEqual(self.request('/api/admin/stacks/run',{})[1]['stacked'],0)
+  # Nothing is hidden: the event keeps its three photos, one stack stands for them, and the event cover is the shown photo.
+  shown=event(2014);stack=shown['stacks'][0]
+  self.assertEqual((len(shown['photos']),len(stack['photos']),stack['cover']),(3,3,shown['cover']))
+  self.assertEqual(self.request(self.queue)[1]['open'],0)
+  listing=self.request('/api/admin/stacks')[1]
+  self.assertEqual((listing['total'],listing['tucked'],len(listing['stacks'])),(2,4,2))
+  # Another photo can be shown instead; a photo from outside the stack cannot.
+  card=next(s for s in listing['stacks'] if s['event']=='trip-2014');other=next(p['id'] for p in card['photos'] if not p['shown'])
+  self.assertEqual(self.request('/api/admin/stacks/cover',{'stack':card['id'],'photo':other})[0],200)
+  self.assertEqual(event(2014)['stacks'][0]['cover'],other)
+  self.assertNotEqual(self.request('/api/admin/stacks/cover',{'stack':card['id'],'photo':'frame-2026-0'})[0],200)
+  self.assertEqual(self.request('/api/admin/stacks?focus='+card['id'])[1]['stacks'][0]['id'],card['id'])
+  # "Show all separately" ends the stack for good; "Hide the others" keeps the shown photo only.
+  self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':card['id'],'action':'separate'})[1]['hidden'],0)
+  self.assertEqual((event(2014).get('stacks',[]),len(event(2014)['photos'])),([],3))
+  self.assertEqual(self.request('/api/admin/stacks/run',{})[1]['stacked'],0)
+  self.assertNotEqual(self.request('/api/admin/stacks/decide',{'stack':card['id'],'action':'separate'})[0],200)
+  late=next(s for s in self.request('/api/admin/stacks')[1]['stacks'] if s['event']=='trip-2026')
+  self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':late['id'],'action':'hide'})[1]['hidden'],2)
+  self.assertEqual([p['id'] for p in event(2026)['photos']],[p['id'] for p in late['photos'] if p['shown']])
+  self.assertEqual(self.request('/api/admin/stacks')[1]['total'],0)
+  with self.server.store.connect() as db:
+   actions=[r[0] for r in db.execute("SELECT action FROM admin_log WHERE kind='series' ORDER BY id")]
+   self.assertEqual(db.execute("SELECT count(*) FROM event_series_choices WHERE source='stack'").fetchone()[0],2)
+  self.assertEqual([a for a in actions if a.startswith('stack')],['stack-auto','stack-undo','stack-auto','stack-cover'])
+ def test_all_years_reopens_standard_and_respects_pilot_and_prior_visibility(self):
+  self.assertEqual(self.request(self.queue)[0],401)
+  self.login()
+  older=['frame-2014-'+str(n) for n in range(3)]
+  newer=['frame-2026-'+str(n) for n in range(3)]
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO series(id,event,photos,state,created_at,kept) VALUES(?,?,?,'done','',?)",
+              ('old-main','trip-2026',json.dumps(newer),json.dumps(newer)))
+   # Rows saved before the upgrade retain the event pilot decisions.
+   db.execute("INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at) VALUES(?,?,?,'series-different','',0,'')",
+              ('trip-2014',json.dumps(older),json.dumps(older)))
+  self.assertEqual(self.request('/api/events/trip-2026',{'hiddenPhotos':newer[-1:],'revision':0})[0],200)
+  q=self.request(self.queue)[1];self.assertEqual(q['open'],1)
+  group=q['series'][0]
+  self.assertEqual(group['event'],'trip-2026')
+  self.assertEqual([p['id'] for p in group['photos'] if p['keep']],newer[:2])
+  choice={'event':group['event'],'series':group['id'],'keep':newer[:1]}
+  self.assertEqual(self.request(self.queue+'/decide',choice)[0],200)
+  self.assertEqual(self.request(self.queue+'/decide',choice)[0],409)
+  done=self.request(self.queue+'?refresh=1')[1];self.assertEqual(done['open'],0)
+  event='/api/admin/event-series/trip-2026?match=wider'
+  self.assertEqual(self.request(event)[1]['open'],0)
+  self.assertEqual(self.request(self.queue+'/undo',done['undo'])[0],200)
+  self.assertEqual(self.request(self.queue)[1]['open'],1)
+  self.assertEqual([p['id'] for p in self.request(event)[1]['series'][0]['photos']],newer[:2])
+  self.assertEqual(self.request('/api/admin/event-series/trip-2026/decide?match=wider',
+                                {**choice,'keep':newer[:2],'different':True})[0],200)
+  self.assertEqual(self.request(self.queue)[1]['open'],0)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute("SELECT state FROM series WHERE id='old-main'").fetchone()[0],'done')
+ def test_new_event_standard_choice_is_also_respected_in_main(self):
+  self.login();url='/api/admin/event-series/trip-2014'
+  group=self.request(url)[1]['series'][0]
+  ids=[p['id'] for p in group['photos']]
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':ids,'different':True})[0],200)
+  self.assertEqual(self.request(self.queue)[1]['open'],1)
+  self.assertEqual(self.request(url+'?match=wider')[1]['open'],0)
+ def test_review_later_crosses_years_and_manual_edits_invalidate_cached_groups(self):
+  self.login();q=self.request(self.queue)[1]
+  self.assertEqual(q['open'],2);self.assertEqual(q['series'][0]['event'],'trip-2026')
+  following=self.request(self.queue+'?focus='+q['next'])[1]
+  self.assertEqual(following['series'][0]['event'],'trip-2014')
+  self.assertEqual(following['next'],q['series'][0]['id'])
+  self.assertEqual(self.request('/api/events/trip-2014',{'deleted':True,'revision':0})[0],200)
+  self.assertEqual(self.request(self.queue)[1]['open'],1)
+  group=q['series'][0]
+  self.assertEqual(self.request('/api/events/trip-2026',{'hiddenPhotos':['frame-2026-2'],'revision':0})[0],200)
+  self.assertEqual(self.request(self.queue+'/decide',{'event':group['event'],'series':group['id'],'keep':[]})[0],409)
+  self.assertEqual(len(self.request(self.queue)[1]['series'][0]['photos']),2)
+
+class AdminUploadTests(AdminBase):
+ uploads=True
+ def test_upload_checks_use_members_changed_on_the_admin_page(self):
+  import hosting.uploads as uploads
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  self.assertNotIn('nora',uploads.MEMBERS)
+  status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Нора'},'aliases':['Anna S.']}]});self.assertEqual(status,200,r)
+  self.assertEqual(uploads.MEMBERS['nora'],'Нора');self.assertEqual(uploads.family({'people':['anna s.']}),['nora'])
+ def publish_upload(self):
+  from test_uploads import photo
+  store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
+  b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one()
+  store.rebuild_index();checked(store,b);store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
+ def test_hidden_upload_kept_out_of_public_and_deleted_for_good(self):
+  i=self.publish_upload();pid='upload-'+i
+  self.assertEqual(self.request(f'/api/upload-media/{i}/thumb',raw=True)[0],200)
+  self.hide([pid])
+  year=self.request('/api/library/year/2020')[1]['events'][0];self.assertNotIn(pid,[p['id'] for p in year['photos']]);self.assertEqual(year['hiddenPhotos'],[pid])
+  self.assertEqual(self.request(f'/api/upload-media/{i}/thumb')[0],404)
+  self.login();listing=self.request('/api/admin/hidden')[1];self.assertEqual(listing['years'][0]['events'][0]['photos'][0]['kind'],'upload')
+  self.assertEqual(self.request(f'/api/admin/media/{pid}/thumb',raw=True)[0],200)
+  status,d=self.request('/api/admin/delete',{'photo':pid,'confirm':pid});self.assertEqual(status,200);self.assertFalse(d['filesKept'])
+  self.assertFalse(any((self.server.uploads.root/'images').glob(i+'-*')))
+  self.assertEqual(self.server.uploads.batch(self.server.uploads.list_batches()[0]['id'])['files'][0]['status'],'deleted')
+  self.assertNotIn(pid,[p['id'] for e in self.server.uploads.events() for p in e['photos']])
+  self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos'],[])
+  self.assertEqual(self.request('/api/admin/album-deletions')[1],{'photos':[]})
+  self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':[pid],'revision':2})[0],200)
+ def upload(self,content,name='again.jpg'):
+  store=self.server.uploads;b=store.create({'title':'Again','place':'','kind':'day'})['id']
+  i=store.receive(b,name.replace('.','-'),name,io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
+  return b,i,next(f for f in store.batch(b)['files'] if f['id']==i)
+ def test_deleted_upload_cannot_come_back(self):
+  # upload -> publish -> hide -> delete for good -> upload again: not publishable.
+  from test_uploads import photo
+  from PIL import Image
+  i=self.publish_upload();pid='upload-'+i;self.hide([pid]);self.login()
+  self.assertEqual(self.request('/api/admin/delete',{'photo':pid,'confirm':pid})[0],200)
+  b,j,f=self.upload(photo(7));self.assertEqual(f['status'],'removed');self.assertEqual(f['removedAs'],pid)
+  self.assertFalse(any((self.server.uploads.root/'images').glob(j+'-*')))
+  with self.assertRaisesRegex(ValueError,'deleted from the album for good'):
+   self.server.uploads.publish(b,{'photos':[{'id':j,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True,'notDocument':True}]})
+  # A re-saved copy (different bytes, same picture) is caught by the pixel fingerprint.
+  out=io.BytesIO();Image.open(io.BytesIO(photo(7))).save(out,'JPEG',quality=70)
+  f=self.upload(out.getvalue(),'resaved.jpg')[2];self.assertEqual(f['status'],'removed')
+  # A different picture is still accepted.
+  self.assertIn(self.upload(photo(2),'other.jpg')[2]['status'],('ready','similar'))
+ def test_copy_checked_before_deletion_cannot_be_published_after(self):
+  from test_uploads import photo
+  i=self.publish_upload();pid='upload-'+i
+  store=self.server.uploads;b=store.create({'title':'Copy','place':'','kind':'day'})['id']
+  # Same picture re-saved, checked as "similar" while the original was still in the album.
+  from PIL import Image
+  out=io.BytesIO();Image.open(io.BytesIO(photo(7))).save(out,'JPEG',quality=70);content=out.getvalue()
+  j=store.receive(b,'c','c.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
+  self.assertEqual(store.batch(b)['files'][0]['status'],'similar')
+  self.hide([pid]);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':pid,'confirm':pid})[0],200)
+  with self.assertRaisesRegex(ValueError,'deleted from the album for good'):
+   store.publish(b,{'photos':[{'id':j,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]})
+ def test_archive_photo_hidden_for_good_cannot_be_uploaded_again(self):
+  store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True;store.rebuild_index()
+  self.hide(['photo-a']);self.login()
+  status,d=self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'});self.assertEqual(status,200);self.assertTrue(d['filesKept'])
+  self.assertTrue((self.root/'media/a.jpg').exists())
+  f=self.upload((self.root/'media/a.jpg').read_bytes())[2];self.assertEqual((f['status'],f['removedAs']),('removed','photo-a'))
+ def test_restore_upload_makes_it_public_again(self):
+  i=self.publish_upload();pid='upload-'+i;self.hide([pid]);self.login()
+  self.assertEqual(self.request('/api/admin/restore',{'photo':pid})[0],200)
+  self.assertEqual(self.request(f'/api/upload-media/{i}/thumb',raw=True)[0],200)
+  self.assertIn(pid,[p['id'] for p in self.request('/api/library/year/2020')[1]['events'][0]['photos']])
+class AdminSharedPhotoTests(AdminBase):
+ # A weekly group or joined trip refers to the same photos as the original event.
+ uploads=True
+ def extra_events(self,photos):return [{'id':'week','title':'Week','place':'','start':'2020-05-01','end':'2020-05-02','cover':'photo-a','photos':photos[:2]}]
+ def test_year_list_counts_match_year_page(self):
+  # Photo hidden in one event is left out of every event on the year page; the year list must count it the same way.
+  self.hide(['photo-a'])
+  year=self.request('/api/library/year/2020')[1]['events']
+  shown=sum(len(e['photos']) for e in year if not e.get('deleted'))
+  self.assertEqual(shown,3)
+  entry=self.request('/api/library')[1]['years'][0]
+  self.assertEqual((entry['year'],entry['photos'],entry['events']),('2020',shown,2))
+  self.assertEqual(sum(n for groups in entry['facets'].values() for n in groups.values()),shown)
+  self.assertEqual(sum(entry['places'].values()),shown)
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class HiddenFollowsPhotoTests(AdminBase):
+ # A hidden photo must stay hidden when it is moved, merged or absorbed into another event.
+ uploads=True
+ def new_event(self,seed,title='Day'):
+  from test_uploads import photo
+  store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
+  b=store.create({'title':title,'place':'','target':'','kind':'day'})['id'];content=photo(seed);i=store.receive(b,'x'+str(seed),'f.jpg',io.BytesIO(content),len(content))['id'];store.process_one()
+  checked(store,b)
+  event=store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]})['eventId'];return event,'upload-'+i
+ def hide_in(self,event,ids):
+  status,d=self.request('/api/events/'+event,{'hiddenPhotos':ids,'revision':0});self.assertEqual(status,200,d)
+ def visible(self):return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] if not e.get('deleted') for p in e['photos']}
+ def listed(self):return {p['id'] for y in self.request('/api/admin/hidden')[1]['years'] for e in y['events'] for p in e['photos']}
+ def check_hidden_then_restore(self,pid):
+  self.assertNotIn(pid,self.visible())
+  self.assertEqual(self.request('/api/upload-media/'+pid.removeprefix('upload-')+'/thumb')[0],404)
+  self.login();self.assertIn(pid,self.listed())
+  self.assertEqual(self.request('/api/admin/restore',{'photo':pid})[0],200)
+  self.assertIn(pid,self.visible())
+ def test_move_into_new_group_keeps_photo_hidden(self):
+  event,pid=self.new_event(7);self.hide_in(event,[pid])
+  self.server.uploads.move_photos(event,'uploaded-event-week-test',[pid],title='Week')
+  self.check_hidden_then_restore(pid)
+ def test_merge_into_album_event_keeps_photo_hidden(self):
+  event,pid=self.new_event(7);self.hide_in(event,[pid])
+  self.server.uploads.merge_event(event,'event')
+  self.check_hidden_then_restore(pid)
+ def test_absorb_into_group_with_its_own_edit_keeps_photo_hidden(self):
+  first,other=self.new_event(3,'First');self.server.uploads.move_photos(first,'uploaded-event-week-test',[other],title='Week')
+  self.hide_in('uploaded-event-week-test',[])
+  event,pid=self.new_event(7,'Second');self.hide_in(event,[pid])
+  self.server.uploads.absorb_event(event,'uploaded-event-week-test')
+  self.assertIn(other,self.visible());self.check_hidden_then_restore(pid)
+ def test_move_part_of_event_keeps_photo_hidden_and_others_visible(self):
+  event,pid=self.new_event(7);other_event,other=self.new_event(3,'Other')
+  self.server.uploads.merge_event(other_event,event);self.hide_in(event,[pid])
+  self.server.uploads.move_photos(event,'uploaded-event-week-test',[pid,other],title='Week')
+  self.assertIn(other,self.visible());self.check_hidden_then_restore(pid)
+class StackFollowsPhotoTests(AdminBase):
+ # A stack of similar photos must stay with its photos when they are moved, merged or absorbed into another event.
+ uploads=True
+ new_event=HiddenFollowsPhotoTests.new_event
+ def event_of(self,seeds):
+  """One uploaded event holding a photo per seed; returns (event id, photo ids)."""
+  made=[self.new_event(s,'Day %d'%s) for s in seeds]
+  for other,_ in made[1:]:self.server.uploads.merge_event(other,made[0][0])
+  return made[0][0],[pid for _,pid in made]
+ def stack(self,event,ids,ident='stack-1'):
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',(ident,event,ids[0],ids[1],'test',json.dumps(ids),0.9,'2026-01-01T00:00:00+00:00',ids[0]))
+ def shown(self):
+  """{event: [photo ids of each stack the album shows there]} and the photos the album shows, for the test year."""
+  events=[e for e in self.request('/api/library/year/2020')[1]['events'] if not e.get('deleted')]
+  return {e['id']:[s['photos'] for s in e['stacks']] for e in events if e.get('stacks')},{p['id'] for e in events for p in e['photos']}
+ def test_a_stack_moved_whole_goes_along(self):
+  event,(a,b,c)=self.event_of((3,5,7));self.stack(event,[a,b])
+  self.assertEqual(self.shown()[0],{event:[[a,b]]})
+  self.server.uploads.move_photos(event,'uploaded-event-week-test',[a,b],title='Week')
+  stacks,photos=self.shown();self.assertEqual(stacks,{'uploaded-event-week-test':[[a,b]]});self.assertEqual(photos&{a,b,c},{a,b,c})
+  # ... and back again, through the route the pages use.
+  status,d=self.request('/api/uploads/events/uploaded-event-week-test/move',{'into':event,'photos':[a,b]});self.assertEqual(status,200,d)
+  self.assertEqual(self.shown()[0],{event:[[a,b]]})
+ def test_a_split_stack_stays_with_its_shown_photo(self):
+  event,(a,b,c)=self.event_of((3,5,7));self.stack(event,[a,b,c])
+  # One of the others leaves: the stack keeps the two photos that stayed.
+  self.server.uploads.move_photos(event,'uploaded-event-week-test',[c],title='Week')
+  stacks,photos=self.shown();self.assertEqual(stacks,{event:[[a,b]]});self.assertIn(c,photos)
+  # The shown photo leaves alone: nothing is left to stand behind it, so the stack ends and nothing is hidden.
+  self.server.uploads.move_photos(event,'uploaded-event-week-other',[a],title='Other week')
+  stacks,photos=self.shown();self.assertEqual(stacks,{});self.assertEqual(photos&{a,b,c},{a,b,c})
+  with self.server.store.connect() as db:self.assertEqual(db.execute('SELECT count(*) FROM photo_stacks').fetchone()[0],0)
+ def test_the_shown_photo_takes_the_stack_with_it(self):
+  event,(a,b,c)=self.event_of((3,5,7));self.stack(event,[a,b,c])
+  self.server.uploads.move_photos(event,'uploaded-event-week-test',[a,b],title='Week')
+  stacks,photos=self.shown();self.assertEqual(stacks,{'uploaded-event-week-test':[[a,b]]});self.assertIn(c,photos)
+ def test_merge_and_absorb_take_stacks_along(self):
+  event,(a,b)=self.event_of((3,5));self.stack(event,[a,b])
+  self.server.uploads.merge_event(event,'event')
+  self.assertEqual(self.shown()[0],{'event':[[a,b]]})
+  other,(c,d)=self.event_of((7,9));self.stack(other,[c,d],'stack-2')
+  self.server.uploads.absorb_event(other,'uploaded-event-week-test',title='Week')
+  self.assertEqual(self.shown()[0],{'event':[[a,b]],'uploaded-event-week-test':[[c,d]]})
+  # An event of the album that is absorbed takes its stacks along too.
+  self.server.uploads.absorb_event('event','uploaded-event-week-test')
+  self.assertEqual(sorted(self.shown()[0]['uploaded-event-week-test']),sorted([[a,b],[c,d]]))
+ def test_stacks_left_behind_by_earlier_moves_are_put_back(self):
+  from hosting.shared_edits import Admin
+  event,(a,b,c)=self.event_of((3,5,7));other,(d,e)=self.event_of((9,11));lone,(f,g)=self.event_of((13,15))
+  self.stack(event,[a,b]);self.stack(other,[d,e,c],'stack-2');self.stack(lone,[f,a],'stack-3')
+  with self.server.store.connect() as db:   # as an earlier move left them: the stack still names the event the photos came from
+   db.execute("UPDATE photo_stacks SET event='uploaded-event-gone' WHERE id IN ('stack-1','stack-3')")
+  self.assertEqual(self.shown()[0],{other:[[d,e]]})
+  admin=Admin(self.server.store);count=admin.stack_relink()
+  # stack-1 sits whole in another event; stack-2 has one photo elsewhere; stack-3's shown photo is alone in its event.
+  self.assertEqual(count,{'ok':True,'stacks':3,'moved':1,'trimmed':1,'ended':1,'applied':False})
+  self.assertEqual(self.shown()[0],{other:[[d,e]]})   # counting changed nothing
+  self.assertEqual(admin.stack_relink(apply=True)['applied'],True)
+  self.assertEqual(self.shown()[0],{event:[[a,b]],other:[[d,e]]})
+  self.assertEqual(admin.stack_relink(apply=True),{'ok':True,'stacks':2,'moved':0,'trimmed':0,'ended':0,'applied':True})
+  with self.server.store.connect() as db:self.assertEqual([r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-relink'")],['3'])
+ def test_relink_command_counts_then_applies(self):
+  import subprocess,sys
+  event,(a,b)=self.event_of((3,5));self.stack(event,[a,b])
+  with self.server.store.connect() as db:db.execute("UPDATE photo_stacks SET event='uploaded-event-gone'")
+  run=lambda *args:subprocess.run([sys.executable,'hosting/shared_edits.py','stacks-relink',*args,'--db',str(self.root/'edits.sqlite3'),'--webroot',str(self.root)],capture_output=True,text=True,cwd=Path(__file__).parent)
+  first=run();self.assertEqual(first.returncode,0,first.stderr);self.assertEqual(json.loads(first.stdout),{'ok':True,'stacks':1,'moved':1,'trimmed':0,'ended':0,'applied':False})
+  self.assertEqual(self.shown()[0],{})
+  self.assertEqual(json.loads(run('--apply').stdout)['moved'],1);self.assertEqual(self.shown()[0],{event:[[a,b]]})
+def held_scene(seed,px=0,date='2020-06-01T10:00:00',quality=92,paper=False):
+ """A made-up scene with a capture date. `px` moves a figure across it (8: another frame of the moment; 10 is close to 8),
+ `quality` saves the same picture again, another `seed` is another scene. `paper`: upright, which the tests' stand-in
+ for the document check takes for a document."""
+ from PIL import Image,ImageDraw
+ im=Image.new('RGB',(320,480) if paper else (480,320),(seed*40%255,120,200-seed*30%200));d=ImageDraw.Draw(im)
+ for n in range(12):d.rectangle((n*39+seed*5,40+(n*seed*17)%180,n*39+seed*5+20,95+(n*seed*17)%180),fill=((n*60+seed*20)%255,(n*35)%255,90))
+ d.ellipse((60+px,200,140+px,280),fill=(250,240,230))
+ exif=Image.Exif();exif[36867]=date.replace('-',':').replace('T',' ');out=io.BytesIO();im.save(out,'JPEG',exif=exif,quality=quality);return out.getvalue()
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class HeldInboxTests(AdminBase):
+ """Uploads held back at upload time wait for an administrator. Copies of album photos are set aside, other frames of a
+ moment go behind the photo they repeat, the rest is decided one by one. Nothing is erased and each step can be undone."""
+ uploads=True
+ def setUp(self):
+  super().setUp();store=self.server.uploads;store.available=True
+  def upright(path):
+   from PIL import Image
+   with Image.open(path) as im:return {'suspected':im.height>im.width,'reason':''}
+  store.ocr_function=upright
+ def send(self,content,target=''):
+  # The service's own worker checks the file; the test only waits for it, so no file is checked twice.
+  store=self.server.uploads;b=store.create({'title':'' if target else 'Day','place':'','target':target,'kind':'day'})['id']
+  i=store.receive(b,'f','f.jpg',io.BytesIO(content),len(content))['id'];checked(store,b);return b,i
+ def publish(self,content,target=''):
+  b,i=self.send(content,target=target);return self.server.uploads.publish(b,{'photos':[{'id':i,'members':['ben'],'differentPhoto':True}]})['eventId'],'upload-'+i
+ def state(self,ident):
+  with self.server.uploads.connect() as con:r=con.execute('SELECT status,payload FROM upload_files WHERE id=?',(ident,)).fetchone()
+  return r['status'],json.loads(r['payload'])
+ def album(self,event):return next(e for e in self.request('/api/library/year/2020')[1]['events'] if e['id']==event)
+ def counts(self):return self.request('/api/admin/inbox')[1]['held']
+ def decide(self,action,**more):
+  status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_held_uploads_are_sorted_and_counted_for_administrators_only(self):
+  event,a1=self.publish(held_scene(1))
+  _,copy=self.send(held_scene(1,quality=70));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
+  _,later=self.send(held_scene(1,12,'2020-06-02T15:00:00'));_,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  self.assertEqual([self.state(i)[0] for i in (copy,frame,later,paper)],['similar','similar','similar','document'])
+  for path,payload in (('/api/admin/inbox',None),('/api/admin/held',None),('/api/admin/held/decide',{'action':'dismiss-copies'}),('/api/admin/held/add',{'photo':paper,'members':['ben']}),('/api/admin/held/undo',{'batch':'held-20200101T000000000000'})):self.assertEqual(self.request(path,payload)[0],401,path)
+  self.assertNotIn('waiting',self.request('/api/admin/session')[1])
+  self.login();self.assertEqual(self.request('/api/admin/inbox')[1],{'review':0,'held':{'copy':1,'frame':1,'unsure':2},'total':4})
+  self.assertEqual(self.request('/api/admin/session')[1]['waiting'],4)
+  listing=self.request('/api/admin/held')[1];self.assertEqual((listing['available'],listing['counts'],listing['total'],listing['last']),(True,{'copy':1,'frame':1,'unsure':2},4,None))
+  cards={c['id']:c for c in listing['unsure']};self.assertEqual(set(cards),{later,paper})
+  self.assertEqual((cards[later]['twin']['photo'],cards[later]['twin']['event'],cards[later]['twin']['eventTitle'],cards[later]['document']),(a1,event,'Day',False))
+  self.assertEqual((cards[paper].get('twin'),cards[paper]['document'],cards[paper]['date'][:10]),(None,True,'2020-06-03'))
+  for bad in ({'action':'erase'},{'action':'dismiss'},{'action':'dismiss','photos':['x']},{'action':'dismiss','photos':[paper]*501}):self.assertEqual(self.request('/api/admin/held/decide',bad)[0],400,bad)
+  self.assertEqual(self.request('/api/admin/held/decide',{'action':'dismiss','photos':['0'*32]})[0],404)
+  self.assertEqual(self.request('/api/admin/held/undo',{'batch':'x'})[0],400)
+ def test_copies_are_set_aside_kept_on_disk_and_can_come_back(self):
+  event,a1=self.publish(held_scene(1));again=held_scene(1,quality=70);_,copy=self.send(again);_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
+  self.login();before=self.album(event);r=self.decide('dismiss-copies');self.assertEqual(r['dismissed'],1)
+  status,payload=self.state(copy);self.assertEqual((status,payload['held']),('dismissed',{'batch':r['batch'],'as':'similar'}))
+  self.assertEqual(self.state(frame)[0],'similar');self.assertEqual(self.counts(),{'copy':0,'frame':1,'unsure':0});self.assertEqual(self.album(event),before)
+  for size in ('full','preview','thumb'):self.assertTrue((self.root/'uploads/images'/f'{copy}-{size}.jpg').is_file())
+  # The same file sent again is recognised and not held a second time.
+  _,second=self.send(again);status,payload=self.state(second);self.assertEqual((status,payload['duplicateOf']),('duplicate',copy))
+  last=self.request('/api/admin/held')[1]['last'];self.assertEqual((last['batch'],last['photos'],last['added']),(r['batch'],1,0))
+  status,back=self.request('/api/admin/held/undo',{'batch':r['batch']});self.assertEqual((status,back['returned'],back['taken']),(200,1,0))
+  status,payload=self.state(copy);self.assertEqual(status,'similar');self.assertNotIn('held',payload);self.assertEqual(self.counts()['copy'],1)
+  self.assertEqual(self.request('/api/admin/held/undo',{'batch':r['batch']})[0],404)
+  # One unsure photo set aside by hand works the same way.
+  _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True));r=self.decide('dismiss',photos=[paper]);self.assertEqual((r['dismissed'],self.state(paper)[0]),(1,'dismissed'))
+  self.assertEqual([l['action'] for l in self.request('/api/admin/hidden')[1]['log'][:3]],['held-dismiss','held-undo','held-dismiss'])
+ def test_frames_of_a_moment_go_behind_their_photo_and_can_be_taken_back(self):
+  event,a1=self.publish(held_scene(1));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'));_,later=self.send(held_scene(1,12,'2020-06-02T15:00:00'))
+  self.login();before=self.album(event);r=self.decide('add-frames');self.assertEqual((r['added'],r['events'],r['stacks'],r['skipped'],r['refused']),(1,1,1,0,0))
+  e=self.album(event);self.assertEqual([p['id'] for p in e['photos']],[a1,'upload-'+frame])
+  shown,added=e['photos'];self.assertEqual((added['people'],added['place'],added['country'],added['date']),(shown['people'],shown['place'],shown['country'],'2020-06-01T10:00:20'))
+  # The album shows the same photo as before; the frame is behind it.
+  self.assertEqual([(s['cover'],s['photos']) for s in e['stacks']],[(a1,[a1,'upload-'+frame])]);self.assertEqual(e['cover'],before['cover'])
+  self.assertEqual(self.state(frame)[0],'published');self.assertEqual(self.state(later)[0],'similar');self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':1})
+  self.assertEqual(self.request('/api/admin/stacks')[1]['total'],1)
+  # A second frame of the same moment joins the same stack.
+  _,third=self.send(held_scene(1,6,'2020-06-01T10:00:30'));self.assertEqual(self.counts()['frame'],1);r2=self.decide('add-frames');self.assertEqual((r2['added'],r2['stacks']),(1,1))
+  self.assertEqual([(s['cover'],len(s['photos'])) for s in self.album(event)['stacks']],[(a1,3)])
+  status,back=self.request('/api/admin/held/undo',{'batch':r2['batch']});self.assertEqual((status,back['taken']),(200,1))
+  self.assertEqual([(s['cover'],s['photos']) for s in self.album(event)['stacks']],[(a1,[a1,'upload-'+frame])])
+  status,back=self.request('/api/admin/held/undo',{'batch':r['batch']});self.assertEqual((status,back['taken']),(200,1))
+  self.assertEqual(self.album(event),before);self.assertEqual(self.request('/api/admin/stacks')[1]['total'],0)
+  status,payload=self.state(frame);self.assertEqual(status,'similar');self.assertNotIn('held',payload);self.assertEqual(self.counts()['frame'],2)
+  # A frame that an administrator hid after it was added stays where it is.
+  r=self.decide('add-frames');self.assertEqual(r['added'],2);status,d=self.request('/api/events/'+event,{'hiddenPhotos':['upload-'+frame],'revision':0});self.assertEqual(status,200,d)
+  status,back=self.request('/api/admin/held/undo',{'batch':r['batch']});self.assertEqual((status,back['taken']),(200,1));self.assertEqual(self.state(frame)[0],'published');self.assertEqual(self.state(third)[0],'similar')
+ def test_a_frame_is_not_added_into_a_decided_group_or_after_its_picture_was_deleted(self):
+  event,a1=self.publish(held_scene(1));_,b1=self.publish(held_scene(1,10,'2020-06-01T10:00:10'),target=event)
+  with self.server.store.connect() as db:db.execute('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',('s1',event,a1,b1,'auto-20200101T000000',json.dumps([a1,b1]),.1,'2020-01-01T00:00:00+00:00',a1))
+  self.login();self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':'s1','action':'separate'})[0],200)
+  _,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
+  # Its photo sits in a stack the family took apart: the frame waits for a person.
+  self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':1});self.assertEqual(self.decide('add-frames')['added'],0);self.assertEqual(self.state(frame)[0],'similar')
+ def test_a_frame_of_a_picture_deleted_for_good_is_never_added(self):
+  event,a1=self.publish(held_scene(1));_,b1=self.publish(held_scene(1,10,'2020-06-01T10:00:10'),target=event);_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
+  self.login();status,d=self.request('/api/events/'+event,{'hiddenPhotos':[b1],'revision':0});self.assertEqual(status,200,d);self.assertEqual(self.request('/api/admin/delete',{'photo':b1,'confirm':b1})[0],200)
+  self.assertEqual(self.counts()['frame'],1);before=self.album(event);r=self.decide('add-frames');self.assertEqual((r['added'],r['refused']),(0,1))
+  self.assertEqual(self.album(event),before);self.assertEqual(self.state(frame)[0],'removed');self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':0})
+ def test_an_unsure_photo_is_added_with_the_people_the_administrator_names(self):
+  event,a1=self.publish(held_scene(1));_,afternoon=self.send(held_scene(1,12,'2020-06-01T15:00:00'));_,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  self.login();self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':2})
+  for bad in ([],['nobody'],'ben'):self.assertEqual(self.request('/api/admin/held/add',{'photo':afternoon,'members':bad})[0],400,bad)
+  self.assertEqual(self.request('/api/admin/held/add',{'photo':'x','members':['ben']})[0],400)
+  # The only event of its day takes it.
+  status,r=self.request('/api/admin/held/add',{'photo':afternoon,'members':['ben']});self.assertEqual((status,r.get('event'),r.get('eventTitle')),(200,event,'Day'),r)
+  e=self.album(event);self.assertEqual([p['id'] for p in e['photos']],[a1,'upload-'+afternoon]);self.assertEqual(e['photos'][1]['people'],e['photos'][0]['people']);self.assertNotIn('stacks',e)
+  # No event of that day: it starts a day of its own.
+  status,r=self.request('/api/admin/held/add',{'photo':paper,'members':['ben']});self.assertEqual((status,r.get('eventTitle'),r.get('year')),(200,'Family day · 3 June 2020','2020'),r)
+  self.assertEqual([p['id'] for p in self.album(r['event'])['photos']],['upload-'+paper])
+  self.assertEqual(self.request('/api/admin/held/add',{'photo':paper,'members':['ben']})[0],404)
+  self.assertEqual(self.request('/api/admin/inbox')[1]['total'],0)
+  log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual([(l['action'],l['photo']) for l in log[:2]],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
+class BackupTests(AdminBase):
+ # A second copy of the album in a folder the family chose: complete, checked, restorable, and private to administrators.
+ uploads=True
+ new_event=HiddenFollowsPhotoTests.new_event
+ def setUp(self):
+  super().setUp();self.place=tempfile.TemporaryDirectory();self.folder=Path(self.place.name).resolve();self.keeper=self.server.backup
+ def tearDown(self):
+  super().tearDown();self.place.cleanup()
+ def copy(self):return self.folder/'album-backup'
+ def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_sign_in_is_needed_and_the_folder_is_checked(self):
+  for path,payload in (('/api/admin/backup',None),('/api/admin/backup',{'folder':str(self.folder)}),('/api/admin/backup/run',{})):self.assertEqual(self.request(path,payload)[0],401)
+  self.login();status,d=self.request('/api/admin/backup');self.assertEqual((status,d['folder'],d['last'],d['running']),(200,'',None,False))
+  self.assertEqual(self.request('/api/admin/backup/run',{})[1]['error'],'No backup folder is set')
+  foreign=self.folder/'other';(foreign/'album-backup').mkdir(parents=True);(foreign/'album-backup/holiday.txt').write_text('not ours')
+  for folder,error in (('backups','Give the full path'),(str(self.folder/'missing'),'does not exist'),(str(self.root),'inside the album'),(str(self.root/'uploads/images'),'inside the album'),(str(foreign),'did not make'),(5,'Invalid backup folder')):
+   status,d=self.request('/api/admin/backup',{'folder':folder});self.assertEqual(status,400,folder);self.assertIn(error,d['error'])
+  self.assertEqual((foreign/'album-backup/holiday.txt').read_text(),'not ours')
+  status,d=self.request('/api/admin/backup',{'folder':str(self.folder)});self.assertEqual((status,d['folder']),(200,str(self.folder)))
+  self.assertIs(d['sameDisk'],True)   # the test folders share one disk, as a folder next to the album would
+  # Nothing public tells where the backup is, and the log records the change without the folder.
+  for path in ('/api/settings','/api/settings.js','/api/library','/api/uploads/status'):self.assertNotIn(self.folder.name.encode(),self.request(path,raw=True)[1],path)
+  log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual(log[0]['action'],'backup-folder');self.assertNotIn(self.folder.name,json.dumps(log))
+  self.assertEqual(self.request('/api/admin/backup',{'folder':''})[1]['folder'],'')
+ def test_a_backup_holds_the_whole_album_and_follows_it(self):
+  event,first=self.new_event(3);_,hidden=self.new_event(5,'Other');status,d=self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0});self.assertEqual(status,200,d)
+  self.keeper.set_folder(str(self.folder));done=self.keeper.run()
+  self.assertEqual((done['ok'],done['error'],done['heldRemovals'],done['removed'],done['databases']),(True,'',0,0,1))
+  # Three photos of the first archive, two album files, and three sizes plus the original of each uploaded photo, hidden ones too.
+  self.assertEqual((done['files'],done['copied']),(3+2+6+2,3+2+6+2))
+  self.assertEqual(self.files('uploads/originals'),sorted(i.removeprefix('upload-')+'.jpg' for i in (first,hidden)))
+  self.assertEqual(self.files('site/media'),['a.jpg','b.jpg','c.jpg']);self.assertEqual(self.files('site/assets'),['index.json','year.json'])
+  self.assertEqual(len(self.files('uploads/images')),6);self.assertIn(hidden.removeprefix('upload-')+'-full.jpg',self.files('uploads/images'))
+  self.assertTrue((self.copy()/'README.txt').is_file());self.assertEqual(json.loads((self.copy()/'ALBUM-BACKUP.json').read_text())['files'],13)
+  # Nothing to copy the second time; a new photo is copied the third time; the database is copied every time.
+  self.assertEqual(self.keeper.run()['copied'],0)
+  _,third=self.new_event(7,'Third');again=self.keeper.run();self.assertEqual((again['ok'],again['copied'],again['files']),(True,4,17))
+  # A photo deleted for good leaves the backup at the next run.
+  self.login();status,d=self.request('/api/events/'+event,{'hiddenPhotos':[first],'revision':0});self.assertEqual(status,200,d)
+  self.assertEqual(self.request('/api/admin/delete',{'photo':first,'confirm':first})[0],200)
+  after=self.keeper.run();self.assertEqual((after['ok'],after['removed'],after['files']),(True,4,13))
+  self.assertNotIn(first.removeprefix('upload-')+'-full.jpg',self.files('uploads/images'));self.assertNotIn(first.removeprefix('upload-')+'.jpg',self.files('uploads/originals'))
+  # The record of the last run is what the admin page shows.
+  self.assertEqual(self.request('/api/admin/backup')[1]['last']['files'],13)
+ def test_many_files_missing_from_the_album_wait_for_an_administrator(self):
+  self.new_event(3);self.keeper.set_folder(str(self.folder));self.keeper.run()
+  for n in range(30):(self.copy()/'uploads/images'/f'gone-{n}-full.jpg').write_bytes(b'x')
+  held=self.keeper.run();self.assertEqual((held['ok'],held['heldRemovals'],held['removed']),(True,30,0));self.assertEqual(len(self.files('uploads/images')),33)
+  freed=self.keeper.run(removals=True);self.assertEqual((freed['heldRemovals'],freed['removed']),(0,30));self.assertEqual(len(self.files('uploads/images')),3)
+ def test_a_failed_backup_says_why_and_is_tried_again_sooner(self):
+  import time,datetime,shutil
+  self.assertIs(self.keeper.due(),False)   # no folder, nothing to do
+  disk=self.folder/'disk';away=self.folder/'unplugged';disk.mkdir()
+  self.keeper.set_folder(str(disk));self.assertIs(self.keeper.due(),True)
+  good=self.keeper.run();at=datetime.datetime.fromisoformat(good['at']).timestamp()
+  self.assertEqual([self.keeper.due(at+h*3600) for h in (1,23,25)],[False,False,True])
+  disk.rename(away);failed=self.keeper.run()   # the disk was unplugged
+  self.assertEqual((failed['ok'],failed['error'][:34]),(False,'The backup folder is not connected'))
+  at=datetime.datetime.fromisoformat(failed['at']).timestamp();self.assertEqual([self.keeper.due(at+m*60) for m in (30,61)],[False,True])
+  self.login();last=self.request('/api/admin/backup')[1]['last'];self.assertEqual((last['ok'],last['error']),(False,failed['error']))
+  # The empty place an unplugged disk or a network folder leaves behind is not the backup: nothing is written there.
+  disk.mkdir();empty=self.keeper.run();self.assertEqual((empty['ok'],empty['error'][:34]),(False,'The backup folder is not connected'));self.assertEqual(list(disk.iterdir()),[])
+  # The disk is back: the backup goes on, and nothing is copied again.
+  disk.rmdir();away.rename(disk);back=self.keeper.run();self.assertEqual((back['ok'],back['copied']),(True,0))
+ def test_a_folder_that_fell_back_to_the_albums_own_disk_is_not_used(self):
+  disk=self.folder/'disk';disk.mkdir();self.new_event(2);self.login()
+  self.request('/api/admin/backup',{'folder':str(disk)});self.assertTrue((disk/'album-backup/ALBUM-BACKUP.json').is_file())   # saving the folder marks it
+  self.assertIs(self.keeper.run()['ok'],True)
+  # The folder was saved while it was on another disk; now the same path is on the album's own disk.
+  self.keeper.write('backup.home',False);fallen=self.keeper.run()
+  self.assertEqual((fallen['ok'],fallen['error'][:34]),(False,'The backup folder is not connected'))
+  # Saving the folder again is the family's word that the backup belongs here (the page warns about the same disk).
+  status,d=self.request('/api/admin/backup',{'folder':str(disk)});self.assertEqual((status,d['sameDisk']),(200,True));self.assertIs(self.keeper.run()['ok'],True)
+  # Clearing the folder forgets where it was.
+  self.request('/api/admin/backup',{'folder':''});self.assertIsNone(self.keeper.read('backup.home'));self.assertEqual(self.keeper.run()['error'],'No backup folder is set')
+ def test_a_folder_the_album_cannot_write_to_is_refused(self):
+  import os
+  if os.geteuid()==0:self.skipTest('root can write anywhere')
+  self.folder.chmod(0o555)
+  try:
+   self.login();status,d=self.request('/api/admin/backup',{'folder':str(self.folder)});self.assertEqual(status,400);self.assertIn('cannot write to this folder',d['error'])
+  finally:self.folder.chmod(0o755)
+ def test_back_up_now_runs_in_the_background_and_is_logged(self):
+  import time
+  self.new_event(3);self.login();self.request('/api/admin/backup',{'folder':str(self.folder)})
+  status,d=self.request('/api/admin/backup/run',{});self.assertEqual(status,200,d)
+  for _ in range(100):
+   d=self.request('/api/admin/backup')[1]
+   if not d['running'] and d['last']:break
+   time.sleep(.05)
+  self.assertEqual((d['last']['ok'],d['last']['files'],d['progress']),(True,9,None))
+  self.assertEqual([l['action'] for l in self.request('/api/admin/hidden')[1]['log'][:2]],['backup-run','backup-folder'])
+ def test_the_album_can_be_restored_from_its_backup(self):
+  import shutil
+  event,kept=self.new_event(3);_,hidden=self.new_event(5,'Other');self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0})
+  status,d=self.request('/api/events/event',{'title':'Renamed by the family','revision':0});self.assertEqual(status,200,d)
+  self.keeper.set_folder(str(self.folder));self.assertIs(self.keeper.run()['ok'],True)
+  def album(base):
+   req=urllib.request.urlopen(base+'/api/library/year/2020');return [(e['id'],e.get('title'),[p['id'] for p in e['photos']],e.get('hiddenPhotos')) for e in json.load(req)['events']]
+  original=album(self.url)
+  # Follow the README of the backup on an empty computer: database, uploaded photos, first archive.
+  with tempfile.TemporaryDirectory() as fresh:
+   fresh=Path(fresh);(fresh/'index.html').write_text((self.root/'index.html').read_text())
+   shutil.copy(sorted((self.copy()/'database').iterdir())[-1],fresh/'edits.sqlite3')
+   shutil.copytree(self.copy()/'uploads/images',fresh/'uploads/images');shutil.copytree(self.copy()/'uploads/originals',fresh/'uploads/originals');shutil.copytree(self.copy()/'site/media',fresh/'media');shutil.copytree(self.copy()/'site/assets',fresh/'assets')
+   server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True,admin_password_file=self.password_file);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+   try:
+    base='http://127.0.0.1:'+str(server.server_address[1]);self.assertEqual(album(base),original)
+    for size in ('full','preview','thumb'):self.assertEqual(urllib.request.urlopen(base+'/api/upload-media/'+kept.removeprefix('upload-')+'/'+size).status,200)
+    # the originals came back too: a download is made from the same file as before
+    self.assertEqual((fresh/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes(),(self.root/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes())
+    self.assertEqual(urllib.request.urlopen(base+'/api/download/photo/'+kept).read(),urllib.request.urlopen(self.url+'/api/download/photo/'+kept).read())
+   finally:server.uploads.close();server.shutdown();server.server_close();thread.join()
+class FavouritesTests(AdminBase):
+ """A heart on a photo: one list for the whole family, set without signing in, never showing a hidden photo."""
+ def marked(self):return self.request('/api/favourites')[1]['photos']
+ def rows(self):
+  with self.server.store.connect() as db:return [r[0] for r in db.execute('SELECT photo FROM favourites ORDER BY photo')]
+ def test_a_heart_is_set_listed_with_its_year_and_taken_off(self):
+  self.assertEqual(self.request('/api/favourites'),(200,{'photos':{}}))
+  status,d=self.request('/api/favourites',{'photo':'photo-a','on':True});self.assertEqual((status,d),(200,{'photo':'photo-a','on':True,'photos':{'photo-a':'2020'}}))
+  self.request('/api/favourites',{'photo':'photo-a','on':True});self.request('/api/favourites',{'photo':'photo-c','on':True})   # a second heart on the same photo changes nothing
+  self.assertEqual(self.marked(),{'photo-a':'2020','photo-c':'2020'});self.assertEqual(self.rows(),['photo-a','photo-c'])
+  status,d=self.request('/api/favourites',{'photo':'photo-a','on':False});self.assertEqual((status,d['photos']),(200,{'photo-c':'2020'}))
+  self.assertEqual(self.request('/api/favourites',{'photo':'photo-a','on':False})[0],200)   # taking off a heart that is not there is fine
+ def test_only_photos_the_album_shows_and_only_well_formed_requests(self):
+  self.assertEqual(self.request('/api/favourites',{'photo':'photo-nowhere','on':True}),(404,{'error':'Photo not found'}))
+  for payload in ({'photo':'photo-a'},{'photo':'photo-a','on':'yes'},{'photo':5,'on':True},{'photo':'','on':True},{'photo':'x'*201,'on':True},['photo-a']):
+   self.assertEqual(self.request('/api/favourites',payload)[0],400,payload)
+  self.assertEqual(self.request('/api/favourites',{'photo':'photo-a','on':True,'note':'x'*2000})[0],400)   # too large
+  req=urllib.request.Request(self.url+'/api/favourites',data=b'{"photo":"photo-a","on":true}',headers={'Content-Type':'text/plain'})
+  with self.assertRaises(urllib.error.HTTPError) as e:urllib.request.urlopen(req)
+  self.assertEqual(e.exception.code,415)
+  self.assertEqual(self.request('/api/favourites',{'photo':'photo-a','on':True},headers={'Origin':'http://elsewhere.example'})[0],403)   # another site cannot set hearts
+  self.assertEqual(self.rows(),[])
+ def test_a_hidden_photo_is_not_listed_and_its_heart_returns_with_it(self):
+  self.request('/api/favourites',{'photo':'photo-a','on':True});self.request('/api/favourites',{'photo':'photo-b','on':True})
+  self.hide(['photo-a']);self.assertEqual(self.marked(),{'photo-b':'2020'})
+  self.assertEqual(self.request('/api/favourites',{'photo':'photo-a','on':True})[0],404)   # no heart for a hidden photo
+  self.login();self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-a'})[0],200)
+  self.assertEqual(self.marked(),{'photo-a':'2020','photo-b':'2020'})
+ def test_a_photo_deleted_for_good_loses_its_heart(self):
+  self.request('/api/favourites',{'photo':'photo-a','on':True});self.request('/api/favourites',{'photo':'photo-b','on':True})
+  self.hide(['photo-a']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
+  self.assertEqual(self.rows(),['photo-b']);self.assertEqual(self.marked(),{'photo-b':'2020'})
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow')
+class DownloadTests(AdminBase):
+ """Photos as files, for printing: only what the album shows, named by capture time, with nothing descriptive inside."""
+ def extra_events(self,photos):
+  return [{'id':'twins','title':'Twins','place':'Sea','start':'2020-07-01','end':'2020-07-01','cover':'photo-x','photos':[{'id':f'photo-{n}','src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':'2020-07-01T09:30:00'} for n in 'xy']}]
+ def setUp(self):
+  super().setUp();global Image,ImageOps,PngInfo;from PIL import Image,ImageOps;from PIL.PngImagePlugin import PngInfo
+ def stored(self,name):return Image.open(io.BytesIO((self.root/f'media/{name}.jpg').read_bytes()))
+ def fetch(self,path):
+  try:
+   with urllib.request.urlopen(self.url+path) as r:return r.status,dict(r.headers),r.read()
+  except urllib.error.HTTPError as e:return e.code,dict(e.headers),e.read()
+ def archive(self,photos,title='Summer'):
+  status,d=self.request('/api/download',{'photos':photos,'title':title});self.assertEqual(status,200,d);return d
+ def names(self,url):
+  status,headers,body=self.fetch(url);self.assertEqual(status,200);z=zipfile.ZipFile(io.BytesIO(body));self.assertIsNone(z.testzip());return [i.filename for i in z.infolist()]
+ def test_one_photo_is_saved_under_its_capture_time(self):
+  status,headers,body=self.fetch('/api/download/photo/photo-a');self.assertEqual(status,200)
+  self.assertEqual(headers['Content-Type'],'image/jpeg');self.assertIn('attachment; filename="2020-05-01_10-00-00.jpg"',headers['Content-Disposition']);self.assertEqual(headers['Cache-Control'],'no-store')
+  self.assertEqual(Image.open(io.BytesIO(body)).size,self.stored('a').size)
+  self.assertEqual(self.fetch('/api/download/photo/photo-nowhere')[0],404);self.assertEqual(self.fetch('/api/download/photo/..%2Fedits.sqlite3')[0],404)
+  self.assertTrue(self.request('/api/album-edits')[1]['downloads'])
+ def test_a_downloaded_file_carries_no_location_camera_or_comment(self):
+  picture=Image.new('RGB',(64,48),(90,120,150));exif=Image.Exif();exif[0x010F]='Camera';exif[0x8825]={1:'N',2:(38.0,43.0,0.0),3:'W',4:(9.0,8.0,0.0)}
+  picture.save(self.root/'media/a.jpg','JPEG',exif=exif,comment=b'made at home');stored=self.stored('a')
+  self.assertTrue(stored.getexif().get_ifd(0x8825));self.assertIn(b'made at home',(self.root/'media/a.jpg').read_bytes())
+  for body in (self.fetch('/api/download/photo/photo-a')[2],zipfile.ZipFile(io.BytesIO(self.fetch(self.archive(['photo-a'])['url'])[2])).read('2020-05-01_10-00-00.jpg')):
+   saved=Image.open(io.BytesIO(body));self.assertEqual(len(saved.getexif()),0);self.assertFalse(saved.getexif().get_ifd(0x8825))
+   self.assertEqual([k for k,_ in saved.applist],['APP0']);self.assertNotIn(b'made at home',body);self.assertNotIn(b'Camera',body)
+   self.assertEqual(saved.tobytes(),stored.tobytes())   # the picture itself is untouched
+ def test_a_picture_stored_turned_keeps_only_the_mark_that_turns_it(self):
+  exif=Image.Exif();exif[0x0112]=6;exif[0x010F]='Camera';exif[0x8825]={1:'N'};Image.new('RGB',(64,48),(10,20,30)).save(self.root/'media/b.jpg','JPEG',exif=exif)
+  body=self.fetch('/api/download/photo/photo-b')[2];saved=Image.open(io.BytesIO(body))
+  self.assertEqual(dict(saved.getexif()),{0x0112:6});self.assertFalse(saved.getexif().get_ifd(0x8825));self.assertNotIn(b'Camera',body)
+  self.assertEqual(saved.tobytes(),self.stored('b').tobytes());self.assertEqual(ImageOps.exif_transpose(saved).size,(48,64))
+ def test_a_file_with_more_than_one_picture_inside_is_redrawn(self):
+  def jpeg(colour,**more):
+   out=io.BytesIO();Image.new('RGB',(64,48),colour).save(out,'JPEG',**more);return out.getvalue()
+  exif=Image.Exif();exif[0x8825]={1:'N'}
+  for name,content in (('a',jpeg((200,10,10))+jpeg((10,200,10),exif=exif,comment=b'SECOND PICTURE')),('b',jpeg((10,10,200))+b'MOVING-PHOTO-DATA'*20),('c',None)):
+   if content is None:   # another format behind a .jpg name
+    out=io.BytesIO();info=PngInfo();info.add_text('Location','SECRET PLACE');Image.new('RGB',(64,48),(9,9,9)).save(out,'PNG',pnginfo=info);content=out.getvalue()
+   (self.root/f'media/{name}.jpg').write_bytes(content);body=self.fetch(f'/api/download/photo/photo-{name}')[2];saved=Image.open(io.BytesIO(body))
+   self.assertEqual((saved.format,saved.size,len(saved.getexif())),('JPEG',(64,48),0));self.assertEqual(body.count(b'\xff\xd8\xff'),1)
+   for secret in (b'SECOND PICTURE',b'MOVING-PHOTO-DATA',b'SECRET PLACE'):self.assertNotIn(secret,body)
+  # a phone's HDR photo: the picture and a second one (a gain map) in one file
+  out=io.BytesIO();Image.new('RGB',(64,48),(200,200,10)).save(out,'MPO',save_all=True,append_images=[Image.new('RGB',(32,24),(1,2,3))]);(self.root/'media/a.jpg').write_bytes(out.getvalue())
+  self.assertEqual(Image.open(io.BytesIO(out.getvalue())).format,'MPO');body=self.fetch('/api/download/photo/photo-a')[2];saved=Image.open(io.BytesIO(body))
+  self.assertEqual((saved.format,saved.size,body.count(b'\xff\xd8\xff')),('JPEG',(64,48),1))
+ def test_an_archive_too_big_for_a_plain_zip_says_what_it_left_out(self):
+  d=self.archive(['photo-a','photo-b','photo-c']);two=sum(len(self.fetch(f'/api/download/photo/photo-{n}')[2]) for n in 'ab')
+  with patch('hosting.shared_edits.DOWNLOAD_ROOM',two+2048+100):status,headers,body=self.fetch(d['url'])   # room for two photos
+  z=zipfile.ZipFile(io.BytesIO(body));self.assertIsNone(z.testzip())
+  self.assertEqual([i.filename for i in z.infolist()],['2020-05-01_10-00-00.jpg','2020-05-02_10-00-00.jpg','NOT-ALL-PHOTOS.txt']);self.assertIn(b'1 photos did not fit',z.read('NOT-ALL-PHOTOS.txt'))
+ def test_a_set_of_photos_comes_as_one_archive_named_by_capture_time(self):
+  d=self.archive(['photo-c','photo-a','photo-a','photo-nowhere','photo-x','photo-y'],'Porto · 1–3 May 2020 / ..\\x');self.assertEqual(d['photos'],4);self.assertRegex(d['url'],'^/api/download/[A-Za-z0-9_-]{20,40}$')
+  self.assertEqual(d['bytes'],sum((self.root/f'media/{n}.jpg').stat().st_size for n in 'caaa'))
+  status,headers,body=self.fetch(d['url']);self.assertEqual(status,200);self.assertEqual(headers['Content-Type'],'application/zip')
+  self.assertIn('attachment; filename="photos.zip"',headers['Content-Disposition']);self.assertIn("filename*=UTF-8''"+urllib.parse.quote('Porto · 1–3 May 2020 .. x.zip'),headers['Content-Disposition'])
+  z=zipfile.ZipFile(io.BytesIO(body));self.assertIsNone(z.testzip())
+  self.assertEqual([i.filename for i in z.infolist()],['2020-05-03_10-00-00.jpg','2020-05-01_10-00-00.jpg','2020-07-01_09-30-00.jpg','2020-07-01_09-30-00_2.jpg'])   # the order asked for; the same second twice gets a number
+  self.assertEqual(z.infolist()[0].date_time,(2020,5,3,10,0,0));self.assertEqual(Image.open(io.BytesIO(z.read('2020-05-03_10-00-00.jpg'))).size,self.stored('c').size)
+  self.assertEqual(self.names(d['url']),[i.filename for i in z.infolist()])   # the address works again within its minutes
+ def test_hidden_photos_never_leave_the_album(self):
+  d=self.archive(['photo-a','photo-b','photo-c']);self.hide(['photo-b'])
+  self.assertEqual(self.names(d['url']),['2020-05-01_10-00-00.jpg','2020-05-03_10-00-00.jpg'])   # hidden after the archive was prepared
+  self.assertEqual(self.fetch('/api/download/photo/photo-b')[0],404)
+  self.assertEqual(self.request('/api/download',{'photos':['photo-b'],'title':''}),(404,{'error':'Photo not found'}))
+  self.assertEqual(self.archive(['photo-a','photo-b'])['photos'],1)
+ def test_only_well_formed_requests_and_addresses_that_are_still_valid(self):
+  for payload in ({'photos':[]},{'photos':'photo-a'},{'photos':['photo-a',5]},{'photos':['']},{'photos':['photo-a'],'title':5},{'photos':['photo-a'],'title':'x'*301},{'title':'x'},['photo-a']):
+   self.assertEqual(self.request('/api/download',payload),(400,{'error':'Invalid request'}),payload)
+  self.assertEqual(self.request('/api/download',{'photos':['photo-a']})[0],200)   # a title is optional
+  self.assertEqual(self.request('/api/download',{'photos':[f'photo-{n}' for n in range(2001)]}),(400,{'error':'Too many photos for one download'}))
+  self.assertEqual(self.request('/api/download',{'photos':['photo-a']},{'Origin':'http://elsewhere.example'})[0],403)
+  self.assertEqual(self.request('/api/download',{'photos':['photo-a']},{'Content-Type':'text/plain'})[0],415)
+  self.assertEqual(self.fetch('/api/download/'+'a'*24)[0],404);self.assertEqual(self.fetch('/api/download/short')[0],404)
+  d=self.archive(['photo-a']);token=d['url'].rsplit('/',1)[1];admin=self.server.admin;admin.downloads[token]=(time.time()-1,*admin.downloads[token][1:])
+  status,headers,body=self.fetch(d['url']);self.assertEqual((status,json.loads(body)),(404,{'error':'This download is no longer available. Start it again'}))
+  for n in range(60):self.archive(['photo-a'])
+  self.assertLessEqual(len(admin.downloads),50)   # prepared archives are not remembered without end
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class OriginalsTests(AdminBase):
+ """The file as it was uploaded stays as the original: prints are made from it, and it is never served as it is."""
+ uploads=True
+ fetch=DownloadTests.fetch
+ def setUp(self):
+  super().setUp();global Image,ImageDraw,ImageOps,PngInfo;from PIL import Image,ImageDraw,ImageOps;from PIL.PngImagePlugin import PngInfo
+  self.store=self.server.uploads;self.store.ocr_function=lambda p:{'suspected':False,'reason':''};self.store.available=True
+ def picture(self,seed=1,size=(3000,2000),kind='JPEG',turn=6):
+  """A large made-up photo with a place, a camera name and a comment inside."""
+  im=Image.new('RGB',size,(40+seed*20,90,130));d=ImageDraw.Draw(im)
+  for n in range(14):d.rectangle((n*size[0]//14,60+n*40*seed%900,n*size[0]//14+90,size[1]-80-n*30),fill=((n*37+seed*61)%255,(seed*83)%255,n*17))
+  exif=Image.Exif();exif[0x010F]='SECRET CAMERA';exif[36867]='2020:05:02 12:00:00';exif[0x8825]={1:'N',2:(38.0,43.0,0.0),3:'W',4:(9.0,8.0,0.0)}
+  if turn:exif[0x0112]=turn
+  out=io.BytesIO()
+  if kind=='JPEG':im.save(out,'JPEG',quality=92,exif=exif,comment=b'SECRET COMMENT')
+  elif kind=='PNG':info=PngInfo();info.add_text('Location','SECRET PLACE');im.save(out,'PNG',pnginfo=info)
+  else:im.save(out,kind,exif=exif.tobytes())
+  return out.getvalue()
+ def receive(self,content,name='f.jpg'):
+  b=self.store.create({'title':'','place':'','target':'event','kind':'day'})['id'];i=self.store.receive(b,name.replace('.','-'),name,io.BytesIO(content),len(content))['id'];self.store.process_one();checked(self.store,b)
+  return b,i,next(f for f in self.store.batch(b)['files'] if f['id']==i)
+ def publish(self,content,name='f.jpg'):
+  b,i,f=self.receive(content,name);self.store.rebuild_index();checked(self.store,b)
+  self.store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
+ def originals(self):return sorted(p.name for p in (self.store.root/'originals').iterdir())
+ def test_the_uploaded_file_is_kept_as_it_was_and_is_never_served(self):
+  content=self.picture();i=self.publish(content)
+  self.assertEqual(self.originals(),[i+'.jpg']);self.assertEqual((self.store.root/'originals'/(i+'.jpg')).read_bytes(),content);self.assertEqual(list((self.store.root/'raw').iterdir()),[])
+  self.assertTrue(self.request('/api/uploads/status')[1]['keepsOriginals'])
+  # what the album shows is still its own small copy, without any descriptive data
+  status,headers,shown=self.fetch(f'/api/upload-media/{i}/full');self.assertEqual(status,200);self.assertEqual(max(Image.open(io.BytesIO(shown)).size),2000)
+  for secret in (b'SECRET CAMERA',b'SECRET COMMENT',b'GPS'):self.assertNotIn(secret,shown)
+  # ... and no address hands out the original itself
+  for path in (f'/api/upload-media/{i}/original',f'/api/upload-media/{i}/raw',f'/uploads/originals/{i}.jpg',f'/api/uploads/originals/{i}.jpg',f'/api/admin/media/upload-{i}/original'):self.assertIn(self.fetch(path)[0],(401,404),path)
+ def test_a_download_is_made_from_the_original_at_full_size(self):
+  content=self.picture();i=self.publish(content);source=Image.open(io.BytesIO(content))
+  status,headers,body=self.fetch(f'/api/download/photo/upload-{i}');self.assertEqual(status,200);saved=Image.open(io.BytesIO(body))
+  self.assertEqual(saved.size,(3000,2000));self.assertEqual(saved.tobytes(),source.tobytes())   # the picture of the original, not recompressed
+  self.assertEqual(dict(saved.getexif()),{0x0112:6});self.assertEqual(ImageOps.exif_transpose(saved).size,(2000,3000))   # only the mark that turns it
+  for secret in (b'SECRET CAMERA',b'SECRET COMMENT',b'GPS',b'2020:05:02'):self.assertNotIn(secret,body)
+  status,d=self.request('/api/download',{'photos':['upload-'+i,'photo-a'],'title':'Mixed'});self.assertEqual((status,d['photos']),(200,2))
+  z=zipfile.ZipFile(io.BytesIO(self.fetch(d['url'])[2]));self.assertEqual(z.read('2020-05-02_12-00-00.jpg'),body);self.assertEqual(len(z.infolist()),2)
+ def test_other_formats_are_handed_out_as_jpeg_at_full_size(self):
+  for kind,name,secrets in (('PNG','p.png',(b'SECRET PLACE',)),('HEIF','h.heic',(b'SECRET CAMERA',b'GPS'))):
+   content=self.picture(3 if kind=='PNG' else 5,(2400,1600),kind,turn=0);i=self.publish(content,name)
+   self.assertIn(i+('.png' if kind=='PNG' else '.heic'),self.originals())
+   body=self.fetch(f'/api/download/photo/upload-{i}')[2];saved=Image.open(io.BytesIO(body))
+   self.assertEqual((saved.format,saved.size,len(saved.getexif())),('JPEG',(2400,1600),0))
+   for secret in secrets:self.assertNotIn(secret,body)
+ def test_duplicates_and_unreadable_files_leave_nothing_behind(self):
+  content=self.picture();i=self.publish(content)
+  b,again,f=self.receive(content,'again.jpg');self.assertEqual(f['status'],'duplicate')
+  b,bad,f=self.receive(b'this is not a picture','bad.jpg');self.assertEqual(f['status'],'error')
+  self.assertEqual(self.originals(),[i+'.jpg']);self.assertEqual(list((self.store.root/'raw').iterdir()),[])
+ def test_deleting_a_photo_for_good_erases_its_original(self):
+  i=self.publish(self.picture());pid='upload-'+i;self.hide([pid]);self.assertEqual(self.originals(),[i+'.jpg'])   # hidden: still kept, it can come back
+  self.assertEqual(self.fetch('/api/download/photo/'+pid)[0],404)
+  self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':pid,'confirm':pid})[0],200);self.assertEqual(self.originals(),[])
+ def test_a_photo_uploaded_before_originals_were_kept_downloads_as_the_albums_copy(self):
+  i=self.publish(self.picture());(self.store.root/'originals'/(i+'.jpg')).unlink()
+  saved=Image.open(io.BytesIO(self.fetch(f'/api/download/photo/upload-{i}')[2]));self.assertEqual(max(saved.size),2000);self.assertEqual(len(saved.getexif()),0)
+class FocusTests(AdminBase):
+ """Where crops of photos should stay: stored as numbers, served with the photo, gone with the photo."""
+ uploads=HAVE_IMAGES
+ def year(self):return {p['id']:p for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
+ def test_focus_points_are_checked_stored_and_served(self):
+  store=self.server.store
+  for bad in ([{'photo':'photo-a','x':1.2,'y':.5}],[{'photo':'photo-a','x':'left','y':.5}],[{'photo':'../a','x':.5,'y':.5}],[{'photo':'photo-a','x':True,'y':.5}],['photo-a'],[{'x':.5,'y':.5}]):
+   with self.assertRaises(ValueError):store.focus_add(bad,apply=True)
+  rows=[{'photo':'photo-a','x':.5,'y':.2},{'photo':'photo-b','x':.25,'y':.75},{'photo':'not-in-the-album','x':.5,'y':.5}]
+  self.assertEqual(store.focus_add(rows),{'rows':3,'new':3,'changed':0,'applied':False})   # a dry run stores nothing
+  if self.uploads:self.assertNotIn('focus',self.year()['photo-a'])
+  self.assertEqual(store.focus_add(rows,apply=True)['applied'],True)
+  self.assertEqual(store.focus_add([{'photo':'photo-a','x':.5,'y':.3}],apply=True),{'rows':1,'new':0,'changed':1,'applied':True})
+  with sqlite3.connect(self.root/'edits.sqlite3') as con:
+   self.assertEqual(dict((p,(x,y)) for p,x,y in con.execute('SELECT photo,x,y FROM photo_focus'))['photo-a'],(.5,.3))
+   self.assertEqual([r[0] for r in con.execute("SELECT kind FROM admin_log WHERE action='focus-add'")],['3','1'])
+  if not self.uploads:return
+  shown=self.year();self.assertEqual((shown['photo-a']['focus'],shown['photo-b']['focus']),([.5,.3],[.25,.75]));self.assertNotIn('focus',shown['photo-c'])
+  # A photo deleted for good takes its focus point with it.
+  self.hide(['photo-b']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-b','confirm':'photo-b'})[0],200)
+  with sqlite3.connect(self.root/'edits.sqlite3') as con:self.assertEqual(sorted(r[0] for r in con.execute('SELECT photo FROM photo_focus')),['not-in-the-album','photo-a'])
+class ArchiveFoldTests(AdminBase):
+ """The first archive moves from the album files into the database: every ID kept, nothing the album serves changes."""
+ uploads=HAVE_IMAGES
+ def extra_events(self,photos):
+  return [{'id':'trip','title':'Trip','place':'Hills','kind':'trip','start':'2020-06-01','end':'2020-06-02','cover':'photo-t','photos':[{'id':'photo-t','src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':'2020-06-01T09:00:00'}]}]
+ def setUp(self):
+  super().setUp();self.db=self.root/'edits.sqlite3'
+  (self.root/'assets/index.json').write_text(json.dumps({'schema':2,'title':'Album','eventRedirects':{'old-trip':{'id':'trip','year':'2020'}},'years':[{'year':'2020','url':'/assets/year.json'}]}))
+  self.server.store.catalog_key=None   # the manifest was rewritten: read it again
+  if self.uploads:self.server.uploads.base_key=None
+ def served(self):
+  out={'edits':self.request('/api/album-edits')[1]['edits']}
+  if self.uploads:out.update(library=self.request('/api/library')[1],year=self.request('/api/library/year/2020')[1])
+  return out
+ def settings(self):
+  with sqlite3.connect(self.db) as con:return {k for k,_ in con.execute("SELECT key,value FROM settings WHERE key LIKE 'archive.%'")},con.execute('SELECT count(*) FROM archive_events').fetchone()[0]
+ def test_a_dry_run_checks_and_changes_nothing(self):
+  d=archive_fold(self.root,self.db);self.assertEqual((d['folded'],d['applied'],d['identical'],d['events'],d['photos'],d['redirects']),(False,False,True,2,4,1))
+  self.assertEqual(self.settings(),(set(),0));self.assertFalse((self.root/'edits-before-archive-fold.sqlite3').exists())
+ def test_folding_keeps_what_the_album_serves_and_the_files_are_no_longer_needed(self):
+  self.hide(['photo-b']);before=self.served()
+  d=archive_fold(self.root,self.db,apply=True);self.assertEqual((d['applied'],d['folded'],d['identical']),(True,True,True));self.assertTrue(Path(d['databaseCopy']).is_file())
+  self.assertEqual(self.settings(),({'archive.folded','archive.manifest'},2));self.assertEqual(self.served(),before)
+  # The album files can go: the running service and a fresh one read the database.
+  for name in ('index.json','year.json'):(self.root/'assets'/name).unlink()
+  (self.root/'index.html').write_text('<html>');self.assertEqual(self.served(),before)
+  fresh=Store(self.root,self.db);ids,redirects=fresh.catalog();self.assertEqual((ids,redirects),({'event','trip'},{'old-trip':{'id':'trip','year':'2020'}}))
+  # Edits of an archive event work as before, and an old address of an event still leads to it.
+  status,d=self.request('/api/events/old-trip',{'title':'Renamed','revision':0});self.assertEqual(status,200,d)
+  self.assertEqual(self.request('/api/album-edits')[1]['edits']['trip']['title'],'Renamed')
+  again=archive_fold(self.root,self.db,apply=True);self.assertEqual((again['applied'],again['folded'],again['albumFiles']),(False,True,False));self.assertIn('already folded',again['note'])
+  with self.assertRaisesRegex(ValueError,'are not there'):archive_fold(self.root,self.db,apply=True,undo=True)   # no way back without the files
+  self.assertEqual(self.served()['edits']['trip']['title'],'Renamed')
+  with sqlite3.connect(self.db) as con:self.assertEqual([r[0] for r in con.execute("SELECT action FROM admin_log WHERE action LIKE 'archive-%'")],['archive-fold'])
+ def test_undo_goes_back_to_the_album_files(self):
+  before=self.served();archive_fold(self.root,self.db,apply=True)
+  self.assertEqual(archive_fold(self.root,self.db,undo=True)['identical'],True);self.assertEqual(self.settings()[1],2)   # a dry run of the undo
+  d=archive_fold(self.root,self.db,apply=True,undo=True);self.assertEqual((d['applied'],d['folded']),(True,False));self.assertEqual(self.settings(),(set(),0));self.assertEqual(self.served(),before)
+  self.assertIn('nothing to undo',archive_fold(self.root,self.db,apply=True,undo=True)['note'])
+ def test_a_fold_that_would_change_the_album_is_refused(self):
+  real=archive_load
+  def lossy(webroot,con,key):
+   m,events=real(webroot,con,key);return (m,events[:-1]) if key.startswith('db:') else (m,events)
+  before=self.served()
+  with patch('hosting.shared_edits.archive_load',lossy):
+   with self.assertRaisesRegex(ValueError,'nothing was changed'):archive_fold(self.root,self.db,apply=True)
+  self.assertEqual(self.settings(),(set(),0));self.assertEqual(self.served(),before)
+ def test_album_files_with_a_repeated_id_are_refused(self):
+  year=json.loads((self.root/'assets/year.json').read_text());year['events'].append(year['events'][0]);(self.root/'assets/year.json').write_text(json.dumps(year))
+  with self.assertRaisesRegex(ValueError,'twice'):archive_fold(self.root,self.db,apply=True)
+  self.assertEqual(self.settings(),(set(),0))
+if __name__=='__main__':unittest.main()

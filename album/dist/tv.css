@@ -1,0 +1,44 @@
+/* TV view: read-only, driven by arrows, OK and Back. Sized in rem so 1920px wide = 20px base. */
+:root{--bg:#101614;--panel:#1a2420;--text:#f3efe6;--muted:#a9b3ab;--accent:#f0c36a;--focus:#ffffff}
+*{box-sizing:border-box}
+html{font-size:calc(100vw/96);background:var(--bg);color:var(--text);font-family:Georgia,"Times New Roman",serif;overflow:hidden}
+body{margin:0;height:100vh;overflow:hidden}
+#browse{height:100vh;display:flex;flex-direction:column;padding:2.2rem 3.4rem 1.4rem}
+#browse[hidden],.player[hidden],[hidden]{display:none!important}
+
+.bar{display:flex;align-items:center;gap:2.4rem;flex:none}
+.brand{font-size:1.7rem;letter-spacing:.02em;white-space:nowrap;color:var(--muted)}
+.brand-icon{display:inline-block;margin-right:.6rem;color:var(--accent);font-style:italic}
+.years{display:flex;gap:.7rem;overflow:hidden;padding:.6rem .4rem;flex:1;scroll-behavior:smooth}
+.year{flex:none;border:.15rem solid transparent;border-radius:2rem;background:var(--panel);color:var(--muted);font:inherit;font-size:1.5rem;padding:.55rem 1.4rem;cursor:pointer;transition:transform .12s,background .12s}
+.year.selected{color:var(--bg);background:var(--accent)}
+.year.surprise{color:var(--accent);background:transparent;border-color:var(--accent)}
+.year.focus{border-color:var(--focus);transform:scale(1.12);color:var(--text);background:#2c3a34}
+.year.selected.focus{color:var(--bg);background:var(--accent)}
+.year.surprise.focus{background:var(--accent);color:var(--bg)}
+
+.status{flex:none;margin:1.2rem .4rem .6rem;font-size:1.2rem;color:var(--muted);min-height:1.6rem}
+.events{flex:1;overflow:hidden;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;gap:1.6rem;padding:.9rem .9rem 4rem;scroll-behavior:smooth;align-content:start}
+.event{position:relative;border:0;padding:0;margin:0;background:var(--panel);color:inherit;font:inherit;text-align:left;border-radius:.9rem;overflow:hidden;cursor:pointer;outline:.25rem solid transparent;outline-offset:.2rem;transition:transform .12s,outline-color .12s;scroll-margin:1.4rem 0 4.5rem}
+.event img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#22302a}
+.event .meta{padding:.8rem 1rem 1rem}
+.event h2{margin:0 0 .3rem;font-size:1.25rem;font-weight:normal;line-height:1.2;height:3rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.event p{margin:0;min-height:1.2rem;font-size:.95rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.event .count{position:absolute;top:.7rem;right:.7rem;background:rgba(0,0,0,.6);border-radius:1rem;padding:.15rem .7rem;font-size:.9rem;font-family:system-ui,sans-serif}
+.event.focus{outline-color:var(--focus);transform:scale(1.045);z-index:1}
+
+.hints{flex:none;display:flex;gap:2.4rem;justify-content:flex-end;font:1rem system-ui,sans-serif;color:var(--muted);padding-top:.6rem}
+.hints b{color:var(--text);font-weight:600;margin-right:.4rem}
+
+.player{position:fixed;inset:0;background:#000;cursor:none}
+.frame{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .7s}
+.frame.show{opacity:1}
+.title-card{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 5rem 7rem;background:linear-gradient(transparent 35%,rgba(0,0,0,.85));opacity:0;transition:opacity .6s;pointer-events:none}
+.title-card.show{opacity:1}
+.title-card h1{margin:.3rem 0;font-size:4rem;font-weight:normal;line-height:1.1}
+.title-card p{margin:0;font-size:1.6rem;color:#ddd}
+.caption{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;gap:2rem;padding:2.4rem 3.4rem 1.6rem;font:1.1rem system-ui,sans-serif;color:#eee;background:linear-gradient(transparent,rgba(0,0,0,.7));opacity:0;transition:opacity .5s;pointer-events:none}
+.caption.show{opacity:1}
+.paused{position:absolute;top:2.4rem;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border-radius:2rem;padding:.6rem 1.6rem;font:1.2rem system-ui,sans-serif}
+.progress{position:absolute;left:0;right:0;bottom:0;height:.25rem;background:rgba(255,255,255,.15)}
+.progress i{display:block;height:100%;width:0;background:var(--accent)}

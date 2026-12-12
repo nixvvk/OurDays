@@ -1,0 +1,119 @@
+{
+ "site": {
+  "title": {
+   "en": "Our Days",
+   "uk": "Наші дні"
+  },
+  "caption": {
+   "en": "Smith family album",
+   "uk": "альбом родини Сміт"
+  },
+  "uploadNote": {
+   "en": "Anna is Mum; Leo is her son.",
+   "uk": "Анна — мама, Лео — син."
+  },
+  "sourceLanguage": "en",
+  "languages": [
+   "en",
+   "uk"
+  ],
+  "festive": true
+ },
+ "members": [
+  {
+   "id": "anna",
+   "name": {
+    "en": "Anna",
+    "uk": "Анна"
+   },
+   "aliases": [
+    "Я",
+    "Ганна",
+    "Anna",
+    "Hanna"
+   ]
+  },
+  {
+   "id": "ben",
+   "name": {
+    "en": "Ben",
+    "uk": "Бен"
+   },
+   "aliases": [
+    "Бен",
+    "Бенджамін Сміт",
+    "Бенджамін Коваль",
+    "Ben"
+   ]
+  },
+  {
+   "id": "mia",
+   "name": {
+    "en": "Mia",
+    "uk": "Мія"
+   },
+   "aliases": [
+    "Мія",
+    "Mia",
+    "Mimi"
+   ]
+  },
+  {
+   "id": "leo",
+   "name": {
+    "en": "Leo",
+    "uk": "Лео"
+   },
+   "aliases": [
+    "Лео",
+    "Leo"
+   ]
+  },
+  {
+   "id": "zoe",
+   "name": {
+    "en": "Zoe",
+    "uk": "Зої"
+   },
+   "aliases": [
+    "Зої",
+    "Зої Сміт",
+    "Zoe"
+   ]
+  }
+ ],
+ "homes": [
+  {
+   "id": "bristol",
+   "name": "Bristol",
+   "place": "Bristol and surroundings, United Kingdom",
+   "lat": 51.45,
+   "lon": -2.59,
+   "from": null,
+   "until": "2019-06-30"
+  },
+  {
+   "id": "porto",
+   "name": "Porto",
+   "place": "Porto and surroundings, Portugal",
+   "lat": 41.15,
+   "lon": -8.61,
+   "from": "2019-09-01",
+   "until": null
+  }
+ ],
+ "grouping": {
+  "awayKm": 60,
+  "bridgeKm": 300,
+  "coastKm": 25,
+  "weeklyHomeGroups": true
+ },
+ "server": {
+  "url": "http://192.168.0.10",
+  "host": "album.local",
+  "otherHosts": [
+   "album"
+  ],
+  "ssh": "album-server"
+ }
+}
