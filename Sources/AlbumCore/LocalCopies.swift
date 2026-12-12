@@ -3,14 +3,50 @@ import ImageIO
 import UniformTypeIdentifiers
 import Vision
 
+public struct Coordinates: Codable, Equatable, Sendable {
+    public let latitude, longitude: Double
+    public init?(latitude: Double, longitude: Double) {
+        guard (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+}
+
+public struct CurrentFile: Sendable {
+    public let bytes: Data
+    public let type: String
+    public let suffix: String
+    public init(bytes: Data, type: String?) throws {
+        guard !bytes.isEmpty, let type, let uti = UTType(type), uti.conforms(to: .image),
+              let ext = uti.preferredFilenameExtension,
+              !ext.isEmpty, ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { throw ImportProblem.noImage }
+        self.bytes = bytes
+        self.type = type
+        suffix = ext
+    }
+
+    public func write(to folder: URL, number: Int, shot: Shot, people: [String]) throws -> Entry {
+        let name = String(format: "%06d", number) + "." + suffix
+        try bytes.write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
+        return Entry(file: name, id: shot.id, date: shot.date, revision: shot.revision,
+                     location: shot.location, width: shot.width, height: shot.height, type: type, people: people)
+    }
+}
+
+public struct Entry: Encodable, Sendable {
+    public let file, id: String
+    public let date, revision: Date?
+    public let location: Coordinates?
+    public let width, height: Int
+    public let type: String
+    public let people: [String]
+}
+
 public enum LocalCopies {
-    /// Decode the edited rendition and create a fresh, upright JPEG.
-    /// No source EXIF, GPS, faces or IPTC fields are copied to the new file.
-    public static func render(_ input: Data, checkText: Bool) throws -> Data? {
-        guard let source = CGImageSourceCreateWithData(input as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
-              let w = props[kCGImagePropertyPixelWidth as String] as? Int,
-              let h = props[kCGImagePropertyPixelHeight as String] as? Int
+    public static func checked(_ input: CurrentFile, checkText: Bool) throws -> CurrentFile? {
+        let data = input.bytes
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { throw ImportProblem.noImage }
         func decode(_ size: Int) throws -> CGImage {
             let config: [CFString: Any] = [
@@ -33,13 +69,7 @@ public enum LocalCopies {
                 return nil
             }
         }
-        let output = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil)
-        else { throw ImportProblem.noImage }
-        let image = try decode(max(w, h))
-        CGImageDestinationAddImage(writer, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
-        guard CGImageDestinationFinalize(writer) else { throw ImportProblem.noImage }
-        return output as Data
+        return input
     }
 
     public static func destination(in parent: URL) throws -> URL {

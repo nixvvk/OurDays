@@ -29,6 +29,11 @@ struct SourceLibrary: Sendable {
             shot.unnamed = index.unnamed.contains(key)
             shot.date = asset.creationDate
             shot.revision = asset.modificationDate
+            shot.width = asset.pixelWidth
+            shot.height = asset.pixelHeight
+            if let point = asset.location?.coordinate {
+                shot.location = Coordinates(latitude: point.latitude, longitude: point.longitude)
+            }
             shot.favorite = asset.isFavorite
             shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
             shots.append(shot)
@@ -41,23 +46,25 @@ struct SourceLibrary: Sendable {
         return Catalog(people: people, shots: shots)
     }
 
-    private func image(_ shot: Shot, network: Bool) throws -> Data {
+    func image(_ shot: Shot, network: Bool) throws -> CurrentFile {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
-              !asset.isHidden, asset.modificationDate == shot.revision
+              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot), asset.modificationDate == shot.revision
         else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
         options.isSynchronous = true
         options.isNetworkAccessAllowed = network
         options.deliveryMode = .highQualityFormat
         options.version = .current
+        var type: String?
         var data: Data?
-        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, _, _, _ in
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, uti, _, _ in
+            type = uti
             data = bytes
         }
         guard let data else { throw ImportProblem.noImage }
-        return data
+        return try CurrentFile(bytes: data, type: type)
     }
 
     func prepare(selection: [Shot], people: [Person], policy: Policy, parent: URL,
@@ -85,11 +92,11 @@ struct SourceLibrary: Sendable {
         defer { try? save() }
         for item in selection {
             if Task.isCancelled { report.stopped = true; break }
-            let rendered: Data?
+            let rendered: CurrentFile?
             do {
                 rendered = try autoreleasepool {
                     let bytes = try image(item, network: download)
-                    return try LocalCopies.render(bytes, checkText: true)
+                    return try LocalCopies.checked(bytes, checkText: true)
                 }
             } catch ImportProblem.changed { throw ImportProblem.changed }
               catch ImportProblem.access { throw ImportProblem.access }
@@ -100,10 +107,8 @@ struct SourceLibrary: Sendable {
             }
             if Task.isCancelled { report.stopped = true; break }
             if let rendered {
-                let filename = String(format: "%06d.jpg", entries.count + 1)
-                try rendered.write(to: folder.appendingPathComponent(filename), options: .atomic)
                 let tags = item.cards.intersection(included).compactMap { names[$0] }.sorted()
-                entries.append(Entry(file: filename, date: item.date, people: tags))
+                entries.append(try rendered.write(to: folder, number: entries.count + 1, shot: item, people: tags))
                 report.written += 1
                 if entries.count.isMultiple(of: 50) { try save() }
             } else {
@@ -123,10 +128,4 @@ struct Report: Sendable {
     var failed = 0
     var stopped = false
     var completed: Int { written + held + failed }
-}
-
-private struct Entry: Encodable {
-    let file: String
-    let date: Date?
-    let people: [String]
 }

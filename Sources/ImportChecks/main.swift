@@ -82,7 +82,8 @@ let canvas = CGContext(data: nil, width: 36, height: 24, bitsPerComponent: 8, by
 let buffer = NSMutableData()
 let writer = CGImageDestinationCreateWithData(buffer, UTType.jpeg.identifier as CFString, 1, nil)!
 let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 30, kCGImagePropertyGPSLatitudeRef: "N"]
-let metadata: [CFString: Any] = [kCGImagePropertyGPSDictionary: gps, kCGImagePropertyOrientation: 6]
+let metadata: [CFString: Any] = [kCGImagePropertyGPSDictionary: gps, kCGImagePropertyOrientation: 6,
+  kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:09:05 12:00:00"]]
 CGImageDestinationAddImage(writer, canvas.makeImage()!, metadata as CFDictionary)
 precondition(CGImageDestinationFinalize(writer))
 func props(_ data: Data) -> [String: Any] {
@@ -90,16 +91,27 @@ func props(_ data: Data) -> [String: Any] {
     return CGImageSourceCopyPropertiesAtIndex(image, 0, nil)! as! [String: Any]
 }
 precondition(props(buffer as Data)[kCGImagePropertyGPSDictionary as String] != nil)
-let jpeg = try LocalCopies.render(buffer as Data, checkText: false)!
-let info = props(jpeg)
-precondition(info[kCGImagePropertyGPSDictionary as String] == nil)
-precondition(info[kCGImagePropertyPixelWidth as String] as? Int == 24)
-precondition(info[kCGImagePropertyPixelHeight as String] as? Int == 36)
+let received = try CurrentFile(bytes: buffer as Data, type: UTType.jpeg.identifier)
+var picture = Shot(id: "fixture", cards: [])
+picture.date = ISO8601DateFormatter().date(from: "2026-09-05T12:00:00Z")!
+picture.revision = picture.date
+picture.location = Coordinates(latitude: 30, longitude: -35)
+picture.width = 24
+picture.height = 36
+let entry = try received.write(to: work, number: 1, shot: picture, people: [])
+let saved = try Data(contentsOf: work.appendingPathComponent(entry.file))
+precondition(saved == buffer as Data)
+precondition(entry.location?.latitude == 30 && entry.date == picture.date && entry.date != nil)
+precondition(entry.id == picture.id && entry.revision == picture.revision && entry.type == UTType.jpeg.identifier)
+precondition(entry.width == 24 && entry.height == 36)
+precondition(props(saved)[kCGImagePropertyGPSDictionary as String] != nil)
+let exif = props(saved)[kCGImagePropertyExifDictionary as String] as! Dict
+precondition(exif[kCGImagePropertyExifDateTimeOriginal as String] as? String == "2026:09:05 12:00:00")
 do {
     _ = try LocalCopies.destination(in: work.appendingPathComponent("fake.photoslibrary"))
     fatalError("unsafe destination")
 } catch ImportProblem.unsafeFolder {}
-print("Orientation, GPS stripping and destination checks passed")
+print("Byte identity, capture date, GPS, dimensions and destination checks passed")
 
 let pkg = work.appendingPathComponent("Synthetic.photoslibrary")
 let dir = pkg.appendingPathComponent("database")
