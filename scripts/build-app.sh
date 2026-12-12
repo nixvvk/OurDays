@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+for tool in swift iconutil plutil codesign; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool. Check Apple’s Command Line Tools." >&2; exit 1; }
+done
 swift build -c release --product OurDays
 bin=$(swift build -c release --show-bin-path)
 app="build/Our Days.app"

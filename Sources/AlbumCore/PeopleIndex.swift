@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SQLite3
 
@@ -25,8 +26,11 @@ public struct PeopleIndex {
         public func crop(width: Int, height: Int) -> CGRect {
             let w = Double(width), h = Double(height)
             let side = size * max(w, h) * 1.3
-            return CGRect(x: x*w - side/2, y: (1-y)*h - side/2, width: side, height: side)
-                .integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
+            let left: Double = x * w - side * 0.5
+            let top: Double = (1.0 - y) * h - side * 0.5
+            let rect = CGRect(x: left, y: top, width: side, height: side)
+            let bounds = CGRect(x: 0.0, y: 0.0, width: w, height: h)
+            return rect.integral.intersection(bounds)
         }
     }
     public var groups = Set<String>()
