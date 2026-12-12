@@ -15,7 +15,7 @@ Apple provides [PhotoKit asset access](https://developer.apple.com/documentation
 ## Before automated publication
 
 - Verify an unambiguous binding to the active library and test permission revocation, renamed and merged People cards, partial indexing, shared libraries and iCloud-only assets. Ordinary unknown faces differ from a failed index. Stop on lost exclusion mappings.
-- Add a private preview of ambiguous matches, configurable album exclusions and local review of documents or sensitive content. Keep rejected photos and their fingerprints off the server.
+- Add a private preview of ambiguous matches, configurable album exclusions and opt-in manual review of sensitive content. Keep rejected photos and their fingerprints off the server.
 - Persist resumable jobs keyed by source, asset, revision and policy version. Recheck permissions and exclusion rules before every transfer. Do not re-publish an earlier rejection.
 - Define contributor pairing, server identity, access control, exact-copy reconciliation and retention. Keep source material read-only. Adding an exclusion should offer a private preview of existing contributions impacted by the change.
 - Apply changes only with appropriate consent. Another contributor’s copy has its own visibility and ownership. New rules must never silently remove other people's contributions.

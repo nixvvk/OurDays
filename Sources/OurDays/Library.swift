@@ -116,12 +116,9 @@ struct SourceLibrary: Sendable {
         defer { try? save() }
         for item in selection {
             if Task.isCancelled { report.stopped = true; break }
-            let rendered: CurrentFile?
+            let rendered: CurrentFile
             do {
-                rendered = try autoreleasepool {
-                    let bytes = try image(item, network: download)
-                    return try LocalCopies.checked(bytes, checkText: true)
-                }
+                rendered = try autoreleasepool { try image(item, network: download) }
             } catch ImportProblem.changed { throw ImportProblem.changed }
               catch ImportProblem.access { throw ImportProblem.access }
               catch {
@@ -130,14 +127,10 @@ struct SourceLibrary: Sendable {
                 continue
             }
             if Task.isCancelled { report.stopped = true; break }
-            if let rendered {
-                let tags = item.cards.intersection(included).compactMap { names[$0] }.sorted()
-                entries.append(try rendered.write(to: folder, number: entries.count + 1, shot: item, people: tags))
-                report.written += 1
-                if entries.count.isMultiple(of: 50) { try save() }
-            } else {
-                report.held += 1
-            }
+            let tags = item.cards.intersection(included).compactMap { names[$0] }.sorted()
+            entries.append(try rendered.write(to: folder, number: entries.count + 1, shot: item, people: tags))
+            report.written += 1
+            if entries.count.isMultiple(of: 50) { try save() }
             updates(report)
         }
         try save()
@@ -148,8 +141,7 @@ struct SourceLibrary: Sendable {
 struct Report: Sendable {
     var folder: URL?
     var written = 0
-    var held = 0
     var failed = 0
     var stopped = false
-    var completed: Int { written + held + failed }
+    var completed: Int { written + failed }
 }
