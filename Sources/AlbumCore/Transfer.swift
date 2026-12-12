@@ -30,7 +30,13 @@ public struct ImportItem: Codable, Equatable, Sendable {
         members = Set(mapped).sorted()
     }
 
-    var rev: String { ISO8601DateFormatter().string(from: revision) }
+    var rev: String {
+        let formatter = ISO8601DateFormatter()
+        if revision.timeIntervalSince1970.rounded() != revision.timeIntervalSince1970 {
+            formatter.formatOptions.insert(.withFractionalSeconds)
+        }
+        return formatter.string(from: revision)
+    }
 }
 
 public struct PendingBatch: Codable, Sendable {
@@ -38,6 +44,7 @@ public struct PendingBatch: Codable, Sendable {
     let items: [ImportItem]
     var received = Set<String>()
     var skipped = Set<String>()
+    var unavailable = 0
 }
 
 public struct TransferProgress: Sendable {
@@ -97,19 +104,16 @@ public struct Transfer {
     let store: HistoryFile
     let read: Reader
     let update: Update
-    let complete: @Sendable (PendingBatch) async throws -> Void
     var history: History
     var progress = TransferProgress()
 
     public init(client: AlbumClient, store: HistoryFile, history: History,
-                read: @escaping Reader, update: @escaping Update,
-                complete: @escaping @Sendable (PendingBatch) async throws -> Void) {
+                read: @escaping Reader, update: @escaping Update) {
         self.client = client
         self.store = store
         self.history = history
         self.read = read
         self.update = update
-        self.complete = complete
     }
 
     public mutating func run(_ shots: [Shot], expected: AlbumInfo) async throws -> TransferProgress {
@@ -166,6 +170,8 @@ public struct Transfer {
         var current = batch
         progress.phase = "Sending photos…"
         progress.received += batch.received.count
+        progress.unavailable += batch.unavailable
+        progress.failed += batch.skipped.count - batch.unavailable
         update(progress)
         for item in batch.items where !current.received.contains(item.id) && !current.skipped.contains(item.id) {
             try Task.checkCancellation()
@@ -178,6 +184,7 @@ public struct Transfer {
                 progress.received += 1
             } catch ImportProblem.notLocal {
                 progress.unavailable += 1
+                current.unavailable += 1
                 current.skipped.insert(item.id)
             } catch ImportProblem.noImage {
                 progress.failed += 1
@@ -190,12 +197,16 @@ public struct Transfer {
                 history.record(shot, as: .failed)
             }
             history.pending = current
-            try store.save(history)
+            // Retry is idempotent inside this batch. Avoid rewriting years of
+            // receipts for every file while bounding replays after a crash.
+            if current.received.count == 1 || current.received.count.isMultiple(of: 16) ||
+                current.skipped.contains(item.id) { try store.save(history) }
             update(progress)
         }
         try Task.checkCancellation()
         if !current.received.isEmpty {
-            try await complete(current)
+            try store.save(history)
+            try await complete(current, lookup)
         }
         history.pending = nil
         try store.save(history)
