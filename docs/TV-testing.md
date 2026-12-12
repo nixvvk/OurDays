@@ -1,6 +1,6 @@
 # Test the Samsung TV launcher
 
-This work depends on the public wrapper in `tv/` and the matching TV page in `album/dist/`. It targets local developer installation. It has passed desktop tests. A physical Samsung TV test and a signing profile are still required.
+See the [installation guide](../tv/README.md) for the Samsung remote, connection, signing and installation steps. These checks cover the launcher in `tv/` and the TV page in `album/dist/`.
 
 ## Make a private staging folder
 
