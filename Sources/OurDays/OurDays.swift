@@ -143,7 +143,7 @@ struct WizardView: View {
             Spacer()
             Image(systemName: "lock.shield").font(.title2)
             Text("Local by design").fontWeight(.semibold)
-            Text("No album uploads. Your exclusion list stays in memory on this Mac.")
+            Text("Rules and import history stay on this Mac. Preview saves your choices.")
                 .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24).frame(width: 222).frame(maxHeight: .infinity)
@@ -253,6 +253,17 @@ struct WizardView: View {
                 Text("At least one").tag(1)
                 Text("At least two").tag(2).disabled(model.policy.included.count < 2)
             }.fixedSize()
+            if !model.demo {
+                Toggle("Start on a specific date", isOn: Binding(
+                    get: { model.policy.startDate != nil },
+                    set: { model.policy.startDate = $0 ? Calendar.current.startOfDay(for: Date()) : nil }))
+                if model.policy.startDate != nil {
+                    DatePicker("Photos taken on or after", selection: Binding(
+                        get: { model.policy.startDate ?? Date() },
+                        set: { model.policy.startDate = Calendar.current.startOfDay(for: $0) }),
+                        displayedComponents: .date).fixedSize()
+                }
+            }
             Toggle("Skip screenshots", isOn: $model.policy.skipScreenshots)
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo {
@@ -277,6 +288,7 @@ struct WizardView: View {
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
                 total("Other filters", model.plan[.skip] + model.plan[.hidden])
+                if !model.demo { total("Already in this album", model.plan[.known]) }
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
                 }
@@ -331,7 +343,8 @@ struct WizardView: View {
                 Button(model.demo ? "Run simulation" : "Choose destination…") { model.startExport() }
                     .buttonStyle(.borderedProminent).disabled(model.plan.ready.isEmpty || !model.allowed)
             default:
-                Button(model.stage == .rules ? "Preview" : "Continue") {
+                Button(model.stage == .rules ? (model.history.receipts.isEmpty ? "Preview" : "Add new photos") : "Continue") {
+                    if model.stage == .rules { Task { await model.preview() }; return }
                     model.stage = Stage.allCases[model.stage.number]
                 }
                 .buttonStyle(.borderedProminent)

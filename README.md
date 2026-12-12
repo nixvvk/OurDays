@@ -39,7 +39,7 @@ The app reads the index again before writing. A changed selection stops the run.
 - Only visible still images returned by PhotoKit are considered. A Live Photo contributes its still image. Some assets may be unavailable locally. An unavailable or failed item is counted separately.
 - A local Vision text-density heuristic skips some possible documents. It can miss documents and skip ordinary photos. There is no sensitive-image classifier in this build.
 - The app preserves the current file exactly as supplied by PhotoKit, including any embedded EXIF, GPS or other metadata. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
-- Choices last for the current session. Resumable imports, private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
+- Preview saves card rules, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Resumable imports, private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
 
 ## Development
 
