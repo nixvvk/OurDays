@@ -177,3 +177,22 @@ precondition(nextRun([added]).isEmpty)
 savedHistory.connect("https://another.invalid")
 precondition(savedHistory.receipts.isEmpty && savedHistory.policy.aliases.isEmpty && savedHistory.policy.blocked == ["B"])
 print("Library settings, date, unchanged, new, edited, failed and changed destination passed")
+
+var pets = Policy()
+pets.rules["B"] = .exclude
+let dog = Person(id: "dog", name: "Pip", pet: true)
+var petOnly = Shot(id: "pet", cards: ["dog"])
+petOnly.petCards = ["dog"]
+petOnly.revision = old.revision
+precondition(pets.needsPetCheck(petOnly))
+petOnly.animal = true
+let petPlan = pets.plan(Catalog(people: cards + [dog], shots: [petOnly]))
+precondition(petPlan.pets == 1 && petPlan.ready.count == 1)
+var blockedPet = petOnly
+blockedPet.cards.insert("B")
+precondition(pets.evaluate(blockedPet) == .blocked)
+blockedPet.animal = nil
+precondition(!pets.needsPetCheck(blockedPet))
+pets.includePets = false
+precondition(pets.evaluate(petOnly) == .noMatch)
+print("Pet-only, blocked pet and disabled pet rule passed")
