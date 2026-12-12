@@ -20,6 +20,17 @@ public enum ImportProblem: LocalizedError {
 /// PhotoKit provides image access. This optional, unsupported schema bridge
 /// reads the People associations for the library explicitly chosen by the user.
 public struct PeopleIndex {
+    public struct Region: Hashable, Sendable {
+        public let x, y, size: Double
+        public func crop(width: Int, height: Int) -> CGRect {
+            let w = Double(width), h = Double(height)
+            let side = size * max(w, h) * 1.3
+            return CGRect(x: x*w - side/2, y: (1-y)*h - side/2, width: side, height: side)
+                .integral.intersection(CGRect(x: 0, y: 0, width: w, height: h))
+        }
+    }
+    public var groups = Set<String>()
+    public var regions = [String: [String: Region]]()
     public var pets = Set<String>()
     public var assets = Set<String>()
     public var names = [String: String]()
@@ -59,8 +70,10 @@ public struct PeopleIndex {
         }
         guard keys.count == 1, let (asset, person) = keys.first else { throw ImportProblem.unsupported }
         let detection = columns.contains("ZDETECTIONTYPE") ? "f.ZDETECTIONTYPE" : "NULL"
+        let region = columns.isSuperset(of: ["ZCENTERX", "ZCENTERY", "ZSIZE"])
+            ? "f.ZCENTERX, f.ZCENTERY, f.ZSIZE" : "NULL, NULL, NULL"
         let query = """
-        SELECT a.ZUUID, f.\(person), p.Z_PK, p.ZPERSONUUID, p.ZFULLNAME, p.ZDISPLAYNAME, \(detection)
+        SELECT a.ZUUID, f.\(person), p.Z_PK, p.ZPERSONUUID, p.ZFULLNAME, p.ZDISPLAYNAME, \(detection), \(region)
         FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK=f.\(asset)
         LEFT JOIN ZPERSON p ON p.Z_PK=f.\(person)
         """
@@ -77,6 +90,16 @@ public struct PeopleIndex {
             let name = full.isEmpty ? value(row, 5) : full
             if name.isEmpty {
                 result.unnamed.insert(key)
+                guard !personID.isEmpty else { return }
+                result.groups.insert(personID)
+                result.membership[key, default: []].insert(personID)
+                if [3, 4].contains(sqlite3_column_int(row, 6)) { result.pets.insert(personID) }
+                let x = sqlite3_column_double(row, 7), y = sqlite3_column_double(row, 8)
+                let size = sqlite3_column_double(row, 9)
+                if (0...1).contains(x), (0...1).contains(y), size > 0, size <= 1,
+                   sqlite3_column_type(row, 7) != SQLITE_NULL, sqlite3_column_type(row, 8) != SQLITE_NULL {
+                    result.regions[key, default: [:]][personID] = Region(x: x, y: y, size: size)
+                }
             } else {
                 guard !personID.isEmpty, result.names[personID].map({ $0 == name }) ?? true
                 else { throw ImportProblem.unsupported }
@@ -85,6 +108,7 @@ public struct PeopleIndex {
                 result.membership[key, default: []].insert(personID)
             }
         }
+        guard result.groups.isDisjoint(with: result.names.keys) else { throw ImportProblem.unsupported }
         return result
     }
 }

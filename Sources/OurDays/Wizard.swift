@@ -20,6 +20,7 @@ final class Wizard: ObservableObject {
     @Published var plan = Plan()
     @Published var history = History()
     var store: HistoryFile?
+    @Published var groupsShown = 0
     @Published var query = ""
     @Published var needsNaming: Bool?
     @Published var download = false
@@ -39,7 +40,7 @@ final class Wizard: ObservableObject {
 
     var demo: Bool { source == nil }
     var shown: [Person] {
-        library.people.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
     var allowed: Bool {
         !plan.paused && ((!demo && policy.includePets) || (!policy.included.isEmpty && policy.included.count >= policy.minimum))
@@ -52,6 +53,7 @@ final class Wizard: ObservableObject {
         store = nil
         history = History()
         refreshed = false
+        groupsShown = 0
         policy = Policy()
         query = ""
         needsNaming = nil

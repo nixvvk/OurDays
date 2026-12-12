@@ -18,6 +18,7 @@ struct SourceLibrary: Sendable {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
+        var crops = [String: (id: String, region: PeopleIndex.Region)]()
         var unmatched = false
         var available = Set<String>()
         assets.enumerateObjects { asset, _, _ in
@@ -39,14 +40,28 @@ struct SourceLibrary: Sendable {
             }
             shot.favorite = asset.isFavorite
             shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
+            if !shot.screenshot, let regions = index.regions[key] {
+                for (card, region) in regions where region.size > (crops[card]?.region.size ?? 0) {
+                    crops[card] = (id, region)
+                }
+            }
             shots.append(shot)
         }
-        guard !index.names.isEmpty else { throw ImportProblem.noNames }
+        guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }
         guard !unmatched, !available.isEmpty else { throw ImportProblem.mismatch }
         let people = available.compactMap { id in
             index.names[id].map { Person(id: id, name: $0, pet: index.pets.contains(id)) }
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
-        return Catalog(people: people, shots: shots)
+        let groups = available.intersection(index.groups).map {
+            Person(id: $0, name: "Unnamed group", pet: index.pets.contains($0), unnamed: true)
+        }
+        var result = Catalog(people: people, shots: shots)
+        let counts = result.counts
+        result.people += groups.sorted {
+            (-(counts[$0.id] ?? 0), $0.id) < (-(counts[$1.id] ?? 0), $1.id)
+        }
+        result.crops = crops
+        return result
     }
 
     func image(_ shot: Shot, network: Bool) throws -> CurrentFile {
@@ -88,7 +103,7 @@ struct SourceLibrary: Sendable {
         let folder = try LocalCopies.destination(in: parent)
         var report = Report(folder: folder)
         updates(report)
-        let names = Dictionary(uniqueKeysWithValues: people.map { ($0.id, $0.name) })
+        let names = Dictionary(uniqueKeysWithValues: people.filter { !$0.unnamed }.map { ($0.id, $0.name) })
         let included = policy.included
         var entries = [Entry]()
         let encoder = JSONEncoder()

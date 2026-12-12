@@ -212,11 +212,37 @@ struct WizardView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(model.shown) { person in
                         PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
-                                  ambiguous: model.library.people.contains { $0.id != person.id && $0.name == person.name },
+                                  ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
                                   role: model.role(person))
                         Divider()
                     }
-                    if model.shown.isEmpty { Text("No matches. Check the name in Photos.").padding() }
+                    if !model.demo && model.query.isEmpty {
+                        let groups = model.library.people.filter(\.unnamed)
+                        if !groups.isEmpty {
+                            Button(model.groupsShown == 0 ? "Review largest unnamed groups" : "Hide unnamed groups") {
+                                model.groupsShown = model.groupsShown == 0 ? 20 : 0
+                            }.padding(.vertical, 8)
+                            if model.groupsShown > 0 {
+                                Text("Choose Include to match a group to an album member. Nobody we need leaves other matches unchanged. Crops stay on screen.").foregroundStyle(muted)
+                                ForEach(groups.prefix(model.groupsShown)) { person in
+                                    HStack {
+                                        if let crop = model.library.crops[person.id] {
+                                            LocalThumbnail(id: crop.id, region: crop.region).id(crop.id + person.id)
+                                        } else {
+                                            Image(systemName: "person.crop.circle.badge.questionmark").frame(width: 72)
+                                        }
+                                        PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
+                                                  ambiguous: true, role: model.role(person))
+                                    }
+                                    Divider()
+                                }
+                                if groups.count > model.groupsShown {
+                                    Button("Show 20 more") { model.groupsShown += 20 }
+                                }
+                            }
+                        }
+                    }
+                    if model.shown.isEmpty && model.library.people.isEmpty { Text("No matches. Check the name in Photos.").padding() }
                 }
             }
             HStack {
@@ -383,8 +409,8 @@ private struct PersonRow: View {
                     let selected = option == role
                     let color = option == .exclude ? rust : (option == .include ? pine : Color.white)
                     Button { role = option } label: {
-                        Text(option.rawValue).font(.callout.weight(.medium))
-                            .frame(width: 82, height: 30)
+                        Text(person.unnamed && option == .neutral ? "Nobody we need" : option.rawValue).font(.callout.weight(.medium))
+                            .frame(width: person.unnamed && option == .neutral ? 125 : 82, height: 30)
                             .foregroundStyle(selected && option != .neutral ? .white : ink)
                             .background(selected ? color : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
@@ -404,6 +430,7 @@ private final class Thumbnail: ObservableObject {
 
 private struct LocalThumbnail: View {
     let id: String
+    var region: PeopleIndex.Region?
     @StateObject private var thumbnail = Thumbnail()
     var body: some View {
         ZStack {
@@ -417,9 +444,16 @@ private struct LocalThumbnail: View {
                   !asset.isHidden else { return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 160, height: 160),
-                                                  contentMode: .aspectFill, options: options) { item, _ in
-                if let item { DispatchQueue.main.async { thumbnail.image = item } }
+            let size: CGFloat = region == nil ? 160 : 960
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size, height: size),
+                                                  contentMode: region == nil ? .aspectFill : .aspectFit, options: options) { item, _ in
+                guard let item else { return }
+                DispatchQueue.main.async {
+                    guard let region else { thumbnail.image = item; return }
+                    guard let cg = item.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                          let face = cg.cropping(to: region.crop(width: cg.width, height: cg.height)) else { return }
+                    thumbnail.image = NSImage(cgImage: face, size: .zero)
+                }
             }
         }
     }
