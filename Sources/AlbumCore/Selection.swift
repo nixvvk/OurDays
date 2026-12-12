@@ -4,7 +4,9 @@ public struct Person: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     public let pet: Bool
-    public init(id: String, name: String, pet: Bool = false) {
+    public let unnamed: Bool
+    public init(id: String, name: String, pet: Bool = false, unnamed: Bool = false) {
+        self.unnamed = unnamed
         self.pet = pet
         self.id = id
         self.name = name
@@ -43,6 +45,7 @@ public struct Shot: Equatable, Sendable {
 }
 
 public struct Catalog: Sendable {
+    public var crops = [String: (id: String, region: PeopleIndex.Region)]()
     public var people: [Person]
     public var shots: [Shot]
     public var counts: [String: Int]
