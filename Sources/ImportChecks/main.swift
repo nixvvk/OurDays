@@ -241,3 +241,32 @@ precondition(fixedRules.evaluate(favorite) == .ready)
 favorite.screenshot = true
 precondition(fixedRules.evaluate(favorite) == .skip)
 print("Hidden, screenshots and favorites passed")
+
+let infoPayload = Data("""
+{"contract":2,"album":"Example","members":[
+ {"id":"a","name":"Ivy","aliases":["Iv","T"],"kind":"person"},
+ {"id":"b","name":"Kit","aliases":["T"],"kind":"person"},
+ {"id":"p","name":"Pip","aliases":[],"kind":"pet"}]}
+""".utf8)
+for bad in ["http://outside.invalid", "http://172.32.0.1", "http://10.0.0.1@outside.invalid",
+            "https://album.invalid/path", "http://10.0.0.1?foo", "file:///tmp", "http://192.168.1.1.invalid"] {
+    do { _ = try AlbumClient(bad); fatalError("invalid origin") } catch TransferError.address {}
+}
+_ = try AlbumClient("http://192.168.1.2:8080")
+let fakeAlbum = try AlbumClient("https://album.invalid/") { request in
+    precondition(request.url?.absoluteString == "https://album.invalid/api/import/info")
+    precondition(request.httpMethod == "GET" && request.httpBody == nil)
+    return (infoPayload, 200)
+}
+let album = try await fakeAlbum.info()
+precondition(album.match(Person(id: "A", name: " iv "), previous: nil) == "a")
+precondition(album.match(Person(id: "B", name: "T"), previous: nil) == nil)
+precondition(album.match(Person(id: "B", name: "T"), previous: "b") == "b")
+precondition(album.match(Person(id: "B", name: "Pip"), previous: nil) == nil)
+precondition(album.match(dog, previous: nil) == "p")
+let refused = try AlbumClient("https://album.invalid") { _ in
+    (Data(#"{"error":"Check home Wi-Fi."}"#.utf8), 403)
+}
+do { _ = try await refused.info(); fatalError("accepted error") }
+catch TransferError.server(let sentence) { precondition(sentence == "Check home Wi-Fi.") }
+print("Connection, address policy, member matching and server errors passed")

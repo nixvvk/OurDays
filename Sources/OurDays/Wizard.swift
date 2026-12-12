@@ -18,6 +18,9 @@ final class Wizard: ObservableObject {
         didSet { plan = policy.plan(library) }
     }
     @Published var plan = Plan()
+    @Published var album: AlbumInfo?
+    @Published var connecting = false
+    @Published var address = ""
     @Published var history = History()
     var store: HistoryFile?
     @Published var groupsShown = 0
@@ -52,6 +55,8 @@ final class Wizard: ObservableObject {
         source = nil
         store = nil
         history = History()
+        album = nil
+        address = ""
         refreshed = false
         groupsShown = 0
         policy = Policy()
@@ -118,6 +123,7 @@ final class Wizard: ObservableObject {
             let storage = try HistoryFile(package: url)
             history = try storage.load()
             store = storage
+            address = history.address
             policy = history.policy
         } catch {
             message = "Could not read the private settings for this library. Check Application Support before continuing."
