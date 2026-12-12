@@ -281,6 +281,7 @@ actor InterruptedConnection {
         switch request.url!.path {
         case "/api/import/info": return (info, 200)
         case "/api/uploads/status": return (limits, 200)
+        case "/api/import/known": return (Data(#"{"known":[]}"#.utf8), 200)
         case "/api/import/batches":
             creates += 1
             return (Data("{\"id\":\"\(String(format: "%032x", creates))\"}".utf8), 201)
@@ -334,3 +335,37 @@ precondition(wireItems == ["test-0", "test-1", "test-1", "test-2"])
 let remaining = try storage.load()
 precondition(remaining.pending == nil)
 print("Raw files, headers, batch limit, interrupted acknowledgement, resume and cloud-only skip passed")
+
+actor KnownProbe {
+    var sizes = [Int]()
+    func respond(_ request: URLRequest, info: Data, limits: Data) throws -> (Data, Int) {
+        switch request.url!.path {
+        case "/api/import/info": return (info, 200)
+        case "/api/uploads/status": return (limits, 200)
+        case "/api/import/known":
+            let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! Dict
+            let rows = body["photos"] as! [[String: String]]
+            precondition(body["source"] as? String == "apple-photos" && body["library"] != nil)
+            precondition(rows.allSatisfy { Set($0.keys) == ["id", "rev"] })
+            sizes.append(rows.count)
+            return (try JSONEncoder().encode(["known": rows.map { $0["id"]! }]), 200)
+        default: fatalError("started an upload for a known photo")
+        }
+    }
+}
+let probe = KnownProbe()
+let preflight = try AlbumClient(sendHistory.address) { request in
+    try await probe.respond(request, info: infoPayload, limits: statusPayload)
+}
+let many = (0..<4001).map { n -> Shot in
+    var image = old
+    image.id = "s\(n)/L0/001"
+    return image
+}
+var onlyKnown = Transfer(client: preflight, store: storage, history: sendHistory,
+                         read: { _ in fatalError("read known bytes") }, update: { _ in }, complete: { _ in })
+let knownProgress = try await onlyKnown.run(many, expected: album)
+let sizes = await probe.sizes
+let confirmed = try storage.load()
+precondition(sizes == [2000, 2000, 1] && knownProgress.already == 4001 && confirmed.receipts.count == 4001)
+print("Known preflight split 4001 photos into three requests without reading image data")
