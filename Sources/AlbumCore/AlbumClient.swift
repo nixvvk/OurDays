@@ -1,14 +1,14 @@
 import Foundation
 
 public enum TransferError: LocalizedError, Sendable {
-    case address, connection, certificate, contract, server(String), disabled, changed
+    case address, connection, certificate, contract, server(String), rejected(String), disabled, changed
     public var errorDescription: String? {
         switch self {
         case .address: return "Enter the album’s HTTPS address. HTTP requires a private IPv4 address or loopback."
         case .connection: return "Cannot reach this album. Check Wi-Fi and System Settings → Privacy & Security → Local Network, then refresh."
         case .certificate: return "The Mac could not verify the album certificate. Check the address and certificate trust."
         case .contract: return "The album returned an unexpected response. Check that it supports import version 2."
-        case let .server(text): return text
+        case let .server(text), let .rejected(text): return text
         case .disabled: return "This album is not accepting uploads yet. Check the admin page and try again."
         case .changed: return "The album, member list or pending selection changed. Reconnect and review your choices."
         }
@@ -121,6 +121,7 @@ public struct AlbumClient: Sendable {
         guard code == expected else {
             struct Problem: Decodable { let error: String }
             if [400, 403, 404].contains(code), let text = try? JSONDecoder().decode(Problem.self, from: data).error {
+                if code == 400 && path.hasSuffix("/files") { throw TransferError.rejected(String(text.prefix(500))) }
                 throw TransferError.server(String(text.prefix(500)))
             }
             throw TransferError.contract
