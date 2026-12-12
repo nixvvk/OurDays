@@ -1,0 +1,93 @@
+FOR MY ASSISTANT: ADD PHOTOS DIRECTLY TO OUR FAMILY ALBUM
+
+My request to the assistant
+Collect family photos from my Apple Photos library across all available years. Upload them directly to our home website, check for duplicates and documents, and add the selected photos to existing events or create new events and places. There is no need to pass the files through anybody else's computer. Preserve the existing album, photos, and manual edits.
+
+Album: {{album}}/
+Upload page: {{album}}/upload.html
+{{other_addresses}}Work while connected to our home network. The server is not accessible from the public internet. Do not send family photos to external recognition services.
+
+1. Check your available tools
+Determine whether your current app can access Apple Photos, local files, a browser, and/or a local terminal. If a capability is unavailable, guide me through that step manually. Do not claim access to my library unless you actually have it. Do not ask for passwords, sign-in codes, or SSH keys in chat. Do not modify or delete originals in Apple Photos.
+Open the upload page or request GET /api/uploads/status. Uploads require enabled=true. If the service is unavailable, explain the problem rather than bypassing its checks. indexReady=false means the existing-photo index is still being prepared: files can be received, but processing waits for the index.
+If a cloud-hosted tool cannot reach our private LAN, use a browser or terminal running on my own device, or guide me through the upload page. Do not expose the server to the internet to make it reachable.
+
+2. Confirm the family mapping in Apple Photos
+Ask me to match the People cards in MY library to these permanent IDs. Their displayed names may differ:
+{{members}}
+An ID stands for that person and never for "whoever owns this library": ask me which ID is mine.
+Use my confirmations and existing Apple Photos tags. Do not identify people by appearance or assume the library owner appears in a photo.
+
+3. Export a small sample, then collect the remaining years
+Start with 10–20 photos: people together and individually, old and recent, with and without locations. Export separately from each confirmed person's card, showing all photos rather than only featured photos. Select still photos; videos are not supported.
+On a Mac, use File > Export > Export Photos, with JPEG, Maximum quality, Full Size, and title/keywords/caption and location information included. Use the normal export with current edits, not unmodified originals. Do not make the photos smaller: the album keeps each uploaded file as the original that prints are made from, and makes its own sizes for the screen. Files up to 40 MB are accepted. Menu wording may vary by macOS version.
+Verify that export finishes and compare the selected count with the exported files. Never substitute the export date for a missing capture date. Record incomplete iCloud downloads and export errors.
+Use this folder structure on MY computer, one folder per family member ID ({{member_ids}}):
+Album-Export/photos/{{first_id}}/2026/batch-001/*.jpeg
+Album-Export/photos/{{second_id}}/2026/batch-001/*.jpeg
+... and the other IDs, other years and batches ...
+You may use all-years instead of a year folder. Each export folder must come from one confirmed person's card. A group photo appearing in several person's folders is expected: the helper merges identical JPEG exports and combines their family tags. Use a new empty folder for each export batch so repeated filenames cannot overwrite files.
+Keep photos without confirmed family tags separate. Do not guess participants. Person tags may not survive export; the person-specific folders preserve this information.
+Export every family member's selection before running the helper for that collection, so it can combine their tags before publication. Later exports do not automatically correct family tags on photos already published.
+
+4. If local Python and file access are available, use the upload helper
+Download {{album}}/agent_upload.py and read it. This helper belongs to our family album, uses the Python 3.10+ standard library, and sends files to the specified home server. If local code execution is unavailable, use the browser workflow in section 5.
+Run from the folder where you saved agent_upload.py, replacing the example path:
+python3 agent_upload.py upload '/path/to/Album-Export/photos'
+
+You can add --server with another address of the same album from the list above when the name does not open.
+The helper compares JPEG content while ignoring changing metadata, combines family tags from folders, uploads at most 300 files per batch, and saves family-upload-state.json beside the photos folder. Running the same command again resumes the transfer. Keep the state file and do not run two copies simultaneously.
+Photos go directly from my device to our home server. Optimized web copies, upload records, and new events are stored separately from the website's pages and survive website updates.
+
+After processing, the helper writes family-upload-plan-<id>.json files. These are proposals, not published events:
+- photos contains candidate photos with dates and family members;
+- groups proposes events based on dates and locations, sometimes an existing event through target;
+- review lists duplicates, similar images, suspected documents, errors, and missing dates;
+- approved=false means the plan has not yet been reviewed.
+
+Review every plan, the document-check results, and image previews on the upload page. Add to an existing trip only when the match is clear. Nearby dates alone do not prove photos belong to the same trip: family members may have been in different places. For new events, refine title, place, kind (trip or day), and notes. Write new album titles, places, and notes in English unless I ask for another language. Preserve existing event IDs and manual edits.
+A trip holds only photos taken on the trip. Photos taken at home during a trip, for example by the family members who stayed, belong to the home event of their day, even when their dates fall inside the trip. Give them their own group with the home place, never the trip as target.
+Without GPS, a place confirmed by me may be entered as text, but do not invent coordinates. When a trip spans multiple upload batches, publish its first group, then use that event's returned ID as target for later groups belonging to the same trip, avoiding duplicate trip cards.
+
+Do not automatically include photos that require a decision:
+- The server refuses exact duplicates.
+- Visually compare similar images with the existing photo. Keep one good photo. Only use differentPhoto=true when the candidate really is a distinct moment worth including.
+- Leave suspected documents out. Use notDocument=true only after verifying a false positive, such as a family photo with a sign in the background.
+- Do not bypass OCR or decoding errors; retry export or report the issue.
+- Ask me about missing dates and uncertain family tags.
+- The server refuses a photo for a trip when it was taken at home, or when it has no coordinates and shows nobody who was on the trip. The error lists such photos. Move them to a home group in the plan. Use onTrip=true only after I confirmed that this photo was taken on the trip, for example when the person who travelled took it and is not in it.
+Document detection assists review; it cannot guarantee every document is found. Do not copy passport or other document text into chat or reports.
+
+Every selected id must appear exactly once in a group's photoIds. If removing a photo from photos, also remove it from groups. A new event needs a title. For an existing event, target preserves its ID and manual edits. The server does not recognize faces: members must reflect confirmed People cards.
+
+When the reviewed plan matches my request, set approved=true and run:
+python3 agent_upload.py publish '/path/to/family-upload-plan-<id>.json'
+
+Do not request separate approval for every routine batch: publishing reviewed family photos to our home site is already my request. Uncertain documents, identities, or trip assignments require clarification rather than guesses. Clear events can be published while unresolved cases remain for review.
+After publication, open the album and verify the new years, events, places, and family filters. Titles, places, and descriptions can be edited inside an event. If a batch has no new photos to publish, do not create an empty event; report that it contains duplicates or needs review.
+
+5. If only a browser with local file selection is available
+Open /upload.html. Choose an existing event or enter a new title, place, and description. Select up to 300 photos from one trip/event, upload them, and wait for processing. Suspected documents and similar photos are initially unchecked. Set the family members for each photo; apply common tags only when those people appear in every selected photo. Supply a missing capture date only when known. Publish the reviewed selection and verify it in the album.
+The default interface is English: Add photos, Back to album, Edit. Other languages the album offers are in the language selector. Family labels are {{member_names}}.
+
+6. API reference for an assistant with HTTP access
+All paths are relative to the home server. JSON is UTF-8. Credentials are not needed inside the existing home network; do not expose this API publicly.
+GET /api/uploads/status — readiness, limits, and formats.
+GET /api/uploads/events — existing events with current titles.
+POST /api/uploads/batches — JSON {title,place,notes,kind,target}; target is empty for a new event.
+POST /api/uploads/batches/<batch>/files — raw binary body; headers Content-Type: application/octet-stream, X-Upload-Id: a stable unique file ID (up to 100 ASCII letters/digits/_/-), X-File-Name: URL-encoded filename. Maximum 40 MiB. Retrying the same X-Upload-Id within a batch is safe. HTTP 202 means received, not published.
+GET /api/uploads/batches/<batch> — file statuses, metadata, and preview links; wait until no files are queued or processing.
+GET /api/uploads/batches/<batch>/plan — proposed events and unresolved cases.
+POST /api/uploads/batches/<batch>/publish — JSON {photos:[{id,members:["{{first_id}}","{{second_id}}"],date:"2026-07-18T12:00:00",notDocument:false,differentPhoto:false,onTrip:false}],groups:[{title,place,notes,kind,target,photoIds:[id]}]}. groups may be omitted when the entire batch belongs to the event specified at batch creation. Retrying publication of an already published batch does not create duplicates. A photo refused for a trip comes back as error 400 with tripDoubt:{id:"home"|"nobody"}.
+GET /api/library — website index including uploaded photos and new years.
+GET /api/library/year/<year> — events for that year.
+Use the existing Edit form for new events too. Do not run server administration commands or overwrite the website directory or edits database.
+
+Completion report
+Report how many files were reviewed/uploaded, how many photos were added, how many duplicates were skipped, how many documents and uncertain images were left out, and which events were created or extended. Keep logs and unresolved cases on my device. Do not describe an export or an accepted upload queue as completed publication: verify the final website.
+
+Home HTTPS (after the administrator enables it)
+Use {{album_https}}/ and {{album_https}}/upload.html after trusting the home CA on your device. Setup instructions: {{album}}/https-guide.txt. Never bypass a certificate warning or disable TLS verification.
+For the Python helper, pass the verified public CA certificate explicitly if Python does not use your system trust store:
+python3 agent_upload.py upload '/path/to/Album-Export/photos' --server {{album_https}} --ca-file '/path/to/family-album-ca.crt'
+The CA file path is saved in review plans for publication. The file is a PUBLIC certificate, never the CA private key. Do not mix HTTP and HTTPS addresses in an existing resumable upload state: finish that state with its original address, or use a separate --state file.

@@ -1,0 +1,8 @@
+# One family's own files: never in git.
+config/family.json
+config/album.tsv
+# Build output and working files.
+deploy/
+data/
+__pycache__/
+.venv*/
