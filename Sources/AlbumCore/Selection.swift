@@ -20,6 +20,9 @@ public struct Shot: Equatable, Sendable {
     public var cards: Set<String>
     public var date: Date?
     public var revision: Date?
+    public var location: Coordinates?
+    public var width = 0
+    public var height = 0
     public var unnamed = false
     public var hidden = false
     public var screenshot = false

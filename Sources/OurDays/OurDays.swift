@@ -260,7 +260,7 @@ struct WizardView: View {
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
             note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
-                 "This version prepares local JPEGs only. A text check skips likely documents. It can miss documents and does not detect sensitive content. Review the folder before sharing.", warning: !model.demo)
+                 "This version prepares full-size local copies. A text check skips likely documents. It can miss documents and does not detect sensitive content. Review the folder before sharing.", warning: !model.demo)
         }
     }
 
@@ -288,7 +288,7 @@ struct WizardView: View {
                 HStack(spacing: 6) {
                     ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
                 }
-                note("Choose a private, unsynced folder. It will contain JPEG copies plus a manifest with the capture dates and included names. Preparing files does not publish them.", warning: true)
+                note("Choose a private, unsynced folder. Full-size copies keep embedded metadata. The manifest includes dates, locations, identifiers and included names. Preparing files does not publish them.", warning: true)
             }
         }
     }
@@ -300,7 +300,7 @@ struct WizardView: View {
                     model.demo ? "Simulation complete." : "Local preparation finished.",
                   model.demo ? "No files were created." : "No photos were uploaded. Your originals are untouched.")
             ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.plan.ready.count)))
-            total(model.demo ? "Simulated copies" : "JPEGs prepared", r.written)
+            total(model.demo ? "Simulated copies" : "Files prepared", r.written)
             total("Skipped by text check", r.held)
             total("Unavailable or failed checks", r.failed)
             if let folder = r.folder {
