@@ -1,0 +1,69 @@
+import CryptoKit
+import Foundation
+
+public struct History: Codable, Sendable {
+    public enum Result: String, Codable, Sendable { case confirmed, waiting, failed }
+    public struct Receipt: Codable, Sendable {
+        public let revision: Date
+        public let result: Result
+    }
+
+    public private(set) var library = UUID().uuidString
+    public var policy = Policy()
+    public private(set) var address = ""
+    public private(set) var receipts = [String: Receipt]()
+    public init() {}
+
+    public mutating func connect(_ newAddress: String) {
+        if newAddress != address {
+            address = newAddress
+            policy.aliases.removeAll()
+            receipts.removeAll()
+        }
+    }
+
+    public mutating func record(_ item: Shot, as result: Result) {
+        guard let revision = item.revision else { return }
+        receipts[item.id] = Receipt(revision: revision, result: result)
+    }
+
+    public func applying(to library: Catalog) -> Catalog {
+        var changed = library
+        for i in changed.shots.indices {
+            let item = changed.shots[i]
+            guard let receipt = receipts[item.id], receipt.result != .failed, let revision = item.revision else { continue }
+            changed.shots[i].known = revision <= receipt.revision
+        }
+        return changed
+    }
+}
+
+public struct HistoryFile: Sendable {
+    private let file: URL
+    public init(package: URL, root: URL? = nil) throws {
+        let path = package.resolvingSymlinksInPath()
+        let fm = FileManager.default
+        let attrs = try fm.attributesOfItem(atPath: path.path)
+        let volume = try path.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
+        guard let number = attrs[.systemFileNumber] as? NSNumber, let created = attrs[.creationDate] as? Date
+        else { throw ImportProblem.unavailable }
+        let key = "\(volume ?? path.path)|\(number)|\(created.timeIntervalSince1970)"
+        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        let base = try root ?? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                       appropriateFor: nil, create: true)
+        let folder = base.appendingPathComponent("OurDays", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        file = folder.appendingPathComponent(digest + ".json")
+    }
+
+    public func load() throws -> History {
+        do { return try JSONDecoder().decode(History.self, from: Data(contentsOf: file)) }
+        catch CocoaError.fileReadNoSuchFile { return History() }
+    }
+
+    public func save(_ history: History) throws {
+        try JSONEncoder().encode(history).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}

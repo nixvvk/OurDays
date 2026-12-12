@@ -67,9 +67,9 @@ struct SourceLibrary: Sendable {
         return try CurrentFile(bytes: data, type: type)
     }
 
-    func prepare(selection: [Shot], people: [Person], policy: Policy, parent: URL,
+    func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
                  download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
-        let fresh = try scan()
+        let fresh = try history.applying(to: scan())
         let current = policy.plan(fresh)
         guard !current.paused, people == fresh.people,
               Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
