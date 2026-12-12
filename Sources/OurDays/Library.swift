@@ -79,7 +79,9 @@ struct SourceLibrary: Sendable {
         var type: String?
         var data: Data?
         PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { bytes, uti, _, info in
-            inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
+            let error = info?[PHImageErrorKey] as? NSError
+            inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true ||
+                (error?.domain == PHPhotosErrorDomain && error?.code == PHPhotosError.Code.networkAccessRequired.rawValue)
             type = uti
             data = bytes
         }
@@ -88,8 +90,7 @@ struct SourceLibrary: Sendable {
         return try CurrentFile(bytes: data, type: type)
     }
 
-    func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
-                 download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
+    func verify(selection: [Shot], people: [Person], policy: Policy, history: History) throws {
         var fresh = try history.applying(to: scan())
         let recognized = Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         for i in fresh.shots.indices {
@@ -102,6 +103,11 @@ struct SourceLibrary: Sendable {
               Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
                 == Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         else { throw ImportProblem.changed }
+    }
+
+    func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
+                 download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
+        try verify(selection: selection, people: people, policy: policy, history: history)
         try Task.checkCancellation()
         let folder = try LocalCopies.destination(in: parent)
         var report = Report(folder: folder)

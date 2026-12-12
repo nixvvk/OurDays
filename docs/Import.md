@@ -12,11 +12,15 @@ A contributor chooses what to share from their own library. They should never ha
 
 Apple provides [PhotoKit asset access](https://developer.apple.com/documentation/photos/phasset). The People mapping depends on a nonpublic database layout. The [OSXPhotos project](https://github.com/RhetTbull/osxphotos) documents a broader adapter and provides a useful [schema reference](https://github.com/RhetTbull/osxphotos/blob/main/osxphotos/_constants.py). Our Days does not bundle it.
 
-## Before automated publication
+## Sending to a version 2 album
+
+The Mac only contacts the origin the owner chooses. It requests album information before matching members locally. Sending requires a separate action in Preview. It rechecks the selection and member list, checks the upload limits and known revisions, and sends the current file bytes for each remaining photo. Transfers checkpoint the batch ID, pending items and acknowledged IDs on this Mac. Resume uses that batch and rechecks the selection. Finish waits for all received IDs to leave the queue. An interrupted finish can be repeated safely. If a batch has partial failures, check known revisions again to avoid guessing which items to skip on future runs.
+
+## Further safeguards
 
 - Verify an unambiguous binding to the active library and test permission revocation, renamed and merged People cards, partial indexing, shared libraries and iCloud-only assets. Ordinary unknown faces differ from a failed index. Stop on lost exclusion mappings.
 - Add a private preview of ambiguous matches, configurable album exclusions and opt-in manual review of sensitive content. Keep rejected photos and their fingerprints off the server.
-- Persist resumable jobs keyed by source, asset, revision and policy version. Recheck permissions and exclusion rules before every transfer. Do not re-publish an earlier rejection.
+- Checkpoint batches by library, asset, revision and approved members. Recheck permissions and exclusion rules before every transfer. Do not re-publish an earlier rejection.
 - Define contributor pairing, server identity, access control, exact-copy reconciliation and retention. Keep source material read-only. Adding an exclusion should offer a private preview of existing contributions impacted by the change.
 - Apply changes only with appropriate consent. Another contributor’s copy has its own visibility and ownership. New rules must never silently remove other people's contributions.
 

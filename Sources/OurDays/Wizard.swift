@@ -29,6 +29,10 @@ final class Wizard: ObservableObject {
     @Published var download = false
     @Published var busy = false
     @Published var message: String?
+    @Published var sending: TransferProgress?
+    @Published var sendStopped = false
+    var sendID = UUID()
+    var sender: Task<TransferProgress, Error>?
     @Published var report = Report()
     @Published var check: LibraryCheck?
     var checkPackage: URL?
@@ -54,6 +58,8 @@ final class Wizard: ObservableObject {
         library = Catalog(people: [], shots: [])
         source = nil
         store = nil
+        sending = nil
+        sendStopped = false
         history = History()
         album = nil
         address = ""
@@ -206,6 +212,7 @@ final class Wizard: ObservableObject {
             guard panel.runModal() == .OK, let url = panel.url else { return }
             destination = url
         }
+        sending = nil
         report = Report()
         stage = .result
         exporting = true
@@ -245,5 +252,5 @@ final class Wizard: ObservableObject {
         }
     }
 
-    func stop() { worker?.cancel() }
+    func stop() { worker?.cancel(); sender?.cancel() }
 }

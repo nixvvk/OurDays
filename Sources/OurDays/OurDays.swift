@@ -43,7 +43,7 @@ struct WizardView: View {
             sidebar
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text(model.stage == .result ? "LOCAL PREPARATION" : "STEP \(model.stage.number) OF 5")
+                    Text(model.stage == .result ? (model.sending == nil ? "LOCAL PREPARATION" : "ALBUM IMPORT") : "STEP \(model.stage.number) OF 5")
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
@@ -66,7 +66,9 @@ struct WizardView: View {
                     case .privacy: privacy
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
                     case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
-                    case .result: result
+                    case .result:
+                        if let progress = model.sending { AlbumResult(model: model, progress: progress) }
+                        else { result }
                     }
                     if model.stage != .people { Spacer(minLength: 0) }
                     Divider()
@@ -187,7 +189,7 @@ struct WizardView: View {
             .background(pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
             Label("Scan names and metadata first. Your originals stay untouched.", systemImage: "person.2")
             Label("Preview the selection before making any local copies.", systemImage: "photo.stack")
-            Label("Prepare still photos in a new folder you choose.", systemImage: "folder")
+            Label("Prepare local copies or send selected photos to your family album.", systemImage: "folder")
             note("The demo uses fictional records and never requests Photos access. The Apple Photos reader is experimental and may stop on unsupported libraries.")
         }
     }
@@ -297,12 +299,12 @@ struct WizardView: View {
             Toggle("Include dogs and cats", isOn: $model.policy.includePets)
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo {
-                Toggle("Allow iCloud downloads for pet checks and preparation", isOn: $model.download)
+                Toggle("Allow iCloud downloads for pet checks, local copies and sending", isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
             if !model.demo { Divider(); AlbumConnection(model: model) }
             note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
-                 "This version prepares full-size local copies. A text check skips likely documents. It can miss documents and does not detect sensitive content. Review the folder before sharing.", warning: !model.demo)
+                 "This Mac does not screen documents or sensitive content. Review your selection before sharing.", warning: !model.demo)
         }
     }
 
@@ -334,6 +336,10 @@ struct WizardView: View {
                 Text("Recent matches · local previews only").font(.headline)
                 HStack(spacing: 6) {
                     ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                }
+                if let album = model.album {
+                    note("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", warning: true)
+                    if !model.mapped { Text("Go back to Rules and match each included card to an album member.") }
                 }
                 note("Choose a private, unsynced folder. Full-size copies keep embedded metadata. The manifest includes dates, locations, identifiers and included names. Preparing files does not publish them.", warning: true)
             }
@@ -373,9 +379,15 @@ struct WizardView: View {
                     .buttonStyle(.borderedProminent)
             case .result:
                 if model.exporting { Button("Stop") { model.stop() } }
+                else if model.sendStopped { Button("Resume") { model.send() }.buttonStyle(.borderedProminent) }
             case .preview:
-                Button(model.demo ? "Run simulation" : "Choose destination…") { model.startExport() }
-                    .buttonStyle(.borderedProminent).disabled(model.plan.ready.isEmpty || !model.allowed)
+                if model.album != nil {
+                    Button(model.history.pending == nil ? "Send to album" : "Resume import") { model.send() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!model.allowed || !model.mapped || model.plan.ready.isEmpty)
+                }
+                Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
+                    .disabled(model.plan.ready.isEmpty || !model.allowed)
             default:
                 Button(model.stage == .rules ? (model.history.receipts.isEmpty ? "Preview" : "Add new photos") : "Continue") {
                     if model.stage == .rules { Task { await model.preview() }; return }
