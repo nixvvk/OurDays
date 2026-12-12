@@ -8,6 +8,13 @@ import UniformTypeIdentifiers
 typealias Dict = [String: Any]
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().deletingLastPathComponent()
+var availability = LibraryCheck()
+precondition(availability.notOnMac == -1)
+availability.startAvailability()
+availability.record(.local)
+availability.record(.unknown)
+availability.record(.requiresNetwork)
+precondition(availability.checkedStills == 3 && availability.notOnMac == 1 && availability.availabilityUnknown == 1)
 let file = root.appendingPathComponent("Fixtures/Import-Cases.json")
 let tests = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Dict
 let cases = tests["cases"] as! [Dict]
@@ -100,3 +107,28 @@ do {
     fatalError("unsafe destination")
 } catch ImportProblem.unsafeFolder {}
 print("Orientation, GPS stripping and destination checks passed")
+
+let pkg = work.appendingPathComponent("Synthetic.photoslibrary")
+let dir = pkg.appendingPathComponent("database")
+try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+let sqlfile = dir.appendingPathComponent("Photos.sqlite")
+var checkDB: OpaquePointer?
+precondition(sqlite3_open(sqlfile.path, &checkDB) == SQLITE_OK)
+let tables = """
+CREATE TABLE ZASSET(Z_PK,ZKIND,ZTRASHEDSTATE,ZHIDDEN,ZKINDSUBTYPE,ZAVALANCHEUUID,ZLIBRARYSCOPE,ZCLOUDPLACEHOLDERKIND);
+CREATE TABLE ZDETECTEDFACE(ZASSETFORFACE,ZPERSONFORFACE,ZDETECTIONTYPE);
+CREATE TABLE ZPERSON(Z_PK,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
+INSERT INTO ZPERSON VALUES(1,'id-secret','never-serialize',NULL),(2,'anonymous',NULL,NULL);
+INSERT INTO ZASSET VALUES(1,0,0,0,2,'burst',NULL,3),(2,0,0,0,10,NULL,1,0),(3,0,0,1,0,NULL,0,0),(4,1,0,0,0,NULL,NULL,0);
+INSERT INTO ZDETECTEDFACE VALUES(1,1,3),(1,2,1),(1,2,1),(2,2,1);
+"""
+precondition(sqlite3_exec(checkDB,tables,nil,nil,nil) == SQLITE_OK)
+sqlite3_close(checkDB)
+let check = LibraryCheck.run(package: pkg)
+precondition(check.failedCheck == 0 && check.layout == 2 && check.photos == 3 && check.visibleStills == 2)
+precondition(check.largestUnnamed == [2] && check.petCards == 1 && check.screenshots == 1)
+precondition(check.livePhotos == 1 && check.bursts == 1 && check.cloudOnlyEstimate == 1 && check.sharedItems == 1)
+let reportJSON = try JSONSerialization.jsonObject(with: check.json) as! Dict
+precondition(reportJSON.values.allSatisfy { $0 is NSNumber || $0 is [NSNumber] })
+precondition(LibraryCheck.run(package: work).failedCheck == 1)
+print("Numbers-only library report passed")
