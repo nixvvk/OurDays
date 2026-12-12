@@ -9,7 +9,7 @@ public struct Person: Identifiable, Hashable, Sendable {
     }
 }
 
-public enum Rule: String, CaseIterable, Sendable {
+public enum Rule: String, CaseIterable, Codable, Sendable {
     case include = "Include"
     case neutral = "No rule"
     case exclude = "Keep out"
@@ -85,7 +85,8 @@ public enum Outcome: String, CaseIterable, Sendable {
     case known = "already_present", ready
 }
 
-public struct Policy: Sendable {
+public struct Policy: Codable, Sendable {
+    public var startDate: Date?
     public var rules = [String: Rule]()
     public var aliases = [String: String]()
     public var minimum = 1
@@ -108,6 +109,7 @@ public struct Policy: Sendable {
             }
         }
         guard matches.count >= max(1, minimum) else { return .noMatch }
+        if let startDate, shot.date.map({ $0 >= startDate }) != true { return .skip }
         if shot.rejected || shot.skippedAlbum || (shot.screenshot && skipScreenshots)
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }

@@ -18,6 +18,8 @@ final class Wizard: ObservableObject {
         didSet { plan = policy.plan(library) }
     }
     @Published var plan = Plan()
+    @Published var history = History()
+    var store: HistoryFile?
     @Published var query = ""
     @Published var needsNaming: Bool?
     @Published var download = false
@@ -41,6 +43,8 @@ final class Wizard: ObservableObject {
         guard !busy && !exporting else { return }
         library = Catalog(people: [], shots: [])
         source = nil
+        store = nil
+        history = History()
         refreshed = false
         policy = Policy()
         query = ""
@@ -100,6 +104,15 @@ final class Wizard: ObservableObject {
             check = await Task.detached { LibraryCheck.run(package: url) }.value
             return
         }
+        do {
+            let storage = try HistoryFile(package: url)
+            history = try storage.load()
+            store = storage
+            policy = history.policy
+        } catch {
+            message = "Could not read the private settings for this library. Check Application Support before continuing."
+            return
+        }
         source = SourceLibrary(package: url)
         await load()
     }
@@ -121,8 +134,9 @@ final class Wizard: ObservableObject {
                 throw ImportProblem.changed
             }
             refreshed = !library.people.isEmpty
-            library = catalog
+            library = history.applying(to: catalog)
             policy.indexAvailable = true
+            if plan.paused { message = "A saved People card is missing. Refresh after checking Photos. Import is paused." }
             needsNaming = nil
             query = ""
             stage = .people
@@ -130,6 +144,14 @@ final class Wizard: ObservableObject {
             policy.indexAvailable = false
             message = error.localizedDescription
         }
+    }
+
+    func preview() async {
+        guard allowed, needsNaming == false else { return }
+        history.policy = policy
+        do { try store?.save(history) }
+        catch { message = "Your settings could not be saved. Check Application Support and try again."; return }
+        stage = .preview
     }
 
     func startExport() {
@@ -157,10 +179,10 @@ final class Wizard: ObservableObject {
                 self.report = value
             }
         }
-        let folder = destination
+        let folder = destination, saved = history
         let task = Task.detached(priority: .utility) { () throws -> Report in
             if let adapter, let folder {
-                return try adapter.prepare(selection: shots, people: people, policy: settings, parent: folder,
+                return try adapter.prepare(selection: shots, people: people, policy: settings, history: saved, parent: folder,
                                            download: network, updates: update)
             }
             var value = Report()

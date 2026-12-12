@@ -137,3 +137,36 @@ let reportJSON = try JSONSerialization.jsonObject(with: check.json) as! Dict
 precondition(reportJSON.values.allSatisfy { $0 is NSNumber || $0 is [NSNumber] })
 precondition(LibraryCheck.run(package: work).failedCheck == 1)
 print("Numbers-only library report passed")
+
+let storage = try HistoryFile(package: pkg, root: work)
+var history = try storage.load()
+history.connect("https://album.invalid")
+history.policy.rules["A"] = .include
+history.policy.rules["B"] = .exclude
+history.policy.aliases["A"] = "ivy"
+let cards = [Person(id: "A", name: "Ivy"), Person(id: "B", name: "Sam")]
+var old = Shot(id: "one", cards: ["A"])
+old.revision = Date(timeIntervalSince1970: 100)
+old.date = old.revision
+history.record(old, as: .confirmed)
+try storage.save(history)
+var savedHistory = try storage.load()
+precondition(savedHistory.library == history.library && savedHistory.policy.blocked == ["B"])
+precondition(savedHistory.policy.aliases["A"] == "ivy" && savedHistory.address == history.address)
+func nextRun(_ items: [Shot]) -> [String] {
+    savedHistory.policy.plan(savedHistory.applying(to: Catalog(people: cards, shots: items))).ready.map(\.id)
+}
+precondition(nextRun([old]).isEmpty)
+var added = old
+added.id = "two"
+precondition(nextRun([old, added]) == ["two"])
+var edited = old
+edited.revision = Date(timeIntervalSince1970: 101)
+precondition(nextRun([edited]) == ["one"])
+savedHistory.record(added, as: .failed)
+precondition(nextRun([added]) == ["two"])
+savedHistory.policy.startDate = Date(timeIntervalSince1970: 101)
+precondition(nextRun([added]).isEmpty)
+savedHistory.connect("https://another.invalid")
+precondition(savedHistory.receipts.isEmpty && savedHistory.policy.aliases.isEmpty && savedHistory.policy.blocked == ["B"])
+print("Library settings, date, unchanged, new, edited, failed and changed destination passed")
