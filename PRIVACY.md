@@ -1,0 +1,23 @@
+# What stays private
+
+Our Days runs on the computer your household chooses. You decide which libraries to read and when to send photos. The importers keep local selections and progress. A cloud photo library may download originals to your computer. A folder synced by another app can be copied elsewhere. Choose a private, unsynced folder for an export or a backup.
+
+**Before sending**, check the album address, the people and the dates. A missed or wrongly labelled face can get past a rule. The album receives original files with their embedded metadata, including location when available. Photos can become visible as batches finish. Review and screening tools can make mistakes.
+
+**At home**, treat anyone who can reach the album as a viewer. The administrator password protects management functions. Plain HTTP leaves network traffic unencrypted. Keep the service on a trusted network. Protect the database, settings, photos, optional face index and backups together. A copy someone saved elsewhere can outlive a deletion.
+
+## Reporting a problem
+
+GitHub issues are public. Use the fictional demo when possible. Keep screenshots, logs, names, locations, dates of birth, addresses, identifiers, private paths, files and credentials out of issues. For a security concern follow [the private reporting guide](SECURITY.md).
+
+Run the following from the repository root using the same Python environment as the server. On Windows use `python` if needed.
+
+```sh
+python3 -I scripts/support-report.py
+```
+
+This prints the operating system family and tool versions. The checkout version describes the source here. It can differ from the running album. A missing version appears as `null`.
+
+Optionally add `--database PATH` using the local album database. The quick start stores `album.sqlite3` inside the chosen album folder. This opens it read-only and adds the schema number, upload row counts and up to three error categories from the most recent failed upload rows. These counts include upload history and can differ from the visible album. Missing or incompatible data produces a fixed code.
+
+Review the output before you share it. You can omit any field, especially counts. The command sends nothing. Paste only the JSON output you have checked. Do not copy the command line, terminal prompt, file path or other terminal text.

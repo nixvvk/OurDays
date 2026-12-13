@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Help testers report setup problems privately
+
+- **What changed** — The troubleshooting guide links to a local support report, privacy guidance and a separate route for security concerns.
+- **Why** — Command output and error messages can include private details. The report emits fixed fields and optional counts.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — A fictional database with private markers in its path and error payloads stayed byte-identical. Missing files and bad arguments returned fixed codes. No household data used.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.

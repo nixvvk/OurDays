@@ -167,6 +167,6 @@ The folder is readable by your account only. A backup is the backup folder set o
 
 ## Tell us how it went
 
-Open an issue at https://github.com/nixvvk/OurDays/issues. Say which system and Python version you used, what you did, and the message you got.
+For a setup problem, [open an issue](https://github.com/nixvvk/OurDays/issues/new/choose) and describe the step using the fictional demo. The [optional support report](../PRIVACY.md#reporting-a-problem) prints versions and can include counts. Review it before sharing.
 
-The repository is public. Describe the problem without real names, places or photos, and never attach the album folder, its database or your family file.
+The repository is public. Keep terminal output, screenshots, addresses and family files private. For a security issue follow [the private reporting guide](../SECURITY.md).
