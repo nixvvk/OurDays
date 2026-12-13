@@ -502,7 +502,41 @@ def archive_readers():
  try:from .shared_edits import archive_key,archive_load
  except ImportError:from shared_edits import archive_key,archive_load
  return archive_key,archive_load
+class PrivacyGate:
+ """Local, persistent child. No DB handles, filenames or network API in the protocol."""
+ def __init__(self,root):
+  self.root=root;self.child=None;self.lock=threading.RLock()
+ def close(self):
+  with self.lock:
+   proc,self.child=self.child,None
+   if proc:
+    if proc.poll() is None:proc.kill()
+    proc.wait()
+    for pipe in (proc.stdin,proc.stdout):
+     try:pipe.close()
+     except OSError:pass
+ def check(self,path):
+  # Called outside the SQLite write transaction. A timeout also covers a stalled pipe.
+  with self.lock:
+   try:
+    data=path.read_bytes()
+    if not 0<len(data)<=MAX_FILE:return 'unavailable'
+    if self.child is None:
+     self.child=subprocess.Popen([str(self.root/'venv/bin/python'),'-I','-B',str(self.root/'privacy_worker.py'),str(self.root/'clip')],
+       stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,close_fds=True)
+    proc=self.child
+    timer=threading.Timer(30,proc.kill);timer.daemon=True;timer.start()
+    try:
+     proc.stdin.write(len(data).to_bytes(4,'big'));proc.stdin.write(data);proc.stdin.flush()
+     reply=proc.stdout.readline(32)
+    finally:timer.cancel()
+    if reply in (b'clear\n',b'hold\n'):return reply.strip().decode('ascii')
+   except (OSError,ValueError,subprocess.SubprocessError):pass
+   self.close()
+   return 'unavailable'
+
 class UploadStore:
+ screening=None
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
@@ -519,6 +553,7 @@ class UploadStore:
    except (OSError,subprocess.SubprocessError):pass
   with self.connect() as con:
    con.executescript('''
+    CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
     CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
     CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
@@ -527,6 +562,10 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
     CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
    ''')
+   # Remember activation across restarts. Losing the models must never switch protection off.
+   root=self.db.parent/'privacy'
+   if root.is_dir():con.execute('INSERT OR IGNORE INTO privacy_gate VALUES(1)')
+   if con.execute('SELECT 1 FROM privacy_gate').fetchone():self.screening=PrivacyGate(root)
    if start_worker:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
@@ -537,6 +576,7 @@ class UploadStore:
  def close(self):
   self.stop.set();self.wake.set()
   if self.thread:self.thread.join(timeout=70)
+  if self.screening:self.screening.close()
  def read(self,url):
   p=(self.webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
@@ -553,7 +593,7 @@ class UploadStore:
  def status(self):
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
-   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True}
+   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening)}
  def trip_settings(self,con=None):
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
   the family settings file; on the server that file has no homes, so the database is the only source there."""
@@ -694,6 +734,13 @@ class UploadStore:
     elif doc['suspected']:status='document'
     elif candidates:status='similar'
     else:status='ready'
+    if self.screening and status in ('document','similar','ready'):
+     try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
+     except Exception:verdict='unavailable'
+     data['privacy']=verdict if verdict in ('clear','hold') else 'unavailable'
+     data['seriesHint']=bool(candidates);data['similar']=[]
+     if status!='document':
+      status='ready' if data['privacy']=='clear' and capture_date(data.get('date')) else 'similar'
   except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
   except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
   finally:
@@ -716,7 +763,7 @@ class UploadStore:
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
    return self._publish(con,ident,payload)
- def _publish(self,con,ident,payload,events=None):
+ def _publish(self,con,ident,payload,events=None,*,reviewed_private=None):
   # All callers hold the upload lock and an IMMEDIATE transaction.
   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
   if not b:raise LookupError('Batch not found')
@@ -736,6 +783,9 @@ class UploadStore:
    if r and r['status']=='removed':raise ValueError(REMOVED_REASON)
    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
    d=json.loads(r['payload']);seen.add(r['id'])
+   # Only the authenticated, single-item admin route can set this internal argument.
+   if self.screening and d.get('privacy')!='clear' and reviewed_private!=r['id']:
+    raise ValueError('This photo needs a private review by an administrator')
    # A copy checked before an admin deleted the same picture for good must not slip through.
    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'],con)):raise ValueError(REMOVED_REASON)
    if d['document']['suspected'] and item.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
@@ -750,6 +800,7 @@ class UploadStore:
    if not date:raise ValueError('Enter the capture date for undated photos')
    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
    p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+   if d.get('seriesHint'):p['seriesHint']=True
    if item.get('pet') is True:p['pet']=True
    photos.append(p)
   if not photos:raise ValueError('Select at least one reviewed photo')
@@ -1068,6 +1119,12 @@ class UploadStore:
   'copy': the same picture is in the album, shown or hidden. 'frame': another frame of a moment the album shows, taken
   within a minute of that photo. 'unsure': everything else. Only the look-alikes found when the file was checked are
   compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
+  if self.screening:
+   with self.connect() as con:
+    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy')
+     FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
+    return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
+                 private=verdict!='clear',unavailable=verdict not in ('hold','clear')) for i,b,status,date,verdict in rows]
   def moment(value):
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
@@ -1127,6 +1184,7 @@ class UploadStore:
    for ident,twin in pairs:
     r=con.execute("SELECT sha,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not r or twin not in home:skipped+=1;continue
+    if self.screening:raise ValueError('Review this upload individually')
     d=json.loads(r['payload']);e,t=home[twin];date=capture_date(d.get('date'))
     if not date:skipped+=1;continue
     if deleted_for_good(r['sha'],d.get('fingerprint')):
@@ -1184,12 +1242,12 @@ class UploadStore:
      con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
     for photo in ids:con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held') WHERE id=?",(photo[7:],))
   return {'returned':back,'taken':len(ids)}
- def held_add(self,ident,members,prefer=''):
+ def held_add(self,ident,members,prefer='',*,privacy_checked=False,date=''):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
-  return self.held_add_many([(ident,members,prefer)],'')[0]
- def held_add_many(self,rows,batch):
+  return self.held_add_many([(ident,members,prefer)],'',privacy_checked=privacy_checked,date=date)[0]
+ def held_add_many(self,rows,batch,*,privacy_checked=False,date=''):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,self.connect() as con:
@@ -1199,27 +1257,31 @@ class UploadStore:
    for ident,members,prefer in rows:
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
-    result=self._place_held(con,current,ident,members,prefer)
+    if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
+    result=self._place_held(con,current,ident,members,prefer,privacy_checked,date)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
     results.append(result)
   return results
- def _place_held(self,con,current,ident,members,prefer):
+ def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered):
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
-  d=json.loads(r['payload']);date=capture_date(d.get('date'))
+  d=json.loads(r['payload']);date=capture_date(d.get('date') or entered)
+  if self.screening and d.get('privacy')!='clear' and privacy_checked is not True:
+   raise ValueError('This photo needs a private review by an administrator')
+  reviewed=ident if privacy_checked is True else None
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   day=date[:10];events=[e for e in current.values() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
   target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
   own={'target':'','title':(place if place!=PLACE_UNSET else 'Family day')+' · '+f"{int(day[8:])} {MONTHS[int(day[5:7])-1]} {day[:4]}",'place':place,'kind':'day','notes':'','photoIds':[ident]}
-  item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
+  item={'id':ident,'members':members,'date':date,'notDocument':True,'differentPhoto':True}
   if target:
-   try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current)
+   try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current,reviewed_private=reviewed)
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
-  return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current)
+  return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current,reviewed_private=reviewed)
  # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
  def create_import(self,payload):
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
@@ -1235,6 +1297,13 @@ class UploadStore:
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
   state=self.batch(ident)
+  if self.screening:
+   for f in state['files']:
+    verdict=f.pop('privacy',None);f.pop('seriesHint',None)
+    if f['status']=='similar' and verdict=='clear' and 'import' not in state:f['status']='undated'
+    if f['status']!='published' and verdict!='clear':
+     if f['status'] in ('ready','similar','document') and 'import' not in state:f['status']='private'
+     for key in ('preview','thumb','src','similar','document','members','date','lat','lon','original'):f.pop(key,None)
   if 'import' in state:
    for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
   return state
@@ -1392,6 +1461,13 @@ class UploadStore:
    if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')
    self.adopt(ident,[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate'])
    files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   if self.screening:
+    # Batches begun before activation cannot publish unchecked items, including adopted files.
+    with self.connect() as con:
+     for f in files.values():
+      if f['status']=='ready' and f.get('privacy')!='clear':
+       con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
+       f['status']='similar'
    ready=[(u,f) for u,f in files.items() if f['status']=='ready'];undated=[f['id'] for u,f in ready if not capture_date(f.get('date'))]
    ready=[(u,f) for u,f in ready if f['id'] not in undated]
    if ready:
@@ -1412,7 +1488,7 @@ class UploadStore:
    for i in undated:
     for size in ('full','preview','thumb'):(self.root/'images'/f'{i}-{size}.jpg').unlink(missing_ok=True)
     for kept in (self.root/'originals').glob(i+'.*'):kept.unlink(missing_ok=True)
-   if settle and held:settle([f['id'] for f in held])
+   if settle and held and not self.screening:settle([f['id'] for f in held])
    new={e['id'] for e in self.events()}-before
    if new:
     with self.connect() as con:
@@ -1437,6 +1513,8 @@ class UploadStore:
   """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
   batch=self.batch(ident);events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
   for p in sorted(batch['files'],key=lambda p:p.get('date','')):
+   if self.screening and p['status'] in ('ready','similar','document') and p.get('privacy')!='clear':
+    unresolved.append({'id':p['id'],'status':'private','reason':'This photo needs a private review by an administrator'});continue
    if p['status']!='ready' or not p.get('date'):unresolved.append({'id':p['id'],'status':p['status'],'reason':p.get('reason') or ('Capture date needed' if not p.get('date') else 'Review needed')});continue
    day=p['date'][:10];candidates,nearest=self.near_events(p,events)
    target=candidates[0] if len(candidates)==1 else None
@@ -1532,6 +1610,14 @@ class UploadStore:
   """The file of an uploaded photo as it was received, or None. Only downloads for printing read it; it is never served as it is."""
   if not re.fullmatch('[a-f0-9]{32}',ident):return None
   return next(iter(sorted((self.root/'originals').glob(ident+'.*'))),None)
+ def upload_media(self,ident,size,*,admin=False):
+  if self.screening or admin:
+   with self.connect() as con:
+    row=con.execute("SELECT status,json_extract(payload,'$.privacy') FROM upload_files WHERE id=?",(ident,)).fetchone()
+   waiting=row and row[0] in ('document','similar','ready')
+   if not row or (admin and not waiting) or (not admin and row[0]!='published' and not (waiting and row[1]=='clear')):
+    raise LookupError('Photo not found')
+  return self.media(ident,size)
  def media(self,ident,size):
   if not re.fullmatch('[a-f0-9]{32}',ident) or size not in ('full','preview','thumb'):raise LookupError('Photo not found')
   p=self.root/'images'/f'{ident}-{size}.jpg'

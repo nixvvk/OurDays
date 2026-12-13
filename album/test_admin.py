@@ -1544,6 +1544,56 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_private_hold_is_admin_only_and_cannot_be_released_in_bulk(self):
+  store=self.server.uploads
+  from hosting.uploads import PrivacyGate
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'hold'
+  b,i=self.send(held_scene(1))
+  media='/api/admin/held-media/'+i+'/thumb'
+  public='/api/upload-media/'+i+'/thumb'
+  self.assertEqual(self.request(media)[0],401)
+  self.assertEqual(self.request(public)[0],404)
+  item=self.request('/api/uploads/batches/'+b)[1]['files'][0]
+  self.assertEqual(item['status'],'private')
+  self.assertFalse(set(item)&{'thumb','preview','src','privacy','date','lat','lon','similar'})
+  guess={'id':i,'members':['ben'],'privacyChecked':True,'differentPhoto':True,'notDocument':True}
+  with self.assertRaises(ValueError):store.publish(b,{'photos':[guess]})
+  self.login()
+  self.assertEqual(self.request(media,raw=True)[0],200)
+  result=self.request('/api/admin/held?category=sensitive')[1]
+  self.assertEqual(result['totals'],{'document':0,'unmatched':0,'sensitive':1})
+  self.assertEqual(result['unsure'][0]['thumb'],media)
+  self.assertNotIn('twin',result['unsure'][0])
+  self.assertEqual(self.request('/api/admin/held/add-many',{'photos':[dict(guess,photo=i)]})[0],400)
+  for bad in (False,1,'true'):
+   self.assertEqual(self.request('/api/admin/held/add',{'photo':i,'members':['ben'],'privacyChecked':bad})[0],400)
+  self.assertEqual(self.request(public)[0],404)
+  self.assertEqual(self.request('/api/admin/held/add',{'photo':i,'members':['ben'],'privacyChecked':True})[0],200)
+  self.assertEqual(self.request(public,raw=True)[0],200)
+  self.assertEqual(self.request(media)[0],404)
+ def test_new_frames_reach_an_existing_series_queue_and_saved_answer_stands(self):
+  self.login()
+  store=self.server.uploads
+  from hosting.uploads import PrivacyGate
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'clear'
+  event,original=self.publish(held_scene(1))
+  with store.connect() as db:db.execute("INSERT INTO scene_review VALUES('fixture',?, '{}',0)",(json.dumps({'pending':[]}),))
+  b,i=self.send(held_scene(1,12),event)
+  self.assertEqual(self.state(i)[0],'ready')
+  store.publish(b,{'photos':[{'id':i,'members':['ben']}]})
+  _,duplicate=self.send(held_scene(1,12),event)
+  self.assertEqual(self.state(duplicate)[0],'duplicate')
+  held=self.request('/api/admin/held')[1]
+  self.assertEqual((held['exact'],held['total']),(1,0))
+  reply=self.request('/api/admin/series/wider')[1]
+  self.assertEqual(reply['open'],1,reply)
+  group=reply['series'][0]
+  ids=[p['id'] for p in group['photos']]
+  self.assertEqual(set(ids),{original,'upload-'+i})
+  self.assertEqual(self.request('/api/admin/series/wider/decide',{'event':event,'series':group['id'],'keep':ids,'different':True})[0],200)
+  self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],0)
  def test_waiting_import_filters_compare_only_visible_matches(self):
   self.login()
   event,other=self.publish(held_scene(1))

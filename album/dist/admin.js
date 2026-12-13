@@ -118,41 +118,46 @@ function render(){
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Possible documents','Looks like a document'],sensitive:['Possibly intimate photos','May be intimate']};
 let review=null;const reviewPicked=new Set();
+function revealPhoto(card){
+ const img=card.querySelector('img[data-src]');if(!img)return;
+ img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false;
+ if(img.parentElement.tagName==='A')img.parentElement.hidden=false;
+ card.querySelector('[data-reveal]')?.remove();
+}
 function renderReview(){
  const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=!kinds.length;
  const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
  const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
- $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head"><button type="button" class="text-button" data-review-all>Select all shown</button><button type="button" class="admin-delete" data-review-many="hide">Hide selected</button><button type="button" class="admin-restore" data-review-many="keep">Keep selected</button></div>${r.total>r.items.length?`<p class="muted">Shown: the ${r.items.length} most likely. The others appear as you decide these.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Photo for review, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}: ${Math.round(p.score*100)}%</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Untitled')}</small><small>${p.hidden?'Hidden now':'In the album now'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Open larger</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Keep it hidden':'Hide from the album'}</button><button type="button" class="admin-restore" data-review-act="keep">${p.hidden?'Put back in the album':'Keep in the album'}</button></div></article>`}).join('')}</div></details>`}).join('');
+ $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head">${k==='sensitive'?'<button type="button" class="text-button" data-reveal-page>Show private photos on this page</button>':''}<button type="button" class="text-button" data-review-all>Select all shown</button><button type="button" class="admin-delete" data-review-many="hide">Hide selected</button><button type="button" class="admin-restore" data-review-many="keep">Keep selected</button></div>${r.total>r.items.length?`<p class="muted">Shown: ${r.items.length}. More will appear as you review these.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label>${k==='sensitive'?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}<img loading="lazy" decoding="async" ${k==='sensitive'?'hidden data-src':'src'}="${esc(p.thumb)}" alt="Photo for review, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Untitled')}</small><small>${p.hidden?'Hidden now':'In the album now'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Open larger</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Keep it hidden':'Hide from the album'}</button><button type="button" class="admin-restore" data-review-act="keep">${p.hidden?'Put back in the album':'Keep in the album'}</button></div></article>`}).join('')}</div></details>`}).join('');
 }
 async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
 let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 function renderHeld(){
- const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last);
+ const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'All waiting',match:'Similar photo in album',document:'Possible documents',unmatched:'No visible match'};
+ const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Possible documents'};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
- const more=c.unsure&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
- $('#held-groups').innerHTML=`<div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
+ const more=c.unsure&&!held.totals?.sensitive&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
+ $('#held-groups').innerHTML=`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Exact duplicates skipped · ${held.exact||0}</strong><small>Across all imports. Nothing to decide.</small></p></div>
+<div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
-<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Names tag the photos you add. Face training is separate. A missing match does not guarantee a unique photo.${held.compared?' · '+photoWord(held.compared)+' checked again':''}</small></p>${more}</div>`;
+<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
  const family=(window.AlbumSettings||{}).members||[];
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'Nothing in this category.':'';return}
  grid.innerHTML=heldToolbar()+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
-  const twin=p.twin;
-  const compare=twin?`<a class="import-match" href="${esc(twin.full||twin.thumb)}" target="_blank" rel="noopener">
-    <img loading="lazy" decoding="async" src="${esc(twin.thumb)}" alt="">
-    <span>Similar photo in album<small>${esc(Locale.content(twin.eventTitle)||'Untitled')} · ${esc(fmt(twin.date))}</small></span></a>`:'<small class="import-none">No visible match</small>';
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
-   <label class="admin-pick"><input type="checkbox" data-held-pick aria-label="Select waiting photo"></label>
-   <a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Private upload"></a>
+   <label class="admin-pick"><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Select waiting photo"></label>
+   ${p.private?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
-   ${p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${compare}
+   ${p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small>Review individually before sharing.</small>`:''}
+   ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Check the library names</strong>':''}
    ${p.suggested?.length?`<small>Names from import · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
    <small>Who should be tagged if you add this?</small>
@@ -182,7 +187,7 @@ function updateHeld(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  const n=chosen.length,missing=chosen.filter(p=>!heldPeople.get(p.id)?.size).length;
  $('#held-count').textContent=n;$('.held-selection').hidden=!n;
- $('[data-held-clear]').disabled=!n;$('[data-held-select]').disabled=n===held.unsure.length;
+ $('[data-held-clear]').disabled=!n;$('[data-held-select]').disabled=n===held.unsure.filter(p=>!p.private).length;
  $('[data-held-many]').disabled=!n||!!missing||chosen.some(p=>!p.date);
  $('#held-missing').textContent=chosen.some(p=>!p.date)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
  for(const b of document.querySelectorAll('[data-held-tag]')){
@@ -195,14 +200,15 @@ function updateHeld(){
   for(const b of card.querySelectorAll('[data-person]')){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
-  card.querySelector('[data-held-add]').disabled=!who?.size||!held.unsure.find(p=>p.id===id)?.date;
+  const photo=held.unsure.find(p=>p.id===id);
+  card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]');
  }
 }
 async function loadHeld(){
  try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+heldKind)}
  catch(err){if(err.status!==404)throw err;held={available:false}}
  heldOffset=held.offset||0;
- const visible=new Set((held.unsure||[]).map(p=>p.id));
+ const visible=new Set((held.unsure||[]).filter(p=>!p.private).map(p=>p.id));
  for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
  renderHeld();
  if(visible.size)updateHeld();
@@ -244,7 +250,7 @@ async function heldStep(action,photos){
 }
 async function addHeldSelection(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
- if(!chosen.length||chosen.some(p=>!p.date||!heldPeople.get(p.id)?.size))return;
+ if(!chosen.length||chosen.some(p=>p.private||!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length;
  if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
   `Everyone will see the photos with the names you marked. You can undo this step.\n\nPossible documents · ${papers}\nConfirm you checked every photo for documents and duplicates.`))return;
@@ -258,7 +264,8 @@ async function addHeldSelection(){
 $('#admin-held').addEventListener('change',ev=>{
  const el=ev.target;
  if(el.matches('[data-held-limit]'))return heldPage(0,Number(el.value));
- if(!el.matches('[data-held-pick]'))return;
+ if(el.matches('[data-held-date]'))return updateHeld();
+ if(!el.matches('[data-held-pick]')||el.disabled)return;
  const id=el.closest('.held-card').dataset.held;
  if(el.checked)heldSelected.add(id);else heldSelected.delete(id);
  updateHeld();
@@ -271,7 +278,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(undo)return heldRun(async()=>{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Step undone. Photos waiting again: ${r.returned+r.taken}`);await load()});
  const page=ev.target.closest('[data-held-page]');
  if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
- if(ev.target.closest('[data-held-select]')){held.unsure.forEach(p=>heldSelected.add(p.id));return updateHeld()}
+ if(ev.target.closest('[data-held-select]')){held.unsure.filter(p=>!p.private).forEach(p=>heldSelected.add(p.id));return updateHeld()}
  if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
  if(ev.target.closest('[data-held-many]'))return addHeldSelection();
  if(ev.target.closest('[data-held-aside]'))return heldStep('dismiss',[...heldSelected]);
@@ -284,13 +291,15 @@ $('#admin-held').addEventListener('click',async ev=>{
   return updateHeld();
  }
  const card=ev.target.closest('.held-card');if(!card)return;
+ if(ev.target.closest('[data-reveal]')){revealPhoto(card);return updateHeld()}
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
+ const privatePhoto=held.unsure.find(p=>p.id===id)?.private===true;
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',
-  'Everyone will see this photo with the selected names. Check that it is safe to share and worth keeping even if a similar photo is already there.',
+  privatePhoto?'This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.':'Everyone will see this photo with the selected names. Check that it is safe to share.',
   {preview:card.querySelector('img').src}))return;
- if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:card.querySelector('[data-held-date]')?.value});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
@@ -303,10 +312,12 @@ async function decideReview(kind,photos,action){
 $('#admin-review-list').addEventListener('click',ev=>{
  const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;
  const pick=(c,on)=>{c.classList.toggle('picked',on);c.querySelector('[data-pick]').checked=on;if(on)reviewPicked.add(key(c));else reviewPicked.delete(key(c))};
+ if(ev.target.closest('[data-reveal-page]')){cards.forEach(revealPhoto);ev.target.closest('[data-reveal-page]').hidden=true;return}
  if(ev.target.closest('[data-review-all]')){const on=!cards.every(c=>reviewPicked.has(key(c)));for(const c of cards)pick(c,on);return}
  const many=ev.target.closest('[data-review-many]');
  if(many){const ids=cards.filter(c=>reviewPicked.has(key(c))).map(c=>c.dataset.review);return ids.length?decideReview(kind,ids,many.dataset.reviewMany):toast('Tick the photos first, or click them.')}
  const card=ev.target.closest('.admin-photo');if(!card)return;
+ if(ev.target.closest('[data-reveal]'))return revealPhoto(card);
  const act=ev.target.closest('[data-review-act]');if(act)return decideReview(kind,[card.dataset.review],act.dataset.reviewAct);
  if(ev.target.matches('[data-pick]')||ev.target.tagName==='IMG')pick(card,ev.target.matches('[data-pick]')?ev.target.checked:!reviewPicked.has(key(card)));
 });
@@ -1025,7 +1036,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure : null;
  const review={key:'review',title:'Check photo privacy',description:'Decide whether flagged photos should be visible in the album.',amount:privacy,action:'Check photos'};
- const heldTask={key:'held',title:'Sort imports',description:'Resolve name matches, compare similar uploads and check for documents.',amount:uploads,action:'Review uploads'};
+ const heldTask={key:'held',title:'Sort imports',description:'Check names, dates, documents and private photos.',amount:uploads,action:'Review uploads'};
  const add={key:'upload',title:'Add your first photos',description:'Start with a few photos from one day or trip.',action:'Add photos'};
  const setup={key:'members',title:'Check your family list',description:'Add the people you want to find in photos. Then try a small upload.',action:'Check names'};
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};

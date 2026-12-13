@@ -466,3 +466,7 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .checking #round-description{font-size:14px}
  .people-mode:has(.checking) .admin-gate{margin:12px 0}
 }
+.admin-photo .private-reveal{display:block;width:100%;aspect-ratio:4/3;border:0;border-radius:12px;padding:1rem;background:#183c35;color:#fff;cursor:pointer;font:inherit;font-weight:650}
+.admin-photo .private-reveal:hover{background:#27564c}
+.admin-photo [hidden]{display:none!important}
+.held-card [data-held-date]{display:block;width:100%;font:inherit;margin:.3rem 0}
