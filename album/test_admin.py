@@ -1,7 +1,7 @@
 import io,json,sqlite3,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
 from pathlib import Path
 from unittest.mock import patch
-from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load
+from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load,opened
 try:
  import PIL,pillow_heif
  HAVE_IMAGES=True
@@ -165,6 +165,121 @@ class PeopleReviewTests(AdminBase):
   db.close()
   path.write_text(json.dumps(year),encoding='utf-8')
   self.server.store.catalog_key=None
+
+ def mixed_gallery(self):
+  self.round_gallery()
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
+   db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
+   for n in range(12):
+    i=104+n
+    stamp=index.execute('SELECT stamp FROM image WHERE photo=?',(f'example-{i}',)).fetchone()[0]
+    db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',
+               (n,i,f'example-{i}','anna' if n<11 else 'ben',int(n in (1,2,4,11)),stamp))
+
+ def test_blind_checks_are_per_person_and_explicit(self):
+  self.mixed_gallery()
+  self.assertEqual(self.request(self.route+'?view=checks')[0],401)
+  self.login()
+  page=self.request(self.route+'?view=start')[1]
+  self.assertEqual(page['view'],'checks')
+  self.assertFalse(page['checks']['automatic'])
+  self.assertEqual(page['checks']['verification'],{})
+  self.assertEqual(self.request('/api/admin/inbox')[1]['peopleChecks'],12)
+  self.assertEqual(self.request(self.route+'?view=checks&offset=1')[0],400)
+  self.assertEqual(self.request(self.route+'?view=checks&person=anna')[0],400)
+  self.step(page,'confirm',['105'],'anna',409)
+  self.step(page,'advance',status=409)
+  before=page['examples']['anna']
+  old=page
+  page=self.step(page,'confirm',['104'],'anna')
+  self.step(old,'confirm',['104'],'anna',409)
+  self.assertEqual(page['examples']['anna'],before+1)
+  self.assertEqual(page['checks']['verification'],{})
+  self.assertEqual(set(page['card']),set(old['card']))
+  page=self.step(page,'reject',['105'],'anna')
+  page=self.step(page,'undo')
+  self.assertEqual(page['card']['faces'][0]['id'],'105')
+  page=self.step(page,'reject',['105'],'anna')
+  page=self.step(page,'later',['106'])
+  page=self.step(page,'confirm',['107'],'ben')
+  for i in range(108,114):
+   page=self.step(page,'confirm',[str(i)],'anna')
+  self.assertIsNone(page['card'])
+  self.assertEqual(page['checks']['verification']['anna'],dict(right=1,wrong=1,unsure=1))
+  self.assertEqual(page['checks']['done'],10)
+  self.assertTrue(page['checks']['more'])
+  self.assertEqual(self.request(self.route+'?view=start')[1]['checks'],page['checks'])
+  page=self.step(page,'advance')
+  self.assertEqual(page['checks']['number'],2)
+  self.assertFalse(page['undo'])
+  page=self.step(page,'later',['114'])
+  page=self.step(page,'confirm',['115'],'anna')
+  self.assertTrue(page['checks']['ready'])
+  self.assertEqual(page['checks']['verification']['ben'],dict(right=0,wrong=1,unsure=0))
+  self.assertFalse(page['checks']['automatic'])
+  self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
+  self.assertEqual(self.request(self.route+'?view=checks')[1]['checks']['done'],12)
+  page=self.step(page,'undo')
+  self.assertEqual(page['checks']['remaining'],1)
+  self.assertEqual(page['card']['member'],'ben')
+
+ def test_checks_hold_out_random_examples_until_complete(self):
+  self.index();self.login()
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
+   db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
+   for i,p,stamp in index.execute('SELECT id,photo,stamp FROM face JOIN image USING(photo) WHERE id<3'):
+    db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',(i-1,i,p,'anna',int(i==1),stamp))
+  page=self.request(self.route+'?view=checks')[1]
+  page=self.step(page,'confirm',['1'],'anna')
+  self.assertEqual(page['examples']['anna'],1)
+  self.assertNotIn(3,self.people.quality)
+  page=self.step(page,'later',['2'])
+  self.assertTrue(page['checks']['ready'])
+  self.assertEqual(self.people.quality[3],.75)
+  self.step(page,'undo')
+  self.assertNotIn(3,self.people.quality)
+
+ def test_checks_skip_stale_media_and_keep_failed_checks_after_later_edits(self):
+  self.mixed_gallery();self.login()
+  page=self.request(self.route+'?view=checks')[1]
+  for i in range(104,114):
+   page=self.step(page,'reject' if i==105 else 'confirm',[str(i)],'anna')
+  self.assertEqual(page['checks']['verification']['anna'],dict(right=2,wrong=1,unsure=0))
+  self.assertFalse(self.request(self.route+'?view=guided')[1]['undo'])
+  with opened(self.server.store.db) as db:
+   db.execute("UPDATE person_choice SET action='next',batch=-1 WHERE face IN (105,106)")
+   db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('now','person-reopen','','','','')")
+  page=self.request(self.route+'?view=checks')[1]
+  self.assertEqual(page['checks']['verification']['anna'],dict(right=1,wrong=1,unsure=1))
+  page=self.step(page,'advance')
+  (self.root/'media/a.jpg').write_bytes(b'replaced')
+  self.step(page,'confirm',['114'],'anna',409)
+  page=self.request(self.route+'?view=checks')[1]
+  self.assertIsNone(page['card'])
+  self.assertEqual(page['checks']['skipped'],2)
+
+ def test_mixed_draw_ignores_hidden_answered_and_rebuilt_faces(self):
+  self.library_suggestions();self.login()
+  self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
+  old=self.request(self.route)[1]
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
+   db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
+   for i,p,stamp in index.execute('SELECT id,photo,stamp FROM face JOIN image USING(photo)'):
+    db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',(i-1,i,p,'anna',1,stamp))
+  self.step(old,'confirm',['1'],'anna',409)
+  page=self.request(self.route+'?view=checks')[1]
+  self.hide(['photo-a'])
+  self.step(page,'confirm',['1'],'anna',409)
+  page=self.request(self.route+'?view=checks')[1]
+  self.assertEqual(page['card']['faces'][0]['id'],'2')
+  normal=self.request(self.route+'?view=next')[1]
+  self.step(normal,'confirm',[normal['card']['faces'][0]['id']],'anna')
+  page=self.request(self.route+'?view=checks')[1]
+  self.assertFalse(page['checks']['done'])
+  with opened(self.people.path) as index:
+   index.execute("UPDATE meta SET generation='other'")
+  self.assertEqual(self.request(self.route+'?view=checks')[0],409)
+  self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
 
  def test_discover_relative_and_learn_separately(self):
   self.index()

@@ -47,6 +47,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
 - **Deployment** — Pending review.
+## 2026-12-13 — Mix questions and random face checks
+
+- **What changed** — An optional offline worker in `recognition/prepare_checks.py` prepares one fixed draw. The service in `hosting/shared_edits.py` and both admin pages offer up to four rounds of ten. Only explicit choices change names. The report separates random checks by person. Automatic naming stays off.
+- **Why** — Short rounds help a family resolve disagreements and spot overconfident matches without reviewing every suggestion.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional vectors, an end-to-end four-round exercise with the interface 2 worker and both languages in headless Chrome. Tests cover access control, undo, changed photos, training exclusions and separate counts. No accuracy claim or automatic naming policy.
+- **Deployment** — Deployed for testing from `cc289c2` on 13 December 2026 after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49156047946). Verified backups, HTTPS, protected access, both admin pages and a new draw with no answers. Existing choices stayed unchanged. The optional worker uses the combined planner and scheduler described in `recognition/README.md`.
+
 ## 2026-12-13 — Refresh TV people and years after album edits
 
 - **What changed** — The TV view reloads settings, aliases, years, edits and the selected year on Refresh and on resume. It drops stale requests and preserves valid filters. Updated the setup, agent and Samsung guides and the browser exercise.

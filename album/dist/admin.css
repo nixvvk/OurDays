@@ -377,3 +377,33 @@
  #held-tabs button{font-size:12px;line-height:1.3}
  .cover-grid img{max-height:215px}
 }
+
+/* A fixed check is a single explicit answer, with the same layout for every face. */
+.checking .people-panel{display:grid;grid-template-columns:minmax(180px,300px) minmax(0,1fr);column-gap:clamp(20px,4vw,60px);align-items:end}
+.checking #people-source{display:none}
+.checking #people-question{grid-column:2;grid-row:1}
+.checking #people-grid{grid-column:1;grid-row:1/3;display:block;margin:0}
+.checking #people-grid article:only-child{width:100%;text-align:center;overflow-wrap:anywhere}
+.checking #people-grid span{display:block;color:var(--muted);font-size:14px;margin-top:8px}
+.checking #check-choices{grid-column:2;grid-row:2;align-self:start;min-width:0}
+.check-buttons{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+#check-choices button{padding:11px 16px;min-height:44px;border-radius:12px;white-space:normal}
+#check-choices button:not(.primary){border:1px solid var(--line);background:#f3f5ef;color:var(--ink)}
+#check-correct{margin-bottom:12px}
+#check-correct summary{cursor:pointer;padding:7px 0;font-weight:600}
+#check-name{max-width:100%;margin:6px 6px 6px 0}
+#check-choices small,#check-report small{display:block;line-height:1.45;color:#45574f}
+#check-report{margin-top:16px}
+#check-report>div{display:flex;gap:3px 15px;justify-content:space-between;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid #c5dace;overflow-wrap:anywhere}
+#check-report small{margin-top:10px}
+@media(max-width:680px){
+ .checking .people-panel{display:block}
+ .checking #people-grid article:only-child{margin:12px auto 0}
+ .checking #people-grid img{width:min(190px,100%);margin:auto}
+ .checking #people-question{text-align:center}
+ .checking .check-buttons{margin:8px 0}
+ .checking .check-buttons button{flex:1;padding:10px 6px!important}
+ .checking .check-buttons .primary{flex:1.6}
+ .checking #round-description{font-size:14px}
+ .people-mode:has(.checking) .admin-gate{margin:12px 0}
+}
