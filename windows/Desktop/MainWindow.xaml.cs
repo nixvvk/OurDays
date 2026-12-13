@@ -159,6 +159,14 @@ public partial class MainWindow : Window
                 LabelSearch.Clear();
                 labelPage = 0;
                 Date.SelectedDate = null;
+                ZoneTools.IsExpanded = false;
+                bool hasDates = library!.IsTakeout && library.Photos.Any(p => p.Data.TakenAt != null);
+                ZoneTools.Visibility = hasDates ? Visibility.Visible : Visibility.Collapsed;
+                if (hasDates)
+                {
+                    ZonePicker.ItemsSource = TimeZoneInfo.GetSystemTimeZones();
+                    ZonePicker.SelectedValue = TimeZoneInfo.Local.Id;
+                }
                 BuildTags();
                 ShowStep(2);
             }
@@ -216,6 +224,7 @@ public partial class MainWindow : Window
         selection = null;
         library = null;
         marked.Clear();
+        dateLabels.Clear();
         visible = [];
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
         LabelSearch.Clear();

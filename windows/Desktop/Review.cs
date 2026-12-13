@@ -12,6 +12,7 @@ public partial class MainWindow
     private const int PageSize = 24;
     private Photo[] visible = [];
     private readonly Dictionary<Photo, CheckBox> marked = [];
+    private readonly Dictionary<Photo, TextBlock> dateLabels = [];
     private CancellationTokenSource thumbnails = new();
     private readonly SemaphoreSlim decoders = new(3);
 
@@ -99,6 +100,7 @@ public partial class MainWindow
         var s = selection!;
         Cards.Children.Clear();
         marked.Clear();
+        dateLabels.Clear();
         Navigation(PhotoNav, photoPage, visible.Length, page => { photoPage = page; RenderCards(); });
         PhotoNav.Children.Add(ActionButton("Check page", () => { foreach (var box in marked.Values) box.IsChecked = true; }));
         PhotoNav.Children.Add(ActionButton("Clear checks", () => { foreach (var box in marked.Values) box.IsChecked = false; }));
@@ -127,12 +129,48 @@ public partial class MainWindow
             card.Children.Add(box);
             var names = choice == null ? "Not selected" : "✓ " + string.Join(", ",
                 s.Album.Info.Members.Where(m => choice.Members.Contains(m.Id)).Select(m => m.Name));
-            var stamp = p.Data.TakenAt ?? choice?.FallbackDate;
-            card.Children.Add(new TextBlock { Text = names + (stamp == null ? "" : "\n" + stamp[..10]), FontSize = 14,
-                Margin = new Thickness(4, 1, 4, 6) });
+            card.Children.Add(new TextBlock { Text = names, FontSize = 14, Margin = new Thickness(4, 1, 4, 3) });
+            if (s.DateHint(p) is { } stamp)
+            {
+                var label = new TextBlock { FontSize = 13, Margin = new Thickness(4, 0, 4, 5) };
+                ShowDate(label, stamp);
+                dateLabels.Add(p, label);
+                card.Children.Add(label);
+            }
             Cards.Children.Add(new Border { Background = choice == null ? Brushes.White : new SolidColorBrush(Color.FromRgb(218, 237, 228)),
                 CornerRadius = new CornerRadius(7), Child = card, Margin = new Thickness(0, 0, 10, 10) });
         }
+    }
+
+    private static void ShowDate(TextBlock label, string stamp)
+    {
+        label.Text = stamp.Length > 19 ? stamp[..16].Replace('T', ' ') + "\nUTC" + stamp[19..] : stamp[..10];
+        label.ToolTip = "Used only when the file has no capture date.";
+    }
+
+    private void CheckedZoneClick(object sender, RoutedEventArgs e) => ApplyZone(false);
+    private void AllZoneClick(object sender, RoutedEventArgs e) => ApplyZone(true);
+
+    private void ApplyZone(bool all)
+    {
+        if (selection == null || ZonePicker.SelectedItem is not TimeZoneInfo zone) return;
+        if (all)
+        {
+            if (MessageBox.Show(this, "Replace all Takeout time zones, including earlier choices on other pages?",
+                    "Apply to the whole import", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            selection.SetTimeZone(zone);
+        }
+        else
+        {
+            var photos = marked.Where(kv => kv.Value.IsChecked == true && kv.Key.Data.TakenAt != null)
+                .Select(kv => kv.Key).ToArray();
+            if (photos.Length == 0) { Feedback.Text = "Check a photo with a Takeout date first."; return; }
+            foreach (var photo in photos) selection.SetTimeZone(photo, zone);
+        }
+        // Leave checkboxes, tags and the optional date field intact.
+        foreach (var (photo, label) in dateLabels)
+            if (selection.DateHint(photo) is { } stamp) ShowDate(label, stamp);
+        Feedback.Text = all ? "Updated all Takeout times." : "Updated the checked Takeout times.";
     }
 
     private void TagClick(object sender, RoutedEventArgs e)

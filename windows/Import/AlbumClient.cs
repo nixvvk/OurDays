@@ -25,7 +25,7 @@ public sealed class AlbumClient : IDisposable
     private sealed record Batch(string Id);
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
-    private sealed record Item(Choice Choice, string Id);
+    private sealed record Item(Choice Choice, string Id, string? DateHint);
     private static ImportProblem Unexpected() => new("Unexpected response from the album. Check its address and import version.");
 
     public AlbumClient(HttpMessageHandler? testHandler = null)
@@ -106,7 +106,8 @@ public sealed class AlbumClient : IDisposable
         progress?.Report("Checking for earlier imports…");
         foreach (var group in selected.Chunk(2000))
         {
-            var files = group.Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative))).ToArray();
+            var files = group.Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative),
+                review.DateHint(c.Photo))).ToArray();
             var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
             var prior = await Request<KnownFiles>(new(url, "api/import/known"),
                 Body(new { source, library = key, photos }), HttpStatusCode.OK, stop);
@@ -180,7 +181,7 @@ public sealed class AlbumClient : IDisposable
         headers.Add("X-Source-Id", item.Id);
         headers.Add("X-Source-Rev", photo.Revision);
         headers.Add("X-File-Name", item.Id + photo.Extension);
-        if ((photo.Data.TakenAt ?? item.Choice.FallbackDate) is string time) headers.Add("X-Taken-At", time);
+        if (item.DateHint is string time) headers.Add("X-Taken-At", time);
         if (photo.Data.Location is string location) headers.Add("X-Location", location);
         await Request<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
     }
