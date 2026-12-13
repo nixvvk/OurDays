@@ -90,6 +90,44 @@ class UploadTests(unittest.TestCase):
   b=self.batch();i=self.add(b);b2=self.batch();j=self.add(b2);self.assertEqual(self.store.batch(b2)['files'][0]['status'],'duplicate')
   im=Image.open(io.BytesIO(photo(1)));out=io.BytesIO();im.save(out,'JPEG',quality=60);b3=self.batch();k=self.add(b3,out.getvalue());self.assertEqual(self.store.batch(b3)['files'][0]['status'],'similar')
   with self.assertRaises(ValueError):self.store.publish(b3,{'photos':[self.selection(k)]})
+ def test_document_signals_require_independent_fields_or_readable_lines(self):
+  self.assertFalse(document_signals('TAX INVOICE')['suspected'])
+  self.assertFalse(document_signals('snowboarding overflight')['suspected'])
+  self.assertFalse(document_signals('... @@ ! / . #\n'*50)['suspected'])
+  for item in ('PASSPORT\nNationality','IBAN: DE11 2222 3333 4444 5555','Fatura\nNIF','ABCD123456<<ANOTHER','Посадковий\nРейс'):
+   self.assertTrue(document_signals(item)['suspected'])
+ def test_screen_markers_and_review_are_independent_of_camera_names(self):
+  from hosting.uploads import capture_marker
+  im=Image.new('RGB',(1170,2532),'navy')
+  with io.BytesIO() as data:
+   im.save(data,'PNG')
+   with Image.open(io.BytesIO(data.getvalue())) as png:self.assertTrue(capture_marker(png,'IMG_0001.PNG'))
+   b=self.batch();i=self.add(b,data.getvalue())
+  self.assertEqual(self.store.batch(b)['files'][0]['status'],'document')
+  self.assertTrue(self.store.batch(b)['files'][0]['document']['screenshot'])
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
+  self.assertTrue(self.store.publish(b,{'photos':[self.selection(i,notDocument=True)]})['ok'])
+  self.assertFalse(capture_marker(im,'IMG_0001.jpg'))
+  self.assertTrue(capture_marker(im,'Screenshot 2025-03-01.png'))
+  im.getexif()[37510]=b'ASCII\0\0\0Screenshot'
+  self.assertTrue(capture_marker(im,'IMG_0001.jpg'))
+ def test_lock_screen_and_ocr_noise(self):
+  from hosting.uploads import read_document
+  panel=self.root/'panel.jpg';im=Image.new('RGB',(920,1992),'navy');im.save(panel)
+  def result(words,confidence):
+   rows=['header','1\t1\t0\t0\t0\t0\t0\t0\t920\t1992\t-1\t']
+   for n,word in enumerate(words):
+    rows.append(f'5\t1\t1\t1\t{n//4}\t{n}\t240\t{180+n//4*62}\t140\t120\t{confidence}\t{word}')
+   return read_document('\n'.join(rows),panel)
+  self.assertFalse(result(['holiday'],91)['suspected'])
+  self.assertTrue(result(['13:47'],88)['screenshot'])
+  self.assertFalse(result(['13:47'],12)['suspected'])
+  words=['example'+str(n) for n in range(72)]
+  self.assertFalse(result(words,19)['suspected'])
+  self.assertTrue(result(words,90)['suspected'])
+  ImageDraw.Draw(im).rounded_rectangle((300,1960,620,1971),radius=5,fill='white')
+  im.save(panel,quality=82)
+  self.assertTrue(result(['holiday'],91)['screenshot'])
  def test_documents_and_ocr_failure_cannot_silently_publish(self):
   self.store.ocr_function=lambda p:document_signals('PASSPORT\nSurname Example\nGiven names TEST\nDate of birth')
   b=self.batch();i=self.add(b);self.assertEqual(self.store.batch(b)['files'][0]['status'],'document')

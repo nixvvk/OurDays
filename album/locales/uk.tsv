@@ -42,7 +42,7 @@ Checking connection…	Перевіряємо з’єднання…
 Choose a batch	Виберіть добірку
 Choose an event	Виберіть подію
 Choose photos	Виберіть фотографії
-Choose photos from a trip or event. We will check for duplicates and documents before you decide what to add.	Виберіть фото з подорожі чи події. Спочатку перевіримо дублікати й документи, а потім ви вирішите, що додати.
+Choose photos from a trip or event. We check for duplicates, documents and screenshots before you decide what to add.	Виберіть фото з подорожі або події. Перш ніж ви вирішите, що додати, ми перевіримо, чи є дублікати, документи й знімки екрана.
 City, country or a favourite place	Місто, країна або улюблене місце
 Close editor	Закрити редактор
 Close event	Закрити подію
@@ -96,7 +96,7 @@ Hidden photos (	Приховані фото (
 Hidden · only an administrator can restore it	Приховано · повернути може адміністратор
 Hidden:	Приховано:
 How was it? What do you want to remember?	Як усе було? Що запам’яталося найбільше?
-I checked: this is not a document	Я перевірив(-ла): це не документ
+I checked: this is a photo I want to share	Я перевірив(-ла) і хочу поділитися цим фото
 In the album	В альбомі
 In the album:	В альбомі:
 Include this photo	Додати цей знімок
@@ -158,8 +158,8 @@ Place names:	Назви місць:
 Place or country	Місце або країна
 Places	Місця
 Places from photo coordinates	Місця за координатами фотографій
-Possible document	Можливий документ
-Possible documents:	Можливі документи:
+Document or screenshot	Документ або знімок екрана
+Documents and screenshots:	Документи й знімки екрана:
 Previous photo	Попереднє фото
 Previous upload batches	Раніше завантажені добірки
 Previous year	Попередній рік
