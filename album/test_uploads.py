@@ -3,6 +3,47 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
+class PrivacyModelTests(unittest.TestCase):
+ def test_verify_rejects_missing_wrong_size_corrupt_and_linked_models(self):
+  import sys, privacy_worker as worker
+  with tempfile.TemporaryDirectory() as folder:
+   path=Path(folder)/'model'
+   blob=b'synthetic';digest=hashlib.sha256(blob).hexdigest()
+   with self.assertRaises((ValueError,OSError)):worker.verify_file(path,len(blob),digest)
+   path.write_bytes(blob)
+   worker.verify_file(path,len(blob),digest)
+   with self.assertRaises(ValueError):worker.verify_file(path,len(blob)+1,digest)
+   path.write_bytes(b'Synthetic')
+   with self.assertRaises(ValueError):worker.verify_file(path,len(blob),digest)
+   if sys.platform!='win32':
+    path.write_bytes(blob)
+    link=path.with_name('link');link.symlink_to(path)
+    with self.assertRaises(ValueError):worker.verify_file(link,len(blob),digest)
+
+ def test_all_four_files_verified_before_opening_a_session(self):
+  import privacy_worker as worker
+  from types import SimpleNamespace
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as folder:
+   area=Path(folder)
+   def fixture(name):
+    data=name.encode()
+    (area/name).write_bytes(data)
+    return (name,len(data),hashlib.sha256(data).hexdigest())
+   clip=tuple(fixture(row[0]) for row in worker.CLIP_FILES)
+   region=fixture(worker.REGION_FILE[0])
+   spec=SimpleNamespace(origin=str(area/'__init__.py'))
+   with patch('importlib.util.find_spec',return_value=spec),patch('importlib.metadata.version',return_value='3.4.2') as version, \
+        patch.object(worker,'CLIP_FILES',clip),patch.object(worker,'REGION_FILE',region):
+    self.assertEqual(worker.verify_models(area),area/region[0])
+    for name,size,digest in (*clip,region):
+     with self.subTest(name=name):
+      (area/name).write_bytes(b'x'*size)
+      with self.assertRaisesRegex(ValueError,'checksum'):worker.Detector(area)
+      fixture(name)
+    version.return_value='other'
+    with self.assertRaises(ValueError):worker.verify_models(area)
+
 def without_text_reader(store):
  # On a computer without tesseract the plain service takes no uploads. These tests are not about reading text, so there
  # they run as the home album does: photos go in and none is held back as a document.

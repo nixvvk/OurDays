@@ -1,6 +1,7 @@
 """Local screening worker. Protocol: a four-byte network-order length, then a JPEG.
 One verdict per line. Never send image paths, scores, text or pixels back.
 """
+import hashlib
 import os
 import struct
 import sys
@@ -69,8 +70,48 @@ def paper_or_screen(paper, screen):
     return "clear"
 
 
+# Source revisions, installation and recovery are documented in hosting/README.md.
+# Limits and SHA-256s are pinned here so a local manifest cannot bless replacements.
+CLIP_REVISION = "6b7c523703ae26e39be4b03774966f8571c7f523"
+CLIP_FILES = (
+    ("text_model.onnx", 254058553, "3f6571f5bad13a97c469c1622e1cfc4d9aef78b79fdbfcff804ca357bfada8cc"),
+    ("vision_model.onnx", 351685709, "fd6e1402a588279d1723c7534d4bcba5bc0b14b47dfab0e46f8c47b8270d7d40"),
+    ("tokenizer.json", 2224119, "f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd"),
+)
+REGION_FILE = ("320n.onnx", 12150158, "c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f")
+
+
+def verify_file(path, size, expected):
+    digest = hashlib.sha256()
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
+        raise ValueError("Missing or unexpected model file")
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError("Model checksum mismatch")
+
+
+def verify_models(models):
+    from importlib.util import find_spec
+    from importlib.metadata import version
+    # Locate the same package the worker will import without running its code.
+    spec = find_spec("nudenet")
+    if not spec or not spec.origin or version("nudenet") != "3.4.2":
+        raise ValueError("Unexpected detector package")
+    if models.is_symlink() or not models.is_dir():
+        raise ValueError("Missing model directory")
+    for name, size, digest in CLIP_FILES:
+        verify_file(models / name, size, digest)
+    name, size, digest = REGION_FILE
+    region = Path(spec.origin).parent / name
+    verify_file(region, size, digest)
+    return region
+
+
 class Detector:
     def __init__(self, models):
+        region = verify_models(models)
         import cv2
         import numpy as np
         import onnxruntime as ort
@@ -102,7 +143,7 @@ class Detector:
         self.documents = np.stack(vectors[boundary:])
         del text
         self.visual = session(models / "vision_model.onnx")
-        self.regions = session(Path(nn.__file__).parent / "320n.onnx")
+        self.regions = session(region)
         self.input = self.regions.get_inputs()[0].name
 
     def check(self, data):
@@ -151,7 +192,33 @@ class Detector:
 
 def main():
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", TOKENIZERS_PARALLELISM="false")
-    detector = Detector(Path(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser(description="Local upload screening. No downloads.")
+    parser.add_argument("models", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    try:
+        if args.verify:
+            verify_models(args.models)
+            print("Verified four model files.")
+            return 0
+        detector = Detector(args.models)
+        if args.self_test:
+            sample = detector.np.full((320, 480, 3), 128, dtype=detector.np.uint8)
+            ok, jpeg = detector.cv.imencode(".jpg", sample)
+            if not ok or detector.classify(jpeg.tobytes()) != "clear":
+                raise ValueError("Unexpected test verdict")
+            try:
+                detector.classify(b"invalid")
+            except ValueError:
+                print("Verified model files and synthetic checks.")
+                return 0
+            raise ValueError("Invalid input accepted")
+    except Exception:
+        print("Screening unavailable. Check the runtime, file locations and pinned hashes.", file=sys.stderr)
+        return 2
     while True:
         header = sys.stdin.buffer.read(4)
         if not header:
@@ -170,4 +237,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

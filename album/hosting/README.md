@@ -17,6 +17,46 @@ After an update, check the service: `curl -fsS http://127.0.0.1:8767/api/health`
 
 The web server, the service unit, the firewall and system packages belong to whoever administers the home server. Code changes never touch them.
 
+## Restore or install local upload screening
+
+This optional worker runs separately from the service. It applies to incoming photos, with possible private pictures held for a signed-in administrator. A model can miss content or flag an ordinary photo. See [the review rules](../IMPORT.md#optional-local-privacy-check). Installing it does not scan the existing album.
+
+**Before starting** ask the owner before obtaining packages or models. Review [NudeNet 3.4.2 on PyPI](https://pypi.org/project/nudenet/3.4.2/), the [CLIP export](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523) and their licensing terms. The four runtime files occupy about 620 MB before dependencies. Use a Linux host with Python 3.12, venv and curl. Keep the environment and models outside the web root and inaccessible to uploaders.
+
+Pause imports and stop the album using the host's normal service controls. Make a separate restorable backup of the album and database. Record the service and worker revisions together. The album database remembers that screening was enabled. A restored database with no worker will keep new uploads waiting. Rebuild the worker separately, even if the website and service are already restored.
+
+From the reviewed checkout's `album/` directory, work as the account that runs the album. Set `data` to the actual directory **containing** the edits database. The example uses the managed layout above. The commands create a fresh worker and stop if a worker directory already exists. On replacement, with the service still stopped, move the previous directory intact to a private backup first. Keep the final venv path stable.
+
+```sh
+set -eu
+umask 077
+data=/var/lib/family-album
+test -f "$data/edits.sqlite3"
+worker="$data/privacy"
+mkdir -m 700 "$worker"
+mkdir -m 700 "$worker/clip"
+install -m 600 privacy_worker.py "$worker/privacy_worker.py"
+python3.12 -m venv "$worker/venv"
+py="$worker/venv/bin/python"
+"$py" -m pip install --only-binary=:all: nudenet==3.4.2 numpy==2.5.5 \
+  opencv-python-headless==5.1.0.95 onnxruntime==1.32.0 tokenizers==0.23.3
+"$py" -m pip check
+base=https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523
+for file in onnx/text_model.onnx onnx/vision_model.onnx tokenizer.json
+do
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 \
+    "$base/$file" -o "$worker/clip/${file##*/}"
+done
+"$py" -I -B "$worker/privacy_worker.py" --verify "$worker/clip"
+"$py" -I -B "$worker/privacy_worker.py" --self-test "$worker/clip"
+```
+
+For offline recovery, install from a trusted local wheelhouse and copy the three pinned CLIP files from a private backup instead. The detector comes from the NudeNet wheel. The [worker](../privacy_worker.py) pins byte lengths and SHA-256 digests for the tokenizer, both full-precision ONNX exports and the packaged `320n.onnx`. It checks them before loading a model at every worker start. Keep a reviewed copy of the script with the backup. A web or service deployment alone does not update that copy. The worker needs no network access at runtime.
+
+**If either command fails**, keep imports paused. Check the directory, package versions, hashes and ownership. Restore the previous worker at its original path or rebuild from the reviewed sources. Never bless a mismatch by updating the expected digest to the file in hand. Never clear the enforcement record to get uploads moving.
+
+**Before reopening imports** verify both commands as the service user. The second runs a gray JPEG and an invalid input. Use a disposable album to test that an unavailable worker and simulated holds prevent publication. Start the service, check `/api/health` and check that `/api/uploads/status` has `privacyGate` true. That field proves enforcement only. Check a synthetic upload on the disposable album before processing a real batch. If rolling back, match the service with its reviewed worker and rerun both checks. Do not start an older service without the gate against a screened album.
+
 ## Data and backups
 
 Preserve `/var/lib/family-album/edits.sqlite3` and `/var/lib/family-album/uploads/`. The API stays on 127.0.0.1:8767. Static deployment to `/srv/family-photos/current/` does not touch shared edits or uploaded photos. Photo and event removal is reversible: the database stores `hiddenPhotos` and `deleted`. Whole events can be restored in the album UI. Hidden photos are returned only on the password-protected admin page (see below).
