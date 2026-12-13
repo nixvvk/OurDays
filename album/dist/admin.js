@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'held-many':'Held photos added to the album','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -378,6 +378,8 @@ function renderSeries(){
  $('#series-status').textContent = series.open
   ? `Groups to review across all years: ${series.open}`
   : 'All years reviewed.';
+ $('#series-compact').hidden=eventReview||!('compact' in series);
+ $('#series-intro').hidden=eventReview;$('#scene-help').hidden=eventReview;
  if (eventReview) {
   $('#series-switch-mode').hidden = !widerReview && series.open > 0;
   document.querySelector('header a.private').href = eventReturnLink(series.year);
@@ -385,6 +387,13 @@ function renderSeries(){
   $('#series-status').textContent = series.open
    ? `Groups to review in this event: ${series.open}`
    : widerReview ? 'Wider review complete.' : 'Standard review complete.';
+ }
+ if(!eventReview&&'compact' in series){
+  const c=series.compact;
+  $('#series-summary').textContent=c?`Fewer covers · ${c.tucked} · Answers used · ${c.answers} · New answers · ${c.newAnswers}`:'';
+  $('#series-status').textContent=!c?'Run automatic grouping first to find the uncertain scenes.':series.open?`Groups to check · ${series.open}`:'No uncertain groups left in this pass.';
+  if(series.progress?.busy&&!compactBusy)compactScenes(true);
+  if(!c){box.innerHTML='';seriesShown='';return}
  }
  if(!s){box.innerHTML='';seriesShown='';return}
  if(s.id!==seriesShown){seriesShown=s.id;seriesKeep.clear();for(const p of s.photos)if(p.keep)seriesKeep.add(p.id)}
@@ -412,7 +421,7 @@ async function loadSeries(focus='', refresh=false) {
 }
 let seriesBusy=false;
 async function decideSeries(how){
- const s=series&&series.series[0];if(!s||seriesBusy)return;const keep=how==='all'?s.photos.map(p=>p.id):s.photos.filter(p=>seriesKeep.has(p.id)).map(p=>p.id);
+ const s=series&&series.series[0];if(!s||seriesBusy||compactBusy||!seriesShown)return;const keep=how==='all'?s.photos.map(p=>p.id):s.photos.filter(p=>seriesKeep.has(p.id)).map(p=>p.id);
  if (how === 'skip') {
   const next = eventReview ? series.groups[(series.groups.indexOf(s.id)+1) % series.groups.length] : series.next;
   if (series.open < 2 || !next) return;
@@ -428,7 +437,10 @@ async function decideSeries(how){
   const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
   toast(r.hidden ? `Frames hidden: ${r.hidden}. Returned: ${r.returned}.` : 'All frames kept');
   await loadSeries();
-  if (!eventReview) {data=await api('/api/admin/hidden');render()}
+  if (!eventReview) {
+   data=await api('/api/admin/hidden');render();
+   if(series.compact&&(series.compact.newAnswers>=10||!series.open))await compactScenes(false,true);
+  }
  } catch(err) {
   if(err.status===409)await loadSeries();
   const e=$('#series-error');if(e)e.textContent=err.message;else toast(err.message)
@@ -598,11 +610,28 @@ async function loadStacks(offset=0){
  renderStacks(offset>0);
 }
 $('#stacks-more').onclick=()=>loadStacks(stacks.offset+stacks.stacks.length).catch(err=>toast(err.message));
-$('#stacks-run').onclick=async ev=>{
- const button=ev.currentTarget;button.disabled=true;let batch='',count=0;
- try{for(;;){const r=await api('/api/admin/stacks/run',{batch});batch=r.batch;count+=r.stacked;$('#stacks-status').textContent=`Stacking similar photos… New stacks so far: ${count}`;if(!r.more)break}
-  toast(count?`New stacks: ${count}`:'Nothing new to stack.');await loadStacks();await loadSeries()}catch(err){toast(err.message)}finally{button.disabled=false}
-};
+let compactBusy=false;
+async function compactScenes(resume=false,learn=false){
+ if(compactBusy||eventReview)return;
+ if(!learn&&!resume&&!confirm('Group similar photos across all years? Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.'))return;
+ compactBusy=true;
+ const run=$('#series-compact'),now=$('#stacks-run'),box=$('#series-current');
+ run.disabled=now.disabled=true;box.inert=true;
+ try{
+  let r=await api('/api/admin/stacks/compact',resume?undefined:{});
+  while(r.busy){
+   $('#series-status').textContent=`Comparing scenes · ${r.events} / ${r.total||'…'}`;
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   r=await api('/api/admin/stacks/compact');
+  }
+  if(!r.ok)throw Error(r.stale?'The album changed. Run again to include the latest edits.':'Could not finish comparing scenes. Try again.');
+  await loadSeries();await loadStacks();
+  toast(`Fewer covers · ${r.tucked}`);
+ }catch(err){$('#series-status').textContent=err.message;toast(err.message)}
+ finally{compactBusy=false;box.inert=false;run.disabled=now.disabled=false}
+}
+$('#series-compact').onclick=()=>compactScenes();
+$('#stacks-run').onclick=()=>compactScenes();
 $('#stacks-undo').onclick=async()=>{
  if(!stacks.last||!confirm(`Undo the last automatic run? Its stacks (${stacks.last.stacks}) open up and every photo shows separately again. Nothing is hidden or deleted.`))return;
  try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(`Stacks opened: ${r.removed}`);await loadStacks();await loadSeries()}catch(err){toast(err.message)}

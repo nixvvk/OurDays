@@ -649,6 +649,77 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_compact_first_reuses_stacks_and_undo_restores_the_original_partition(self):
+  self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],401)
+  self.login();admin=self.server.admin
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('earlier','trip-2014','frame-2014-0','frame-2014-1','initial')")
+  preview=admin.scene_run(apply=False)
+  self.assertEqual((preview['stacked'],preview['tucked'],preview['replaced']),(2,3,1),preview)
+  self.assertIsNone(self.request(self.queue)[1]['compact'])
+  self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],200)
+  for _ in range(100):
+   state=self.request('/api/admin/stacks/compact')[1]
+   if not state['busy']:break
+   time.sleep(.025)
+  self.assertEqual(state,{'busy':False,**preview})
+  q=self.request(self.queue)[1];self.assertEqual(q['open'],0);self.assertEqual(q['compact']['tucked'],3)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM event_series_choices').fetchone()[0],0)
+  first=self.request('/api/admin/stacks')[1]
+  self.assertEqual(first['tucked'],4)
+  self.assertEqual(admin.scene_run()['tucked'],0)
+  self.assertEqual(self.request('/api/admin/stacks/undo',{'batch':first['last']['batch']})[1]['restored'],1)
+  self.assertEqual(self.request('/api/admin/stacks')[1]['tucked'],1)
+  self.assertEqual(len(self.request('/api/library/year/2014')[1]['events'][0]['photos']),3)
+ def test_manual_choices_take_priority_and_a_stale_plan_is_refused(self):
+  self.login();admin=self.server.admin
+  def race(pos,n):
+   if pos==1:
+    with self.server.store.connect() as db:db.execute("INSERT INTO favourites(photo,at) VALUES('frame-2014-2','now')")
+  with self.assertRaises(FileExistsError):admin.scene_run(progress=race)
+  self.assertEqual(self.request('/api/admin/stacks')[1]['total'],0)
+  r=admin.scene_run()
+  self.assertEqual(r['tucked'],3)
+  self.assertEqual(self.request(self.queue)[1]['open'],0)
+  listing=self.request('/api/admin/stacks')[1]
+  card=next(s for s in listing['stacks'] if s['event']=='trip-2026')
+  other=next(p['id'] for p in card['photos'] if not p['shown'])
+  self.assertEqual(self.request('/api/admin/stacks/cover',{'stack':card['id'],'photo':other})[0],200)
+  with self.assertRaises(FileExistsError):admin.stack_undo(listing['last']['batch'])
+  self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':card['id'],'action':'separate'})[0],200)
+  self.assertEqual(admin.scene_run()['tucked'],0)
+  self.assertEqual(self.request('/api/library/year/2026')[1]['events'][0].get('stacks',[]),[])
+ def test_uncertain_group_is_reviewed_once_and_teaches_the_next_run(self):
+  self.login();admin=self.server.admin
+  with patch('hosting.uploads.several_probability',return_value=.55):
+   r=admin.scene_run()
+  self.assertEqual((r['pending'],r['settled']),(2,0))
+  q=self.request(self.queue)[1];g=q['series'][0]
+  answer={'event':g['event'],'series':g['id'],'keep':[f['id'] for f in g['photos']],'different':True}
+  self.assertEqual(self.request(self.queue+'/decide',answer)[0],200)
+  self.assertEqual(self.request(self.queue+'/decide',answer)[0],409)
+  self.assertEqual(self.request(self.queue)[1]['compact']['newAnswers'],1)
+  r=admin.scene_run()
+  self.assertEqual((r['answers'],r['stacked']),(1,1))
+  self.assertEqual(self.request(self.queue)[1]['open'],0)
+ def test_diverse_covers_and_scene_boundaries(self):
+  from hosting.uploads import scene_candidates,scene_partition,scene_model,several_probability,SEVERAL_DEFAULT
+  photos=[{'id':str(i),'date':f'2020-06-02T10:00:0{i}','people':['Ben']} for i in range(6)]
+  ids=[p['id'] for p in photos]
+  fp={k:{'hash':'a'*16,'rgb':[110]*768,'ratio':1} for k in ids}
+  quality={k:10 for k in ids}
+  details={k:(.2 if int(k)<3 else .6,.5,.3,(0,)*120) for k in ids}
+  details['5']=(.6,.5,.3,(80,)*120)
+  groups=scene_partition(ids,fp,details,quality,{'0'},.45)
+  self.assertEqual(len(groups),3);self.assertEqual(sorted(sum(groups,[])),ids)
+  self.assertEqual(groups[0][0],'0')
+  photos[-1]['date']='2020-06-03T10:00:00'
+  photos[-2].update(lat=30.,lon=30.)
+  for p in photos[:4]:p.update(lat=10.,lon=10.)
+  self.assertEqual(list(scene_candidates(photos,fp)),[ids[:4]])
+  f=[2,10,10,20,20,1,1]
+  self.assertGreater(several_probability(scene_model([(f,True)]),f),several_probability(SEVERAL_DEFAULT,f))
  def test_photo_stacks_apply_review_undo_and_withdraw(self):
   self.login();admin=self.server.admin
   # Only close pre-cutoff pairs from the live finder can be installed.
