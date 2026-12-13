@@ -1,13 +1,27 @@
 """Questions about photo-level tags. A proposed name is never training evidence."""
 from collections import Counter, defaultdict
 
+import numpy as np
 
-def named_cards(photos, faces, labels, blocked, ranks, known):
-    """Cover missing periods first, taking one best example per person/event.
 
-    Positions and answers already identify their subject. A provisional
-    single-face label remains a useful question for a library without hints.
-    """
+def batches(keys, faces):
+    """Keep dissimilar and overflow examples for a later card."""
+    # Bounded batches avoid comparing a long list of unrelated faces pairwise.
+    for offset in range(0, len(keys), 256):
+        part = keys[offset:offset+256]
+        vectors = np.asarray([faces[k]['vector'] for k in part])
+        free = np.ones(len(part), dtype=bool)
+        for i, key in enumerate(part):
+            if not free[i]:
+                continue
+            free[i] = False
+            near = np.flatnonzero(free & ((vectors @ vectors[i]) >= .53))[:11]
+            free[near] = False
+            yield [key] + [part[j] for j in near]
+
+
+def named_cards(photos, faces, labels, blocked, ranks, known, reserved=()):
+    """Ask one best example per person/event first. Keep other examples in reserve."""
     allowed = set(known)
     taken, counts, covered = set(), Counter(), set()
     for (p, _), (m, source) in labels.items():
@@ -16,12 +30,11 @@ def named_cards(photos, faces, labels, blocked, ranks, known):
             counts[m] += 1
             covered.add((m, photos[p]['year']//5))
 
-    # Order candidates once. Dense bursts cannot exhaust the first pass.
     candidates = []
     for key, face in faces.items():
         p, _ = key
         photo = photos[p]
-        if not photo['named'] or not face['usable'] or key in blocked:
+        if not photo['named'] or not face['usable'] or key in blocked or key in reserved:
             continue
         label, source = labels.get(key, (None, None))
         if source in ('parent', 'position'):
@@ -37,38 +50,18 @@ def named_cards(photos, faces, labels, blocked, ranks, known):
     for _, _, m, key in sorted(candidates):
         p = key[0]
         event = photos[p]['event']
-        if key in used or (m, event) in events:
+        if key in used or (p, m) in taken:
             continue
+        repeat = (m, event) in events
         events.add((m, event))
         used.add(key)
-        pools[m, photos[p]['year']//5].append(key)
+        taken.add((p, m))
+        pools[repeat, m, photos[p]['year']//5].append(key)
 
-    # Keep a question visually coherent and cap work on very large albums.
-    # A new plan may ask about the next event after an answer.
     questions = []
-    for (m, era), keys in sorted(pools.items(), key=lambda item: (
-            item[0] in covered, counts[item[0][0]], item[0][1], item[0][0])):
-        anchor = faces[keys[0]]['vector']
-        chosen = [keys[0]]
-        for key in keys[1:]:
-            if float(anchor @ faces[key]['vector']) >= .53:
-                chosen.append(key)
-                if len(chosen) == 12:
-                    break
-        questions.append(dict(kind='named', person=m, faces=chosen, why='named_in_library'))
-    return questions
-
-
-def combine(named, matches, rows):
-    """A face with a library question cannot also get a speculative match."""
-    used = {key for card in named for key in card['faces']}
-    for row in rows:
-        if (row['photo'], row['index']) in used:
-            row['suggestion'] = None
-    questions = list(named)
-    for card in matches:
-        keys = [key for key in card['faces'] if key not in used]
-        if keys:
-            questions.append(dict(card, faces=keys))
-            used.update(keys)
-    return questions
+    for (repeat, m, era), keys in pools.items():
+        for i, group in enumerate(batches(keys, faces)):
+            order = (repeat, i > 0, (m, era) in covered, counts[m], era, m, i)
+            card = dict(kind='named', person=m, faces=group, why='named_in_library')
+            questions.append((order, card))
+    return [card for _, card in sorted(questions, key=lambda pair: pair[0])]

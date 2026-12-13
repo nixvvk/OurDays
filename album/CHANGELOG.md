@@ -2,13 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-13 — Ask which face belongs to a library name
+## 2026-12-13 — Keep short People rounds separate from all possible matches
 
-- **What changed** — The named-card scheduler uses provisional singles and photo tags without needing position hints. It prioritizes missing periods, sparse people, older years and independent events. Match cards cannot repeat a face used in a named question.
-- **Why** — A household importing folders or an export with names alone needs a short way to seed examples in each period.
+- **What changed** — Interface 2 keeps library questions beyond the first event and period. Missing names take priority. A parent confirmation can retrieve nearby faces from that event for review only. The setup helper suggests examples on separate occasions when references are sparse, rotates across people, offers up to ten cards per round and pauses after three. Two extra rounds require an explicit choice.
+- **Why** — A library without face positions needs a few starting examples. Limiting the review screen should not discard later candidates or spend all the questions on existing tags.
 - **Requested by the owner.** Codex on macOS.
-- **Checks** — Five scheduler and planner tests passed on main. In an isolated integration with #41 and #42 the planner covered all twenty fictional person-period combinations in two rounds of ten. The new card type requires interface 2. Household performance is unmeasured.
-- **Deployment** — Pending review.
+- **Checks** — All 44 recognition tests on this branch, 220 service tests and 43 JavaScript tests passed. A separate integration with the interface-2 branches checked planning, vetoes, undo and the round limits on fictional data. The reader orientation test used an installed OpenCV environment. These tests do not establish recognition accuracy.
+- **Deployment** — Pending review. The planner needs #42. The album service still needs to call the setup helper. Automatic naming stays off.
 
 ## 2026-12-13 — GitHub runs the recognition tests
 
