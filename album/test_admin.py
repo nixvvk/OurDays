@@ -659,7 +659,7 @@ class AdminUploadTests(AdminBase):
  def publish_upload(self):
   from test_uploads import photo
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
-  b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one()
+  b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   store.rebuild_index();checked(store,b);store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
  def test_hidden_upload_kept_out_of_public_and_deleted_for_good(self):
   i=self.publish_upload();pid='upload-'+i
@@ -739,7 +739,7 @@ class HiddenFollowsPhotoTests(AdminBase):
  def new_event(self,seed,title='Day'):
   from test_uploads import photo
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
-  b=store.create({'title':title,'place':'','target':'','kind':'day'})['id'];content=photo(seed);i=store.receive(b,'x'+str(seed),'f.jpg',io.BytesIO(content),len(content))['id'];store.process_one()
+  b=store.create({'title':title,'place':'','target':'','kind':'day'})['id'];content=photo(seed);i=store.receive(b,'x'+str(seed),'f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   checked(store,b)
   event=store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]})['eventId'];return event,'upload-'+i
  def hide_in(self,event,ids):

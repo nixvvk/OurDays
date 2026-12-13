@@ -9,6 +9,17 @@ def without_text_reader(store):
  if not store.available:store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
  return store
 
+def checked(store,batch):
+ # The service's own checker can run beside a test and take a file first; the test's process_one() then leaves the file
+ # to it. Wait until every file of the batch has been checked, as an import app does before it publishes.
+ for _ in range(1200):
+  con=store.connect()
+  try:busy=con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(batch,)).fetchone()
+  finally:con.close()
+  if not busy:return
+  time.sleep(.05)
+ raise AssertionError('upload check did not finish in 60 s')
+
 def photo(seed=1,date=True):
  im=Image.new('RGB',(480,320),(40+seed*9,80,110));d=ImageDraw.Draw(im)
  for n in range(12):d.rectangle((n*39,20+n*7,n*39+18,240-n*4),fill=((n*31+seed*50)%255,180,n*17))
@@ -25,7 +36,7 @@ class UploadTests(unittest.TestCase):
  def tearDown(self):self.store.close();self.tmp.cleanup()
  def batch(self,target=''):return self.store.create({'title':'Нова поїздка','place':'Португалія','target':target,'kind':'trip'})['id']
  def add(self,batch,content=None,client=None):
-  content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+  content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
  def test_staged_not_visible_then_publish_persists_and_survives_deploy(self):
   b=self.batch();i=self.add(b);before=self.store.catalog();self.assertEqual(before['totalPhotos'],1)
@@ -196,7 +207,7 @@ class TripRuleTests(unittest.TestCase):
   u.save_homes(self.db,self.SETTINGS)
  def tearDown(self):self.store.close();self.tmp.cleanup()
  def add(self,batch,content):
-  answer=self.store.receive(batch,hashlib.sha256(content).hexdigest(),'p.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+  answer=self.store.receive(batch,hashlib.sha256(content).hexdigest(),'p.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def upload(self,seed,date,members,place=None,target='archive-trip',**flags):
   """Stage one photo for an event and return (batch, photo id, publish payload)."""
   b=self.store.create({'title':'New','place':'','target':target,'kind':'day'})['id'];i=self.add(b,photo_at(seed,date,place))

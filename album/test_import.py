@@ -42,7 +42,7 @@ class ImportTests(unittest.TestCase):
  def send(self,batch,upload,content,**said):
   """One file as an import app sends it; returns the file as the batch then shows it to its sender."""
   hints=clean_hints(said.get('asset',upload+'/L0/001'),said.get('rev','2021-05-05T10:00:00Z'),said.get('taken'),said.get('location'))
-  self.store.receive(batch,upload,upload+'.jpg',io.BytesIO(content),len(content),hints);self.store.process_one()
+  self.store.receive(batch,upload,upload+'.jpg',io.BytesIO(content),len(content),hints);self.store.process_one();base.checked(self.store,batch)
   return next(f for f in self.store.sender_view(batch)['files'] if f['id']==upload)
  def finish(self,batch,photos):return self.store.import_finish(batch,{'photos':[{'id':k,'members':v,'pet':False} for k,v in photos.items()]})
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
