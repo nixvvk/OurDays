@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -20,11 +20,11 @@ function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
- heldOffset=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
+ heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['held-unsure','held-groups','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
  $('#sign-in-hint').open=location.protocol==='http:'&&!['127.0.0.1','localhost','[::1]'].includes(location.hostname);
@@ -69,24 +69,46 @@ function renderReview(){
 }
 async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
-let held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
+let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last);
  if(!c)return;
- const more=c.unsure?`<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
+ const categories={all:'All waiting',match:'Similar photo in album',document:'Possible documents',unmatched:'No visible match'};
+ $('#held-tabs').hidden=!c.unsure;
+ $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
+  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
+ const more=c.unsure&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
  $('#held-groups').innerHTML=`<div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
-<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Waiting for review · ${c.unsure}</strong><small>Select photos below. Mark who appears in all of them, then adjust individual photos if needed. You can also set them aside together.</small></p>${more}</div>`;
+<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Names tag the photos you add. Face training is separate. A missing match does not guarantee a unique photo.${held.compared?' · '+photoWord(held.compared)+' checked again':''}</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
  const family=(window.AlbumSettings||{}).members||[];
- $('#held-unsure').innerHTML=held.unsure.length?`${heldToolbar()}<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Looks like a photo in ${esc(Locale.content(p.twin.eventTitle)||'Untitled')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-held-pick aria-label="Select waiting photo"></label><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Held photo, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'No capture date'}${p.document?' · Looks like a document':''}</small>${twin}<div class="held-people" role="group" aria-label="Who is in the photo">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`}).join('')}</div>`:'';
+ const grid=$('#held-unsure');
+ if(!held.unsure.length){grid.textContent=c.unsure?'Nothing in this category.':'';return}
+ grid.innerHTML=heldToolbar()+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+  const twin=p.twin;
+  const compare=twin?`<a class="import-match" href="${esc(twin.full||twin.thumb)}" target="_blank" rel="noopener">
+    <img loading="lazy" decoding="async" src="${esc(twin.thumb)}" alt="">
+    <span>Similar photo in album<small>${esc(Locale.content(twin.eventTitle)||'Untitled')} · ${esc(fmt(twin.date))}</small></span></a>`:'<small class="import-none">No visible match</small>';
+  return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
+   <label class="admin-pick"><input type="checkbox" data-held-pick aria-label="Select waiting photo"></label>
+   <a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Private upload"></a>
+   <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
+   ${p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${compare}
+   ${p.unmapped?'<strong class="paper-alert">Check the library names</strong>':''}
+   ${p.suggested?.length?`<small>Names from import · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
+   <small>Who should be tagged if you add this?</small>
+   <div class="held-people" role="group" aria-label="Who is in the photo">${family.map(m=>
+    `<button type="button" class="held-person" data-person="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+   <button type="button" class="admin-restore" data-held-add disabled>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`;
+ }).join('')+'</div>';
 }
 function heldToolbar(){
- const end=held.offset+held.unsure.length,more=held.counts.unsure>end;
+ const end=held.offset+held.unsure.length,more=held.filtered>end;
  return `<div class="held-pages">
  <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Previous page</button>
- <b>${held.offset+1}–${end} / ${held.counts.unsure}</b>
+ <b>${held.offset+1}–${end} / ${held.filtered}</b>
  <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Next page</button>
  <label>Per page <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
  <div class="held-tools">
@@ -116,11 +138,11 @@ function updateHeld(){
   for(const b of card.querySelectorAll('[data-person]')){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
-  card.querySelector('[data-held-add]').disabled=!who?.size;
+  card.querySelector('[data-held-add]').disabled=!who?.size||!held.unsure.find(p=>p.id===id)?.date;
  }
 }
 async function loadHeld(){
- try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit)}
+ try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+heldKind)}
  catch(err){if(err.status!==404)throw err;held={available:false}}
  heldOffset=held.offset||0;
  const visible=new Set((held.unsure||[]).map(p=>p.id));
@@ -133,10 +155,10 @@ async function heldRun(fn){
  panel.inert=true;panel.setAttribute('aria-busy','true');
  try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
 }
-async function heldPage(offset,limit){
+async function heldPage(offset,limit,category=heldKind){
  if(heldSelected.size&&!confirm('Changing pages clears the selection. Continue?')){ $('[data-held-limit]').value=held.page;return }
  await heldRun(async()=>{
-  heldSelected.clear();heldOffset=offset;heldLimit=limit;
+  heldSelected.clear();heldKind=category;heldOffset=offset;heldLimit=limit;
   await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
  });
 }
@@ -173,6 +195,8 @@ $('#admin-held').addEventListener('change',ev=>{
  updateHeld();
 });
 $('#admin-held').addEventListener('click',async ev=>{
+ const category=ev.target.closest('[data-import]');
+ if(category)return heldPage(0,heldLimit,category.dataset.import);
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);
  const undo=ev.target.closest('[data-held-undo]');
  if(undo)return heldRun(async()=>{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Step undone. Photos waiting again: ${r.returned+r.taken}`);await load()});
@@ -194,6 +218,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
+ if(ev.target.closest('[data-held-add]')&&!confirm('Add this photo to the family album with the selected names? Check it is safe to share and you want to keep it even if a similar photo is already there.'))return;
  if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
@@ -213,7 +238,7 @@ $('#admin-review-list').addEventListener('click',ev=>{
  if(ev.target.matches('[data-pick]')||ev.target.tagName==='IMG')pick(card,ev.target.matches('[data-pick]')?ev.target.checked:!reviewPicked.has(key(card)));
 });
 // "Similar frames": one series at a time. The administrator chooses the frames to keep; the rest are hidden on confirm.
-let series=null,seriesShown='';const seriesKeep=new Set();
+let seriesContinue=0,series=null,seriesShown='';const seriesKeep=new Set();
 const reviewParams = new URLSearchParams(location.search);
 const eventReview = reviewParams.has('event');
 // People review is a focused part of the signed-in admin page.
@@ -229,6 +254,10 @@ function resetPeople(){
  peopleBusy=false;
  peopleWork.inert=false;
  peopleWork.removeAttribute('aria-busy');
+ relativeNames.clear();
+ $('#round-title').textContent=$('#people-question').textContent=$('#round-facts').textContent='';
+ $('#relative-grid').replaceChildren();$('#relative-pick').replaceChildren();$('#relative-add').reset();
+ $('#people-name').replaceChildren();$('#people-filter').replaceChildren();
  peoplePicture.close();
  peopleWork.hidden=true;
  $('#people-grid').replaceChildren();
@@ -243,9 +272,63 @@ if(peopleMode){
  back.href=location.pathname;
 }
 
+const relativeNames=new Map();
+const displayRelative=id=>relativeNames.get(id)||Locale.member(id);
+function relativeGroups(state){
+ const box=$('#find-relative'),grid=$('#relative-grid');
+ const browsing=state.view==='discover';
+ box.hidden=!browsing;
+ $('#relative-add').hidden=!browsing||!state.card;
+ grid.replaceChildren();
+ if(!browsing)return;
+ const pick=$('#relative-pick'),previous=pick.value;
+ pick.innerHTML=personOptions(Object.keys(state.examples),'Choose a person');
+ pick.value=previous;
+ $('#relative-start').disabled=!pick.value;
+ for(const g of state.groups){
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.recurring=g.offset;
+  button.setAttribute('aria-pressed',String(g.offset===state.offset));
+  button.innerHTML='<img loading="lazy" decoding="async" alt=""><span></span>';
+  button.querySelector('img').src=peoplePath+'/'+g.face+'/crop';
+  button.querySelector('span').textContent=photoWord(g.count)+' · '+eventWord(g.events);
+  grid.append(button);
+ }
+ if(!state.groups.length)grid.textContent='No recurring unnamed groups yet.';
+}
+$('#relative-pick').onchange=ev=>{$('#relative-start').disabled=!ev.target.value};
+$('#relative-start').onclick=()=>loadPeople('focus',$('#relative-pick').value);
+$('#relative-add').onsubmit=async ev=>{
+ ev.preventDefault();
+ const form=ev.target,name=form.elements.relative.value.trim(),before=peopleState;
+ if(!name||peopleBusy||before.view!=='discover')return;
+ if(!confirm('Add this name to the family list on all devices? You will check the faces separately.'))return;
+ const session=peopleSession;
+ const selected=new Set([...document.querySelectorAll('#people-grid input:checked')].map(b=>b.value));
+ peopleBusy=true;peopleWork.inert=true;
+ try{
+  const result=await api(peoplePath+'/relative',{name});
+  if(peopleSession!==session)return;
+  relativeNames.set(result.id,result.name);
+  form.reset();
+  const next=await api(peoplePath+'?view=discover&offset='+before.offset);
+  if(peopleSession!==session)return;
+  drawPeople(next);
+  const same=next.card&&JSON.stringify(next.card.faces.map(f=>f.id))===JSON.stringify(before.card.faces.map(f=>f.id));
+  if(same){
+   for(const box of document.querySelectorAll('#people-grid input'))box.checked=selected.has(box.value);
+   $('#people-name').value=result.id;
+   updatePeopleSelection();
+  }
+  $('#people-note').textContent=same?'Name added. Check the faces, then confirm.':'Family saved. This group changed. Check the new faces before naming them.';
+ }catch(err){if(peopleSession===session)$('#people-note').textContent=err.message}
+ finally{if(peopleSession===session){peopleBusy=false;peopleWork.inert=false}}
+};
+
 function personOptions(keys,empty){
  return '<option value="">'+esc(empty)+'</option>'+keys.map(id=>
-  '<option value="'+esc(id)+'">'+esc(Locale.member(id))+'</option>').join('');
+  '<option value="'+esc(id)+'">'+esc(displayRelative(id))+'</option>').join('');
 }
 function updatePeopleSelection(){
  if(!peopleState?.card)return;
@@ -272,12 +355,12 @@ function updatePeopleSelection(){
  $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
 function drawRound(state){
- const guided=state.view==='guided';
+ const guided=state.view==='guided'||state.view==='focus';
  const g=state.guided;
  $('#people-round').hidden=!guided;
  $('.people-panel').hidden=guided&&!state.card;
- $('#people-filter').hidden=guided;
- $('#people-progress').hidden=guided;
+ $('#people-filter').hidden=guided||state.view==='discover';
+ $('#people-progress').hidden=guided||state.view==='discover';
  $('#people-paging').hidden=guided;
  $('#people-guidance').hidden=guided&&!state.card;
  if(!guided)return;
@@ -285,6 +368,7 @@ function drawRound(state){
  const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
  $('#round-number').textContent=(g.number>g.normal?'Optional round ':'Round ')+g.number+(g.number>g.normal?'':' / '+g.normal);
  $('#round-title').textContent=active?'Groups answered · '+g.used+' / '+g.size:g.ready?'You’re all set':'Round complete';
+ if(state.view==='focus')$('#round-title').textContent=displayRelative(state.person)+' · '+$('#round-title').textContent;
  const progress=$('#round-meter');
  progress.hidden=!active;progress.max=g.size;progress.value=g.used;
  const explanations={
@@ -315,12 +399,13 @@ function drawPeople(state){
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
   const badge=btn.querySelector('b');
-  if(badge)badge.textContent=btn.dataset.queue==='next'&&view==='guided'?'':counts[btn.dataset.queue];
+  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover'].includes(view)?'':counts[btn.dataset.queue];
  }
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'All suggestions');
  filter.value=state.person;
  drawRound(state);
+ relativeGroups(state);
  $('#people-progress').textContent='Confirmed faces · '+Object.values(examples).reduce((a,b)=>a+b,0)+'   /   '+(total?'Group '+(offset+1)+' / '+total:'No groups here');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
@@ -331,7 +416,7 @@ function drawPeople(state){
  const title=$('#people-question'),source=$('#people-source');
  source.textContent='';
  if(!card){title.textContent='No groups here';return}
- const name=card.member?Locale.member(card.member):'';
+ const name=card.member?displayRelative(card.member):'';
  source.textContent=done?'Your decision':card.learned?'Based on your confirmations':name?'Suggested from library tags':'Similar faces';
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
@@ -358,10 +443,11 @@ function drawPeople(state){
  const member=$('#people-name');
  member.innerHTML=personOptions(Object.keys(examples),'Choose a person');
  member.value=card.member;
+ member.disabled=view==='focus';
  $('[data-people-action="reject"]').textContent=(card.faces.length===1?'This isn’t ':'None of these are ')+name;
- $('[data-people-action="later"]').hidden=view!=='next'&&view!=='guided';
+ $('[data-people-action="later"]').hidden=!['next','guided','discover','focus'].includes(view);
  $('[data-people-action="dismiss"]').hidden=done;
- $('[data-people-action="reopen"]').hidden=view==='next'||view==='guided';
+ $('[data-people-action="reopen"]').hidden=!['later','done'].includes(view);
  updatePeopleSelection();
 }
 async function loadPeople(view='guided',person='',offset=0,action=''){
@@ -381,15 +467,19 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
     [...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
    const member=action==='reject'?card.member:$('#people-name').value;
    next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
+   if(view==='discover'&&action==='confirm'&&session===peopleSession){
+    next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}));
+   }
   }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));
   if(session!==peopleSession)return;
   if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
   peopleWork.hidden=false;
   drawPeople(next);
+  if(next.view==='discover'&&!action&&next.offset>0)$('#people-question').focus();
   if(action==='advance')$('#round-title').focus({preventScroll:true});
   else if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
   else if(action)toast(action==='undo'?'Decision undone':action==='confirm'?'Confirmed. Suggestions updated.':'Review updated');
-  const heading=next.view==='guided'?$('#round-title'):$('#people-question');
+  const heading=['guided','focus'].includes(next.view)?$('#round-title'):$('#people-question');
   if(heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
@@ -414,7 +504,8 @@ peopleWork.onclick=ev=>{
   updatePeopleSelection();
   return;
  }
- if(btn.dataset.queue)loadPeople(btn.dataset.queue,btn.dataset.queue==='guided'?'':person);
+ if(btn.dataset.recurring!==undefined)return loadPeople('discover','',Number(btn.dataset.recurring));
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue,['guided','discover'].includes(btn.dataset.queue)||view==='focus'?'':person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
  if(btn.id==='people-prev')loadPeople(view,person,offset-1);
@@ -469,7 +560,25 @@ function renderSeries(){
   const c=series.compact;
   $('#series-summary').textContent=c?`Fewer covers · ${c.tucked} · Answers used · ${c.answers} · New answers · ${c.newAnswers}`:'';
   $('#series-status').textContent=!c?'Run automatic grouping first to find the uncertain scenes.':series.open?`Groups to check · ${series.open}`:'No uncertain groups left in this pass.';
+  const extend=$('#series-continue');
+  extend.hidden=true;
   if(series.progress?.busy&&!compactBusy)compactScenes(true);
+  if(c&&series.open){
+   const rounds=c.rounds||0;
+   const paused=rounds>0&&seriesContinue!==rounds&&!c.newAnswers;
+   const optional=rounds>=3;
+   $('#series-status').textContent=paused?(optional?'You’re all set. Keep the current stacks or check another ten groups.':'Round complete. The album checked the remaining groups again.'):
+    (optional?'Optional round ':'Round ')+(rounds+1)+(optional?'':' / 3')+' · '+(c.newAnswers||0)+' / 10';
+   if((c.newAnswers||0)>=10){
+    $('#series-status').textContent='Round complete. Run grouping again to apply your answers.';
+    box.replaceChildren();seriesShown='';return;
+   }
+   if(paused){
+    extend.hidden=false;extend.textContent=optional?'Review ten more':'Start next round';
+    extend.onclick=()=>{seriesContinue=rounds;renderSeries()};
+    box.replaceChildren();seriesShown='';return;
+   }
+  }
   if(!c){box.innerHTML='';seriesShown='';return}
  }
  if(!s){box.innerHTML='';seriesShown='';return}
@@ -697,7 +806,7 @@ const workspace = $('#admin-workspace'), view = $('#care-view'), menu = $('#care
 let activeTool = '', navigation = 0, refreshTimer, familyChecked=false;
 function destination(){
  const key = location.hash.slice(1).replace(/^admin-/,'');
- if(tools.has(key) && key!=='people')return key;
+ if(tools.has(key) && key!=='people' && key!=='discover')return key;
  if(key==='years')return 'hidden';
  if(key==='log')return 'history';
  return !location.hash && reviewParams.has('stack') ? 'stacks' : 'overview';
@@ -744,13 +853,15 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure : null;
  const review={key:'review',title:'Check photo privacy',description:'Decide whether flagged photos should be visible in the album.',amount:privacy,action:'Check photos'};
- const heldTask={key:'held',title:'Review waiting uploads',description:'Check new photos before they appear in the album.',amount:uploads,action:'Review uploads'};
+ const heldTask={key:'held',title:'Sort imports',description:'Resolve name matches, compare similar uploads and check for documents.',amount:uploads,action:'Review uploads'};
  const add={key:'upload',title:'Add your first photos',description:'Start with a few photos from one day or trip.',action:'Add photos'};
  const setup={key:'members',title:'Check your family list',description:'Add the people you want to find in photos. Then try a small upload.',action:'Check names'};
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};
  const questions={key:'series',title:'Review similar photos',description:'Compare the groups that need your help and choose which photos to keep.',action:'Review groups',amount:groups?.open};
  const busy={key:'series',title:'Grouping photos',description:'You can leave this page while the album compares your photos.',action:'View progress',label:'In progress'};
  const people={key:'people',title:'Confirm people',description:'Teach the album who’s who in short rounds of up to ten groups.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
+ const covers={key:'covers',title:'Choose event covers',description:'Compare a few possible covers per event. Your picks improve the next suggestions.',label:'5 at a time'};
+ const discover={key:'discover',title:'Find a relative',description:'Name an unfamiliar group and check more photos of that person.',label:'Optional'};
  const backupTask={key:'backup',title:'Back up the album',description:'Keep a second copy of the album on a separate drive.',action:'Check backup'};
  if(!copy)backupTask.label='Not available';
  else if(copy.running)backupTask.label='In progress';
@@ -762,13 +873,23 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else backupTask.label='Last copy saved';
  backupTask.done=!!copy?.folder&&!!copy.last?.ok&&!copy.sameDisk&&!copy.running&&!copy.last.heldRemovals;
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
+ if(groups?.compact){
+  const n=groups.compact.rounds||0;
+  const due=groups.compact.newAnswers>=10;
+  questions.amount=n>=3?0:Math.min(groups.open,Math.max(0,10-(groups.compact.newAnswers||0)));
+  if(due&&n<3)questions.label='Check again';
+  if(n>=3)questions.label='Setup complete';
+  questions.description=due?'Round complete. Run grouping again to apply your answers.':'Check uncertain groups in three short rounds. Your choices guide the next pass.';
+ }
  if(!groups?.available)stack.label='Not available';
  const rows=[];
  if(empty){if(checked){setup.done=true;setup.label='Checked'}rows.push(setup,add)}
- if(privacy||!empty||!inbox)rows.push(review);
+ if(privacy||!inbox)rows.push(review);
  if(uploads||!empty||!inbox)rows.push(heldTask);
  if(!empty && groups?.available!==false)rows.push(stack);
  if(!empty && inbox?.people!=null)rows.push(people);
+ if(!empty)rows.push(covers);
+ if(!empty&&inbox?.people!=null)rows.push(discover);
  rows.push(backupTask);
  const viewAlbum={key:'album',title:'Enjoy your album',description:'There are no waiting uploads or privacy checks. You can come back to organizing whenever you like.',action:'Open album'};
  const missing={key:'refresh',title:'Some counts are missing',description:'Check the connection to your album and try again.',action:'Try again'};
@@ -777,7 +898,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(uploads>0)next=heldTask;
  else if(!inbox||!library)next=missing;
  else if(empty)next=checked?add:setup;
- else if(groups?.available && (stack!==questions||questions.amount>0))next=stack;
+ else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Check again'))next=stack;
  else if(!groups||!copy)next=missing;
  else if(!backupTask.done&&!copy.running)next=backupTask;
  return {next,rows,empty};
@@ -797,7 +918,7 @@ function drawOverview(library,inbox,groups,copy){
  $('#care-explain').textContent=next.key==='held'?'These photos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
  go.onclick=next.key==='refresh'?ev=>{ev.preventDefault();openTool(true)}:null;
- tools.get('people').hidden=!!inbox && inbox.people==null;
+ tools.get('people').hidden=tools.get('discover').hidden=!!inbox && inbox.people==null;
  const list=$('#care-tasks');
  list.replaceChildren();
  for(const task of rows){
@@ -805,7 +926,7 @@ function drawOverview(library,inbox,groups,copy){
   row.className='care-task';
   row.href=careLink(task.key);
   const icon=task.key==='upload'?$('#care-upload-icon').content.firstElementChild:tools.get(task.key).querySelector('svg');
-  const done=task.done||task.amount===0;
+  const done=task.done||(task.amount===0&&task.label!=='Check again');
   let label=task.label;
   if(task.amount>0)label=task.key==='series'?'Groups · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
   else if(done&&!label)label=task.key==='series'?'No groups waiting':'Up to date';
@@ -833,6 +954,67 @@ async function overview(version){
  drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
+let coverState=null,coverOpen=0;
+const coverPath='/api/admin/event-covers';
+function drawCovers(){
+ const {card,answered,more,undo}=coverState;
+ const box=$('#cover-candidates'),progress=$('#cover-progress');
+ const paused=card&&answered>0&&answered%5===0&&coverOpen!==answered;
+ $('#cover-next').hidden=!card||!more||paused;
+ $('#cover-undo').hidden=!undo;
+ box.replaceChildren();
+ if(!card){
+  progress.textContent='No more close calls. Your event covers are ready.';
+  return;
+ }
+ if(paused){
+  progress.textContent=answered>=15?'You’re all set. Keep the remaining covers as they are or compare more.':'Round complete. Your choices guide the next five events.';
+  const b=document.createElement('button');
+  b.type='button';b.className=answered>=15?'text-button':'primary';
+  b.textContent=answered>=15?'Review five more':'Start next round';
+  b.onclick=()=>{coverOpen=answered;drawCovers()};
+  box.append(b);
+  return;
+ }
+ const round=Math.floor(answered/5)+1;
+ progress.textContent=(round>3?'Optional round ':'Round ')+round+(round>3?'':' / 3')+' · '+(answered%5+1)+' / 5';
+ const heading=document.createElement('h3');
+ heading.textContent=(Locale.content(card.title)||'Untitled')+' · '+fmt(card.date);
+ const list=document.createElement('div');list.className='cover-grid';
+ card.photos.forEach((p,k)=>{
+  const item=document.createElement('article');
+  const img=document.createElement('img'),button=document.createElement('button');
+  const link=document.createElement('a');
+  link.href=p.url;link.target='_blank';link.rel='noopener';
+  img.alt=k?'Alternative cover':'Current cover';
+  button.disabled=true;button.type='button';button.className=k?'text-button':'primary';
+  button.textContent=k?'Use this cover':'Keep current cover';
+  button.onclick=()=>loadCovers(coverState.offset,'pick',p.id);
+  img.onload=()=>{button.disabled=false};
+  img.src=p.url;
+  link.append(img);item.append(link,button);list.append(item);
+ });
+ box.append(heading,list);
+}
+async function loadCovers(offset=0,action='',photo=''){
+ const section=$('#admin-covers'),epoch=navigation;
+ if(action==='pick'&&!confirm('Use this event cover for everyone? You can undo the last choice.'))return;
+ section.inert=true;
+ try{
+  const result=await api(coverPath+'?offset='+offset,action?{action,offset,photo,
+   event:coverState.card?.event,revision:coverState.revision,undo:coverState.undo}:undefined);
+  if(epoch!==navigation||workspace.hidden)return;
+  coverState=result;
+  drawCovers();
+ }catch(err){
+  if(epoch!==navigation)return;
+  if(err.status===409){toast('The album changed. Check the current choices again.');return openTool(true)}
+  if(action||offset)toast(err.message);else throw err;
+ }finally{section.inert=false}
+}
+$('#cover-next').onclick=()=>loadCovers(coverState.offset+1);
+$('#cover-undo').onclick=()=>loadCovers(coverState.offset,'undo');
+
 const emptyMessages={
  review:'No photos are waiting for a privacy check.',
  held:'No uploads are waiting for review.',
@@ -865,6 +1047,7 @@ async function openTool(move=false){
    case 'overview':await overview(version);break;
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
+   case 'covers':await loadCovers();break;
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
@@ -897,7 +1080,7 @@ async function load(){
   $('#admin-workspace').hidden=false;
   $('#admin-logout').hidden=false;
   $('#admin-status').textContent='';
-  await loadPeople();
+  await loadPeople(reviewParams.get('people')==='discover'?'discover':'guided');
   return;
  }
  if (eventReview) {
