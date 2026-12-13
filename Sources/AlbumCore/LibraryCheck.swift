@@ -21,6 +21,27 @@ public struct LibraryCheck: Codable, Sendable {
     public var petCards = -1
     public var cloudOnlyEstimate = -1
     public var seconds = 0.0
+    public var checkedStills = -1
+    public var notOnMac = -1
+    public var availabilityUnknown = -1
+    public var availabilitySeconds = -1.0
+
+    public enum Availability { case local, requiresNetwork, unknown }
+
+    public mutating func startAvailability() {
+        checkedStills = 0
+        notOnMac = 0
+        availabilityUnknown = 0
+    }
+
+    public mutating func record(_ item: Availability) {
+        checkedStills += 1
+        switch item {
+        case .local: break
+        case .requiresNetwork: notOnMac += 1
+        case .unknown: availabilityUnknown += 1
+        }
+    }
 
     public init() {
         let v = ProcessInfo.processInfo.operatingSystemVersion

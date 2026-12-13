@@ -1,0 +1,280 @@
+'use strict';
+const $=s=>document.querySelector(s);
+const readOnly=document.documentElement.dataset.readOnly==='true';
+let canEdit=!readOnly,canRemovePhotos=!readOnly,canRemoveEvents=false,editDeleted=false,editHidden=new Set(),savedHidden=new Set(),sharedEdits={},sharedEditError='';
+const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const state={eventRedirects:{},events:[],years:[],year:'2026',kind:'all',fav:false,query:'',mode:'album',place:'all',current:null,lightPhotos:[],lightIndex:0,world:null,family:FamilyFilter.all(),match:'any',loading:false};
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const txt=x=>esc(Locale.content(x));
+const fmt=d=>new Date(d+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long'});
+const range=e=>e.start===e.end?fmt(e.start):e.start.slice(0,4)!==e.end.slice(0,4)?`${fmt(e.start)} ${e.start.slice(0,4)} — ${fmt(e.end)} ${e.end.slice(0,4)}`:`${fmt(e.start)} — ${fmt(e.end)}`;
+// Hearts the family set: photo id -> year of its event. null until the home server answers; the heart and the filter stay off then.
+let favourites=null,favouritesChanged=false,canDownload=false;
+const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
+const favMark=p=>favourites?.has(p.id)?`<span class="fav-mark" title="In favourites">${heart}</span>`:'';
+const visible=e=>{const p=AlbumCore.visible(e,state.family,state.place,state.match);return state.fav&&favourites?p.filter(x=>favourites.has(x.id)):p};
+const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p[0]};
+const familyIsAll=()=>state.family.length===FamilyFilter.members.length;
+const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
+const photoCount=n=>Locale.count(n,'photo');
+const eventCount=n=>Locale.count(n,'event');
+const mobileLayout=matchMedia('(max-width:580px)');$('#filters-panel').open=!mobileLayout.matches;mobileLayout.addEventListener('change',()=>$('#filters-panel').open=!mobileLayout.matches);
+let toastTimer,loadVersion=0,worldPromise=null,searchTimer;
+const yearCache=new Map(),eventPositions=new Map();
+function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),3500)}
+function syncURL(push=false){const url=location.pathname+AlbumCore.searchState(state);if(location.search!==AlbumCore.searchState(state)||location.hash)history[push?'pushState':'replaceState'](null,'',url)}
+function filtered(){const q=state.query.toLocaleLowerCase(Locale.locale);return state.events.filter(e=>visible(e).length&&(state.kind==='all'||e.kind===state.kind)&&`${Locale.content(e.title)} ${Locale.content(e.place)} ${Locale.content(e.notes)} ${e.photos.flatMap(p=>[p.place||'',p.country||'',...(p.people||[]),...(p.selections||[])]).join(' ')}`.toLocaleLowerCase(Locale.locale).includes(q))}
+// Only attach network URLs when a picture is visible or close to the viewport.
+let imageObserver;
+const placeholder='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+function imageHTML(photo,alt,kind='card'){
+ const thumb=photo.thumb||photo.src,preview=photo.preview||photo.src;
+ const source=kind==='tile'?thumb:preview;
+ const width=photo.width||1280,height=photo.height||960,longest=Math.max(width,height);
+ // 'whole' shows the uncropped preview only: thumbnails are square crops, so they are left out of its choices.
+ const candidates=kind!=='whole'&&photo.preview&&photo.thumb?[...new Map([[Math.round(width*Math.min(1,400/longest)),thumb],[Math.round(width*Math.min(1,800/longest)),preview],[width,photo.src]]).entries()].map(([w,url])=>`${url} ${w}w`).join(', '):'';
+ const sizes=kind==='tile'?'(max-width:580px) 46vw, (max-width:850px) 44vw, 320px':'(max-width:580px) 90vw, (max-width:1000px) 75vw, 1000px';
+ return `<img class="deferred-image" src="${placeholder}" data-src="${esc(source)}" ${candidates?`data-srcset="${esc(candidates)}" sizes="${sizes}"`:''} width="${photo.width||1280}" height="${photo.height||960}"${Array.isArray(photo.focus)?` data-focus="${Number(photo.focus[0])||0},${Number(photo.focus[1])||0}"`:''} loading="lazy" decoding="async" alt="${txt(alt)}">`;
+}
+// A photo cropped to its card or tile keeps its faces: the crop is held where the photo's focus is (see AlbumCore.cropPosition).
+function placeCrop(img){
+ if(getComputedStyle(img).objectFit!=='cover')return;
+ const box=img.getBoundingClientRect(),w=Number(img.getAttribute('width')),h=Number(img.getAttribute('height'));
+ if(!box.width||!box.height||!w||!h)return;
+ const focus=img.dataset.focus?img.dataset.focus.split(',').map(Number):null,[x,y]=AlbumCore.cropPosition(w/h,box.width/box.height,focus);
+ img.style.objectPosition=`${(x*100).toFixed(1)}% ${(y*100).toFixed(1)}%`;
+}
+function observeImages(){
+ if(!imageObserver)imageObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const img=entry.target;imageObserver.unobserve(img);placeCrop(img);if(img.dataset.srcset){img.srcset=img.dataset.srcset;delete img.dataset.srcset}img.onload=()=>img.classList.add('loaded');img.onerror=()=>{img.classList.add('image-error');img.alt='Could not load the photo. Please open it again.'};img.src=img.dataset.src;delete img.dataset.src;}},{rootMargin:'220px 0px',threshold:.01});
+ document.querySelectorAll('img[data-src]').forEach(img=>imageObserver.observe(img));
+}
+function renderNavigation(){
+ $('#year').value=state.year;
+ $('#year-nav').innerHTML=state.years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match);return `<button data-year="${y.year}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${y.year}<small>${photoCount(n)}</small></button>`}).join('');
+ const active=$('#year-nav [aria-current="date"]'),nav=$('#year-nav');if(active)nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);
+ const index=state.years.findIndex(y=>y.year===state.year);$('#newer-year').disabled=index<=0;$('#older-year').disabled=index>=state.years.length-1;
+ document.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>changeYear(b.dataset.year));
+ const places=new Map();for(const y of state.years)for(const name of Object.keys(y.places||{}))places.set(name,(places.get(name)||0)+AlbumCore.countYear(y,state.family,name,state.match));
+ if(state.place!=='all'&&!places.has(state.place))places.set(state.place,0);
+ $('#place-select').innerHTML='<option value="all">All places</option>'+[...places].sort((a,b)=>Locale.content(a[0]).localeCompare(Locale.content(b[0]),Locale.locale)).map(([name,n])=>`<option value="${esc(name)}">${txt(name)} · ${n}</option>`).join('');$('#place-select').value=state.place;$('#clear-place').hidden=state.place==='all';
+}
+function render(){
+ imageObserver?.disconnect();
+ const list=filtered();
+ $('#year-stats').textContent=`${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
+ renderNavigation();renderFamily(list);
+ const groups=new Map();for(const e of list){const m=Number(e.start.slice(5,7))-1;if(!groups.has(m))groups.set(m,[]);groups.get(m).push(e)}
+ $('#months').innerHTML=[...groups].map(([m])=>`<a href="#month-${m}">${months[m]}</a>`).join('');
+ $('#months').querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();document.querySelector(link.getAttribute('href'))?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
+ $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download these photos</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${m}"><div class="month-heading"><h2>${months[m]} <small>${state.year}</small></h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">OUR ALBUM · ${state.year}</p><h2>${state.fav?'No favourites here yet':'No matching photos yet'}</h2><p class="muted">${state.fav?'Open a photo and press the heart to add it.':state.family.length?'Try another year, place or family selection.':'Select at least one family member.'}</p><button class="text-button" id="reset-filters">Reset filters</button></div>`;
+ $('#reset-filters')?.addEventListener('click',resetFilters);
+ $('#download-favourites')?.addEventListener('click',e=>downloadSet(list.flatMap(shownPhotos),`Favourites ${state.year}`,e.currentTarget));
+ document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
+ applyMode();observeImages();
+}
+function renderFamily(list){
+ document.querySelectorAll('[data-match]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.match===state.match)));
+ $('#filters-summary').textContent='Filters · '+(familyIsAll()?(state.match==='all'?'Whole family together':'Whole family'):FamilyFilter.members.filter(m=>state.family.includes(m.id)).map(m=>m.label).join(' + ')||'Nobody selected')+(state.place==='all'?'':' · '+Locale.content(state.place))+(state.query?' · Search':'');
+ const chosen=new Set(state.family),counts=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,0]));
+ for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))counts[id]++;
+ $('#family-members').innerHTML=FamilyFilter.members.map(m=>`<button class="family-member" data-member="${m.id}" aria-pressed="${chosen.has(m.id)}" aria-label="${m.label}" title="${m.label}: ${counts[m.id]} photos in ${state.year}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${m.label}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
+ $('#family-hint').textContent=!state.family.length?'Select the people you want to see in the photo.':state.match==='all'?'All selected people together, with no other tagged family members. Based on Apple Photos tags.':'At least one selected person must be in the photo. Other people may be present too.';
+ $('#filter-results').textContent=`${state.match==='all'?'All together':'Any selected person'} · ${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
+ $('#select-family').disabled=familyIsAll();
+ document.querySelectorAll('[data-member]').forEach(b=>b.onclick=()=>{const next=new Set(state.family);next.has(b.dataset.member)?next.delete(b.dataset.member):next.add(b.dataset.member);state.family=[...next];syncURL(true);render();document.querySelector(`[data-member="${b.dataset.member}"]`).focus({preventScroll:true})});
+}
+function resetFilters(){Object.assign(state,{query:'',place:'all',family:FamilyFilter.all(),match:'any',kind:'all',fav:false});$('#search').value='';syncURL(true);render();updateKindButtons()}
+const monthNames=()=>Array.from({length:12},(_,m)=>(new Intl.DateTimeFormat(Locale.locale,{day:'numeric',month:'long'}).formatToParts(new Date(2024,m,15)).find(x=>x.type==='month')||{}).value);
+function card(e,featured){const p=cover(e),shown=AlbumCore.cardTitle(Locale.content(e.title),state.year,monthNames());return `<button class="event-card ${featured?'featured':''}" data-event="${esc(e.id)}" aria-label="${txt(e.title)}, ${range(e)}"><div class="cover-wrap">${imageHTML(p,e.title)}<span class="photo-count">${photoCount(visible(e).length)}</span></div><div class="card-body"><div class="card-meta"><span>${shown.dated?'':range(e)}</span><span class="card-tag">${e.kind==='trip'?'Trip':'Everyday moment'}</span></div><h3 class="card-title">${esc(shown.title)}</h3><p class="card-place">${txt(e.place)}</p></div></button>`}
+function updateKindButtons(){document.querySelectorAll('[data-kind]').forEach(b=>{b.classList.toggle('active',b.dataset.kind===state.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===state.kind))});const f=$('#fav-filter');f.classList.toggle('active',state.fav);f.setAttribute('aria-pressed',String(state.fav))}
+function applyMode(){const mode=state.mode;$('.album-layout').hidden=mode!=='album';$('#places-view').hidden=mode!=='places';for(const name of ['album','places']){$('#'+name+'-tab').classList.toggle('active',mode===name);$('#'+name+'-tab').setAttribute('aria-pressed',String(mode===name))}if(mode==='places')renderPlaces()}
+function setMode(mode){state.mode=mode;syncURL(true);applyMode();observeImages()}
+async function changeYear(year,push=true){
+ if(!state.years.some(y=>y.year===year))return;
+ const version=++loadVersion;state.year=year;state.loading=true;$('#album-loading').hidden=false;$('#album-loading').textContent=`Opening ${year} …`;$('#timeline').setAttribute('aria-busy','true');$('#timeline').innerHTML='';$('#months').innerHTML='';$('#place-list').innerHTML='';$('#world-map').innerHTML='';state.events=[];renderNavigation();
+ if(push)syncURL(true);
+ try{
+  if(!yearCache.has(year)){const url=state.years.find(y=>y.year===year).url;const res=await fetch(url);if(!res.ok)throw Error('Could not load this year');const data=await res.json();yearCache.set(year,data.events)}
+  if(version!==loadVersion)return;state.events=yearCache.get(year);applySharedEdits();state.loading=false;$('#album-loading').hidden=true;$('#timeline').setAttribute('aria-busy','false');render();
+ }catch(err){if(version!==loadVersion)return;state.loading=false;$('#album-loading').textContent='Could not open this year. Check your home network connection.';$('#timeline').setAttribute('aria-busy','false');$('#timeline').innerHTML='<button id="retry-year" class="primary">Try again</button>';$('#retry-year').onclick=()=>changeYear(year,false)}
+}
+function openEvent(id,push=true){id=state.eventRedirects[id]?.id||id;const e=state.events.find(e=>e.id===id);if(!e||!visible(e).length)return;state.current=e;eventPositions.set(e.id,window.scrollY);renderEvent();if(!$('#event-dialog').open)$('#event-dialog').showModal();$('#event-dialog').scrollTop=0;observeImages();if(push)history.pushState(null,'',location.pathname+AlbumCore.searchState(state)+'#event='+encodeURIComponent(id))}
+function closeEvent(back=true){$('#lightbox').close();$('#stack-dialog').close();$('#event-dialog').close();if(back)history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()}
+// A photo that stands for a series of similar photos carries a sign with their number; the sign opens the whole series in its own window.
+const seriesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const seriesLabel=n=>n>2?`Show all ${n} similar photos`:'Show both photos';
+function eventTile({photo,others,stack},e,p,day){
+ const sign=others?`<button type="button" class="stack-badge" data-stack="${esc(stack)}" aria-label="${seriesLabel(others.length+1)}" title="${seriesLabel(others.length+1)}">${seriesIcon}${others.length+1}</button>`:'';
+ return `<div class="photo-tile"><button class="photo-open" data-photo="${photo.id}" aria-label="Open photo, ${fmt(day)}">${imageHTML(photo,e.title+', '+fmt(day),'tile')}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${photo.id}">${photo.id===p.id?'✓ Cover':'Set as cover'}</button><button data-hide="${photo.id}">Remove from event</button></div>`}</div>`;
+}
+function openStack(id){
+ const e=state.current,tile=AlbumCore.stackTiles(visible(e),e.stacks).find(t=>t.stack===id);if(!tile)return;
+ const photos=[tile.photo,...tile.others],day=photo=>fmt(photo.date.slice(0,10)),link=$('#stack-review');
+ $('#stack-title').textContent=`Similar photos · ${photoCount(photos.length)}`;
+ link.hidden=!readOnly||!canEdit;link.href=(Locale.lang==='uk'?'/admin-uk.html':'/admin.html')+'?stack='+encodeURIComponent(id);
+ $('#stack-photos').innerHTML=photos.map((photo,i)=>`<div class="photo-tile"><button class="photo-open" data-series-photo="${photo.id}" aria-label="Open photo, ${day(photo)}">${imageHTML(photo,e.title+', '+day(photo),'whole')}</button>${i?'':'<span class="stack-shown">Shown in the album</span>'}${favMark(photo)}</div>`).join('');
+ // Inside the series window the full-size viewer walks through this series only.
+ $('#stack-photos').querySelectorAll('[data-series-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.seriesPhoto,photos));
+ $('#stack-dialog').showModal();observeImages();
+}
+// The photos an event shows as tiles right now: the current filters applied, one photo per series.
+function shownPhotos(e){const days=new Map();for(const p of visible(e)){const day=p.date.slice(0,10);if(!days.has(day))days.set(day,[]);days.get(day).push(p)}return [...days.values()].flatMap(photos=>AlbumCore.stackTiles(photos,e.stacks).map(t=>t.photo.id))}
+// Photos as files, for printing: the home server packs the listed photos into one archive, named by capture time, with no location inside.
+async function downloadSet(ids,title,button){
+ if(!ids.length||button.disabled)return;button.disabled=true;
+ try{const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photos:ids,title})}),d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not prepare the download');
+  const a=document.createElement('a');a.href=d.url;a.download='';document.body.append(a);a.click();a.remove();toast('The download is starting')}
+ catch(err){toast(err.message)}
+ button.disabled=false
+}
+function renderEvent(){
+ $('#download-event').hidden=!canDownload||!visible(state.current).length;
+ const reviewLink = $('#review-event-series');
+ reviewLink.hidden = !readOnly || !canEdit || state.current.deleted;
+ const adminPage = Locale.lang === 'uk' ? '/admin-uk.html' : '/admin.html';
+ reviewLink.href = adminPage + '?event=' + encodeURIComponent(state.current.id) + '&year=' + state.year;
+
+ const e=state.current,pics=visible(e),p=cover(e),days=new Map();if(!pics.length){$('#lightbox').close();$('#event-content').innerHTML=`<div class="empty"><h2>${txt(e.title)}</h2><p>No photos to display. Hidden photos can be restored by an administrator on the Hidden photos page.</p></div>`;return}
+ for(const photo of pics){const day=photo.date.slice(0,10);if(!days.has(day))days.set(day,[]);days.get(day).push(photo)}
+ const gps=pics.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+ $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,e.title)}<div class="hero-shade"></div><div class="event-hero-text"><p>${range(e)}${e.start.slice(0,4)===e.end.slice(0,4)?' · '+e.start.slice(0,4):''}</p><h2>${txt(e.title)}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${familyIsAll()&&state.match==='any'&&state.place==='all'?'':`<p class="event-filter-note">Showing ${pics.length} of ${FamilyFilter.unhidden(e).length} event photos matching the current filters</p>`}<h3>The story</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">These photos captured the moment.${canEdit?'<button id="add-notes">Add a memory</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>`<div class="day-heading">${fmt(day)} · ${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Hidden photos (${e.hiddenPhotos.length}) — on the administrator page</a>`:''}</section><aside class="event-aside"><h3>Our places</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Route: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Photos without GPS were grouped using nearby dates and family tags. Only original GPS coordinates are shown on the map.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">This event was grouped by date. The location is not yet known.</p>':''}<p>${photoCount(pics.length)} · ${Locale.count(days.size,'day')}</p><p>${gps.length?'Locations from photo GPS coordinates.':'These photos have no GPS coordinates.'}</p></div></aside></div>`;
+ $('#add-notes')?.addEventListener('click',openEdit);
+ document.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.photo));
+ document.querySelectorAll('#event-content [data-stack]').forEach(b=>b.onclick=()=>openStack(b.dataset.stack));
+ document.querySelectorAll('[data-cover]').forEach(b=>b.onclick=async()=>{if(await updateEvent({cover:b.dataset.cover}))toast('Cover updated')});
+ document.querySelectorAll('[data-hide]').forEach(b=>b.onclick=async()=>{if(FamilyFilter.unhidden(state.current).length<2){toast('Keep at least one photo');return}if(await updateEvent({hiddenPhotos:[...(state.current.hiddenPhotos||[]),b.dataset.hide]}))toast('Photo removed. You can restore it in the event.')});
+ paintMap($('#event-map'),gps.map(p=>({lat:p.lat,lon:p.lon,label:AlbumCore.photoPlace(p,e),id:e.id})),false);observeImages();
+}
+function applySharedEdits(){
+ for(const [year,events] of yearCache){
+  for(const e of events){const edit=sharedEdits[e.id];if(edit)Object.assign(e,edit)}
+  const entry=state.years.find(y=>y.year===year);if(!entry)continue;
+  const places={},facets={};let count=0,eventCount=0;
+  for(const e of events){const pics=FamilyFilter.unhidden(e);if(pics.length)eventCount++;for(const p of pics){const key=AlbumCore.photoCountry(p,e),people=[...FamilyFilter.people(p)].sort().join(',');places[key]=(places[key]||0)+1;facets[key]??={};facets[key][people]=(facets[key][people]||0)+1;count++}}
+  Object.assign(entry,{places,facets,photos:count,events:eventCount});
+ }
+}
+async function refreshCatalogCounts(){if(!readOnly||!canRemovePhotos)return;try{const r=await fetch('/api/library',{cache:'no-store'});if(r.ok){const d=await r.json();if(d.years)state.years=d.years}}catch{}applySharedEdits()}
+
+async function refreshSharedEdits(repaint=false){
+ if(!readOnly||$('#edit-dialog').open)return;
+ try{const response=await fetch('/api/album-edits',{cache:'no-store'});if(!response.ok)throw Error();const data=await response.json();if(!data.edits||typeof data.edits!=='object')throw Error();const changed=JSON.stringify(sharedEdits)!==JSON.stringify(data.edits);sharedEdits=data.edits;canEdit=true;canRemovePhotos=data.photoRemoval===true;canDownload=data.downloads===true;canRemoveEvents=data.eventRemoval===true;document.documentElement.dataset.editable='true';$('#edit-availability').textContent='Edit the title, place and description inside an event. Changes are shared with the family.';applySharedEdits();if(changed)await refreshCatalogCounts();if(changed&&repaint&&state.events.length){const opened=$('#event-dialog').open;render();if(opened&&state.current)renderEvent()}}
+ catch{if(!canEdit)$('#edit-availability').textContent='Editing will be available once saving is enabled on the home server.'}
+}
+async function updateEvent(payload){
+ if(!canEdit)return false;sharedEditError='';
+ try{if(readOnly)payload.revision=state.current.revision||0;const r=await fetch('/api/events/'+encodeURIComponent(state.current.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok){if(r.status===409){const res=await fetch('/api/album-edits',{cache:'no-store'});if(res.ok){sharedEdits=(await res.json()).edits}}throw Error(Locale.error(d.error)||'Could not save')}if(readOnly)sharedEdits[state.current.id]=d;Object.assign(state.current,d);applySharedEdits();await refreshCatalogCounts();render();if($('#lightbox').open){lightVersion++;$('#lightbox').close()}renderEvent();return true}catch(err){sharedEditError=err.message;toast(err.message);return false}
+}
+function updatePhotoChoice(button){const removed=editHidden.has(button.dataset.removePhoto),locked=savedHidden.has(button.dataset.removePhoto);button.disabled=locked;button.textContent=locked?'Hidden · only an administrator can restore it':removed?'Restore photo':'Remove from album';button.setAttribute('aria-pressed',String(removed));button.closest('.edit-photo').classList.toggle('is-removed',removed)}
+function updatePhotoChoiceCount(){$('#edit-photo-count').textContent=editDeleted?`Entire event removed · ${state.current.photos.length} photos. Changes apply when you save.`:`In the album: ${state.current.photos.filter(p=>!editHidden.has(p.id)).length} · Hidden: ${editHidden.size}. Changes apply when you save.`}
+function renderPhotoEditor(){
+ $('#edit-photo-help').textContent=canRemovePhotos?'All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the Hidden photos page. Originals stay in Apple Photos.':'Photo removal will be available after a service update. You can already edit the title, place and description.';
+ $('#edit-photo-grid').innerHTML=canRemovePhotos?state.current.photos.map((p,i)=>`<div class="edit-photo"><img src="${esc(p.thumb||p.preview||p.src)}" loading="lazy" decoding="async" alt="Photo ${i+1}, ${esc(fmt(p.date.slice(0,10)))}"><small>${esc(fmt(p.date.slice(0,10)))}</small><button type="button" data-remove-photo="${esc(p.id)}"></button></div>`).join(''):'';
+ $('#edit-photo-count').hidden=!canRemovePhotos;
+ for(const b of document.querySelectorAll('[data-remove-photo]')){updatePhotoChoice(b);b.onclick=()=>{const id=b.dataset.removePhoto;if(editHidden.has(id))editHidden.delete(id);else editHidden.add(id);updatePhotoChoice(b);updatePhotoChoiceCount()}}
+ updatePhotoChoiceCount();
+}
+function renderEventRemoval(){
+ $('#edit-event-removal').hidden=!canRemoveEvents;
+ $('#delete-event').textContent=editDeleted?(state.current.deleted?'Restore entire event':'Cancel event removal'):'Remove entire event';
+ $('#delete-event').setAttribute('aria-pressed',String(editDeleted));
+ $('#delete-event-hint').textContent=editDeleted?'After saving, this event will be removed from the timeline, map and search on all devices. An administrator can restore it on the admin page.':state.current.deleted?'After saving, the event will return to the album. Previously removed individual photos will stay removed.':'Removal takes effect when you save. Photos and notes are kept for recovery.';
+ updatePhotoChoiceCount();
+}
+$('#delete-event').onclick=()=>{editDeleted=!editDeleted;renderEventRemoval()};
+async function openEdit(){if(!canEdit||!state.current)return;await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=Locale.content(state.current[k]||'');editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
+
+let lightVersion=0;
+function openLight(id,series){const all=visible(state.current),tucked=AlbumCore.tucked(all,state.current.stacks);state.lightPhotos=series||(tucked.has(id)?all:all.filter(p=>!tucked.has(p.id)));state.lightIndex=state.lightPhotos.findIndex(p=>p.id===id);$('#lightbox').showModal();renderLight()}
+function renderLight(){
+ const p=state.lightPhotos[state.lightIndex],version=++lightVersion,img=$('#light-image');img.alt=`${Locale.content(state.current.title)}, ${fmt(p.date.slice(0,10))}`;img.src=p.preview||p.thumb||p.src;$('#light-status').textContent='Loading photo…';
+ const full=new Image();full.decoding='async';full.onload=()=>{if(version!==lightVersion||!$('#lightbox').open)return;img.src=p.src;$('#light-status').textContent='';for(const offset of [-1,1]){const next=state.lightPhotos[state.lightIndex+offset];if(next){const preload=new Image();preload.src=next.src}}};full.onerror=()=>{if(version===lightVersion)$('#light-status').textContent='The full photo did not load. Check your connection.'};full.src=p.src;
+ $('.light-caption').textContent=`${state.lightIndex+1} / ${state.lightPhotos.length} · ${fmt(p.date.slice(0,10))} ${p.date.slice(0,4)}`;
+ const save=$('.light-download');save.hidden=!canDownload;save.href='/api/download/photo/'+encodeURIComponent(p.id);
+ const b=$('.light-fav'),on=!!favourites?.has(p.id),label=on?'Remove from favourites':'Add to favourites';b.hidden=!favourites;b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',label);b.title=label;
+}
+// A heart on a photo is the whole family's: it is saved on the home server and shows on every device.
+async function loadFavourites(repaint=false){
+ try{const r=await fetch('/api/favourites',{cache:'no-store'});if(!r.ok)throw Error();const next=new Map(Object.entries((await r.json()).photos||{})),changed=!favourites||JSON.stringify([...favourites])!==JSON.stringify([...next]);favourites=next;$('#fav-filter').hidden=false;
+  if(changed&&repaint&&state.events.length&&!$('#lightbox').open&&!$('#edit-dialog').open){render();if($('#event-dialog').open&&visible(state.current).length)renderEvent()}}
+ catch{if(!favourites)$('#fav-filter').hidden=true}
+}
+async function toggleFavourite(){
+ const p=state.lightPhotos[state.lightIndex],button=$('.light-fav');if(!p||!favourites||button.disabled)return;button.disabled=true;
+ try{const r=await fetch('/api/favourites',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo:p.id,on:!favourites.has(p.id)})}),d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not save');favourites=new Map(Object.entries(d.photos||{}));favouritesChanged=true;render()}
+ catch(err){toast(err.message)}
+ button.disabled=false;if($('#lightbox').open&&state.lightPhotos[state.lightIndex]===p)renderLightHeart()
+}
+function renderLightHeart(){const p=state.lightPhotos[state.lightIndex],b=$('.light-fav'),on=!!favourites?.has(p.id),label=on?'Remove from favourites':'Add to favourites';b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',label);b.title=label}
+// The event behind the viewer is redrawn when the viewer closes, so a photo that lost its heart stays in view until then.
+function afterLight(){if(!favouritesChanged)return;favouritesChanged=false;if(!$('#event-dialog').open||!state.current)return;if(visible(state.current).length){renderEvent();if($('#stack-dialog').open)$('#stack-dialog').close()}else closeEvent()}
+$('#lightbox').addEventListener('close',afterLight);   // Esc and the Back gesture; the close button calls it at once
+function stepLight(n){if(state.lightPhotos.length){state.lightIndex=(state.lightIndex+n+state.lightPhotos.length)%state.lightPhotos.length;renderLight()}}
+function renderPlaces(){
+ const list=filtered(),points=[],groups=new Map();
+ for(const e of list)for(const p of visible(e)){const place=AlbumCore.photoCountry(p,e);if(!groups.has(place))groups.set(place,{count:0,events:new Set()});groups.get(place).count++;groups.get(place).events.add(e.id);if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))points.push({lat:p.lat,lon:p.lon,label:AlbumCore.photoPlace(p,e),id:e.id})}
+ $('#place-groups').innerHTML=[...groups].sort((a,b)=>b[1].count-a[1].count).map(([name,g])=>`<button class="place-group" data-place="${esc(name)}"><strong>${txt(name)}</strong><span>${photoCount(g.count)} · ${eventCount(g.events.size)}</span></button>`).join('');
+ $('#place-groups').querySelectorAll('[data-place]').forEach(b=>b.onclick=()=>choosePlace(b.dataset.place));
+ $('#place-list').innerHTML=list.map(e=>`<button class="place-button" data-place-event="${e.id}"><strong>${txt(e.title)}</strong><span>${txt(e.place)} · ${range(e)} ${state.year}</span></button>`).join('');document.querySelectorAll('[data-place-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.placeEvent));
+ paintMap($('#world-map'),points,true);
+}
+function choosePlace(place){state.place=place;syncURL(true);render()}
+async function paintMap(el,points,clickable){
+ if(!points.length){el.innerHTML='<div class="empty muted">These photos have no GPS coordinates.</div>';return}
+ el.innerHTML='<p class="map-loading">Loading map…</p>';
+ try{if(!worldPromise)worldPromise=fetch('/world.json').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>state.world=data).catch(err=>{worldPromise=null;throw err});await worldPromise;if(el.isConnected)drawMap(el,points,clickable)}catch(err){if(el.isConnected)el.innerHTML='<p class="map-loading">Could not load the map. Places are listed below.</p>'}
+}
+function drawMap(el,raw,clickable){
+ if(!raw.length){el.innerHTML='<div class="empty muted">These events have no GPS coordinates yet.</div>';return}
+ const unique=new Map();raw.forEach(p=>{const key=`${Math.round(p.lat*10)}:${Math.round(p.lon*10)}`;if(!unique.has(key))unique.set(key,p)});const points=[...unique.values()];
+ const W=800,H=420;let zoom=1;
+ function paint(){
+ const lons=points.map(p=>p.lon),lats=points.map(p=>p.lat);const minLon=Math.min(...lons),maxLon=Math.max(...lons),minLat=Math.min(...lats),maxLat=Math.max(...lats);const cx=(minLon+maxLon)/2,cy=(minLat+maxLat)/2;
+ let dx=Math.max(maxLon-minLon,clickable?5:3.5)*1.5/zoom,dy=Math.max(maxLat-minLat,clickable?3:2.2)*1.5/zoom;
+ const ratio=W/H/Math.cos(cy*Math.PI/180);if(dx/dy<ratio)dx=dy*ratio;else dy=dx/ratio;
+ const x=v=>(v-(cx-dx/2))/dx*W,y=v=>H-(v-(cy-dy/2))/dy*H;
+ let shapes='';for(const f of state.world?.features||[]){const polygons=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;for(const polygon of polygons){const outer=polygon[0];if(!outer.some(([lon,lat])=>lon>cx-dx&&lon<cx+dx&&lat>cy-dy&&lat<cy+dy))continue;const d=polygon.map(ring=>ring.map(([lon,lat],i)=>`${i?'L':'M'}${x(lon).toFixed(2)},${y(lat).toFixed(2)}`).join(' ')+'Z').join(' ');shapes+=`<path class="map-land" d="${d}"/>`}}
+ const labels=new Map();for(const p of points){if(!labels.has(p.label))labels.set(p.label,p)}
+ el.innerHTML=`<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of photo locations"><defs><pattern id="grid-${clickable?'all':'event'}" width="80" height="70" patternUnits="userSpaceOnUse"><path d="M80 0H0V70" class="map-grid"/></pattern></defs><rect width="800" height="420" fill="url(#grid-${clickable?'all':'event'})"/>${shapes}${points.map(p=>`<circle class="map-pin" cx="${x(p.lon)}" cy="${y(p.lat)}" r="${clickable?5:6}" ${clickable?`data-pin="${p.id}" tabindex="0" role="button" aria-label="${txt(p.label)}"`:''}><title>${txt(p.label)} · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</title></circle>`).join('')}${[...labels.values()].slice(0,8).map(p=>`<text class="map-label" x="${Math.min(Math.max(x(p.lon)+10,10),650)}" y="${Math.min(Math.max(y(p.lat)-10,20),400)}">${txt(p.label.split(',')[0].split(' · ')[0])}</text>`).join('')}</svg><div class="map-toolbar"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button></div><div class="map-credit">Offline map · Natural Earth · Photo GPS</div>`;
+ el.querySelector('[data-zoom="in"]').onclick=()=>{zoom=Math.min(zoom*1.5,4);paint()};el.querySelector('[data-zoom="out"]').onclick=()=>{zoom=Math.max(zoom/1.5,.4);paint()};el.querySelectorAll('[data-pin]').forEach(pin=>{pin.onclick=()=>openEvent(pin.dataset.pin);pin.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openEvent(pin.dataset.pin)}}});
+ }paint();
+}
+$('#search').oninput=e=>{state.query=e.target.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{syncURL();render()},180)};
+$('#year').onchange=e=>changeYear(e.target.value);
+$('#newer-year').onclick=()=>{const i=state.years.findIndex(y=>y.year===state.year);if(i>0)changeYear(state.years[i-1].year)};
+$('#older-year').onclick=()=>{const i=state.years.findIndex(y=>y.year===state.year);if(i<state.years.length-1)changeYear(state.years[i+1].year)};
+$('#place-select').onchange=e=>choosePlace(e.target.value);$('#clear-place').onclick=()=>choosePlace('all');
+document.querySelectorAll('[data-match]').forEach(b=>b.onclick=()=>{state.match=b.dataset.match;syncURL(true);render();document.querySelector(`[data-match="${state.match}"]`).focus({preventScroll:true})});
+$('#select-family').onclick=()=>{state.family=FamilyFilter.all();syncURL(true);render()};
+for(const b of document.querySelectorAll('[data-kind]'))b.onclick=()=>{state.kind=b.dataset.kind;syncURL(true);updateKindButtons();render()};
+$('#album-tab').onclick=()=>setMode('album');$('#places-tab').onclick=()=>setMode('places');
+$('.brand').onclick=e=>{e.preventDefault();resetFilters();setMode('album');window.scrollTo({top:0,behavior:'smooth'})};
+$('#close-event').onclick=()=>closeEvent();$('#close-stack').onclick=()=>$('#stack-dialog').close();$('#event-dialog').addEventListener('cancel',()=>{history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()});
+
+$('#edit-event').onclick=openEdit;$('#close-edit').onclick=()=>$('#edit-dialog').close();
+$('.light-close').onclick=()=>{lightVersion++;$('#lightbox').close();afterLight()};$('.light-prev').onclick=()=>stepLight(-1);$('.light-next').onclick=()=>stepLight(1);$('.light-fav').onclick=toggleFavourite;$('#download-event').onclick=e=>downloadSet(shownPhotos(state.current),Locale.content(state.current.title),e.currentTarget);$('#fav-filter').onclick=()=>{state.fav=!state.fav;syncURL(true);updateKindButtons();render()};
+$('#lightbox').onkeydown=e=>{if(e.key==='ArrowRight')stepLight(1);if(e.key==='ArrowLeft')stepLight(-1);if(e.key==='f'||e.key==='F')toggleFavourite()};
+let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});$('#lightbox').addEventListener('touchend',e=>{if(!touchStart||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)stepLight(dx<0?1:-1)},{passive:true});
+$('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===Locale.content(state.current[key]||''))delete payload[key];if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Event removed. An administrator can restore it.')}else toast('Memory saved')}else $('#save-error').textContent=sharedEditError||'Could not save. Check your connection.'};
+function applyEventRedirect(){if(!location.hash.startsWith('#event='))return;const redirect=state.eventRedirects[decodeURIComponent(location.hash.slice(7))];if(redirect)state.year=redirect.year}
+async function restoreLocation(){
+ closeEvent(false);const previous=state.year;Object.assign(state,AlbumCore.urlState(location.search,state.years));applyEventRedirect();$('#search').value=state.query;updateKindButtons();if(previous!==state.year||!state.events.length)await changeYear(state.year,false);else render();
+ if(location.hash.startsWith('#event='))openEvent(decodeURIComponent(location.hash.slice(7)),false);
+}
+window.addEventListener('popstate',restoreLocation);
+window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(true)});setInterval(()=>{if(document.visibilityState==='visible'){refreshSharedEdits(true);loadFavourites(true)}},30000);
+(async()=>{try{
+ let res=readOnly?await fetch('/api/library',{cache:'no-store'}):await fetch('/api/album');if(readOnly&&res.status===404)res=await fetch(document.documentElement.dataset.albumUrl);if(!res.ok)throw Error('Could not load the album');const data=await res.json();
+ state.eventRedirects=data.eventRedirects||{};await refreshSharedEdits();await loadFavourites();
+ if(data.years){state.years=data.years}else{
+  const groups=new Map();for(const e of data.events){const year=e.start.slice(0,4);if(!groups.has(year))groups.set(year,[]);groups.get(year).push(e)}
+  state.years=[...groups].sort((a,b)=>b[0].localeCompare(a[0])).map(([year,events])=>{yearCache.set(year,events);const places={},facets={};for(const e of events)for(const p of FamilyFilter.unhidden(e)){const key=AlbumCore.photoCountry(p,e);places[key]=(places[key]||0)+1;const people=[...FamilyFilter.people(p)].sort().join(',');facets[key]??={};facets[key][people]=(facets[key][people]||0)+1}return {year,facets,photos:events.reduce((n,e)=>n+FamilyFilter.unhidden(e).length,0),events:events.length,places}});
+ }
+ $('#year').innerHTML=state.years.map(y=>`<option value="${y.year}">${y.year}</option>`).join('');$('#selection-info').textContent=Locale.lang==='uk'?'Сімейні спогади з Apple Photos. Позначки людей походять із медіатеки.':'Family memories from Apple Photos. People tags come from the photo library.';Object.assign(state,AlbumCore.urlState(location.search,state.years));applyEventRedirect();$('#search').value=state.query;updateKindButtons();await changeYear(state.year,false);const id=location.hash.startsWith('#event=')?decodeURIComponent(location.hash.slice(7)):null;if(id)openEvent(id,false);
+}catch(err){$('#timeline').innerHTML=`<div class="empty"><h2>Album unavailable</h2><p>${esc(err.message)}</p><p>Check your connection and refresh the page.</p></div>`}})();
+// A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
+fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{
+ const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;
+ const mark=document.createElement('span');mark.className='waiting';mark.textContent=s.waiting>999?'999+':s.waiting;link.append(mark);link.title=`Admin page. Waiting for you: ${s.waiting}`;
+}).catch(()=>{});
+let cropTimer=0;addEventListener('resize',()=>{clearTimeout(cropTimer);cropTimer=setTimeout(()=>document.querySelectorAll('img.deferred-image:not([data-src])').forEach(placeCrop),150)});
