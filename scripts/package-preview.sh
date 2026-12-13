@@ -40,11 +40,37 @@ codesign --verify --strict "$work/unpacked/Our Days.app"
 dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$work/windows"
+# Include the upstream notices for the exact packs used by the self-contained build.
+python3 - "$work/windows" <<'PY'
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+assets = json.loads(Path('windows/Desktop/obj/project.assets.json').read_text(encoding='utf-8-sig'))
+folders = [Path(p) for p in assets['packageFolders']]
+packs = {item['name'].lower(): item['version'] for framework in assets['project']['frameworks'].values()
+         for item in framework.get('downloadDependencies', [])}
+for family, files in [('netcore.app.runtime', ['LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT']),
+                      ('netcore.app.host', ['LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT']),
+                      ('windowsdesktop.app.runtime', ['LICENSE'])]:
+    name = 'microsoft.' + family + '.win-x64'
+    match = re.fullmatch(r'\[([0-9.]+), *\1\]', packs.get(name, ''))
+    if not match:
+        raise SystemExit('Missing exact SDK pack version for ' + name)
+    for filename in files:
+        paths = [root / name / match[1] / filename for root in folders]
+        original = next((p for p in paths if p.is_file()), None)
+        if not original:
+            raise SystemExit('Missing runtime notice for ' + name)
+        dest = Path(sys.argv[1]) / (family + '-' + filename.lower().removesuffix('.txt') + '.txt')
+        shutil.copyfile(original, dest)
+PY
 cp LICENSE "$work/windows/LICENSE.txt"
 cp windows/README.md "$work/windows/Readme.txt"
 cd "$work/windows"
 test -s OurDays.exe
-zip -q "$work/assets/OurDays-Windows-x64.zip" OurDays.exe LICENSE.txt Readme.txt
+zip -q "$work/assets/OurDays-Windows-x64.zip" OurDays.exe LICENSE.txt Readme.txt netcore.*.txt windowsdesktop.*.txt
 cd "$work/assets"
 unzip -tq OurDays-Windows-x64.zip
 shasum -a 256 ./*.zip > SHA256SUMS.txt
