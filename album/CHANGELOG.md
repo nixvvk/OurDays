@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Keep real variations available for review without making families compare several copies of one picture. Distinguish the frame shown for a stack from the picture on an event card.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic copies, local changes, repeated app finish, prior choices, cover swaps, round limits and responsive browser checks in both languages. No general accuracy claim. No automatic names, face rebuild or retrospective stacking.
-- **Deployment** — Pending testing. No merge requested.
+- **Deployment** — Deployed for testing from `eb4cc1f` after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49172621644). Verified both languages over HTTPS and the installed service on a disposable album, including repeated finish, cover changes, separation and preserved originals. No merge requested.
 
 ## 2026-12-13 — Keep upright image dimensions in private readings
 
