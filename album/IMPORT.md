@@ -38,7 +38,7 @@ Measure precision as confirmed documents or screenshots divided by all reviewed 
 
 ### Optional local privacy check
 
-The Linux host can screen new uploads before they reach the album. This is opt-in. The family supplies the local runtime and weights. No model is downloaded by the service. Check the licenses and provenance of each dependency and weight before installation. This is a conservative filter and can miss sensitive photos or flag ordinary ones.
+The Linux host can screen new uploads before they reach the album. Start with [installation, recovery and model verification](hosting/README.md#restore-or-install-local-upload-screening). This is opt-in. The family supplies the local runtime and weights. No model is downloaded by the service. Check the licenses and provenance of each dependency and weight before installation. This is a conservative filter and can miss sensitive photos or flag ordinary ones.
 
 1. Prepare a private directory outside the web root, alongside the service database. Assemble it under a temporary name while imports are paused. Keep it accessible only to the service account. Never allow uploaders to write executable files there.
 2. Place the reviewed [privacy_worker.py](privacy_worker.py) at its root. Provide a Linux virtual environment at `venv` with NumPy, OpenCV headless, ONNX Runtime CPU, Tokenizers and NudeNet 3.4.2 with its packaged 320n model. The adapter depends on that package's internal labels and preprocessing. Supply matching CLIP ViT-B/32 ONNX exports and tokenizer at `clip/text_model.onnx`, `clip/vision_model.onnx` and `clip/tokenizer.json`. The two exports must expose projected embeddings. Incompatible outputs should block release.

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Verify local screening models before loading them
+
+- **What changed** — The optional worker checks four pinned files before starting. The hosting guide covers first setup, separate backups, verification, a synthetic self-test and recovery.
+- **Why** — The worker lives outside the service deployment. Restoring a screened database without it holds new uploads.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic damaged, missing and substituted files, symlinks, detector version and an isolated self-test with the pinned weights. No new dependency in the service. A clean host install was not exercised.
+- **Deployment** — Review only. No installation or album changes.
+
 ## 2026-12-13 — Keep upright image dimensions in private readings
 
 - **What changed** — The incremental reader in recognition/read.py stores upright pixel dimensions and changes the reader version. A single transaction protects the last complete generation across failures and interruptions.
