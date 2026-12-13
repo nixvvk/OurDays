@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Review waiting uploads in groups
+
+- **What changed** — The English and Ukrainian admin pages let a parent select photos, mark people across the selection, change individual labels and add or set aside a batch. A separate confirmation can set aside the waiting list across pages. Both paths support undo.
+- **Why** — Sorting large imports one photo at a time repeats the same work. The service rechecks the selection and commits the step together so an error cannot publish half of it.
+- **Requested by the owner.** Codex built and tested the change on macOS with fictional examples.
+- **Checks** — Service and JavaScript tests passed. Browser checks covered both languages, mobile and desktop widths, individual exceptions, cancelling, adding, setting aside and undo. No household selections were tested.
+- **Deployment** — Pending.
+
 ## 2026-12-13 — Confirm people in groups on the admin page
 
 - **What changed** — Optional local indexing in `recognition/`, signed-in English and Ukrainian review in `dist/admin*` and an additive tag overlay in `hosting/`. Parents can select part of a group, confirm or change a name, set it aside or undo the decision. Permanent deletion clears the corresponding face records and choices.

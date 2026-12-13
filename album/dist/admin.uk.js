@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'held-many':'Притримані фото додано до альбому','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -16,7 +16,7 @@ async function api(path,body){
 }
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
-function showLogin(message=''){resetPeople();if(eventReview||peopleMode)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Введіть пароль адміністратора.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
+function showLogin(message=''){resetPeople();heldSelected.clear();heldPeople.clear();heldOffset=0;$('#held-unsure').innerHTML='';if(eventReview||peopleMode)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Введіть пароль адміністратора.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 function render(){
  events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
@@ -50,40 +50,136 @@ function renderInbox(){
  if(peopleState?.available)lines.push(`<li><a href="?people=1">Підтвердження людей · ${peopleState.counts.next}</a></li>`);
  if(waiting)lines.push(`<li><a href="#admin-review">Фото, які перевірки позначили для перегляду: ${waiting}</a></li>`);
  if(c.copy+c.frame)lines.push(`<li><a href="#admin-held">Притримано під час завантаження, вирішується двома кліками: ${c.copy+c.frame}</a></li>`);
- if(c.unsure)lines.push(`<li><a href="#admin-held">Притримано під час завантаження, вирішувати по одному: ${c.unsure}</a></li>`);
+ if(c.unsure)lines.push(`<li><a href="#admin-held">Притримано під час завантаження, чекають на перевірку · ${c.unsure}</a></li>`);
  $('#admin-inbox').hidden=false;$('#admin-inbox-list').innerHTML=lines.join('')||'<li>На вас нічого не чекає.</li>';
 }
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
-let held=null,heldOffset=0;const heldPeople=new Map();  // held photo -> the family members ticked on its card
+let held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last);
  if(!c)return;
- const more=c.unsure>held.page?'<button type="button" class="text-button" data-held-next>Показати інші</button>':'';
+ const more=c.unsure?`<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Відкласти всі фото на перевірці (${c.unsure})</button>`:'';
  $('#held-groups').innerHTML=`<div class="held-group"><p><strong>Те саме зображення вже є в альбомі: ${c.copy}</strong><small>Збережено або надіслано двічі. Якщо їх відкласти, в альбомі нічого не зміниться.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Відкласти їх</button></div>
 <div class="held-group"><p><strong>Інший кадр моменту, який уже є в альбомі: ${c.frame}</strong><small>Зроблено в межах хвилини від фото, яке є в альбомі. Кожен кадр додається за цим фото, з його людьми й місцем. Альбом і далі показує те саме фото, а додані кадри відкриваються зі значка серії на ньому.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Додати їх за їхніми фото</button></div>
-<div class="held-group"><p><strong>Вирішувати по одному: ${c.unsure}</strong><small>В альбомі немає фото того самого моменту, або щодо групи, до якої вони належать, уже вирішено. Позначте, хто на фото, і додайте його або відкладіть.</small></p>${more}</div>`;
+<div class="held-group"><p><strong>Чекають на перевірку · ${c.unsure}</strong><small>Виберіть фото нижче. Позначте, хто є на всіх вибраних фото, і за потреби змініть позначки на окремих знімках. Вибрані фото також можна відкласти разом.</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
- if(last){const what=last.added?`додано за їхніми фото: ${last.added}`:`відкладено: ${last.photos}`;$('#held-last').innerHTML=`Останній крок, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Скасувати цей крок</button>`}
+ if(last){const what=last.manual?`додано до альбому · ${last.added}`:last.added?`додано за їхніми фото: ${last.added}`:`відкладено: ${last.photos}`;$('#held-last').innerHTML=`Останній крок, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Скасувати цей крок</button>`}
  const family=(window.AlbumSettings||{}).members||[];
- $('#held-unsure').innerHTML=held.unsure.length?`<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Схоже на фото з події ${esc(Locale.content(p.twin.eventTitle)||'Без назви')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Притримане фото, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'Без дати зйомки'}${p.document?' · Схоже на документ':''}</small>${twin}<div class="held-people" role="group" aria-label="Хто на фото">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`}).join('')}</div>`:'';
+ $('#held-unsure').innerHTML=held.unsure.length?`${heldToolbar()}<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Схоже на фото з події ${esc(Locale.content(p.twin.eventTitle)||'Без назви')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-held-pick aria-label="Вибрати фото на перевірці"></label><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Притримане фото, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'Без дати зйомки'}${p.document?' · Схоже на документ':''}</small>${twin}<div class="held-people" role="group" aria-label="Хто на фото">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`}).join('')}</div>`:'';
 }
-async function loadHeld(){try{held=await api('/api/admin/held?offset='+heldOffset)}catch(err){if(err.status!==404)throw err;held={available:false}}renderHeld();renderInbox()}
+function heldToolbar(){
+ const end=held.offset+held.unsure.length,more=held.counts.unsure>end;
+ return `<div class="held-pages">
+ <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Попередня сторінка</button>
+ <b>${held.offset+1}–${end} / ${held.counts.unsure}</b>
+ <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Наступна сторінка</button>
+ <label>На сторінці <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
+ <div class="held-tools">
+ <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
+ <button type="button" class="text-button" data-held-select>Вибрати всі показані</button>
+ <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
+ <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
+ ${((window.AlbumSettings||{}).members||[]).map(m=>`<button type="button" class="held-person" data-held-tag="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+ <div><button type="button" class="admin-restore" data-held-many disabled>Додати вибрані</button>
+ <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
+ <small id="held-missing"></small></div></div></div>`;
+}
+function updateHeld(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ const n=chosen.length,missing=chosen.filter(p=>!heldPeople.get(p.id)?.size).length;
+ $('#held-count').textContent=n;$('.held-selection').hidden=!n;
+ $('[data-held-clear]').disabled=!n;$('[data-held-select]').disabled=n===held.unsure.length;
+ $('[data-held-many]').disabled=!n||!!missing||chosen.some(p=>!p.date);
+ $('#held-missing').textContent=chosen.some(p=>!p.date)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
+ for(const b of document.querySelectorAll('[data-held-tag]')){
+  const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
+  b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
+ }
+ for(const card of document.querySelectorAll('.held-card')){
+  const id=card.dataset.held,check=heldSelected.has(id),who=heldPeople.get(id);
+  card.classList.toggle('picked',check);card.querySelector('[data-held-pick]').checked=check;
+  for(const b of card.querySelectorAll('[data-person]')){
+   const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
+  }
+  card.querySelector('[data-held-add]').disabled=!who?.size;
+ }
+}
+async function loadHeld(){
+ try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit)}
+ catch(err){if(err.status!==404)throw err;held={available:false}}
+ heldOffset=held.offset||0;
+ const visible=new Set((held.unsure||[]).map(p=>p.id));
+ for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
+ renderHeld();renderInbox();
+ if(visible.size)updateHeld();
+}
+async function heldRun(fn){
+ const panel=$('#admin-held');if(panel.inert)return;
+ panel.inert=true;panel.setAttribute('aria-busy','true');
+ try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
+}
+async function heldPage(offset,limit){
+ if(heldSelected.size&&!confirm('Під час переходу на іншу сторінку вибір буде знято. Продовжити?')){ $('[data-held-limit]').value=held.page;return }
+ await heldRun(async()=>{
+  heldSelected.clear();heldOffset=offset;heldLimit=limit;
+  await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
+ });
+}
 async function heldStep(action,photos){
- const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:photos.length;
- const ask=action==='add-frames'?`Додати ці фото (${n}) до альбому за фото, які вони повторюють? Альбом і далі показуватиме ті самі фото. Цей крок можна скасувати.`:n>1?`Відкласти ці фото (${n})? Вони залишаються на сервері, і цей крок можна скасувати.`:'';
+ const all=action==='dismiss-unsure';
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
+ const ask=action==='add-frames'?`Додати ці фото (${n}) до альбому за фото, які вони повторюють? Альбом і далі показуватиме ті самі фото. Цей крок можна скасувати.`:all?`Відкласти всі фото на перевірці з усіх сторінок (${n})? Копії та інші кадри залишаться на місці. Цей крок можна скасувати.`:n>1||heldSelected.size?`Відкласти ці фото (${n})? Вони залишаються на сервері, і цей крок можна скасувати.`:'';
  if(ask&&!confirm(ask))return;
- try{const r=await api('/api/admin/held/decide',photos?{action,photos}:{action});toast(action==='add-frames'?`Додано за їхніми фото: ${r.added}`:`Відкладено: ${r.dismissed}`);await load()}catch(err){toast(err.message)}
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/decide',photos?{action,photos}:all?{action,ticket:held.ticket}:{action});
+  if(all){heldSelected.clear();heldPeople.clear();heldOffset=0}
+  for(const id of photos||[]){heldPeople.delete(id);heldSelected.delete(id)}
+  toast(action==='add-frames'?`Додано за їхніми фото: ${r.added}`:`Відкладено: ${r.dismissed}`);await load();
+ });
 }
+async function addHeldSelection(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(!chosen.length||chosen.some(p=>!p.date||!heldPeople.get(p.id)?.size))return;
+ const papers=chosen.filter(p=>p.document).length;
+ if(!confirm(`Додати вибрані фото до сімейного альбому (${chosen.length}) з позначеними на кожному фото людьми?\n Можливі документи · ${papers}\n Підтвердьте, що перевірили кожне фото на наявність документів і дублікатів. Цей крок можна скасувати.`))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos});
+  for(const p of chosen)heldPeople.delete(p.id);
+  heldSelected.clear();toast(`Додано до альбому: ${r.added}`);await load();
+ });
+}
+$('#admin-held').addEventListener('change',ev=>{
+ const el=ev.target;
+ if(el.matches('[data-held-limit]'))return heldPage(0,Number(el.value));
+ if(!el.matches('[data-held-pick]'))return;
+ const id=el.closest('.held-card').dataset.held;
+ if(el.checked)heldSelected.add(id);else heldSelected.delete(id);
+ updateHeld();
+});
 $('#admin-held').addEventListener('click',async ev=>{
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);
  const undo=ev.target.closest('[data-held-undo]');
- if(undo){try{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Крок скасовано. Знову чекають фото: ${r.returned+r.taken}`);await load()}catch(err){toast(err.message)}return}
- if(ev.target.closest('[data-held-next]')){heldOffset=heldOffset+held.page<held.counts.unsure?heldOffset+held.page:0;return loadHeld()}
+ if(undo)return heldRun(async()=>{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Крок скасовано. Знову чекають фото: ${r.returned+r.taken}`);await load()});
+ const page=ev.target.closest('[data-held-page]');
+ if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
+ if(ev.target.closest('[data-held-select]')){held.unsure.forEach(p=>heldSelected.add(p.id));return updateHeld()}
+ if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
+ if(ev.target.closest('[data-held-many]'))return addHeldSelection();
+ if(ev.target.closest('[data-held-aside]'))return heldStep('dismiss',[...heldSelected]);
+ const tag=ev.target.closest('[data-held-tag]');
+ if(tag){
+  const m=tag.dataset.heldTag,remove=tag.getAttribute('aria-pressed')==='true';
+  for(const id of heldSelected){
+   const who=heldPeople.get(id)||new Set();if(remove)who.delete(m);else who.add(m);heldPeople.set(id,who);
+  }
+  return updateHeld();
+ }
  const card=ev.target.closest('.held-card');if(!card)return;
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
- if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);person.classList.toggle('on',who.has(m));person.setAttribute('aria-pressed',who.has(m));card.querySelector('[data-held-add]').disabled=!who.size;return}
+ if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- if(ev.target.closest('[data-held-add]')){try{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()}catch(err){toast(err.message)}}
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;

@@ -589,76 +589,85 @@ class UploadStore:
   if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list):raise ValueError('No photos selected')
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
-   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
-   if not b:raise LookupError('Batch not found')
-   round_no=0
-   if b['published']:
-    wanted=[i.get('id') for i in payload['photos'] if isinstance(i,dict)]
-    open_ids={r['id'] for r in con.execute("SELECT id FROM upload_files WHERE batch=? AND status IN ('ready','document','similar')",(ident,))}
-    if not wanted or not set(wanted)<=open_ids:return {'ok':True,'alreadyPublished':True,**json.loads(b['payload']).get('publication',{})}
-    round_no=len(json.loads(b['payload']).get('publications',[]))+1
-   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
-   spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings()
-   for item in payload['photos']:
-    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
-    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
-    if r and r['status']=='removed':raise ValueError(REMOVED_REASON)
-    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
-    d=json.loads(r['payload']);seen.add(r['id'])
-    # A copy checked before an admin deleted the same picture for good must not slip through.
-    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'])):raise ValueError(REMOVED_REASON)
-    if d['document']['suspected'] and item.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
-    if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
-    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
-    people=item.get('members',[])
-    # A photo of the family's dog or cat may show no person: the sender says so with pet.
-    if not isinstance(people,list) or (not people and item.get('pet') is not True) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
-    supplied=item.get('date') or d.get('date')
-    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
-    date=capture_date(supplied)
-    if not date:raise ValueError('Enter the capture date for undated photos')
-    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
-    p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
-    if item.get('pet') is True:p['pet']=True
-    photos.append(p)
-   if not photos:raise ValueError('Select at least one reviewed photo')
-   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
-   if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
-   assigned=[];result=[];existing_events={e['id']:e for e in self.events()}
-   for n,group in enumerate(groups):
-    if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
-    for k,limit in [('title',160),('place',160),('notes',20000),('target',160)]:
-     if not isinstance(group.get(k,''),str) or len(group.get(k,''))>limit:raise ValueError('Check the event descriptions')
-    target=group.get('target','');title=group.get('title','').strip();place=group.get('place','').strip()
-    if target and target not in existing_events:raise ValueError('The original event has changed. Refresh the plan.')
-    if not target and not title:raise ValueError('A new event needs a title')
-    # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
-    own=group.get('id','')
-    if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
-    if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
-    assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
-    if not selected:raise ValueError('Empty event')
-    event_id=target or own or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
+   return self._publish(con,ident,payload)
+ def _publish(self,con,ident,payload,events=None):
+  # All callers hold the upload lock and an IMMEDIATE transaction.
+  b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
+  if not b:raise LookupError('Batch not found')
+  round_no=0
+  if b['published']:
+   wanted=[i.get('id') for i in payload['photos'] if isinstance(i,dict)]
+   open_ids={r['id'] for r in con.execute("SELECT id FROM upload_files WHERE batch=? AND status IN ('ready','document','similar')",(ident,))}
+   if not wanted or not set(wanted)<=open_ids:return {'ok':True,'alreadyPublished':True,**json.loads(b['payload']).get('publication',{})}
+   round_no=len(json.loads(b['payload']).get('publications',[]))+1
+  if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
+  spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings()
+  for item in payload['photos']:
+   if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
+   r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
+   if r and r['status']=='removed':raise ValueError(REMOVED_REASON)
+   if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
+   d=json.loads(r['payload']);seen.add(r['id'])
+   # A copy checked before an admin deleted the same picture for good must not slip through.
+   if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'])):raise ValueError(REMOVED_REASON)
+   if d['document']['suspected'] and item.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
+   if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
+   if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
+   people=item.get('members',[])
+   # A photo of the family's dog or cat may show no person: the sender says so with pet.
+   if not isinstance(people,list) or (not people and item.get('pet') is not True) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   supplied=item.get('date') or d.get('date')
+   if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
+   date=capture_date(supplied)
+   if not date:raise ValueError('Enter the capture date for undated photos')
+   p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
+   p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+   if item.get('pet') is True:p['pet']=True
+   photos.append(p)
+  if not photos:raise ValueError('Select at least one reviewed photo')
+  groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
+  if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
+  assigned=[];result=[];existing_events=events if events is not None else {e['id']:e for e in self.events()}
+  for n,group in enumerate(groups):
+   if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
+   for k,limit in [('title',160),('place',160),('notes',20000),('target',160)]:
+    if not isinstance(group.get(k,''),str) or len(group.get(k,''))>limit:raise ValueError('Check the event descriptions')
+   target=group.get('target','');title=group.get('title','').strip();place=group.get('place','').strip()
+   if target and target not in existing_events:raise ValueError('The original event has changed. Refresh the plan.')
+   if not target and not title:raise ValueError('A new event needs a title')
+   # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
+   own=group.get('id','')
+   if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
+   if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
+   assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
+   if not selected:raise ValueError('Empty event')
+   event_id=target or own or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
+   for p in selected:
+    p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
+   existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
+   e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+   # A trip holds only trip photos: one taken at home, or one without coordinates that shows nobody who travelled,
+   # is refused unless the uploader confirmed it for this photo (onTrip).
+   whole=existing_events.get(event_id,e)
+   if whole.get('kind')=='trip':
+    doubts=trip_doubts(whole['photos'],selected,homes,away_km)
+    refused={k.removeprefix('upload-'):v for k,v in doubts.items() if k not in on_trip}
+    if refused:raise TripDoubt(refused)
     for p in selected:
-     p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
-    existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
-    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
-    # A trip holds only trip photos: one taken at home, or one without coordinates that shows nobody who travelled,
-    # is refused unless the uploader confirmed it for this photo (onTrip).
-    whole=existing_events.get(event_id,e)
-    if whole.get('kind')=='trip':
-     doubts=trip_doubts(whole['photos'],selected,homes,away_km)
-     refused={k.removeprefix('upload-'):v for k,v in doubts.items() if k not in on_trip}
-     if refused:raise TripDoubt(refused)
-     for p in selected:
-      if p['id'] in doubts:p['onTrip']=True
-    e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
-    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(event_id,json.dumps(e)));result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4],'photos':len(selected)})
-   if len(assigned)!=len(seen) or set(assigned)!=seen:raise ValueError('Each selected photo must belong to exactly one event')
-   for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
-   info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
-   spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
-   con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
+     if p['id'] in doubts:p['onTrip']=True
+   e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(event_id,json.dumps(e)));result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4],'photos':len(selected)})
+   if events is not None:
+    # Later selections in this same transaction must see prior placements.
+    if event_id in events:
+     event=events[event_id];event['photos'].extend(selected)
+     event['start']=min(event['start'],e['start']);event['end']=max(event['end'],e['end'])
+    else:events[event_id]=e
+  if len(assigned)!=len(seen) or set(assigned)!=seen:raise ValueError('Each selected photo must belong to exactly one event')
+  for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
+  info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+  spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
+  con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
   return {'ok':True,'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
  def add_people(self,items):
   """Add family members to already published uploaded photos. Existing tags are never removed."""
@@ -955,13 +964,14 @@ class UploadStore:
     twin=copy or frame or next((n for n in near if not n[3]),None)
     out.append({'id':ident,'batch':batch,'status':status,'date':date or '','group':'copy' if copy else 'frame' if frame else 'unsure','twin':twin[2] if twin else '','score':round(twin[0],2) if twin else None})
   return out
- def held_dismiss(self,ids,batch):
+ def held_dismiss(self,ids,batch,strict=False):
   """Set held uploads aside: not wanted in the album. Their files stay, and held_return(batch) puts them back on the list."""
   mark=json.dumps({'batch':batch});done=0
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
    for ident in ids:
     done+=con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json_set(json(?),'$.as',status)),status='dismissed' WHERE id=? AND status IN ('similar','document')",(mark,ident)).rowcount
+   if strict and done!=len(ids):raise LookupError('These photos are no longer waiting. Refresh the page.')
   return done
  def held_add_behind(self,pairs,batch,active):
   """Add held frames to the album behind the photo they repeat. Each frame goes into that photo's event with its people
@@ -1049,20 +1059,38 @@ class UploadStore:
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
-  with self.connect() as con:r=con.execute("SELECT batch,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
+  return self.held_add_many([(ident,members,prefer)],'')[0]
+ def held_add_many(self,rows,batch):
+  """Publish all explicitly reviewed items or none, even across different upload batches."""
+  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   current={e['id']:e for e in self.events()}
+   results=[]
+   for ident,members,prefer in rows:
+    existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
+    if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
+    result=self._place_held(con,current,ident,members,prefer)
+    if batch:
+     mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
+     con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
+    results.append(result)
+  return results
+ def _place_held(self,con,current,ident,members,prefer):
+  r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload']);date=capture_date(d.get('date'))
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
-  day=date[:10];events=[e for e in self.events() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
+  day=date[:10];events=[e for e in current.values() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
   target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
   own={'target':'','title':(place if place!=PLACE_UNSET else 'Family day')+' · '+f"{int(day[8:])} {MONTHS[int(day[5:7])-1]} {day[:4]}",'place':place,'kind':'day','notes':'','photoIds':[ident]}
   item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
   if target:
-   try:return self.publish(r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]})
+   try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current)
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
-  return self.publish(r['batch'],{'photos':[item],'groups':[own]})
+  return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current)
  # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
  def create_import(self,payload):
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
