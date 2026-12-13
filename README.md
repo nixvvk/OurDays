@@ -6,6 +6,8 @@ Our Days is an early macOS app built with SwiftUI. The first milestone is select
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
+To browse the family album from the sofa, see the [Samsung TV guide](tv/README.md). Contributors can start with the [plan for other TV platforms](docs/TV-platforms.md).
+
 ## Build on another Mac
 
 On macOS 14 or newer, start from a clean checkout with Apple’s Command Line Tools installed. Full Xcode and third-party packages are unnecessary. From the repository root, run one command.

@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Families can find a trip without knowing the year or watch just the people they choose from the sofa.
 - **Requested by the owner.** Codex tested on a Mac with a fictional album.
 - **Checks** — The TV unit tests exercise hidden photos, tags, alternate frames and exact matches. The browser check covers both views, year changes, an empty result, resuming after Back and filtered playback.
-- **Deployment** — Pending home verification.
+- **Deployment** — Deployed the TV page from `1365f54` on 2026-12-13. On a Samsung TV over HTTPS, simulated remote keys verified Trips, both matching modes, changing years, playback, pause and Back. Returned the app to normal mode. Photo and event totals stayed unchanged.
 
 ## 2026-12-13 — Use a household’s HTTPS name on Samsung TVs
 
