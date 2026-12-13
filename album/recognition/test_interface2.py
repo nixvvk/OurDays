@@ -1,0 +1,112 @@
+"""Only fictional metadata and vectors, no detector weights."""
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+
+from .test_plan import example
+from .plan import VERSION, execute, main, plan
+
+
+def saved(key='one', photo='80', who=None, **changes):
+    return {**dict(id=key, photo=photo, x=.3, y=.4, size=.25, width=800, height=600,
+                   is_not=[], nobody=False), 'is': who, **changes}
+
+
+class InterfaceTests(unittest.TestCase):
+    def setUp(self):
+        self.data, self.readings = example(180)
+        del self.data['answers']
+        self.data.update(interface=2, saved=[])
+        self.shape = {p: (800, 600) for p in self.readings}
+
+    def check(self, *answers):
+        self.data['saved'] = list(answers)
+        result = plan(self.data, self.readings, self.shape)
+        self.assertEqual(result['names'], [])
+        self.assertEqual([r['id'] for r in result['placements']], [r['id'] for r in answers])
+        self.assertEqual(len(result['faces']), sum(map(len, self.readings.values())))
+        for c in result['cards'] + result['unknown']:
+            self.assertLessEqual(len(c['faces']), 12)
+        return result
+
+    def test_parent_overrides_and_vetoes(self):
+        veto = saved(is_not=['a', 'c'])
+        for answer in (veto, saved(nobody=True), saved()):
+            out = self.check(answer)
+            self.assertEqual(out['placements'], [{'id':'one', 'ref':['80', 0]}])
+            self.assertIsNone(out['faces'][80]['suggestion'])
+            for group in out['cards'] + out['unknown']:
+                self.assertNotIn(('80', 0), group['faces'])
+        self.readings['80'].append(dict(self.readings['80'][0], x=.8))
+        out = self.check(saved(who='b', is_not=['a', 'c']))
+        self.assertEqual(out['faces'][80]['person'], 'b')
+        self.assertEqual(out['faces'][80]['saved'], 'one')
+        self.assertEqual(out['faces'][80]['source'], 'parent')
+        self.assertEqual(out['faces'][81]['suggestion']['person'], 'a')
+        questions = {ref:c for c in out['cards'] for ref in c['faces']}
+        self.assertEqual(len(questions), sum(len(c['faces']) for c in out['cards']))
+        self.assertEqual(questions['80', 1]['kind'], 'match')
+        for c in out['cards']:
+            self.assertIn(c['kind'], ('match', 'named'))
+            for p, _ in c['faces']:
+                self.assertEqual(c['person'] in self.data['photos'][int(p)]['names'],
+                                 c['kind'] == 'named')
+
+    def test_reorder_missing_neighbour_and_collision(self):
+        original = self.readings['80'][0]
+        other = dict(original, x=.8, usable=False)
+        self.readings['80'] = [other, original]
+        out = self.check(saved(who='a'))
+        self.assertEqual(out['placements'][0]['ref'], ['80', 1])
+        self.assertFalse(out['faces'][80]['usable'])
+        self.assertEqual(out['faces'][81]['index'], 1)
+        self.assertEqual(out['faces'][81]['saved'], 'one')
+        self.readings['80'] = [dict(original,x=.39), original]
+        self.assertEqual(self.check(saved())['placements'][0]['unplaced'], 'ambiguous')
+        self.readings['80'] = [dict(original,x=.39)]
+        out = self.check(saved(who='a'), saved('gone', 'outside'))
+        self.assertEqual([r['unplaced'] for r in out['placements']], ['missing','not_in_plan'])
+        self.assertIsNone(out['faces'][80]['suggestion'])
+        self.readings['80'] = [original]
+        out = self.check(saved(who='a'), saved('two', x=.31))
+        self.assertEqual([r['unplaced'] for r in out['placements']], ['collision']*2)
+        self.assertIsNone(out['faces'][80]['person'])
+
+    def test_aspect_ratio_boundary_and_missing_label(self):
+        self.shape['80'] = (1616, 1200)
+        self.assertIn('ref', self.check(saved())['placements'][0])
+        self.shape['80'] = (1617, 1200)
+        self.assertEqual(self.check(saved())['placements'][0]['unplaced'], 'geometry')
+        self.readings['0'] = []
+        out = self.check(saved('old', '0', who='a'), saved('veto', '1', is_not=['b']))
+        self.assertEqual(out['placements'][0]['unplaced'], 'missing')
+        self.assertIsNone(out['faces'][0]['person'])
+
+    def test_atomic_refusal_and_same_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            db, source, output = (Path(d)/n for n in ('readings','input','plan'))
+            with closing(sqlite3.connect(db)) as c, c:
+                c.execute('CREATE TABLE readings(photo,model,faces,width,height)')
+                for p, items in self.readings.items():
+                    raw = json.dumps(items, default=lambda v:v.astype('<f4').tobytes().hex())
+                    c.execute('INSERT INTO readings VALUES(?,?,?,?,?)',(p, VERSION, raw, *self.shape[p]))
+            def write(entries):
+                self.data['saved'] = entries
+                source.write_text(json.dumps(self.data), encoding='utf-8')
+            write([saved(who='b')])
+            execute(db, source, output)
+            before = output.read_bytes()
+            execute(db, source, output)
+            self.assertEqual(output.read_bytes(), before)
+            for bad in [saved(), saved('x', who='b', nobody=True), saved('x', who='a', is_not=['a']),
+                        saved('x',width=True), saved('x',x=float('nan')), saved('x',size=0),
+                        saved('x',nobody=1), saved('x',is_not=['b','b']), saved('x',is_not=['absent']), {}]:
+                write([saved(),bad])
+                with patch('sys.argv',['plan','--input',str(source),'--faces',str(db),'--output',str(output)]):
+                    self.assertEqual(main(),3)
+                self.assertEqual(output.read_bytes(), before)
+            self.assertEqual(len(list(Path(d).iterdir())), 3)
