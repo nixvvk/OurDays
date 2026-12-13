@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Exercise a reader rebuild against known face positions
+
+- **What changed** — The fictional legacy index generator uses indexer.SCHEMA and supplies expected positions. The separate rebuild_check suite exercises database replacement, changed stamps, detector version changes and deterministic planner output.
+- **Why** — A migrated decision must be accounted for even after a crash, crop or detection reorder. A missing placement is safer than a wrong one.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — The legacy fixture test passed on main. In an isolated checkout combining #41 and #42, python -m unittest recognition.rebuild_check recognition.test_old_index recognition.test_interface2 passed all six tests, including zero wrong placements. Run the explicit rebuild suite with both dependencies present. No real photos.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
