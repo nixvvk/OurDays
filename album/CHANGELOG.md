@@ -8,6 +8,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A saved face needs the original aspect ratio to detect a changed picture, including images with no usable faces.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Both reader tests passed with synthetic inputs. Real JPEG decoding covers all eight EXIF orientations on an asymmetric marker. The detector was a test double. The import scopes an encoding warning exception to the external OpenCV loader. No model or personal pictures were used.
+## 2026-12-13 — Account for every saved face in interface 2
+
+- **What changed** — The planner and sources validate current states and return one placement or explicit reason per ID. Faces retain their reading index, usability and saved ID. Review cards hold at most twelve references. The original interface remains available.
+- **Why** — Detection order can change during indexing. Preserving fixed decisions, uncertain placements and vetoes prevents accidental reassignment or a new training example.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Nine synthetic planner, placement, source and stand-in tests passed, including repeated bytes, invalid input, reordered and missing faces, collisions, aspect changes and atomic output. Also checked uniqueness and card kinds in combination with the named-card scheduler. Interface 2 needs the upright reader from #41. No household run.
 - **Deployment** — Pending review.
 
 ## 2026-12-13 — GitHub runs the recognition tests
