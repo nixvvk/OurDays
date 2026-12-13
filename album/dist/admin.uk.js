@@ -38,6 +38,62 @@ function showLogin(message=''){
  login.elements[byName&&!login.elements.name.value?'name':'password'].focus();
 }
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
+// A close, a navigation or an expired session always cancels the question.
+// Only an explicit submit can run an action. Keep sensitive errors in the dialog.
+function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
+ const dialog=$('#admin-confirm'),section=tools.get(tool);
+ if(dialog.open||dialog.onclose)return Promise.resolve(false);
+ const epoch=navigation,form=dialog.querySelector('form'),input=form.elements.current;
+ const ok=$('#confirm-ok'),cancel=$('#confirm-cancel'),close=$('#confirm-close');
+ const image=$('#confirm-image'),error=$('#confirm-error');
+ dialog.dataset.tool=tool;
+ dialog.classList.toggle('destructive',danger);
+ dialog.querySelector('.care-symbol').replaceChildren(section.querySelector('svg').cloneNode(true));
+ $('#confirm-section').textContent=section.querySelector('span').textContent;
+ $('#confirm-title').textContent=title;
+ $('#confirm-text').textContent=text;
+ ok.textContent=action;
+ input.disabled=$('#confirm-password').hidden=!password;
+ image.hidden=!preview;
+ if(preview)image.src=preview;
+ let result=false;
+ function busy(on){
+  ok.disabled=cancel.disabled=close.disabled=on;
+  input.readOnly=on;
+  form.setAttribute('aria-busy',String(on));
+ }
+ return new Promise(resolve=>{
+  close.onclick=cancel.onclick=()=>dialog.close();
+  dialog.oncancel=ev=>{if(ok.disabled)ev.preventDefault()};
+  dialog.onclose=()=>{
+   dialog.onclose=dialog.oncancel=form.onsubmit=close.onclick=cancel.onclick=null;
+   busy(false);
+   input.value='';input.disabled=true;
+   image.removeAttribute('src');
+   $('#confirm-title').textContent=$('#confirm-text').textContent=error.textContent='';
+   resolve(epoch===navigation?result:false);
+  };
+  form.onsubmit=async ev=>{
+   ev.preventDefault();
+   if(ev.submitter!==ok||ok.disabled||!dialog.open)return;
+   if(epoch!==navigation)return dialog.close();
+   busy(true);
+   error.textContent='';
+   try{
+    result=submit?await submit(input.value):true;
+    if(dialog.open)dialog.close();
+   }catch(err){
+    if(!dialog.open)return;
+    busy(false);
+    error.textContent=err.message;
+    if(password){input.value='';input.focus()}else ok.focus();
+    error.scrollIntoView({block:'nearest'});
+   }
+  };
+  dialog.showModal();
+  dialog.querySelector('.confirm-content').scrollTop=0;
+ });
+}
 function render(){
  events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
@@ -156,7 +212,11 @@ async function heldRun(fn){
  try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
 }
 async function heldPage(offset,limit,category=heldKind){
- if(heldSelected.size&&!confirm('Під час переходу на іншу сторінку вибір буде знято. Продовжити?')){ $('[data-held-limit]').value=held.page;return }
+ if(heldSelected.size&&!await askAdmin('held','Зняти вибір?','Зняти вибір',
+  'Після зміни сторінки чи фільтра вибір фото буде скинуто.')){
+  const limit=$('[data-held-limit]');if(limit)limit.value=held.page;
+  return;
+ }
  await heldRun(async()=>{
   heldSelected.clear();heldKind=category;heldOffset=offset;heldLimit=limit;
   await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
@@ -165,8 +225,15 @@ async function heldPage(offset,limit,category=heldKind){
 async function heldStep(action,photos){
  const all=action==='dismiss-unsure';
  const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
- const ask=action==='add-frames'?`Додати ці фото (${n}) до альбому за фото, які вони повторюють? Альбом і далі показуватиме ті самі фото. Цей крок можна скасувати.`:all?`Відкласти всі фото на перевірці з усіх сторінок (${n})? Копії та інші кадри залишаться на місці. Цей крок можна скасувати.`:n>1||heldSelected.size?`Відкласти ці фото (${n})? Вони залишаються на сервері, і цей крок можна скасувати.`:'';
- if(ask&&!confirm(ask))return;
+ if(action==='add-frames'){
+  if(!await askAdmin('held',`Додати до стосів схожі фото (${n})?`,'Додати до стосів',
+   'Кожне фото опиниться за схожим знімком. Обкладинки залишаться без змін. Цей крок можна скасувати.'))return;
+ }else if(all||n>1||heldSelected.size){
+  const title=all?`Відкласти всі фото на перевірці (${n})?`:`Відкласти ці фото (${n})?`;
+  const text=all?'Це стосується всіх сторінок. Копії та інші кадри залишаться на місці. Цей крок можна скасувати.':
+   'Фото залишаться на сервері. Цей крок можна скасувати.';
+  if(!await askAdmin('held',title,'Відкласти',text))return;
+ }
  return heldRun(async()=>{
   const r=await api('/api/admin/held/decide',photos?{action,photos}:all?{action,ticket:held.ticket}:{action});
   if(all){heldSelected.clear();heldPeople.clear();heldOffset=0}
@@ -178,7 +245,8 @@ async function addHeldSelection(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  if(!chosen.length||chosen.some(p=>!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length;
- if(!confirm(`Додати вибрані фото до сімейного альбому (${chosen.length}) з позначеними на кожному фото людьми?\n Можливі документи · ${papers}\n Підтвердьте, що перевірили кожне фото на наявність документів і дублікатів. Цей крок можна скасувати.`))return;
+ if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
+  `Усі бачитимуть фото з вибраними іменами. Цей крок можна скасувати.\n\nМожливі документи · ${papers}\nПідтвердьте, що перевірили кожне фото на наявність документів і дублікатів.`))return;
  const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
@@ -218,13 +286,17 @@ $('#admin-held').addEventListener('click',async ev=>{
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- if(ev.target.closest('[data-held-add]')&&!confirm('Додати фото до сімейного альбому з вибраними іменами? Перевірте, чи можна його показати родині та чи хочете ви його зберегти, навіть якщо подібне фото вже є.'))return;
+ if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Додати це фото до альбому?','Додати до альбому',
+  'Усі бачитимуть фото з вибраними іменами. Перевірте, чи можна ним ділитися й чи варто залишати його, навіть якщо в альбомі є схоже фото.',
+  {preview:card.querySelector('img').src}))return;
  if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
- if(action==='keep'&&back&&!confirm(`Фото, які зараз приховані (${back}), знову з’являться в альбомі, і їх побачать усі, хто його відкриє. Продовжити?`))return;
- if(action==='hide'&&photos.length>1&&!confirm(`Приховати вибрані фото (${photos.length}) з альбому? Їх можна повернути з прихованих фото.`))return;
+ if(action==='keep'&&back&&!await askAdmin('review',`Показати приховані фото (${back})?`,'Повернути',
+  'Усі, хто відкриє альбом, знову побачать ці фото.'))return;
+ if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Приховати вибрані фото (${photos.length})?`,
+  'Приховати вибрані','Ви зможете повернути їх із розділу «Приховані фото».'))return;
  try{const r=await api('/api/admin/review/decide',{kind,photos,action});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:`Залишено в альбомі фото: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
@@ -306,7 +378,8 @@ $('#relative-add').onsubmit=async ev=>{
  ev.preventDefault();
  const form=ev.target,name=form.elements.relative.value.trim(),before=peopleState;
  if(!name||peopleBusy||before.view!=='discover')return;
- if(!confirm('Додати це ім’я до списку родини на всіх пристроях? Обличчя потрібно буде підтвердити окремо.'))return;
+ if(!await askAdmin('discover',`Додати «${name}» до родини?`,'Додати до родини',
+  'Це ім’я з’явиться на всіх пристроях. Обличчя ви перевірите окремо.'))return;
  const session=peopleSession;
  const selected=new Set([...document.querySelectorAll('#people-grid input:checked')].map(b=>b.value));
  peopleBusy=true;peopleWork.inert=true;
@@ -696,7 +769,9 @@ async function decideSeries(how){
   finally { seriesBusy = false; }
   return;
  }
- if(!keep.length&&!confirm(`Жоден із цих кадрів (${s.photos.length}) не залишиться в альбомі. Їх можна повернути з прихованих фото. Продовжити?`))return;seriesBusy=true;
+ if(!keep.length&&!await askAdmin('series',`Приховати всі кадри (${s.photos.length})?`,'Приховати з альбому',
+  'Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото».'))return;
+ seriesBusy=true;
  try {
   const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
   const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
@@ -762,7 +837,10 @@ $('#settings-form').onsubmit=async ev=>{
  for(const key of ['title','caption','uploadNote']){body[key]={};for(const l of settings.site.languages)body[key][l]=f.elements[key+'.'+l].value}
  try{const r=await api('/api/admin/settings',body);toast(r.changed.length?'Налаштування збережено':'Змін немає');await load()}catch(err){$('#settings-error').textContent=err.message}
 };
-$('#settings-reset').onclick=async()=>{if(!confirm('Повернути назву, підписи й оформлення до тих, що були задані під час встановлення альбому?'))return;try{await api('/api/admin/settings/reset',{});toast('Налаштування повернуто до початкових');await load()}catch(err){$('#settings-error').textContent=err.message}};
+$('#settings-reset').onclick=async()=>{
+ if(!await askAdmin('settings','Скинути налаштування альбому?','Повернути початкові',
+  'Назва альбому, підписи й оформлення повернуться до початкових налаштувань.',{danger:true}))return;
+ try{await api('/api/admin/settings/reset',{});toast('Налаштування повернуто до початкових');await load()}catch(err){$('#settings-error').textContent=err.message}};
 let family=null;
 // Keep existing import keys stable. Offer a readable, unique suggestion
 // when a new name is entered, including a fallback for non-Latin names.
@@ -857,7 +935,10 @@ $('#backup-form').onsubmit=async ev=>{
 };
 async function startBackup(removals){$('#backup-error').textContent='';try{backup=await api('/api/admin/backup/run',{removals});renderBackup();loadBackup()}catch(err){$('#backup-error').textContent=err.message}}
 $('#backup-run').onclick=()=>startBackup(false);
-$('#backup-removals').onclick=()=>{if(confirm('Вилучити з резервної копії файли, яких уже немає в альбомі? Робіть це, лише якщо ті фото видалено навмисно.'))startBackup(true)};
+$('#backup-removals').onclick=async()=>{
+ if(await askAdmin('backup','Вилучити файли з резервної копії?','Вилучити файли',
+  'Файли, яких більше немає в альбомі, буде вилучено і з резервної копії. Продовжуйте, лише якщо видалили їх навмисно.',{danger:true}))startBackup(true);
+};
 async function loadAccounts(){accounts=await api('/api/admin/accounts');byName=!accounts.shared;renderAccounts()}
 const formError=(f,text)=>{f.querySelector('.account-error').textContent=text};
 $('#password-form').onsubmit=async ev=>{
@@ -872,11 +953,15 @@ $('#account-form').onsubmit=async ev=>{
   if(r.signedOut){byName=true;$('#admin-login').elements.name.value=name;return showLogin('Обліковий запис створено. Увійдіть під своїм іменем і новим паролем.')}
   toast('Адміністратора додано');await load()}catch(err){formError(f,err.message)}
 };
-$('#accounts-list').addEventListener('click',ev=>{
- const b=ev.target.closest('[data-account-remove]');if(!b)return;const name=b.closest('.account').dataset.account,dialog=$('#account-remove'),f=dialog.querySelector('form'),ok=$('#account-remove-ok');
- $('#account-remove-title').textContent=`Прибрати адміністратора “${name}”?`;f.reset();formError(f,'');
- ok.onclick=async e=>{e.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/accounts/remove',{name,current:f.elements.current.value});dialog.close();f.reset();if(r.signedOut)return showLogin('Ви прибрали свій обліковий запис.');toast('Адміністратора прибрано');await load()}catch(err){formError(f,err.message)}finally{ok.disabled=false}};
- dialog.showModal();
+$('#accounts-list').addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-account-remove]');if(!b)return;
+ const name=b.closest('.account').dataset.account;
+ const result=await askAdmin('accounts',`Прибрати адміністратора «${name}»?`,'Прибрати',
+  'Ця людина більше не зможе увійти на сторінку адміністратора. Для підтвердження введіть свій поточний пароль.',
+  {danger:true,password:true,submit:current=>api('/api/admin/accounts/remove',{name,current})});
+ if(!result)return;
+ if(result.signedOut)return showLogin('Ви прибрали свій обліковий запис.');
+ toast('Адміністратора прибрано');await load();
 });
 // The overview uses counts only. No private thumbnail is placed in the
 // document until an administrator opens that particular tool.
@@ -905,7 +990,7 @@ $('#care-tools').addEventListener('click',ev=>{
  }
 });
 document.addEventListener('keydown',ev=>{
- if(ev.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){
+ if(ev.key==='Escape' && !document.querySelector('dialog[open]') && menu.getAttribute('aria-expanded')==='true'){
   toggleTools(false);menu.focus();
  }
 });
@@ -1078,7 +1163,11 @@ function drawCovers(){
 }
 async function loadCovers(offset=0,action='',photo=''){
  const section=$('#admin-covers'),epoch=navigation;
- if(action==='pick'&&!confirm('Вибрати цю обкладинку події для всіх? Останній вибір можна скасувати.'))return;
+ if(action==='pick'){
+  const picked=coverState.card?.photos.find(p=>p.id===photo);
+  if(!picked||!await askAdmin('covers','Вибрати цю обкладинку події?','Вибрати цю обкладинку',
+   'Усі бачитимуть цю обкладинку. Останній вибір можна скасувати.',{preview:picked.url}))return;
+ }
  section.inert=true;
  try{
   const result=await api(coverPath+'?offset='+offset,action?{action,offset,photo,
@@ -1103,6 +1192,7 @@ const emptyMessages={
  stacks:'Серії недоступні.'
 };
 async function openTool(move=false){
+ if($('#admin-confirm').open)$('#admin-confirm').close();
  const version=++navigation;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
@@ -1202,7 +1292,8 @@ $('#stacks-more').onclick=()=>loadStacks(stacks.offset+stacks.stacks.length).cat
 let compactBusy=false;
 async function compactScenes(resume=false,learn=false){
  if(compactBusy||eventReview)return;
- if(!learn&&!resume&&!confirm('Згрупувати схожі фото за всі роки? Оригінали залишаться в стосах, які можна розгорнути. Після десяти відповідей або останньої групи альбом врахує ваш вибір і повторить перевірку.'))return;
+ if(!learn&&!resume&&!await askAdmin('series','Згрупувати схожі фото за всі роки?','Згрупувати схожі фото',
+  'Оригінали залишаться в стосах, які можна розгорнути. Після десяти відповідей або останньої групи альбом врахує ваш вибір і повторить перевірку.'))return;
  compactBusy=true;
  const run=$('#series-compact'),now=$('#stacks-run'),box=$('#series-current');
  run.disabled=now.disabled=true;box.inert=true;
@@ -1222,7 +1313,8 @@ async function compactScenes(resume=false,learn=false){
 $('#series-compact').onclick=()=>compactScenes();
 $('#stacks-run').onclick=()=>compactScenes();
 $('#stacks-undo').onclick=async()=>{
- if(!stacks.last||!confirm(`Скасувати останній автоматичний запуск? Його стоси (${stacks.last.stacks}) розкриються, і кожне фото знову показуватиметься окремо. Нічого не приховується і не видаляється.`))return;
+ if(!stacks.last||!await askAdmin('stacks','Скасувати останній автоматичний запуск?','Скасувати групування',
+  `Усі фото з цих стосів (${stacks.last.stacks}) знову відображатимуться окремо. Нічого не буде приховано чи видалено.`))return;
  try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(`Розкрито стосів: ${r.removed}`);await loadStacks()}catch(err){toast(err.message)}
 };
 $('#stacks-list').addEventListener('click',async ev=>{
@@ -1230,7 +1322,8 @@ $('#stacks-list').addEventListener('click',async ev=>{
  try{
   if(act){
    const hide=act.dataset.stackAct==='hide';
-   if(hide&&!confirm('Приховати решту фото цього стосу з альбому? Їх можна повернути з прихованих фото.'))return;
+   if(hide&&!await askAdmin('stacks','Приховати решту фото в цьому стосі?','Приховати решту',
+    'Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото».'))return;
    await api('/api/admin/stacks/decide',{stack:row.dataset.stack,action:act.dataset.stackAct});row.remove();
    toast(hide?'Решту фото приховано.':'Тепер ці фото показуються окремо.');await loadStacks();
   }else if(frame&&!frame.classList.contains('shown')){
@@ -1241,27 +1334,56 @@ $('#stacks-list').addEventListener('click',async ev=>{
  }catch(err){toast(err.message)}
 });
 function photoOf(id){for(const y of data.years)for(const e of y.events){const p=e.photos.find(p=>p.id===id);if(p)return {e,p}}}
-function confirmAction(act,id){
- const dialog=$('#admin-confirm'),ok=$('#confirm-ok');let e,p,body,done;
- if(act==='restore-event'){e=events.get(id);p=e.photos[0];body={event:id,confirm:id};done=`Повернуто фото: ${e.photos.length}`}
- else{({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};done=act==='restore'?'Фото повернуто до альбому':p.kind==='upload'?'Фото видалено назавжди':'Фото приховано назавжди'}
- $('#confirm-image').src=p.preview;$('#confirm-error').textContent='';
- if(act==='restore-event'){$('#confirm-title').textContent=`Повернути всі приховані фото події (${e.photos.length})?`;$('#confirm-text').textContent=`Ці фото (${e.photos.length}) знову з’являться в події “${Locale.content(e.title)||'Без назви'}”, і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.`;ok.textContent='Так, повернути всі';ok.classList.remove('danger')}
- else if(act==='restore'){$('#confirm-title').textContent='Повернути фото до альбому?';$('#confirm-text').textContent=`Фото знову з’явиться в події “${Locale.content(e.title)||'Без назви'}”, і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.`;ok.textContent='Так, повернути';ok.classList.remove('danger')}
- else if(p.kind==='upload'){$('#confirm-title').textContent='Видалити фото назавжди?';$('#confirm-text').textContent='Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.';ok.textContent='Так, видалити назавжди';ok.classList.add('danger')}
- else{$('#confirm-title').textContent='Приховати фото з архіву назавжди?';$('#confirm-text').textContent='Фото залишиться прихованим назавжди: повернути його звідси буде не можна, і завантажити його знову теж не вдасться. Сам файл поки що залишається на сервері: видалення файлів основного архіву ще не налаштовано.';ok.textContent='Так, приховати назавжди';ok.classList.add('danger')}
- ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{await api('/api/admin/'+act,body);dialog.close();toast(done);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
- dialog.showModal();
+async function confirmAction(act,id){
+ let e,p,body,done,title,text,action;
+ if(act==='restore-event'){
+  e=events.get(id);p=e.photos[0];body={event:id,confirm:id};
+  done=`Повернуто фото: ${e.photos.length}`;
+ }else{
+  ({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};
+  done=act==='restore'?'Фото повернуто до альбому':p.kind==='upload'?'Фото видалено назавжди':'Фото приховано назавжди';
+ }
+ if(act==='restore-event'){
+  title=`Повернути всі приховані фото події (${e.photos.length})?`;
+  text=`Ці фото (${e.photos.length}) знову з’являться в події “${Locale.content(e.title)||'Без назви'}”, і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.`;
+  action='Повернути всі';
+ }else if(act==='restore'){
+  title='Повернути фото до альбому?';
+  text=`Фото знову з’явиться в події “${Locale.content(e.title)||'Без назви'}”, і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.`;
+  action='Повернути';
+ }else if(p.kind==='upload'){
+  title='Видалити фото назавжди?';
+  text='Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.';
+  action='Видалити назавжди';
+ }else{
+  title='Приховати фото з архіву назавжди?';
+  text='Файл залишиться на сервері. Це фото неможливо повернути звідси чи завантажити знову.';
+  action='Приховати назавжди';
+ }
+ if(await askAdmin('hidden',title,action,text,{preview:p.preview,danger:act==='delete',
+  submit:()=>api('/api/admin/'+act,body)})){
+  toast(done);await load();
+ }
 }
 function showPicked(){const n=picked.size,kinds=[...picked].map(id=>photoOf(id)?.p.kind);$('#admin-bar').hidden=!n||activeTool!=='hidden'||workspace.hidden;$('#admin-bar-count').textContent=`Вибрано: ${photoWord(n)}`;$('#bar-delete').textContent=kinds.every(k=>k==='album')?'Приховати назавжди':'Видалити назавжди'}
 function setPicked(card,on){card.classList.toggle('picked',on);card.querySelector('[data-pick]').checked=on;if(on)picked.add(card.dataset.photo);else picked.delete(card.dataset.photo)}
-function confirmMany(act){
- const dialog=$('#admin-confirm'),ok=$('#confirm-ok'),ids=[...picked],n=ids.length,first=photoOf(ids[0]),uploads=ids.filter(id=>photoOf(id)?.p.kind==='upload').length,album=n-uploads;
- $('#confirm-image').src=first.p.preview;$('#confirm-error').textContent='';
- if(act==='restore-many'){$('#confirm-title').textContent=`Повернути вибрані фото (${n})?`;$('#confirm-text').textContent=`Вибрані фото (${n}) знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.`;ok.textContent='Так, повернути';ok.classList.remove('danger')}
- else{$('#confirm-title').textContent=`Видалити вибрані фото (${n}) назавжди?`;$('#confirm-text').textContent=(uploads?`Завантажені фото (${uploads}) буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться. `:'')+(album?`Фото з основного архіву (${album}) залишаться прихованими назавжди: повернути їх буде не можна, а їхні файли поки що залишаються на сервері. `:'')+'На зображенні перше з вибраних.';ok.textContent=`Так, видалити ${n}`;ok.classList.add('danger')}
- ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/'+act,act==='delete-many'?{photos:ids,confirm:n}:{photos:ids});picked.clear();dialog.close();toast(act==='restore-many'?`Повернуто фото: ${r.restored}`:`Видалено фото: ${r.deleted}`);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
- dialog.showModal();
+async function confirmMany(act){
+ const ids=[...picked],n=ids.length;if(!n)return;
+ const uploads=ids.filter(id=>photoOf(id)?.p.kind==='upload').length,archive=n-uploads;
+ const restore=act==='restore-many';
+ const title=restore?`Повернути вибрані фото (${n})?`:uploads?
+  `Видалити вибрані фото (${n}) назавжди?`:`Приховати вибрані фото назавжди (${n})?`;
+ const action=restore?'Повернути вибрані':uploads?'Видалити назавжди':'Приховати назавжди';
+ const text=restore?`Вибрані фото (${n}) знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.`:
+  [uploads?`Завантажені фото (${uploads}) буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться.`:'',
+   archive?`Фото з архіву (${archive}) будуть приховані назавжди. Файли залишаться на сервері.`:'',
+   'На зображенні перше з вибраних.'].filter(Boolean).join('\n\n');
+ const r=await askAdmin('hidden',title,action,text,{preview:photoOf(ids[0]).p.preview,danger:!restore,
+  submit:()=>api('/api/admin/'+act,restore?{photos:ids}:{photos:ids,confirm:n})});
+ if(!r)return;
+ picked.clear();
+ toast(restore?`Повернуто фото: ${r.restored}`:uploads?`Видалено фото: ${r.deleted}`:`Приховано фото: ${r.deleted}`);
+ await load();
 }
 $('#admin-years').addEventListener('click',ev=>{
  const all=ev.target.closest('[data-pick-event]');
@@ -1272,11 +1394,15 @@ $('#admin-years').addEventListener('click',ev=>{
 $('#bar-restore').onclick=()=>confirmMany('restore-many');$('#bar-delete').onclick=()=>confirmMany('delete-many');
 $('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('#admin-years .admin-photo.picked'))setPicked(c,false);picked.clear();showPicked()};
 $('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
-$('#admin-confirm').addEventListener('close',()=>{$('#confirm-image').removeAttribute('src')});
 $('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
 $('#admin-logout').onclick=async()=>{
  try{await api('/api/admin/logout',{});showLogin('Ви вийшли.')}
  catch{showLogin('Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.')}
 };
 (async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Вхід для адміністратора ще не налаштовано. Попросіть того, хто встановлював альбом, створити адміністратора.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'Сторінка запрацює після оновлення сервісу на домашньому сервері.':err.message}})();
-$('#admin-removed-list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-restore-removed]');if(!b)return;const s=b.closest('[data-removed]'),id=s.dataset.removed;if(!confirm('Повернути подію “'+s.querySelector('h3').textContent+'” до альбому?'))return;b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Подію повернуто до альбому');await load()}catch(err){toast(err.message);b.disabled=false}});
+$('#admin-removed-list').addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-restore-removed]');if(!b)return;
+ const s=b.closest('[data-removed]'),id=s.dataset.removed;
+ if(!await askAdmin('removed',`Повернути «${s.querySelector('h3').textContent}»?`,'Повернути подію',
+  'Усі знову побачать цю подію. Приховані фото в ній залишаться прихованими.'))return;
+ b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Подію повернуто до альбому');await load()}catch(err){toast(err.message);b.disabled=false}});

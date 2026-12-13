@@ -191,8 +191,25 @@
 </div>
 </section></main>
 <dialog id="people-picture"><img alt=""><form method="dialog"><p></p><button class="text-button">Закрити фото</button></form></dialog>
-<dialog id="admin-confirm"><form method="dialog" class="admin-confirm"><img id="confirm-image" alt=""><h2 id="confirm-title"></h2><p id="confirm-text"></p><p id="confirm-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Скасувати</button><button id="confirm-ok" value="ok" class="primary"></button></div></form></dialog>
-<dialog id="account-remove"><form method="dialog" class="admin-confirm account-form"><h2 id="account-remove-title"></h2><p>Ця людина більше не зможе увійти на сторінку адміністратора. Для підтвердження введіть свій поточний пароль.</p><label>Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" maxlength="1000"></label><p class="account-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Скасувати</button><button id="account-remove-ok" value="ok" class="primary danger">Прибрати</button></div></form></dialog>
+<dialog id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+ <form method="dialog" class="admin-confirm">
+  <div class="confirm-content">
+   <header class="confirm-heading">
+    <span class="care-symbol" aria-hidden="true"></span><span id="confirm-section"></span>
+    <button type="button" id="confirm-close" aria-label="Закрити"><svg class="care-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+   </header>
+   <h2 id="confirm-title"></h2>
+   <img id="confirm-image" alt="" hidden>
+   <p id="confirm-text"></p>
+   <label id="confirm-password" hidden>Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" maxlength="1000" required disabled></label>
+   <p id="confirm-error" role="alert"></p>
+  </div>
+  <div class="admin-confirm-actions">
+   <button id="confirm-cancel" type="button" autofocus>Скасувати</button>
+   <button id="confirm-ok" type="submit" class="primary"></button>
+  </div>
+ </form>
+</dialog>
 <div id="admin-bar" class="admin-bar" hidden><span id="admin-bar-count" role="status"></span><button type="button" id="bar-restore" class="admin-restore">Повернути вибрані</button><button type="button" id="bar-delete" class="admin-delete">Видалити назавжди</button><button type="button" id="bar-clear" class="text-button">Зняти вибір</button></div>
 <div id="toast" role="status"></div>
 </body></html>
