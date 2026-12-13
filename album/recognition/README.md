@@ -1,12 +1,14 @@
 # Private face recognition and grouped review
 
-Recognition is off by default. The [grouped review setup](#enable-grouped-review-on-a-home-album) is optional. The benchmark below stays independent of the live review queue.
+**Running in the album today.** [Grouped review](#enable-grouped-review-on-a-home-album) is optional and off by default. The administrator runs `recognition.build_index` after setup and again after imports. The service uses this private index for review. Only a parent's explicit decision adds a name.
+
+**Separate development tools.** The incremental reader (`recognition.read`), planner (`recognition.plan`) and benchmarks have no connection to the live review queue. Never point them at the album database or its current index. A normal installation needs none of these commands. Start with [home setup](../SETUP.md) and the [setup guide for agents](../../docs/Agent-setup.md).
 
 ## Run the tests
 
-The album CI matrix does not run the optional recognition suite. Run it separately before review. The calibration grid runs from 0.38 through 0.80 inclusive in steps of 0.02. Summary counts include independent block counts for each partition, training references and each validation and holdout outcome. Multiple outcomes can occur within the same block, so do not sum their block counts.
+GitHub runs the recognition suite separately on Linux, macOS and Windows. A skipped test fails this check. The calibration grid runs from 0.38 through 0.80 inclusive in steps of 0.02. Summary counts include independent block counts for each partition, training references and each validation and holdout outcome. Multiple outcomes can occur within the same block, so do not sum their block counts.
 
-From `album/`, use Python 3.10+ and an isolated environment with NumPy for all tests. Without NumPy, the split, near-copy and audit tests still run. The tests use artificial vectors and images. They need no weights, photos or OpenCV installation.
+From `album/`, use Python 3.10+ and an isolated environment with the hosting requirements, NumPy and opencv-python-headless for all tests. Without NumPy, the split, near-copy and audit tests still run. The tests use artificial vectors and images. They need no model files or family photos.
 
 ```sh
 python -B -m unittest discover -s recognition -t .
@@ -36,6 +38,10 @@ For an explicitly authorized local run only, install a compatible OpenCV build e
 
 `recognition.opencv.Extractor(detector_path, recognizer_path)` checks both SHA-256 digests before loading. Use one instance per worker. Pass an upright BGR image with unsigned eight-bit channels to `extract`. It returns a whole-picture hash and a list of faces. Each face has its box in original pixels, quality measurements and a normalized vector. Do not mix preprocessing or model versions. Do not print or transmit these values.
 
+## Model setup
+
+In the isolated Python environment described below, use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
+
 ## Enable grouped review on a home album
 
 An optional indexing command creates a private database alongside the album. An administrator can then review faces in groups. The server never applies a predicted name. Explicit confirmations add to existing photo tags when the album or TV reads them. Reopening a decision removes that extra name and its influence. The original tags stay intact.
@@ -56,6 +62,7 @@ python3 -m venv .venv-people
 .venv-people/bin/python -m pip install -r hosting/requirements.txt numpy opencv-python-headless
 album="$HOME/OurDaysAlbum"
 models="$HOME/OurDaysModels"
+.venv-people/bin/python -m recognition.models --models "$models" || exit 1
 .venv-people/bin/python -m recognition.build_index \
   --db "$album/album.sqlite3" --webroot "$album/web" \
   --detector "$models/face_detection_yunet_2023mar.onnx" \
@@ -70,6 +77,8 @@ $python = ".venv-people\Scripts\python.exe"
 & $python -m pip install -r hosting\requirements.txt numpy opencv-python-headless
 $album = Join-Path $HOME OurDaysAlbum
 $models = Join-Path $HOME OurDaysModels
+& $python -m recognition.models --models "$models"
+if ($LASTEXITCODE -ne 0) { throw "Verify the model files before indexing" }
 & $python -m recognition.build_index --db "$album\album.sqlite3" --webroot "$album\web" --detector "$models\face_detection_yunet_2023mar.onnx" --recognizer "$models\face_recognition_sface_2021dec.onnx" --workers 2
 ```
 
@@ -95,10 +104,12 @@ Restart the album. In **People to confirm**, open a full photo to check the high
 - **Review later** postpones the selection. **Not a family member** is a negative example. Neither action removes a photo.
 - **Undo last decision** reverses your last supported batch. **Reviewed → Return to review** lets you change individual answers later.
 - The queue prioritizes groups. A group has up to twelve mutually similar faces with at most one face per picture. Strong matches already covered by photo tags and isolated unidentified faces can be omitted. New people must first exist under **Family**. A sparse gallery can leave a group without a proposed name.
-- Hiding a photo excludes it from review and example matching. Deleting it for good also removes its choices, face records and similarity links from the active databases. Rebuilding the index excludes hidden photos. Keep separate backups private and follow the album's backup retention procedures.
+- Hiding a photo excludes it from review and example matching. Deleting it for good also removes its choices, face records and similarity links from the active databases. Hiding takes effect in the review immediately. The private index can retain old rows until the next successful rebuild, which excludes hidden photos. Keep separate backups private and follow the album's backup retention procedures.
 
 To turn off review, stop the album and move the file ending in `.people.sqlite3` out of the data directory into a private offline location. Restart the album. The confirmations stay with the album. Reopen any decisions you want to remove before disabling review.
 ## Incremental reader
+
+## Incremental reader for interface 1
 
 Run `python -B -m recognition.read --faces PATH --list LIST --models DIR --workers 2` in the isolated worker environment. The caller supplies one JSON object per line with a unique string `photo`, absolute image `path` and opaque `stamp` that must change on edits. Use `--only-these` only with a complete current snapshot. It removes omitted records. The private SQLite table `readings(photo,stamp,model,faces,width,height)` contains one row per successful image. The final two fields are the upright pixel dimensions after JPEG orientation. A failed or interrupted update keeps the prior snapshot. Never plan against a failed refresh. A complete run with the new reader re-reads older rows. Each face has normalized top-left-origin center x/y, diameter relative to the longer side, quality flags and a hex-encoded little-endian float32 vector. Keep this file outside the web root and backups of ordinary content. It is an independent draft format. Do not point it at the existing grouped-review index.
 
@@ -115,6 +126,3 @@ Only aggregate progress is printed. Exit 2 indicates a model check failure and 3
 ## Try the planner without a personal library
 
 Generate the fictional figures with `python local_album.py --demo-positions figures.json` in the album environment. Run `python -m recognition.standin figures.json result.json` in the isolated NumPy environment. Use new paths outside the checkout. The sample uses the drawn figures' real positions with fictional feature vectors. It exercises review cards, an unknown group and all four unnamed-photo outcomes. It never uses the photo library or downloads models.
-## Model setup
-
-Use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
