@@ -18,6 +18,16 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Checks** — Five staging tests, ten launcher and TV tests, and a headless browser check passed. The TV loaded the HTTPS album and cover images. Simulated keys opened an event, paused and returned to the years. Physical remote input was not retested.
 - **Deployment** — Installed 1.0.3 on one TV and relaunched normally on 2026-12-13.
 
+## 2026-12-13 — An import that stopped and is sent again loses nothing
+
+- **What:** when an import app finishes a batch, a file that repeats one of an earlier import that was never finished takes over the earlier file. This already held for files that had passed the checks. It now also holds for files that were held back as similar or as a possible document (`adopt` in `hosting/uploads.py`). `IMPORT.md` says so, and says that a file's status can change from `duplicate` at finish.
+- **Why:** found while reviewing the Windows import app, which remembers an unfinished send only while it is open. With eight made-up photos sent, stopped before finish and sent again, five reached the album. The other three stayed on the parents' "Held at upload" list without the people the app had named and without settling themselves, while the app was told "already in the album" and the album reported them as known, so they were never sent again.
+- **Now:** the same run gives what an import that never stopped gives: seven added and one waiting for a parent.
+- **Unchanged:** a photo that waits for a parent after a finished import stays where it is; its repeat counts as already in the album.
+- **Checked:** a new test sends four photos (one plain, another frame, a re-saved copy, a paper), stops, sends them again and compares with the uninterrupted result; 195 Python and 28 JavaScript tests pass in the strict mode GitHub uses. The eight-photo run was repeated by hand against the real service with tesseract, with and without the interruption.
+- **Not checked:** the Windows and Mac apps themselves against this change. An app that keeps a result for each photo and does not read the batch again after finish can record such a photo as placed when it waits for a parent; the counts it shows are right.
+- **Known limit:** photos of an unfinished import that are not sent again stay in the service's store, in no event. A held photo whose look-alike was not sent again waits for a parent as "unsure".
+
 ## 2026-12-13 — The album on Windows, tests on three systems, and the faults they found
 
 - **What:**

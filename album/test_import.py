@@ -253,6 +253,38 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
   with self.server.store.connect() as db:self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action='import-finish'").fetchone()[0],2)
 
+ def test_an_import_that_stopped_and_is_sent_again_ends_as_if_it_had_never_stopped(self):
+  shot=base.photo_at(11,'2018-06-01T10:00:00',self.HOME);week='uploaded-event-week-hometown-2018-05-28';names=('shot','frame','copy','paper')
+  def send(tag,only=names):
+   """The same four photos of one library, under the ids this run of the app gives them."""
+   b=self.get('/api/import/batches',{'source':'apple-photos','library':'LIB-1'})[1]['id'];content={'shot':shot,'frame':frame(shot),'copy':resaved(shot),'paper':frame(shot,30)}
+   for name in only:
+    self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT if name=='paper' else NOT_A_DOCUMENT
+    self.put(b,tag+name,content[name],**{'X-Source-Id':name+'/L0/001'})
+   self.store.ocr_function=NOT_A_DOCUMENT;return b
+  members={'shot':[self.ids[1]],'frame':[self.ids[2]],'copy':[self.ids[1]],'paper':[self.ids[1]]}
+  finish=lambda b,tag,only=names:self.get(f'/api/import/batches/{b}/finish',{'photos':[{'id':tag+n,'members':members[n],'pet':False} for n in only]})
+  # The album read all four and held three back. Then the app was closed, and it never finished the batch.
+  first=send('a-');self.assertEqual({f['id']:f['status'] for f in self.checked(first)},{'a-shot':'ready','a-frame':'similar','a-copy':'similar','a-paper':'document'})
+  # Sent again, every file repeats one the album has read. Finishing gives what an import that never stopped gives.
+  second=send('b-');self.assertEqual({f['status'] for f in self.checked(second)},{'duplicate'})
+  status,answer=finish(second,'b-');self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(2,1,1,0)))
+  files={f['id']:f for f in self.checked(second)};self.assertEqual({k:f['status'] for k,f in files.items()},{'b-shot':'published','b-frame':'published','b-copy':'dismissed','b-paper':'document'})
+  self.assertEqual(self.checked(first),[])
+  event=next(e for e in self.store.events() if e['id']==week)
+  self.assertEqual({p['id']:p['people'] for p in event['photos']},{'upload-'+files['b-shot']['file']:[self.names[1]],'upload-'+files['b-frame']['file']:[self.names[2]]})
+  with self.server.store.connect() as db:stacks=[json.loads(m) for m, in db.execute('SELECT members FROM photo_stacks')]
+  self.assertEqual(stacks,[['upload-'+files['b-shot']['file'],'upload-'+files['b-frame']['file']]])
+  # Only the paper waits for a parent, with the person the app named; and the album knows all four from now on.
+  self.assertEqual([(i['id'],i['status']) for i in self.server.admin.held_sorted(fresh=True)],[(files['b-paper']['file'],'document')])
+  with self.store.connect() as db:self.assertEqual(json.loads(db.execute("SELECT json_extract(payload,'$.members') FROM upload_files WHERE id=?",(files['b-paper']['file'],)).fetchone()[0]),[self.ids[1]])
+  asked={'source':'apple-photos','library':'LIB-1','photos':[{'id':n+'/L0/001','rev':'2021-05-05T10:00:00Z'} for n in names]}
+  self.assertEqual(sorted(self.get('/api/import/known',asked)[1]['known']),sorted(n+'/L0/001' for n in names))
+  # A photo that waits for a parent after a finished import stays where it is when it comes once more.
+  third=send('c-',('paper',));self.assertEqual([f['status'] for f in self.checked(third)],['duplicate'])
+  self.assertEqual(tuple(finish(third,'c-',('paper',))[1][k] for k in COUNTS),(0,1,0,0))
+  self.assertEqual([(i['id'],i['status']) for i in self.server.admin.held_sorted(fresh=True)],[(files['b-paper']['file'],'document')])
+  self.assertEqual({f['id']:f['status'] for f in self.checked(second)}['b-paper'],'document')
  def test_a_pet_can_be_a_member_and_the_app_is_told(self):
   live=self.server.store.site_settings();self.assertNotIn('kind',live['members'][0])
   self.server.store.set_setting('members',live['members']+[{'id':'rex','name':{'en':'Rex'},'aliases':['Rex'],'kind':'pet'}])
