@@ -89,7 +89,13 @@ extension AlbumClient {
             "X-File-Name": name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name,
             "X-Source-Id": item.sourceID, "X-Source-Rev": item.rev
         ]
-        if let date = shot.date { headers["X-Taken-At"] = ISO8601DateFormatter().string(from: date) }
+        if let date = shot.date {
+            // The album keeps the wall time for files without a date. Only
+            // this fallback is local. Source revisions remain UTC instants.
+            let capture = ISO8601DateFormatter()
+            capture.timeZone = .current
+            headers["X-Taken-At"] = capture.string(from: date)
+        }
         if let point = shot.location { headers["X-Location"] = "\(point.latitude),\(point.longitude)" }
         _ = try await request("uploads/batches/\(batch)/files", body: file.bytes, headers: headers, expected: 202)
     }

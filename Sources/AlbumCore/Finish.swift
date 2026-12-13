@@ -23,7 +23,7 @@ extension Transfer {
         progress.phase = "Waiting for the album to check photos…"
         update(progress)
         let accepted = batch.items.filter { batch.received.contains($0.id) }
-        let states = try await poll(batch)
+        var states = try await poll(batch)
         try Task.checkCancellation()
         progress.phase = "Placing photos in events…"
         update(progress)
@@ -33,6 +33,12 @@ extension Transfer {
         let counts = [totals.added, totals.alreadyInAlbum, totals.waiting, totals.failed]
         guard counts.allSatisfy({ (0...accepted.count).contains($0) }), counts.reduce(0, +) == accepted.count
         else { throw TransferError.contract }
+
+        // A tentative match may settle, and a duplicate from an unfinished
+        // import may take its place in review, even with no change in count.
+        if totals.waiting > 0 {
+            states = try await poll(batch)
+        }
 
         // A summary is aggregate. When any file failed, verify individual
         // receipts instead of guessing which pictures succeeded.
@@ -45,7 +51,7 @@ extension Transfer {
             switch status {
             case "error": result = .failed
             case "ready", "duplicate", "published", "dismissed", "removed": result = .confirmed
-            case "document", "similar": result = .waiting
+            case "document", "similar": result = totals.waiting == 0 ? .confirmed : .waiting
             default:
                 result = .waiting
                 unfamiliar += 1
