@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Keep sensitive uploads out of the family album while avoiding two separate decisions about the same series.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic private holds, unavailable models, public and bulk release blocks, explicit release, mixed imports, replays, saved series decisions and responsive English and Ukrainian controls. No model accuracy guarantee.
-- **Deployment** — Pending owner-approved testing. No merge requested.
+- **Deployment** — Deployed for testing from `79701fc` on 13 December 2026 after [twelve checks passed](https://github.com/nixvvk/OurDays/actions/runs/49168952156). Verified managed backups, the offline runtime and private queues. Corrected read permissions on six new static assets and verified both language versions over HTTPS.
 
 ## 2026-12-13 — Prevent bulk import review from blocking the album
 
