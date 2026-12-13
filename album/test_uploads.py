@@ -1,0 +1,333 @@
+import io,json,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
+from pathlib import Path
+from PIL import Image,ImageDraw,ImageFont
+from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
+from hosting.shared_edits import serve
+
+def photo(seed=1,date=True):
+ im=Image.new('RGB',(480,320),(40+seed*9,80,110));d=ImageDraw.Draw(im)
+ for n in range(12):d.rectangle((n*39,20+n*7,n*39+18,240-n*4),fill=((n*31+seed*50)%255,180,n*17))
+ exif=Image.Exif()
+ if date:exif[36867]='2025:07:18 12:34:56'
+ exif[270]='private caption';exif[315]='PRIVATE NAME';out=io.BytesIO();im.save(out,'JPEG',exif=exif,quality=95);return out.getvalue()
+
+class UploadTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  (self.web/'media/base.jpg').write_bytes(photo(1));self.event={'id':'base-event','title':'Existing trip','place':'Porto','kind':'trip','start':'2025-07-18','end':'2025-07-18','cover':'base-photo','photos':[{'id':'base-photo','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':'2025-07-18T12:34:56','country':'Portugal','people':['Anna'],'lat':41.15,'lon':-8.61}]}
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[self.event]}))
+  self.store=UploadStore(self.web,self.root/'db.sqlite3',lambda p:{'suspected':False,'reason':''},False);self.store.rebuild_index()
+ def tearDown(self):self.store.close();self.tmp.cleanup()
+ def batch(self,target=''):return self.store.create({'title':'Нова поїздка','place':'Португалія','target':target,'kind':'trip'})['id']
+ def add(self,batch,content=None,client=None):
+  content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+ def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
+ def test_staged_not_visible_then_publish_persists_and_survives_deploy(self):
+  b=self.batch();i=self.add(b);before=self.store.catalog();self.assertEqual(before['totalPhotos'],1)
+  p=self.store.batch(b)['files'][0];self.assertEqual(p['status'],'ready');self.assertEqual(p['date'],'2025-07-18T12:34:56')
+  result=self.store.publish(b,{'photos':[self.selection(i)]});self.assertEqual(self.store.catalog()['totalPhotos'],2)
+  again=self.store.publish(b,{'photos':[self.selection(i)]});self.assertEqual(again['eventId'],result['eventId']);self.assertEqual(self.store.catalog()['totalPhotos'],2)
+  reopened=UploadStore(self.web,self.root/'db.sqlite3',lambda p:{'suspected':False},False);self.assertEqual(reopened.catalog()['totalPhotos'],2);reopened.close()
+  (self.web/'assets/new.json').write_text((self.web/'assets/manifest.json').read_text());(self.web/'index.html').write_text('<html data-album-url="/assets/new.json">');self.assertEqual(self.store.catalog()['totalPhotos'],2)
+ def test_exact_duplicate_of_existing_and_retry_are_not_added(self):
+  b=self.batch();i=self.add(b,photo(1));self.assertEqual(self.store.batch(b)['files'][0]['status'],'duplicate')
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
+  answer=self.store.receive(b,hashlib.sha256(photo(1)).hexdigest(),'same.jpg',io.BytesIO(photo(1)),len(photo(1)));self.assertEqual(answer['id'],i);self.assertEqual(len(self.store.batch(b)['files']),1)
+ def test_duplicate_between_batches_and_recompressed_candidate(self):
+  b=self.batch();i=self.add(b);b2=self.batch();j=self.add(b2);self.assertEqual(self.store.batch(b2)['files'][0]['status'],'duplicate')
+  im=Image.open(io.BytesIO(photo(1)));out=io.BytesIO();im.save(out,'JPEG',quality=60);b3=self.batch();k=self.add(b3,out.getvalue());self.assertEqual(self.store.batch(b3)['files'][0]['status'],'similar')
+  with self.assertRaises(ValueError):self.store.publish(b3,{'photos':[self.selection(k)]})
+ def test_documents_and_ocr_failure_cannot_silently_publish(self):
+  self.store.ocr_function=lambda p:document_signals('PASSPORT\nSurname Example\nGiven names TEST\nDate of birth')
+  b=self.batch();i=self.add(b);self.assertEqual(self.store.batch(b)['files'][0]['status'],'document')
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
+  self.store.ocr_function=lambda p:(_ for _ in ()).throw(OSError('OCR down'));b2=self.batch();j=self.add(b2,photo(9));self.assertEqual(self.store.batch(b2)['files'][0]['status'],'error')
+  with self.assertRaises(ValueError):self.store.publish(b2,{'photos':[self.selection(j)]})
+ def test_explicit_false_positive_review_and_no_private_exif_in_images(self):
+  self.store.ocr_function=lambda p:{'suspected':True,'reason':'Text'};b=self.batch();i=self.add(b)
+  self.store.publish(b,{'photos':[self.selection(i,notDocument=True)]})
+  for size in ('full','preview','thumb'):
+   with Image.open(self.store.media(i,size)) as im:self.assertFalse(im.getexif());self.assertNotIn('xmp',im.info);self.assertLessEqual(max(im.size),2000)
+  self.assertFalse((self.store.root/'raw'/i).exists())
+ def test_missing_date_and_family_require_explicit_input(self):
+  b=self.batch();i=self.add(b,photo(7,False));p=self.store.batch(b)['files'][0];self.assertEqual(p['date'],'')
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[{'id':i,'members':['ben']}]})
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[{'id':i,'date':'2020-01-01','members':[]}]})
+  self.store.publish(b,{'photos':[self.selection(i)]})
+ def test_bad_image_oversize_and_path_traversal(self):
+  b=self.batch();i=self.add(b,b'<script>bad</script>');self.assertEqual(self.store.batch(b)['files'][0]['status'],'error')
+  with self.assertRaises(ValueError):self.store.receive(b,'id','large.jpg',io.BytesIO(b''),MAX_FILE+1)
+  with self.assertRaises(LookupError):self.store.media('../db','full')
+ def test_attach_to_existing_event_keeps_id_and_title(self):
+  b=self.batch('base-event');i=self.add(b);self.store.publish(b,{'photos':[self.selection(i)]});events=self.store.events();self.assertEqual(len(events),1);self.assertEqual(events[0]['title'],'Existing trip');self.assertEqual(len(events[0]['photos']),2)
+ def test_multi_event_plan_publication_and_transaction_rollback(self):
+  b=self.batch();i=self.add(b);j=self.add(b,photo(15));items=[self.selection(i),self.selection(j,differentPhoto=True)]
+  groups=[{'title':'Перше','photoIds':[i]},{'title':'Друге','photoIds':[j]}]
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':items,'groups':[groups[0],groups[0]]})
+  self.assertEqual(self.store.catalog()['totalPhotos'],1)
+  result=self.store.publish(b,{'photos':items,'groups':groups});self.assertEqual(len(result['events']),2);self.assertEqual(self.store.catalog()['totalPhotos'],3)
+ def test_unfinished_batch_cannot_publish(self):
+  b=self.batch();i=self.add(b);content=photo(19);self.store.receive(b,'unfinished','x.jpg',io.BytesIO(content),len(content))
+  with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
+ def test_plan_and_family_aliases(self):
+  b=self.batch();i=self.add(b);plan=self.store.plan(b);self.assertEqual(plan['groups'][0]['photoIds'],[i]);self.assertEqual(plan['groups'][0]['start'],'2025-07-18');self.assertEqual(family({'people':['Ганна','Я','Anna']}),['anna'])
+ def test_heic_can_be_reviewed_and_converted_to_jpeg(self):
+  import pillow_heif
+  raw=Image.open(io.BytesIO(photo(7)));out=io.BytesIO();pillow_heif.from_pillow(raw).save(out,quality=85)
+  b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertEqual(Image.open(self.store.media(i,'full')).format,'JPEG')
+
+class HTTPUploadTests(unittest.TestCase):
+ def setUp(self):
+  UploadTests.setUp(self)
+  self.server=serve(self.web,self.root/'api.sqlite3',0,uploads=True);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+ def tearDown(self):
+  self.server.shutdown();self.server.server_close();self.server.uploads.close();self.thread.join();UploadTests.tearDown(self)
+ def req(self,path,payload=None,body=None,headers=None):
+  headers=headers or {}
+  if payload is not None:headers['Content-Type']='application/json';body=json.dumps(payload).encode()
+  try:
+   with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
+  except urllib.error.HTTPError as e:
+   with e:return e.code,e.read()
+ def test_http_upload_publish_library_edit_and_origin(self):
+  status,data=self.req('/api/uploads/batches',{'title':'HTTP trip'});self.assertEqual(status,201);b=json.loads(data)['id'];path='/api/uploads/batches/'+b
+  body=photo(7);status,data=self.req(path+'/files',body=body,headers={'X-Upload-Id':'one','X-File-Name':'photo.jpg','Content-Type':'application/octet-stream'});self.assertEqual(status,202);i=json.loads(data)['id']
+  for _ in range(150):
+   status,data=self.req(path);file=json.loads(data)['files'][0]
+   if file['status'] not in ('queued','processing'):break
+   time.sleep(.1)
+  self.assertEqual(file['status'],'ready',file)
+  self.assertEqual(self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]},headers={'Origin':'http://evil.example'})[0],403)
+  status,data=self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]});self.assertEqual(status,200,data);event=json.loads(data)['eventId']
+  self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],2)
+  self.assertEqual(self.req('/api/events/'+event,{'revision':0,'notes':'New memory'})[0],200)
+  self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],200)
+  status,body=self.req('/api/events/'+event,{'revision':1,'hiddenPhotos':['upload-'+i]});self.assertEqual(status,200,body)
+  self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
+  self.assertEqual(json.loads(self.req('/api/library')[1])['totalEvents'],1)
+  # Hidden photos are not served publicly, and only the admin page (/admin.html) can unhide them.
+  self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],404)
+  status,body=self.req('/api/events/'+event,{'revision':2,'hiddenPhotos':[]});self.assertEqual(status,403);self.assertIn('/admin.html',json.loads(body)['error'])
+  self.assertEqual(self.req('/api/events/'+event,{'revision':2,'deleted':True})[0],200)
+  self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
+  self.assertNotIn(event,[e['id'] for e in json.loads(self.req('/api/uploads/events')[1])['events']])
+  self.assertEqual(self.req('/api/events/'+event,{'revision':3,'deleted':False})[0],403)
+  self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
+  self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],404)
+  self.assertEqual(self.req('/api/uploads/batches',{'title':'bad'},headers={'Host':'evil.example'})[0],403)
+
+class OCRIntegration(unittest.TestCase):
+ def test_local_tesseract_identifies_synthetic_document(self):
+  from hosting.uploads import ocr
+  with tempfile.TemporaryDirectory() as folder:
+   p=Path(folder)/'document.png';im=Image.new('RGB',(1400,700),'white');d=ImageDraw.Draw(im);font=ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial.ttf',44)
+   d.multiline_text((60,60),'PASSPORT\nSurname EXAMPLE\nGiven names TEST\nNationality EXAMPLE\nDate of birth 01 JAN 2000',fill='black',font=font,spacing=30);im.save(p)
+   self.assertTrue(ocr(p,'eng')['suspected'])
+
+if __name__=='__main__':unittest.main()
+
+class CoastalCountryTests(unittest.TestCase):
+ """The country outlines are coarse: a point just off the outline still belongs to the nearest country."""
+ def setUp(self):
+  import tempfile
+  from pathlib import Path
+  self.tmp=tempfile.TemporaryDirectory();root=Path(self.tmp.name);web=root/'web';web.mkdir()
+  square=lambda x,y:[[[x,y],[x+1,y],[x+1,y+1],[x,y+1],[x,y]]]
+  (web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Аland'},'geometry':{'type':'Polygon','coordinates':square(0,0)}},{'properties':{'name':'Bland'},'geometry':{'type':'Polygon','coordinates':square(1.2,0)}}]}))
+  self.store=UploadStore(web,root/'db.sqlite3',lambda p:{'suspected':False,'reason':''},False)
+ def tearDown(self):self.store.close();self.tmp.cleanup()
+ def test_inside_just_outside_and_far(self):
+  c=lambda lat,lon:self.store.country({'lat':lat,'lon':lon})
+  self.assertEqual(c(.5,.5),'Аland');self.assertEqual(c(.5,-.05),'Аland')
+  self.assertEqual(c(.5,1.15),'Bland');self.assertEqual(c(.5,1.04),'Аland')
+  self.assertEqual(c(.5,-1),'');self.assertEqual(c(3,.5),'');self.assertEqual(self.store.country({}),'')
+
+class SeveralModelTests(unittest.TestCase):
+ """The "would the family keep more than one frame of this group?" model behind automatic stacks."""
+ def test_group_features_need_every_fingerprint_and_date(self):
+  from hosting.uploads import group_features
+  prints={'a':{'hash':'0'*16,'rgb':[0]*768},'b':{'hash':'f'+'0'*15,'rgb':[8]*768}}
+  photos=[{'id':'a','date':'2020-01-01T10:00:00'},{'id':'b','date':'2020-01-01T10:00:05'}]
+  self.assertEqual(group_features(photos,prints),[2,4,4.0,8.0,8.0,5.0,5.0])
+  self.assertIsNone(group_features(photos,{'a':prints['a']}))
+  self.assertIsNone(group_features([photos[0],{'id':'b','date':''}],prints))
+ def test_model_is_learned_only_from_enough_decisions_and_separates_tight_from_loose(self):
+  from hosting.uploads import fit_several,several_probability,SEVERAL_DEFAULT,SEVERAL_MIN_DECISIONS
+  tight=[2,2,2.0,5.0,5.0,2.0,2.0];loose=[5,24,18.0,40.0,30.0,50.0,20.0]
+  rows=[(tight,n%20==0) for n in range(SEVERAL_MIN_DECISIONS)]+[(loose,n%2==0) for n in range(SEVERAL_MIN_DECISIONS)]
+  self.assertIsNone(fit_several(rows[:50]))
+  self.assertIsNone(fit_several([(tight,False)]*SEVERAL_MIN_DECISIONS))
+  model=fit_several(rows);self.assertEqual(model['decisions'],len(rows))
+  self.assertLess(several_probability(model,tight),.15);self.assertGreater(several_probability(model,loose),.35)
+  # The built-in model stacks a tight pair and leaves a long, varied burst alone.
+  self.assertLess(several_probability(SEVERAL_DEFAULT,[2,3,3.0,6.0,6.0,2.0,2.0]),.15)
+  self.assertGreater(several_probability(SEVERAL_DEFAULT,[8,30,20.0,45.0,35.0,60.0,25.0]),.15)
+
+def photo_at(seed,date,place=None):
+ """A test picture with a capture date and, when `place` is given, coordinates."""
+ im=Image.new('RGB',(480,320),(30+seed*7%200,90,120));d=ImageDraw.Draw(im)
+ for n in range(12):d.rectangle((n*39,10+n*9,n*39+20,250-n*5),fill=((n*37+seed*61)%255,(seed*29)%255,n*19))
+ exif=Image.Exif();exif[36867]=date.replace('-',':').replace('T',' ')
+ if place:exif[34853]={1:'N' if place[0]>=0 else 'S',2:(abs(place[0]),0.0,0.0),3:'E' if place[1]>=0 else 'W',4:(abs(place[1]),0.0,0.0)}
+ out=io.BytesIO();im.save(out,'JPEG',exif=exif,quality=95);return out.getvalue()
+
+class TripRuleTests(unittest.TestCase):
+ """A trip holds only photos taken on the trip; photos taken at home stay at home."""
+ HOME=(10.0,10.0);AWAY=(40.0,40.0)
+ SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60}}
+ def setUp(self):
+  import hosting.uploads as u
+  self.u=u;self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]  # traveller, and two who stay home
+  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  (self.web/'media/base.jpg').write_bytes(photo(1))
+  shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
+  trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
+  week={'id':'archive-week','title':'Hometown week','place':'Hometown, Homeland','kind':'day','start':'2015-09-14','end':'2015-09-20','cover':'home-0','photos':[{**shot(0),'id':'home-0','date':'2015-09-14T09:00:00','lat':self.HOME[0],'lon':self.HOME[1],'people':[self.names[1]]}]}
+  square=lambda x,y,s:[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]]
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}))
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}))
+  self.db=self.root/'db.sqlite3';self.store=UploadStore(self.web,self.db,lambda p:{'suspected':False,'reason':''},False);self.store.rebuild_index()
+  u.save_homes(self.db,self.SETTINGS)
+ def tearDown(self):self.store.close();self.tmp.cleanup()
+ def add(self,batch,content):
+  answer=self.store.receive(batch,hashlib.sha256(content).hexdigest(),'p.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+ def upload(self,seed,date,members,place=None,target='archive-trip',**flags):
+  """Stage one photo for an event and return (batch, photo id, publish payload)."""
+  b=self.store.create({'title':'New','place':'','target':target,'kind':'day'})['id'];i=self.add(b,photo_at(seed,date,place))
+  return b,i,{'photos':[{'id':i,'members':members,'date':date,'differentPhoto':True,**flags}]}
+ def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
+
+ def test_rule_who_travelled_and_what_is_doubted(self):
+  u=self.u;homes=u.clean_homes(self.SETTINGS['homes']);a,b,c=self.names
+  P=lambda i,people,place=None,date='2015-09-12T10:00:00':{'id':i,'date':date,'people':people,**({'lat':place[0],'lon':place[1]} if place else {})}
+  trip=[P(f't{n}',[a],self.AWAY) for n in range(5)]+[P('both',[a,b])]
+  self.assertEqual(u.travellers(trip,homes,60),({self.ids[0],self.ids[1]},5))  # b shares a photo without coordinates with a
+  self.assertEqual(u.travellers(trip+[P('h',[a,c],self.HOME)],homes,60)[0],{self.ids[0],self.ids[1]})  # a photo taken at home adds nobody
+  incoming=[P('x',[c]),P('y',[b]),P('z',[a],self.HOME),P('w',[b],self.AWAY)]
+  self.assertEqual(u.trip_doubts(trip,incoming,homes,60),{'x':'nobody','z':'home'})
+  self.assertEqual(u.trip_doubts(trip[:4],[P('x',[c])],homes,60),{})                       # under five away photos with people: no judgement on people
+  self.assertEqual(u.trip_doubts(trip[:4],[P('z',[a],self.HOME)],homes,60),{'z':'home'})   # coordinates always decide
+  self.assertEqual(u.trip_doubts([P('n',[a])],[P('z',[a],self.HOME)],homes,60),{})         # a "trip" with nothing taken away is not judged
+  self.assertEqual(u.trip_doubts(trip,incoming,[],60),{})                                  # no home known: the rule is off
+  self.assertEqual(u.whereabouts(P('o',[a],self.AWAY,'2015-09-12T10:00:00'),u.clean_homes([{**self.SETTINGS['homes'][0],'from':'2020-01-01'}]),60),'')  # no home for that day
+ def test_planner_names_the_same_travellers_as_the_service(self):
+  import plan_regroup as planner
+  a,b,c=self.names;P=lambda people,place=None:{'id':'p','date':'2015-09-12T10:00:00','people':people,**({'lat':place[0],'lon':place[1]} if place else {})}
+  away=[P([a],self.AWAY) for _ in range(5)];rest=[P([a,b]),P([c]),P([b,c])]
+  who,_=self.u.travellers(away+rest[:2],self.u.clean_homes(self.SETTINGS['homes']),60)
+  self.assertEqual(planner.travellers(away,rest[:2]),who)
+  self.assertEqual(planner.travellers(away,rest),set(self.ids))  # c joins through b
+ def test_home_settings_are_checked_and_stay_out_of_public_answers(self):
+  self.assertTrue(self.store.status()['tripRule']);self.assertEqual(self.store.trip_settings()[1],60)
+  for bad in ({'homes':[{'lat':'x','lon':1}]},{'homes':[{'lat':1,'lon':1,'from':'yesterday'}]},{'homes':[],'grouping':{'awayKm':0}},[]):
+   with self.assertRaises(ValueError):self.u.save_homes(self.db,bad)
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}});self.assertFalse(self.store.status()['tripRule'])
+ def test_upload_into_a_trip_refuses_home_photos_until_confirmed(self):
+  traveller,stayed=self.ids[0],self.ids[1]
+  b,i,payload=self.upload(31,'2015-09-12T19:15:00',[stayed])
+  with self.assertRaises(self.u.TripDoubt) as refused:self.store.publish(b,payload)
+  self.assertEqual(refused.exception.photos,{i:'nobody'});self.assertEqual(len(self.event('archive-trip')['photos']),6)
+  payload['photos'][0]['onTrip']=True;self.store.publish(b,payload)
+  added=next(p for p in self.event('archive-trip')['photos'] if p['id']=='upload-'+i)
+  self.assertTrue(added['onTrip']);self.assertEqual(added['place'],'Far city, Farland')
+  b,i,payload=self.upload(32,'2015-09-12T20:00:00',[traveller]);self.store.publish(b,payload)   # shows a traveller: no question
+  self.assertNotIn('onTrip',next(p for p in self.event('archive-trip')['photos'] if p['id']=='upload-'+i))
+  b,i,payload=self.upload(33,'2015-09-12T21:00:00',[traveller],self.HOME)                           # taken at home, even with a traveller in it
+  with self.assertRaises(self.u.TripDoubt) as refused:self.store.publish(b,payload)
+  self.assertEqual(refused.exception.photos,{i:'home'})
+  b,i,payload=self.upload(34,'2015-09-12T22:00:00',[stayed],self.AWAY);self.store.publish(b,payload)  # taken on the trip: the place decides
+  b,i,payload=self.upload(35,'2015-09-15T12:00:00',[stayed],self.HOME,target='archive-week');self.store.publish(b,payload)  # a home event takes anything
+  self.assertEqual(len(self.event('archive-week')['photos']),2)
+ def test_rule_is_off_without_homes(self):
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}})
+  b,i,payload=self.upload(36,'2015-09-12T19:15:00',[self.ids[1]],self.HOME);self.store.publish(b,payload)
+  self.assertEqual(len(self.event('archive-trip')['photos']),7)
+ def test_review_lists_home_photos_in_trips_and_move_takes_them_home(self):
+  traveller,stayed=self.ids[0],self.ids[1]
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}})   # as before the rule existed
+  got=[]
+  for seed,date,members,place in ((41,'2015-09-12T19:15:00',[stayed],None),(42,'2015-09-12T19:20:00',[stayed],self.HOME),(43,'2015-09-10T08:00:00',[traveller],self.HOME),(44,'2015-09-13T10:00:00',[traveller],None)):
+   b,i,payload=self.upload(seed,date,members,place);self.store.publish(b,payload);got.append('upload-'+i)
+  self.assertEqual(self.store.trip_review(),{'ruleOn':False,'trips':[]})
+  self.u.save_homes(self.db,self.SETTINGS);review=self.store.trip_review()
+  self.assertEqual([t['id'] for t in review['trips']],['archive-trip']);self.assertEqual(review['trips'][0]['travellers'],[traveller])
+  found={p['id']:p for p in review['trips'][0]['photos']}
+  self.assertEqual({k:(v['why'],v['showsTraveller'],v['movable']) for k,v in found.items()},
+   {got[0]:('nobody',False,True),got[1]:('home',False,True),got[2]:('home',True,True)})
+  self.assertEqual(set(found[got[0]]),{'id','date','why','people','showsTraveller','movable'})  # nothing about where home is
+  # An event of the original archive: its uploaded photos can leave, its own photos cannot.
+  with self.assertRaisesRegex(ValueError,'Only uploaded photos'):self.store.move_photos('archive-trip','archive-week',['trip-0'])
+  with self.assertRaisesRegex(ValueError,'Only uploaded photos'):self.store.move_photos('archive-week','archive-trip',['home-0'])
+  result=self.store.move_photos('archive-trip','archive-week',got[:2]);self.assertEqual((result['moved'],result['sourceLeft']),(2,2))
+  home={p['id']:p for p in self.event('archive-week')['photos']}
+  self.assertEqual((home[got[0]]['place'],home[got[0]]['country']),('Hometown, Homeland','Homeland'))
+  self.assertEqual(home[got[1]]['country'],'Homeland');self.assertEqual(len(self.event('archive-trip')['photos']),8)
+  self.assertEqual([p['id'] for p in self.store.trip_review()['trips'][0]['photos']],[got[2]])
+  # Back into the trip only with a confirmation, which the review then respects.
+  with self.assertRaises(self.u.TripDoubt) as refused:self.store.move_photos('archive-week','archive-trip',got[:2])
+  self.assertEqual(refused.exception.photos,{got[0]:'nobody',got[1]:'home'})
+  self.store.move_photos('archive-week','archive-trip',got[:2],on_trip=True)
+  self.assertEqual([p['id'] for p in self.store.trip_review()['trips'][0]['photos']],[got[2]])
+  self.store.move_photos('archive-trip','archive-week',got[:1]);self.assertNotIn('onTrip',next(p for p in self.event('archive-week')['photos'] if p['id']==got[0]))
+  # Merging a whole uploaded event into a trip asks the same question.
+  self.store.move_photos('archive-week','uploaded-event-week-home',got[:1],title='A week at home',place='Hometown, Homeland')
+  with self.assertRaises(self.u.TripDoubt):self.store.merge_event('uploaded-event-week-home','archive-trip')
+  self.assertEqual(self.store.merge_event('uploaded-event-week-home','archive-trip',on_trip=True)['moved'],1)
+ def test_photo_without_coordinates_takes_the_place_of_its_new_event(self):
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}})
+  b,i,payload=self.upload(51,'2015-09-12T19:15:00',[self.ids[1]]);self.store.publish(b,payload)
+  b2,j,payload=self.upload(52,'2015-09-12T19:30:00',[self.ids[1]],self.AWAY);self.store.publish(b2,payload)
+  self.store.move_photos('archive-trip','uploaded-event-week-test',['upload-'+i,'upload-'+j],title='A week with no place')
+  moved={p['id']:p for p in self.event('uploaded-event-week-test')['photos']}
+  self.assertEqual((moved['upload-'+i]['place'],moved['upload-'+i]['country']),('','No location'))   # it only ever had the trip's place
+  self.assertEqual((moved['upload-'+j]['place'],moved['upload-'+j]['country']),('Far city, Farland','Farland'))  # its own coordinates
+
+class TripRuleHTTPTests(unittest.TestCase):
+ HOME=TripRuleTests.HOME;AWAY=TripRuleTests.AWAY;SETTINGS=TripRuleTests.SETTINGS
+ def setUp(self):
+  TripRuleTests.setUp(self);self.store.close()
+  self.server=serve(self.web,self.db,0,uploads=True);self.store=self.server.uploads;self.store.rebuild_index()
+  self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+ def tearDown(self):self.server.shutdown();self.server.server_close();self.store.close();self.thread.join();self.tmp.cleanup()
+ req=HTTPUploadTests.req;add=TripRuleTests.add;upload=TripRuleTests.upload;event=TripRuleTests.event
+ def test_refusal_names_the_photos_and_nothing_public_tells_where_home_is(self):
+  host={'Host':next(iter(self.server.hosts))}
+  b,i,payload=self.upload(61,'2015-09-12T19:15:00',[self.ids[1]])
+  status,body=self.req('/api/uploads/batches/'+b+'/publish',payload,headers=dict(host));answer=json.loads(body)
+  self.assertEqual((status,answer['tripDoubt']),(400,{i:'nobody'}));self.assertEqual(answer['error'],self.u.TripDoubt.message)
+  payload['photos'][0]['onTrip']=True;self.assertEqual(self.req('/api/uploads/batches/'+b+'/publish',payload,headers=dict(host))[0],200)
+  status,body=self.req('/api/uploads/events/archive-trip/move',{'into':'archive-week','photos':['upload-'+i]},headers=dict(host));self.assertEqual((status,json.loads(body)['moved']),(200,1))
+  status,body=self.req('/api/uploads/events/archive-week/move',{'into':'archive-trip','photos':['upload-'+i]},headers=dict(host));self.assertEqual((status,json.loads(body)['tripDoubt']),(400,{'upload-'+i:'nobody'}))
+  # A home photo that got into the trip before the rule existed: the review lists it and still does not say where home is.
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}});b,j,payload=self.upload(62,'2015-09-12T19:20:00',[self.ids[1]],self.HOME)
+  self.assertEqual(self.req('/api/uploads/batches/'+b+'/publish',payload,headers=dict(host))[0],200);self.u.save_homes(self.db,self.SETTINGS)
+  status,body=self.req('/api/uploads/trips/review',headers=dict(host));self.assertEqual((status,[[p['id'] for p in t['photos']] for t in json.loads(body)['trips']]),(200,[['upload-'+j]]))
+  for path in ('/api/settings','/api/settings.js','/api/uploads/status','/api/uploads/trips/review','/api/library','/family-settings.json'):
+   status,body=self.req(path,headers=dict(host))
+   for secret in (b'Hometown',b'hometown',b'grouping.homes',b'awayKm'):self.assertNotIn(secret,body,path)
+ def test_homes_set_command_stores_homes_without_repeating_them(self):
+  import subprocess,sys
+  self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}})
+  run=lambda text:subprocess.run([sys.executable,'hosting/shared_edits.py','homes-set','-','--db',str(self.db)],input=text,capture_output=True,text=True,cwd=Path(__file__).parent)
+  done=run(json.dumps(TripRuleTests.SETTINGS));self.assertEqual((done.returncode,done.stdout.strip()),(0,'Homes stored for the trip rule: 1'))
+  self.assertEqual(self.store.trip_settings()[0][0]['place'],'Hometown, Homeland')
+  bad=run('{"homes":[{"lat":"x"}]}');self.assertNotEqual(bad.returncode,0);self.assertIn('Nothing was changed',bad.stderr)
+  self.assertEqual(len(self.store.trip_settings()[0]),1)
+ def test_cleanup_script_moves_home_photos_out_of_a_trip(self):
+  import subprocess,sys,os
+  traveller,stayed=self.ids[0],self.ids[1];self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}});got=[]
+  for seed,date,members,place in ((71,'2015-09-12T19:15:00',[stayed],None),(72,'2015-09-12T19:20:00',[stayed],self.HOME),(73,'2015-09-15T08:00:00',[stayed],self.HOME),(74,'2015-09-10T08:00:00',[traveller],self.HOME)):
+   b,i,payload=self.upload(seed,date,members,place);self.store.publish(b,payload);got.append('upload-'+i)
+  self.u.save_homes(self.db,self.SETTINGS)
+  # The script reads its family settings from a file: this album's members, the test's home and server.
+  settings=json.loads((Path(__file__).parent/'config/family.example.json').read_text());settings['homes']=self.SETTINGS['homes']
+  settings['server']={**settings['server'],'url':self.url,'host':next(iter(self.server.hosts))};(self.root/'family.json').write_text(json.dumps(settings))
+  run=lambda *args:subprocess.run([sys.executable,'regroup_trip_home.py',*args],capture_output=True,text=True,cwd=Path(__file__).parent,env={**os.environ,'ALBUM_CONFIG':str(self.root/'family.json')})
+  where=lambda:{p['id']:e['id'] for e in self.store.events() for p in e['photos'] if p['id'] in got}
+  dry=run();self.assertEqual(dry.returncode,0,dry.stderr);self.assertIn("DRY RUN {'photos moved home': 2, 'home groups created': 1",dry.stdout);self.assertEqual(set(where().values()),{'archive-trip'})
+  done=run('--apply');self.assertEqual(done.returncode,0,done.stderr);self.assertIn('APPLIED',done.stdout)
+  self.assertEqual(where(),{got[0]:'archive-trip',got[1]:'uploaded-event-week-hometown-2015-09-07',got[2]:'archive-week',got[3]:'archive-trip'})
+  week=self.event('uploaded-event-week-hometown-2015-09-07');self.assertEqual((week['title'],week['place'],week['kind']),('Hometown · 7–13 September 2015','Hometown, Homeland','day'))
+  rest=run('--departure-days','--confirmed','archive-trip','--apply');self.assertEqual(rest.returncode,0,rest.stderr)
+  self.assertEqual(set(where().values()),{'uploaded-event-week-hometown-2015-09-07','archive-week'});self.assertEqual(self.store.trip_review()['trips'],[])
+  self.assertNotEqual(run('--confirmed','no-such-trip').returncode,0)

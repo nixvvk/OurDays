@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict'),F=require('./dist/family-filter.js');
+const pair={id:'pair',people:['Anna','Бенджамін Сміт']},trio={id:'trio',people:['Anna','Бенджамін Сміт','Mia']},single={id:'single',people:['Anna']};
+test('any selected member allows other family in frame',()=>{for(const p of [pair,trio,single])assert.equal(F.matches(p,['anna','ben'],'any'),true);assert.equal(F.matches({people:['Mia']},['anna','ben'],'any'),false)});
+test('all together means exact family composition',()=>{assert.equal(F.matches(pair,['anna','ben'],'all'),true);assert.equal(F.matches(trio,['anna','ben'],'all'),false);assert.equal(F.matches(single,['anna','ben'],'all'),false)});
+test('all five together is different from any of all five',()=>{assert.equal(F.matches(pair,F.all(),'any'),true);assert.equal(F.matches(pair,F.all(),'all'),false);assert.equal(F.matches({selections:['Я','Бен','Мія','Лео','Зої']},F.all(),'all'),true)});
+test('empty and unknown selections do not match',()=>{for(const mode of ['any','all']){assert.equal(F.matches(pair,[],mode),false);assert.equal(F.matches({people:['Stranger']},F.all(),mode),false)}});
+test('source tags and Unicode aliases match',()=>assert.equal(F.matches({people:['Зої Сміт'],selections:['Я']},['anna','zoe'],'all'),true));
+test('filter is per photo and preserves hidden state and cover',()=>{const event={cover:'trio',photos:[pair,trio,single],hiddenPhotos:['single']};assert.deepEqual(F.visible(event,['anna','ben'],'all').map(p=>p.id),['pair']);assert.equal(F.cover(event,['anna','ben'],'all').id,'pair');assert.equal(event.cover,'trio');assert.deepEqual(F.visible(event,['anna'],'any').map(p=>p.id),['pair','trio'])});
+
+test('removing a whole event hides every photo and restoration preserves individual removals',()=>{const event={photos:[pair,trio,single],hiddenPhotos:['single'],deleted:true};assert.deepEqual(F.visible(event,F.all()),[]);assert.equal(F.cover(event,F.all()),undefined);event.deleted=false;assert.deepEqual(F.visible(event,F.all()).map(p=>p.id),['pair','trio']);assert.equal(event.photos.length,3)});

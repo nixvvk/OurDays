@@ -1,0 +1,1377 @@
+"""Private, persistent upload staging and album overlay; no cloud image services."""
+import copy, datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
+import subprocess, threading, time, unicodedata, uuid, warnings
+from pathlib import Path
+from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
+from pillow_heif import register_heif_opener
+
+register_heif_opener()
+Image.MAX_IMAGE_PIXELS = 60_000_000
+MAX_FILE = 40 * 1024 * 1024
+MAX_BATCH = 300
+REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
+REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
+# Who is in the family comes from the family settings file, never from this code: see config/README.md.
+MEMBERS = {}   # member id -> display name in the album's source language
+ALIASES = {}   # normalised photo-library name -> member id
+FAMILY_FILE = 'family-settings.json'
+# Where home is, and how far from it a trip starts. Private to the service: from the family settings of a checkout
+# (tests, previews) or from the service database on the server (`shared_edits.py homes-set`), never from the web
+# root, so no browser can download it. See UploadStore.trip_settings().
+HOMES = []     # [{'id','name','place','lat','lon','from','until'}], dates as YYYY-MM-DD
+AWAY_KM = 60.0
+# Placing new photos by itself (UploadStore.auto_groups): trip days with one empty day between them join when
+# closer than BRIDGE_KM; WEEKLY puts photos taken at home into one event per week. See UploadStore.group_settings().
+BRIDGE_KM = 300.0
+WEEKLY = True
+TRIP_EVIDENCE = 5  # photos taken away from home with people in them, before the trip rule judges photos without coordinates
+
+def load_family(webroot=None):
+ """Read the family settings: `<webroot>/family-settings.json`, written by the site build on the server,
+ or `config/family.json` beside this code when running from a checkout (tests, previews)."""
+ global MEMBERS,ALIASES,COAST_KM,HOMES,AWAY_KM,BRIDGE_KM,WEEKLY
+ places=([Path(webroot)/FAMILY_FILE] if webroot else [])+[Path(__file__).resolve().parent.parent/'config'/'family.json',Path(__file__).resolve().parent.parent/'config'/'family.example.json']
+ path=next((p for p in places if p.is_file()),None)
+ if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places))+'. The site build writes this file; deploy the site first.')
+ data=json.loads(path.read_text(encoding='utf-8'));source=data['site']['sourceLanguage']
+ if not data['members']:raise RuntimeError(f'{path}: no family members')
+ set_members(data['members'],source);COAST_KM=float(data.get('grouping',{}).get('coastKm',25))
+ HOMES=clean_homes(data.get('homes',[]));AWAY_KM=float(data.get('grouping',{}).get('awayKm',60))
+ BRIDGE_KM=float(data.get('grouping',{}).get('bridgeKm',300));WEEKLY=data.get('grouping',{}).get('weeklyHomeGroups',True) is not False
+ return path
+
+# What the service writes when a photo has no location or an event has no place yet.
+NO_LOCATION='No location';PLACE_UNSET='Location not yet set'
+
+def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
+def set_members(members,source):
+ """Use this list of family members from now on: at start from the family settings file, and again whenever
+ the administrator changes the members on the admin page."""
+ global MEMBERS,ALIASES
+ MEMBERS={m['id']:m['name'][source] for m in members}
+ ALIASES={person_key(a):m['id'] for m in members for a in m['aliases']}
+
+def family(photo):
+ return sorted({ALIASES.get(unicodedata.normalize('NFC',str(s)).strip().lower()) for s in
+  photo.get('people',[])+photo.get('selections',[])} - {None})
+
+def fingerprint(im):
+ rgb=im.resize((16,16)).convert('RGB');gray=im.resize((9,8)).convert('L')
+ vals=list(gray.tobytes());bits=0
+ for y in range(8):
+  for x in range(8):bits=(bits<<1)|int(vals[y*9+x]>vals[y*9+x+1])
+ return {'hash':f'{bits:016x}','rgb':list(rgb.tobytes()),'ratio':im.width/im.height,
+  'pixels':hashlib.sha256(im.size.__repr__().encode()+im.tobytes()).hexdigest()}
+
+def similarity(a,b,*,max_hash_distance=8,max_colour_rms=24):
+ if abs(math.log(a['ratio']/b['ratio']))>.06:return None
+ distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
+ if distance>max_hash_distance:return None
+ rms=math.sqrt(sum((x-y)**2 for x,y in zip(a['rgb'],b['rgb']))/768)
+ return distance+rms/8 if rms<max_colour_rms else None
+
+MONTHS=('January','February','March','April','May','June','July','August','September','October','November','December')
+COPY_SCORE=1.0     # similarity() below this: the same picture saved twice (another frame of the moment scores higher)
+FRAME_SECONDS=60   # a held upload taken this close in time to an album photo shows the same moment
+SERIES_SECONDS=60  # frames of one series are taken at most this far from the previous frame
+SERIES_LOOK_BACK=3  # a frame joins a series when it is close to one of this many frames before it
+def find_series(events,fingerprints,skip=frozenset()):
+ """Runs of near-identical frames inside one event: the same tagged family members, each frame taken within a minute
+ of the one before and close to one of the few frames before it. A long burst therefore stays one series even when
+ its first and last frames have drifted apart (requiring every frame to be close to every other split bursts into
+ several short series). Returns [{'event':id,'photos':[ids in time order]}]; it only reports, it changes nothing."""
+ found={}
+ def when(p):
+  try:return dt.datetime.fromisoformat(str(p.get('date'))[:19])
+  except ValueError:return None
+ for e in events:
+  if e.get('deleted'):continue
+  frames=sorted(((when(p),p) for p in e['photos'] if p['id'] not in skip and p['id'] in fingerprints and when(p)),key=lambda x:(x[0],x[1]['id']));group=[]
+  for moment,p in frames+[(None,None)]:
+   if p and group and (moment-group[-1][0]).total_seconds()<=SERIES_SECONDS and family(p)==family(group[0][1]) and any(similarity(fingerprints[p['id']],fingerprints[q['id']]) is not None for _,q in group[-SERIES_LOOK_BACK:]):
+    group.append((moment,p));continue
+   if len(group)>1:
+    ids=[q['id'] for _,q in group];found.setdefault(tuple(sorted(ids)),{'event':e['id'],'photos':ids})
+   group=[(moment,p)] if p else []
+ return list(found.values())
+def event_series(photos, fingerprints, reviewed, *, wider=False):
+ """Event-only candidates. Every member must match a common frame.
+ reviewed maps photo IDs to IDs already considered together (in either review)."""
+ frames = []
+ for photo in photos:
+  stamp = str(photo.get('date', ''))
+  if photo['id'] not in fingerprints or len(stamp) < 19:
+   continue
+  try:
+   moment = dt.datetime.fromisoformat(stamp[:19])
+  except ValueError:
+   continue
+  frames.append((moment, photo['id'], family(photo)))
+ frames.sort()
+ window = 60 if wider else 10
+ neighbours = {photo_id: set() for _, photo_id, _ in frames}
+ for i, (start, first, tags) in enumerate(frames):
+  for j in range(i + 1, len(frames)):
+   end, other, other_tags = frames[j]
+   seconds = (end - start).total_seconds()
+   if seconds > window:
+    break
+   if tags != other_tags or other in reviewed.get(first, ()):
+    continue
+   hash_limit, colour_limit = 12, 32
+   if wider:
+    # Allow more movement in a quick burst. Require a closer visual match farther apart.
+    hash_limit, colour_limit = (20, 48) if seconds <= 10 else (16, 40)
+   if similarity(fingerprints[first], fingerprints[other], max_hash_distance=hash_limit, max_colour_rms=colour_limit) is not None:
+    neighbours[first].add(other)
+    neighbours[other].add(first)
+
+ # Start with the best connected frame. Its neighbours may include interleaved shots,
+ # but a chain cannot grow beyond what matches that representative directly.
+ order = {photo_id: i for i, (_, photo_id, _) in enumerate(frames)}
+ assigned = set()
+ groups = []
+ for anchor in sorted(neighbours, key=lambda p: (-len(neighbours[p]), order[p])):
+  if anchor in assigned:
+   continue
+  group = {anchor}
+  for other in sorted(neighbours[anchor] - assigned, key=order.get):
+   if group.isdisjoint(reviewed.get(other, ())):
+    group.add(other)
+  if len(group) > 1:
+   groups.append(sorted(group, key=order.get))
+   assigned.update(group)
+ return sorted(groups, key=lambda g: order[g[0]])
+
+def group_features(photos,fingerprints):
+ """How alike the frames of one group are, as plain numbers: frame count, largest and mean hash distance, largest and mean
+ colour difference, seconds from the first frame to the last, and the longest pause. None when a frame has no fingerprint or capture time."""
+ stamps=[]
+ for photo in photos:
+  try:stamps.append(dt.datetime.fromisoformat(str(photo.get('date',''))[:19]))
+  except ValueError:return None
+ prints=[fingerprints.get(photo['id']) for photo in photos]
+ if len(photos)<2 or not all(prints):return None
+ distance=[];colour=[]
+ for i,a in enumerate(prints):
+  for b in prints[i+1:]:
+   distance.append((int(a['hash'],16)^int(b['hash'],16)).bit_count());colour.append(math.sqrt(sum((x-y)**2 for x,y in zip(a['rgb'],b['rgb']))/768))
+ stamps.sort();pauses=[(b-a).total_seconds() for a,b in zip(stamps,stamps[1:])]
+ return [len(photos),max(distance),sum(distance)/len(distance),max(colour),sum(colour)/len(colour),sum(pauses),max(pauses)]
+
+# "Would this family keep more than one frame of the group?" A small logistic model over group_features.
+# These starting values were fitted to 1,065 decisions of one family (numbers only); once a family has decided
+# enough groups itself, fit_several learns from its own decisions instead.
+SEVERAL_DEFAULT={'mean':[2.6441,16.6948,14.7157,32.5715,29.6732,5.3765,4.1296],'scale':[1.0237,5.3042,3.6558,10.0807,8.1274,6.9363,5.2251],
+ 'weights':[0.7713,0.3347,-0.1237,0.0419,-0.0152,-0.042,0.2078],'bias':-1.9661,'decisions':0}
+SEVERAL_MIN_DECISIONS=200  # decided groups, with at least SEVERAL_MIN_EACH of each answer, before a family's own model is used
+SEVERAL_MIN_EACH=20
+def fit_several(rows,steps=300,rate=.5,penalty=.01):
+ """rows: [(group_features, kept_more_than_one)]. Returns the model, or None when there are too few decisions to learn from."""
+ rows=[(f,bool(y)) for f,y in rows if f];positive=sum(y for _,y in rows)
+ if len(rows)<SEVERAL_MIN_DECISIONS or min(positive,len(rows)-positive)<SEVERAL_MIN_EACH:return None
+ size=len(rows[0][0]);mean=[sum(f[k] for f,_ in rows)/len(rows) for k in range(size)]
+ scale=[math.sqrt(sum((f[k]-mean[k])**2 for f,_ in rows)/len(rows)) or 1 for k in range(size)]
+ data=[([(f[k]-mean[k])/scale[k] for k in range(size)],y) for f,y in rows];weights=[0.]*size;bias=0.
+ for _ in range(steps):
+  slope=[0.]*size;lift=0.
+  for x,y in data:
+   error=1/(1+math.exp(-max(-30,min(30,bias+sum(w*v for w,v in zip(weights,x))))))-y;lift+=error
+   for k in range(size):slope[k]+=error*x[k]
+  weights=[w-rate*(g/len(data)+penalty*w) for w,g in zip(weights,slope)];bias-=rate*lift/len(data)
+ return {'mean':[round(v,4) for v in mean],'scale':[round(v,4) for v in scale],'weights':[round(v,4) for v in weights],'bias':round(bias,4),'decisions':len(rows)}
+def several_probability(model,features):
+ """Chance (0-1) that more than one frame of the group is worth keeping."""
+ score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
+ return 1/(1+math.exp(-max(-30,min(30,score))))
+
+def sharpness(path):
+ """How much fine detail a picture holds, measured on a copy reduced to 640 px so frames of different sizes compare. Higher is sharper."""
+ with Image.open(path) as im:
+  gray=ImageOps.exif_transpose(im).convert('L');gray.thumbnail((640,640))
+  return round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).var[0],2)
+def document_signals(text):
+ text=unicodedata.normalize('NFKC',text).lower()
+ groups=[['passport','surname','given names','nationality','date of birth','паспорт','фамилия','дата рождения','identidade','residencia'],
+  ['invoice','iban','account number','fatura','recibo','tax invoice','счет на оплату'],
+  ['boarding','flight','embarque','e-ticket','посадочный','рейс'],
+  ['patient','diagnosis','prescription','пациент','диагноз','laboratorio']]
+ mrz=bool(re.search(r'[a-z0-9<]{8}<{2,}[a-z0-9<]{5}',text))
+ hits=max(sum(word in text for word in group) for group in groups)
+ words=len(text.split());lines=len([s for s in text.splitlines() if s.strip()])
+ return {'suspected':mrz or hits>=2 or (words>=65 and lines>=15),
+  'reason':'Looks like a document or a photo of text' if mrz or hits>=2 or (words>=65 and lines>=15) else ''}
+
+def ocr(path,languages):
+ result=subprocess.run(['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11'],
+  capture_output=True,timeout=60,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
+ return document_signals(result.stdout.decode('utf-8',errors='replace'))
+
+def capture_date(value):
+ if not value:return ''
+ value=str(value).strip()
+ if re.match(r'^\d{4}:\d{2}:\d{2}',value):value=value[:10].replace(':','-')+value[10:]
+ try:return dt.datetime.fromisoformat(value).replace(tzinfo=None).isoformat(timespec='seconds')
+ except ValueError:return ''
+
+def distance(a,b):
+ if not all(k in p for p in (a,b) for k in ('lat','lon')):return None
+ x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
+ return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
+
+def clean_homes(homes):
+ """Check the homes of a family settings file and return them in the form the trip rule uses."""
+ if not isinstance(homes,list) or len(homes)>50:raise ValueError('Homes: expected a list')
+ out=[]
+ for h in homes:
+  if not isinstance(h,dict) or any(type(h.get(k)) not in (int,float) for k in ('lat','lon')) or not -90<=h['lat']<=90 or not -180<=h['lon']<=180:raise ValueError('Homes: each home needs lat and lon')
+  days=[]
+  for key,open_end in (('from','0001-01-01'),('until','9999-12-31')):
+   day=h.get(key) or open_end
+   try:dt.date.fromisoformat(day)
+   except (TypeError,ValueError):raise ValueError('Homes: dates look like 2019-09-01, or null for no limit')
+   days.append(day)
+  out.append({'id':str(h.get('id',''))[:32],'name':str(h.get('name',''))[:200],'place':str(h.get('place',''))[:200],'lat':float(h['lat']),'lon':float(h['lon']),'from':days[0],'until':days[1]})
+ return out
+
+# --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
+# With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
+# coordinates, the people decide: a photo belongs to a trip only when it shows somebody who travelled.
+def located(photo):
+ return all(isinstance(photo.get(k),(int,float)) for k in ('lat','lon')) and not (abs(photo['lat'])<1 and abs(photo['lon'])<1)
+def home_on(day,homes):
+ return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
+def whereabouts(photo,homes,away_km):
+ """'away' or 'home' for a photo with coordinates; '' when it has none or no home is known for its day."""
+ home=home_on(photo.get('date',''),homes)
+ if not home or not located(photo):return ''
+ return 'away' if distance(photo,home)>away_km else 'home'
+def travellers(photos,homes,away_km):
+ """Who was on a trip: the family members in its photos taken away from home, plus anyone who shares a photo without
+ coordinates with one of them. Returns (member ids, how many away photos have people in them)."""
+ away=[set(family(p)) for p in photos if whereabouts(p,homes,away_km)=='away']
+ rest=[set(family(p)) for p in photos if not located(p)]
+ who=set().union(*away)
+ while True:
+  more=set().union(*[w for w in rest if w&who])-who
+  if not more:return who,sum(1 for w in away if w)
+  who|=more
+def trip_doubts(event_photos,incoming,homes,away_km):
+ """Which of the `incoming` photos do not look like part of a trip made of `event_photos` and `incoming`:
+ {photo id: 'home'} for a photo taken at home, {photo id: 'nobody'} for one without coordinates that shows
+ nobody who travelled. Empty when no home is known or the trip has no photo taken away from home."""
+ everything=list(event_photos)+list(incoming)
+ if not homes or not any(whereabouts(p,homes,away_km)=='away' for p in everything):return {}
+ who,evidence=travellers(everything,homes,away_km);out={}
+ for p in incoming:
+  people=set(family(p))
+  if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
+  elif not located(p) and evidence>=TRIP_EVIDENCE and people and not people&who:out[p['id']]='nobody'
+ return out
+def save_homes(db,settings):
+ """Store the homes and the trip distance of a family settings file in the service database. Returns how many homes."""
+ if not isinstance(settings,dict) or not isinstance(settings.get('grouping',{}),dict):raise ValueError('Expected a family settings file')
+ homes=clean_homes(settings.get('homes',[]));away_km=settings.get('grouping',{}).get('awayKm',60)
+ if type(away_km) not in (int,float) or not 1<=away_km<=1000:raise ValueError('grouping.awayKm: expected a number of kilometres')
+ bridge_km=settings.get('grouping',{}).get('bridgeKm',300);weekly=settings.get('grouping',{}).get('weeklyHomeGroups',True)
+ if type(bridge_km) not in (int,float) or not 0<=bridge_km<=20000:raise ValueError('grouping.bridgeKm: expected a number of kilometres')
+ if type(weekly) is not bool:raise ValueError('grouping.weeklyHomeGroups: expected true or false')
+ stamp=dt.datetime.now(dt.timezone.utc).isoformat()
+ with sqlite3.connect(db,timeout=30) as con:
+  con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.homes',json.dumps(homes,ensure_ascii=False),stamp))
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.awayKm',json.dumps(away_km),stamp))
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.bridgeKm',json.dumps(bridge_km),stamp))
+  con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.weeklyHomeGroups',json.dumps(weekly),stamp))
+ return len(homes)
+# --- What an import app may say about a file, next to its bytes. -----------------------------------------------------
+def instant(value):
+ """An ISO 8601 time such as 2026-07-04T18:30:00Z, with or without fractions of a second and an offset."""
+ m=re.fullmatch(r'(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?',str(value).strip())
+ if not m:raise ValueError('Expected a time such as 2026-07-04T18:30:00Z')
+ zone=m[4] or '';zone='+00:00' if zone=='Z' else zone if ':' in zone or not zone else zone[:3]+':'+zone[3:]
+ return dt.datetime.fromisoformat(m[1]+'T'+m[2]+'.'+(m[3] or '0')[:6].ljust(6,'0')+zone)
+def clean_hints(source_id=None,rev=None,taken=None,location=None):
+ """Check what a sender says about a file: its id and edit time in the sender's library (X-Source-Id, X-Source-Rev),
+ and the capture time and place the library records (X-Taken-At, X-Location). Returns only the values given, as
+ {'asset','rev','taken','lat','lon'}. `rev` is kept in one fixed UTC form, so two of them compare as text. `taken`
+ keeps the clock time as the sender wrote it; a time sent in UTC therefore stays in UTC."""
+ out={}
+ try:
+  if source_id:
+   if not re.fullmatch(r'[\x21-\x7e]{1,200}',source_id):raise ValueError
+   out['asset']=source_id
+  if rev:
+   t=instant(rev);out['rev']=(t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
+  if taken:out['taken']=instant(taken).replace(tzinfo=None).isoformat(timespec='seconds')
+  if location:
+   lat,lon=(float(v) for v in location.split(','))
+   if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):raise ValueError
+   out.update(lat=lat,lon=lon)
+ except (ValueError,TypeError,OverflowError):raise ValueError('Check the details sent with the file: its source id, edit time, capture time or location')
+ if ('asset' in out)!=('rev' in out):raise ValueError('A source id and its edit time are sent together')
+ return out
+def span(a,b):
+ """A range of days in words, as event titles carry it: 7–13 December 2026."""
+ if a==b:return f'{a.day} {MONTHS[a.month-1]} {a.year}'
+ if a.year!=b.year:return f'{a.day} {MONTHS[a.month-1]} {a.year} — {b.day} {MONTHS[b.month-1]} {b.year}'
+ if a.month==b.month:return f'{a.day}–{b.day} {MONTHS[a.month-1]} {a.year}'
+ return f'{a.day} {MONTHS[a.month-1]} — {b.day} {MONTHS[b.month-1]} {b.year}'
+class TripDoubt(ValueError):
+ """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
+ message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
+ def __init__(self,photos):
+  super().__init__(self.message);self.photos=photos
+def stacks_follow(con,source,into,moved):
+ """Keep stacks of similar photos with their photos when the photos `moved` leave the event `source` for `into`.
+ A stack that moves whole goes along. A stack that is split stays with its shown photo and keeps the photos on
+ that side; with fewer than two photos left there, the stack ends and its photos show separately. Runs inside the
+ caller's transaction. Returns how many stacks it touched."""
+ try:rows=con.execute('SELECT id,cover,alternate,members FROM photo_stacks WHERE event=?',(source,)).fetchall()
+ except sqlite3.OperationalError:return 0  # a database the album service has not opened yet has no stacks table
+ moved=set(moved);touched=0
+ for ident,cover,alternate,members in rows:
+  ids=json.loads(members) if members else [cover,alternate]
+  if not moved.intersection(ids):continue
+  touched+=1;others=[i for i in ids if i!=cover and (i in moved)==(cover in moved)]
+  if not others:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,))
+  else:con.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',(into if cover in moved else source,others[0],json.dumps([cover,*others]),ident))
+ return touched
+
+COAST_KM=25  # km; load_family() replaces it with grouping.coastKm from the family settings
+try:load_family()
+except RuntimeError:pass  # no checkout beside this file (the server): UploadStore loads it from the web root
+def point_inside(x,y,ring):
+ result=False;j=len(ring)-1
+ for i,(xi,yi,*_) in enumerate(ring):
+  xj,yj=ring[j][:2]
+  if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi)+xi:result=not result
+  j=i
+ return result
+
+def metadata(im):
+ exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
+ date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
+ data={'date':date,'people':[],'selections':[]}
+ # Only known labels are accepted; missing face metadata is never inferred.
+ iptc=IptcImagePlugin.getiptcinfo(im) or {};keywords=iptc.get((2,25),[])
+ if not isinstance(keywords,list):keywords=[keywords]
+ for word in keywords:
+  name=word.decode('utf-8',errors='replace') if isinstance(word,bytes) else str(word)
+  if unicodedata.normalize('NFC',name).lower() in ALIASES:data['people'].append(name)
+ try:
+  gps=exif.get_ifd(34853)
+  def coord(v):return float(v[0])+float(v[1])/60+float(v[2])/3600
+  lat=coord(gps[2])*(-1 if gps[1]=='S' else 1);lon=coord(gps[4])*(-1 if gps[3]=='W' else 1)
+  if math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180:data.update(lat=lat,lon=lon)
+ except (KeyError,TypeError,ValueError,ZeroDivisionError):pass
+ return data
+
+def archive_readers():
+ """The two functions of the album service that say where the first archive is read from (its files, or the database
+ once it was folded in), so that this module and the service always read the same one."""
+ import sys
+ main=sys.modules.get('__main__')
+ if hasattr(main,'archive_key') and hasattr(main,'archive_load'):return main.archive_key,main.archive_load   # the service started as a script
+ try:from .shared_edits import archive_key,archive_load
+ except ImportError:from shared_edits import archive_key,archive_load
+ return archive_key,archive_load
+class UploadStore:
+ def __init__(self,webroot,db,ocr_function=None,start_worker=True):
+  load_family(webroot)
+  self.set_members=set_members
+  self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
+  for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
+  self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
+  self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
+  self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
+  if not self.available:
+   try:
+    out=subprocess.check_output(['tesseract','--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
+    langs=[l for l in ['eng','rus','por'] if l in out.split()]
+    self.available=bool(langs);self.languages='+'.join(langs)
+   except (OSError,subprocess.SubprocessError):pass
+  with self.connect() as con:
+   con.executescript('''
+    CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
+    CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
+   ''')
+   if start_worker:
+    con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
+  self.thread=None
+  if start_worker:
+   self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
+ def connect(self):
+  con=sqlite3.connect(self.db,timeout=30);con.row_factory=sqlite3.Row;return con
+ def close(self):
+  self.stop.set();self.wake.set()
+  if self.thread:self.thread.join(timeout=70)
+ def read(self,url):
+  p=(self.webroot/url.lstrip('/')).resolve()
+  if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
+  return json.loads(p.read_text())
+ def load_base(self):
+  archive_key,archive_load=archive_readers()
+  with self.lock:
+   with self.connect() as con:
+    key=archive_key(self.webroot,con)
+    if key!=self.base_key:m,base=archive_load(self.webroot,con,key)
+   if key!=self.base_key:
+    self.manifest=m;self.base=base;self.base_key=key;self.index_ready=False;self.wake.set()
+   return copy.deepcopy(self.base)
+ def status(self):
+  self.load_base()
+  return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
+   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True}
+ def trip_settings(self):
+  """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
+  the family settings file; on the server that file has no homes, so the database is the only source there."""
+  try:
+   with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.homes','grouping.awayKm')")}
+  except sqlite3.OperationalError:rows={}  # a database the album service has not opened yet has no settings table
+  return rows.get('grouping.homes',HOMES),float(rows.get('grouping.awayKm',AWAY_KM))
+ def rebuild_index(self):
+  base=self.load_base();key=self.base_key
+  with self.connect() as con:
+   known={r['id']:r['source'] for r in con.execute('SELECT id,source FROM photo_fingerprints')}
+  for event in base:
+   for p in event['photos']:
+    if self.stop.is_set():return
+    source=p.get('preview',p['src'])
+    if known.get(p['id'])==source:continue
+    path=(self.webroot/source.lstrip('/')).resolve()
+    if not path.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid photo path')
+    with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
+    fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
+    with self.connect() as con:con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
+  with self.lock:
+   if key==self.base_key:self.index_ready=True;self.index_error=''
+ def worker(self):
+  while not self.stop.is_set():
+   try:
+    self.load_base()
+    if not self.index_ready:self.rebuild_index()
+    if self.available and self.index_ready and self.process_one():continue
+   except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
+   self.wake.wait(3);self.wake.clear()
+ def create(self,payload):
+  if not self.available:raise ValueError('Document recognition is not enabled yet')
+  if not isinstance(payload,dict):raise ValueError('Invalid batch')
+  allowed={'title','place','notes','target','kind'}
+  if set(payload)-allowed:raise ValueError('Unknown fields')
+  for k,limit in [('title',160),('place',160),('notes',20000),('target',160),('kind',10)]:
+   if not isinstance(payload.get(k,''),str) or len(payload.get(k,''))>limit:raise ValueError('Check the batch fields')
+  payload={k:payload.get(k,'').strip() for k in allowed}
+  if not payload['target'] and not payload['title']:raise ValueError('Enter an event title')
+  if payload['kind'] not in ('day','trip'):payload['kind']='day'
+  if payload['target'] and payload['target'] not in {e['id'] for e in self.events()}:raise ValueError('Event no longer found')
+  ident=uuid.uuid4().hex
+  with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
+  return self.batch(ident)
+ def list_batches(self):
+  with self.connect() as con:
+   # Batches that an import app opened are its own: the upload page has nothing to do in them.
+   return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute("SELECT * FROM upload_batches WHERE json_extract(payload,'$.import') IS NULL ORDER BY created DESC LIMIT 100")]
+ def batch(self,ident):
+  with self.connect() as con:
+   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
+   if not b:raise LookupError('Batch not found')
+   files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
+  for f in files:f.pop('fingerprint',None)
+  return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
+ def receive(self,batch,client,name,reader,size,hints=None):
+  if not self.available:raise ValueError('Document checks unavailable')
+  if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',client):raise ValueError('Invalid file ID')
+  if not 0<size<=MAX_FILE:raise ValueError('Files must not exceed 40 MB')
+  if shutil.disk_usage(self.root).free < size+512*1024*1024:raise ValueError('The server is running low on free space')
+  with self.lock:
+   b=self.batch(batch)
+   if b['published']:raise ValueError('This batch has already been published. Create a new one.')
+   with self.connect() as con:
+    prior=con.execute('SELECT id FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+   if prior:return {'id':prior['id'],'alreadyReceived':True}
+   if len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
+   ident=uuid.uuid4().hex;path=self.root/'raw'/ident;digest=hashlib.sha256()
+   try:
+    with path.open('xb') as dst:
+     remaining=size
+     while remaining:
+      chunk=reader.read(min(1024*1024,remaining))
+      if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
+      dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
+    with self.connect() as con:
+     con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
+     if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
+   except Exception:path.unlink(missing_ok=True);raise
+  self.wake.set();return {'id':ident}
+ def process_one(self):
+  with self.connect() as con:
+   row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
+   if not row:return False
+   con.execute("UPDATE upload_files SET status='processing' WHERE id=?",(row['id'],))
+  ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
+  try:
+   with self.connect() as con:
+    removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
+    match=con.execute("SELECT id,batch,payload FROM upload_files WHERE sha=? AND id!=? AND status IN ('ready','document','similar','published','dismissed') ORDER BY rowid LIMIT 1",(row['sha'],ident)).fetchone()
+   if removed:
+    data={'reason':REMOVED_REASON,'removedAs':removed['id']};status='removed'
+   elif match:
+    data={'reason':'This file has already been uploaded','duplicateOf':match['id'],'duplicateBatch':match['batch']};status='duplicate'
+   else:
+    with warnings.catch_warnings():
+     warnings.simplefilter('error',Image.DecompressionBombWarning)
+     with Image.open(path) as original:
+      if original.format not in {'JPEG','MPO','PNG','HEIF','WEBP'}:raise ValueError('Only JPEG, PNG, HEIC and WebP are supported')
+      if getattr(original,'n_frames',1)>1 and original.format not in ('HEIF','MPO'):raise ValueError('Animated images are not supported')
+      if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
+      kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
+      data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
+    # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
+    with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
+    if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
+    if hint and hint['lat'] is not None and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
+    fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
+    # Fresh RGB images, no inherited EXIF/XMP/IPTC/profile/comment.
+    for label,limit in [('full',2000),('preview',800),('thumb',400)]:
+     resized=im.copy();resized.thumbnail((limit,limit),Image.Resampling.LANCZOS)
+     clean=Image.new('RGB',resized.size);clean.paste(resized)
+     clean.save(self.root/'images'/f'{ident}-{label}.jpg','JPEG',quality=84,optimize=True,exif=b'',icc_profile=None)
+    data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
+    doc=(self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
+    data['document']=doc
+    candidates=[];active={p['id'] for e in self.load_base() for p in e['photos']}
+    with self.connect() as con:
+     for r in con.execute('SELECT payload FROM photo_fingerprints'):
+      candidate=json.loads(r['payload'])
+      if candidate['id'] not in active:continue
+      score=similarity(fp,candidate)
+      if score is not None:candidates.append((score,candidate))
+     for r in con.execute("SELECT id,batch,payload FROM upload_files WHERE id!=? AND status IN ('ready','document','similar','published')",(ident,)):
+      other=json.loads(r['payload']);candidate=other.get('fingerprint')
+      if not candidate:continue
+      score=similarity(fp,candidate)
+      if score is not None:candidates.append((score,{**candidate,'id':r['id'],'src':other['thumb'],'batch':r['batch'],'date':other.get('date','')}))
+    data['similar']=[{k:c[k] for k in ('id','src','eventId','date','batch') if k in c} for _,c in sorted(candidates,key=lambda x:x[0])[:3]]
+    exact=next((c for _,c in candidates if c['pixels']==fp['pixels']),None)
+    removed=self.removed_match(fp)
+    if removed:
+     status='removed';data={'reason':REMOVED_REASON,'removedAs':removed}
+     for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+    elif exact:status='duplicate';data['duplicateOf']=exact['id'];data['reason']='This image is already in the album or uploads'
+    elif doc['suspected']:status='document'
+    elif candidates:status='similar'
+    else:status='ready'
+  except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
+  except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
+  finally:
+   # The file as it was uploaded stays as the original of a photo the album may show: prints are made from it.
+   # It is never served as it is. A duplicate, a removed photo and a file that could not be read leave nothing behind.
+   kept=False
+   if kind and status in ('ready','document','similar'):
+    try:path.replace(self.root/'originals'/f'{ident}.{kind}');kept=True
+    except OSError:pass
+   if kept:data['original']=kind
+   else:path.unlink(missing_ok=True)
+  with self.connect() as con:
+   con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+   # Time and place now live with the photo, or nowhere when the album does not keep it. Only the source id stays.
+   con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+  return True
+ def publish(self,ident,payload):
+  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+  if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list):raise ValueError('No photos selected')
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
+   if not b:raise LookupError('Batch not found')
+   round_no=0
+   if b['published']:
+    wanted=[i.get('id') for i in payload['photos'] if isinstance(i,dict)]
+    open_ids={r['id'] for r in con.execute("SELECT id FROM upload_files WHERE batch=? AND status IN ('ready','document','similar')",(ident,))}
+    if not wanted or not set(wanted)<=open_ids:return {'ok':True,'alreadyPublished':True,**json.loads(b['payload']).get('publication',{})}
+    round_no=len(json.loads(b['payload']).get('publications',[]))+1
+   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
+   spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings()
+   for item in payload['photos']:
+    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
+    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
+    if r and r['status']=='removed':raise ValueError(REMOVED_REASON)
+    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
+    d=json.loads(r['payload']);seen.add(r['id'])
+    # A copy checked before an admin deleted the same picture for good must not slip through.
+    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'])):raise ValueError(REMOVED_REASON)
+    if d['document']['suspected'] and item.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
+    if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
+    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
+    people=item.get('members',[])
+    # A photo of the family's dog or cat may show no person: the sender says so with pet.
+    if not isinstance(people,list) or (not people and item.get('pet') is not True) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+    supplied=item.get('date') or d.get('date')
+    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
+    date=capture_date(supplied)
+    if not date:raise ValueError('Enter the capture date for undated photos')
+    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
+    p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+    if item.get('pet') is True:p['pet']=True
+    photos.append(p)
+   if not photos:raise ValueError('Select at least one reviewed photo')
+   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
+   if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
+   assigned=[];result=[];existing_events={e['id']:e for e in self.events()}
+   for n,group in enumerate(groups):
+    if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
+    for k,limit in [('title',160),('place',160),('notes',20000),('target',160)]:
+     if not isinstance(group.get(k,''),str) or len(group.get(k,''))>limit:raise ValueError('Check the event descriptions')
+    target=group.get('target','');title=group.get('title','').strip();place=group.get('place','').strip()
+    if target and target not in existing_events:raise ValueError('The original event has changed. Refresh the plan.')
+    if not target and not title:raise ValueError('A new event needs a title')
+    # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
+    own=group.get('id','')
+    if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
+    if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
+    assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
+    if not selected:raise ValueError('Empty event')
+    event_id=target or own or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
+    for p in selected:
+     p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
+    existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
+    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+    # A trip holds only trip photos: one taken at home, or one without coordinates that shows nobody who travelled,
+    # is refused unless the uploader confirmed it for this photo (onTrip).
+    whole=existing_events.get(event_id,e)
+    if whole.get('kind')=='trip':
+     doubts=trip_doubts(whole['photos'],selected,homes,away_km)
+     refused={k.removeprefix('upload-'):v for k,v in doubts.items() if k not in on_trip}
+     if refused:raise TripDoubt(refused)
+     for p in selected:
+      if p['id'] in doubts:p['onTrip']=True
+    e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(event_id,json.dumps(e)));result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4],'photos':len(selected)})
+   if len(assigned)!=len(seen) or set(assigned)!=seen:raise ValueError('Each selected photo must belong to exactly one event')
+   for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
+   info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+   spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
+   con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
+  return {'ok':True,'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+ def add_people(self,items):
+  """Add family members to already published uploaded photos. Existing tags are never removed."""
+  if not isinstance(items,list) or not items or len(items)>2000:raise ValueError('Invalid photo list')
+  wanted={}
+  for it in items:
+   if not isinstance(it,dict) or not isinstance(it.get('id'),str) or not re.fullmatch('[a-f0-9]{32}',it['id']):raise ValueError('Invalid photo ID')
+   m=it.get('members')
+   if not isinstance(m,list) or not m or any(type(x) is not str or x not in MEMBERS for x in m):raise ValueError('Invalid tags')
+   wanted['upload-'+it['id']]=set(MEMBERS[x] for x in m)
+  changed=0;found=0
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+    e=json.loads(payload);dirty=False
+    for p in e['photos']:
+     add=wanted.get(p['id'])
+     if add is None:continue
+     found+=1;new=sorted(set(p.get('people',[]))|add)
+     if new!=sorted(p.get('people',[])):p['people']=new;dirty=True;changed+=1
+    if dirty:con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+  return {'ok':True,'found':found,'changed':changed}
+ def hidden_in(self,event_id):
+  """Photos hidden in an event as the site sees it: the saved edit's list and the list on the upload row."""
+  return set(next((e.get('hiddenPhotos',[]) for e in self.events() if e['id']==event_id),[]))
+ def merge_event(self,source,into,on_trip=False):
+  """Move photos of an uploaded event into another event on the same dates; the source row is removed.
+  Merging into a trip follows the trip rule (see trip_doubts); `on_trip` confirms the photos for the trip."""
+  if not isinstance(source,str) or not source.startswith('uploaded-event-') or not isinstance(into,str) or source==into:raise ValueError('Invalid events to merge')
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
+   if not row:raise LookupError('Event not found')
+   existing={e['id']:e for e in self.events()}
+   if into not in existing:raise LookupError('Event not found')
+   src=json.loads(row[0]);dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone();t=existing[into]
+   hidden=set(existing[source].get('hiddenPhotos',[]))&{p['id'] for p in src['photos']}
+   dst=json.loads(dst_row[0]) if dst_row else {'id':into,'title':t['title'],'place':t.get('place',''),'notes':'','kind':t.get('kind','day'),'photos':[],'hiddenPhotos':[]}
+   doubts=trip_doubts(t['photos'],src['photos'],*self.trip_settings()) if t.get('kind')=='trip' else {}
+   if doubts and on_trip is not True:raise TripDoubt(doubts)
+   for p in src['photos']:
+    p['place']=dst.get('place') or t.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
+    if p['id'] in doubts:p['onTrip']=True
+    else:p.pop('onTrip',None)
+   dst['photos']+=src['photos'];dst['photos'].sort(key=lambda p:p['date']);dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10];dst.setdefault('cover',dst['photos'][0]['id'])
+   dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)));con.execute('DELETE FROM upload_events WHERE id=?',(source,))
+   stacks_follow(con,source,into,[p['id'] for p in src['photos']])
+  return {'ok':True,'id':into,'moved':len(src['photos'])}
+ def move_photos(self,source,into,ids,title='',place='',kind='day',on_trip=False):
+  """Move some uploaded photos of an event into another event; a new uploaded-event-week/trip row is created when given a title. An emptied source row is removed.
+  The source may be an event of the original archive that uploads were added to: its uploaded photos can leave, the archive's own photos cannot.
+  Moving into a trip follows the trip rule (see trip_doubts); `on_trip` confirms the photos for the trip."""
+  ok=lambda s:isinstance(s,str) and s.startswith('uploaded-event-')
+  if not isinstance(source,str) or not isinstance(into,str) or source==into or not isinstance(ids,list) or not ids or any(type(i) is not str for i in ids):raise ValueError('Invalid events to move')
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
+   existing={e['id']:e for e in self.events()}
+   if not row:
+    if source in existing:raise ValueError('Only uploaded photos can be moved; photos of the original archive stay in their event')
+    raise LookupError('Event not found')
+   src=json.loads(row[0]);want=set(ids);moving=[p for p in src['photos'] if p['id'] in want]
+   if len(moving)!=len(want):
+    if want-{p['id'] for p in moving}<={p['id'] for p in existing.get(source,{}).get('photos',[])}:raise ValueError('Only uploaded photos can be moved; photos of the original archive stay in their event')
+    raise LookupError('Photo not found in the event')
+   dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
+   if dst_row:
+    dst=json.loads(dst_row[0])
+    if re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]+',into) and isinstance(title,str) and title.strip():dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+   else:
+    if into in existing:t=existing[into];dst={'id':into,'title':t['title'],'place':t.get('place',''),'notes':'','kind':t.get('kind','day'),'photos':[],'hiddenPhotos':[]}
+    elif ok(into) and isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+    else:raise LookupError('Event not found')
+   # An event of the original archive keeps its own kind, whatever the row that holds its uploads says.
+   whole=existing[into] if any(e['id']==into for e in self.load_base()) else {**dst,'photos':existing.get(into,dst)['photos']}
+   if whole.get('kind')=='trip':
+    doubts=trip_doubts(whole['photos'],moving,*self.trip_settings())
+    if doubts and on_trip is not True:raise TripDoubt(doubts)
+   else:doubts={}
+   for p in moving:
+    # A photo with coordinates keeps its own place when the event has none; one without coordinates only ever
+    # had the place of its event, so it takes the new event's place, even an empty one.
+    p['place']=dst.get('place') or (p.get('place','') if located(p) else '')
+    p['country']=self.country(p) or self.country_from_place(p['place']) or (p.get('country') if located(p) else '') or NO_LOCATION
+    if p['id'] in doubts:p['onTrip']=True
+    else:p.pop('onTrip',None)
+   hidden=(set(src.get('hiddenPhotos',[]))|self.hidden_in(source))&want
+   src['photos']=[p for p in src['photos'] if p['id'] not in want];src['hiddenPhotos']=[h for h in src.get('hiddenPhotos',[]) if h not in want]
+   dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date']);dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
+   dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
+   if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=dst['photos'][0]['id']
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+   if src['photos']:
+    src['start']=src['photos'][0]['date'][:10];src['end']=src['photos'][-1]['date'][:10]
+    if src.get('cover') not in {p['id'] for p in src['photos']}:src['cover']=src['photos'][0]['id']
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(source,json.dumps(src)))
+   else:con.execute('DELETE FROM upload_events WHERE id=?',(source,))
+   stacks_follow(con,source,into,want)
+  return {'ok':True,'id':into,'moved':len(moving),'sourceLeft':len(src['photos'])}
+ def absorb_event(self,source,into,title='',place='',kind='day'):
+  """Move a whole event (album or uploaded) into an uploaded-event-week/trip group. Album events are only marked deleted (reversible); the source is recorded in the target's 'absorbed' list."""
+  if not isinstance(into,str) or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',into) or not isinstance(source,str):raise ValueError('Invalid events to move')
+  if source==into:
+   if not (isinstance(title,str) and title.strip()):raise ValueError('No changes')
+   with self.lock,self.connect() as con:
+    con.execute('BEGIN IMMEDIATE');row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
+    if not row:raise LookupError('Event not found')
+    dst=json.loads(row[0]);dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+   return {'ok':True,'id':into,'moved':0,'retitled':True}
+  store=getattr(self,'edits_store',None)
+  existing={e['id']:e for e in self.events()}
+  if source not in existing or existing[source].get('deleted'):raise LookupError('Event not found')
+  src=existing[source];is_base=any(e['id']==source for e in self.load_base())
+  if is_base and not store:raise ValueError('The edits store is unavailable')
+  if True:
+   with self.lock,self.connect() as con:
+    con.execute('BEGIN IMMEDIATE')
+    dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
+    if dst_row:
+     dst=json.loads(dst_row[0])
+     if isinstance(title,str) and title.strip():dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+    elif isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+    else:raise LookupError('Event not found')
+    srow=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
+    if srow:
+     seen={p['id'] for p in src['photos']};src['photos']+=[p for p in json.loads(srow[0])['photos'] if p['id'] not in seen]
+    have={p['id'] for p in dst['photos']};moving=[p for p in src['photos'] if p['id'] not in have]
+    for p in moving:
+     p['place']=dst.get('place') or p.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
+    dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date'])
+    dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+list(src.get('hiddenPhotos',[]))))
+    if (src.get('notes') or '').strip():dst['notes']=((dst.get('notes') or '')+'\n\n'+src['title']+'\n'+src['notes'].strip()).strip()
+    dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
+    if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=src.get('cover') if src.get('cover') in {p['id'] for p in moving} else dst['photos'][0]['id']
+    dst.setdefault('absorbed',[]).append({'id':source,'title':src['title'],'base':is_base,'photos':[p['id'] for p in moving]})
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+    con.execute('DELETE FROM upload_events WHERE id=?',(source,))
+    stacks_follow(con,source,into,[p['id'] for p in src['photos']])
+  if is_base:
+   rev=store.all().get(source,{}).get('revision',0)
+   store.save(source,{'revision':rev,'deleted':True})
+  return {'ok':True,'id':into,'moved':len(moving),'base':is_base}
+ def trip_review(self):
+  """Photos that sit in a trip but do not look taken on it. 'home': taken at home (`showsTraveller` tells the
+  departure or return day apart). 'nobody': no coordinates and nobody in it who travelled. Hidden photos and photos
+  confirmed for the trip are left out. Read-only: IDs, dates and member ids; nothing about what a photo shows and
+  nothing about where home is."""
+  homes,away_km=self.trip_settings();trips=[]
+  if not homes:return {'ruleOn':False,'trips':[]}
+  with self.connect() as con:uploaded={r[0] for r in con.execute('SELECT id FROM upload_events')}
+  for e in self.events():
+   if e.get('deleted') or e.get('kind')!='trip' or not any(whereabouts(p,homes,away_km)=='away' for p in e['photos']):continue
+   who,evidence=travellers(e['photos'],homes,away_km);hidden=set(e.get('hiddenPhotos',[]));found=[]
+   for p in e['photos']:
+    if p['id'] in hidden or p.get('onTrip'):continue
+    people=set(family(p));at=whereabouts(p,homes,away_km)
+    if at=='home':why='home'
+    elif not located(p) and evidence>=TRIP_EVIDENCE and people and not people&who:why='nobody'
+    else:continue
+    found.append({'id':p['id'],'date':p['date'],'why':why,'people':sorted(people),'showsTraveller':bool(people&who),
+     'movable':p['id'].startswith('upload-') and e['id'] in uploaded})
+   if found:trips.append({'id':e['id'],'title':e.get('title',''),'start':e['start'],'end':e['end'],'travellers':sorted(who),'photos':found})
+  return {'ruleOn':True,'trips':trips}
+ def row_hidden(self,event_id):
+  """hiddenPhotos stored on an uploaded-event row (used when no shared edit overrides it)."""
+  with self.connect() as con:row=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
+  return json.loads(row[0]).get('hiddenPhotos',[]) if row else []
+ def forget_hidden(self,photo_id):
+  """Admin restore: drop a photo from hiddenPhotos stored on uploaded-event rows."""
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+    e=json.loads(payload)
+    if photo_id in e.get('hiddenPhotos',[]):e['hiddenPhotos']=[h for h in e['hiddenPhotos'] if h!=photo_id];con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+ def remove_photo(self,photo_id):
+  """Admin "delete for good": take the photo out of every uploaded-event row. For an uploaded photo also
+  delete its three JPEG files and mark its upload record deleted. Album (static) files are never touched here."""
+  touched=[]
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+    e=json.loads(payload)
+    if not any(p['id']==photo_id for p in e['photos']):continue
+    touched.append(ident);e['photos']=[p for p in e['photos'] if p['id']!=photo_id];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h!=photo_id]
+    if not e['photos']:con.execute('DELETE FROM upload_events WHERE id=?',(ident,));continue
+    e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
+    if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+    con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+   ident=photo_id.removeprefix('upload-') if photo_id.startswith('upload-') else None
+   if ident and re.fullmatch('[a-f0-9]{32}',ident):
+    row=con.execute('SELECT sha,payload FROM upload_files WHERE id=?',(ident,)).fetchone()
+    fp=json.loads(row['payload']).get('fingerprint') if row else None
+    self.remember_removed(con,photo_id,row['sha'] if row else None,fp)
+    # The fingerprint stays on the row so the record keeps matching even if removed_photos is ever rebuilt.
+    con.execute("UPDATE upload_files SET status='deleted',payload=? WHERE id=?",(json.dumps({'reason':'Deleted for good by an administrator','fingerprint':fp}),ident))
+   else:
+    ident=None
+    row=con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(photo_id,)).fetchone()
+    self.remember_removed(con,photo_id,None,json.loads(row['payload']) if row else None)
+  if ident:
+   for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+   for kept in (self.root/'originals').glob(ident+'.*'):kept.unlink(missing_ok=True)
+  return touched
+ @staticmethod
+ def remember_removed(con,photo_id,sha,fp):
+  """Permanent record of a photo deleted for good: its file hash and pixel fingerprint (no image data)."""
+  fp={k:fp[k] for k in ('hash','rgb','ratio','pixels') if k in fp} if fp else None
+  con.execute('INSERT OR REPLACE INTO removed_photos VALUES(?,?,?,?)',(photo_id,sha,json.dumps(fp) if fp else None,dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')))
+ def removed_match(self,fp):
+  """ID of a removed photo with the same pixels, or one that looks the same (re-saved or re-exported copy)."""
+  with self.connect() as con:rows=con.execute('SELECT id,fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL').fetchall()
+  for r in rows:
+   other=json.loads(r['fingerprint'])
+   if other.get('pixels')==fp['pixels']:return r['id']
+  for r in rows:
+   other=json.loads(r['fingerprint'])
+   score=similarity(fp,other) if 'rgb' in other else None
+   if score is not None and score<REMOVED_SIMILARITY:return r['id']
+  return None
+ def load_world(self):
+  """The map of countries from the site folder; read again when a deploy replaces the file."""
+  path=self.webroot/'world.json';stamp=path.stat().st_mtime_ns if path.exists() else 0
+  if getattr(self,'world_stamp',None)!=stamp:
+   self.world=json.loads(path.read_text()).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
+  return self.world
+ def country(self,photo):
+  if 'lat' not in photo:return ''
+  self.load_world()
+  x,y=photo['lon'],photo['lat']
+  for feature in self.world:
+   g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
+   for rings in parts:
+    if point_inside(x,y,rings[0]) and not any(point_inside(x,y,r) for r in rings[1:]):return feature['properties']['name']
+  # The outlines are coarse and cut off points on the coast (much of a seaside city): take the nearest outline within COAST_KM.
+  best=(COAST_KM,'');kx=111.32*math.cos(math.radians(y));reach=COAST_KM/111.32+.01
+  for feature in self.world:
+   g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
+   for rings in parts:
+    ring=rings[0]
+    for i in range(len(ring)-1):
+     (ax,ay),(bx,by)=ring[i][:2],ring[i+1][:2]
+     if min(ay,by)-reach>y or max(ay,by)+reach<y or abs(min(ax,bx)-x)>5 and abs(max(ax,bx)-x)>5 and not min(ax,bx)<x<max(ax,bx):continue
+     px,py=(ax-x)*kx,(ay-y)*111.32;qx,qy=(bx-x)*kx,(by-y)*111.32;dx,dy=qx-px,qy-py
+     s=max(0,min(1,-(px*dx+py*dy)/(dx*dx+dy*dy))) if dx or dy else 0
+     d=math.hypot(px+s*dx,py+s*dy)
+     if d<best[0]:best=(d,feature['properties']['name'])
+  return best[1]
+ def country_names(self):
+  self.load_world();return self.world_names
+ def country_from_place(self,place):
+  last=(place or '').rsplit(',',1)[-1].strip()
+  return last if last in self.country_names() else ''
+ @staticmethod
+ def near_events(p,events):
+  """Events that already hold photos of this photo's day within 35 km of it, and the event with the closest located photo."""
+  day=p['date'][:10];candidates=[];nearest=None
+  for e in events:
+   ds=[distance(p,q) for q in e['photos'] if 'lat' in q];ds=[d for d in ds if d is not None]
+   closest=min(ds) if ds else None
+   if closest is not None and (nearest is None or closest<nearest[0]):nearest=(closest,e)
+   if e['start']<=day<=e['end'] and closest is not None and closest<35:candidates.append(e)
+  return candidates,nearest
+ # --- uploads held back at upload time: the administrator's inbox ---------------------------------------------
+ def held(self,album):
+  """Uploads that were held back when they were checked and that nobody has decided since, sorted by what the album
+  already holds. `album`: {photo id: (event, photo, hidden)} for the photos of events that are in the album.
+  'copy': the same picture is in the album, shown or hidden. 'frame': another frame of a moment the album shows, taken
+  within a minute of that photo. 'unsure': everything else. Only the look-alikes found when the file was checked are
+  compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
+  def moment(value):
+   try:return dt.datetime.fromisoformat(str(value)[:19])
+   except ValueError:return None
+  out=[];prints={}
+  with self.connect() as con:
+   def print_of(key):
+    if key not in prints:
+     r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
+     prints[key]=json.loads(r[0]) if r and r[0] else None
+    return prints[key]
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   for ident,batch,status,fp,similar,date in rows:
+    fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
+    for c in json.loads(similar) if fp and similar else []:
+     key='upload-'+c['id'] if 'batch' in c else c['id']
+     if key not in album or not print_of(key):continue
+     score=similarity(fp,prints[key])
+     if score is None:continue
+     other=moment(album[key][1].get('date'));near.append((score,abs((taken-other).total_seconds()) if taken and other else None,key,album[key][2]))
+    near.sort(key=lambda n:n[0])
+    copy=next((n for n in near if n[0]<COPY_SCORE),None)
+    frame=next((n for n in near if not n[3] and n[1] is not None and n[1]<=FRAME_SECONDS),None)
+    twin=copy or frame or next((n for n in near if not n[3]),None)
+    out.append({'id':ident,'batch':batch,'status':status,'date':date or '','group':'copy' if copy else 'frame' if frame else 'unsure','twin':twin[2] if twin else '','score':round(twin[0],2) if twin else None})
+  return out
+ def held_dismiss(self,ids,batch):
+  """Set held uploads aside: not wanted in the album. Their files stay, and held_return(batch) puts them back on the list."""
+  mark=json.dumps({'batch':batch});done=0
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for ident in ids:
+    done+=con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json_set(json(?),'$.as',status)),status='dismissed' WHERE id=? AND status IN ('similar','document')",(mark,ident)).rowcount
+  return done
+ def held_add_behind(self,pairs,batch,active):
+  """Add held frames to the album behind the photo they repeat. Each frame goes into that photo's event with its people
+  and place, and into a stack that shows that photo: the album looks the same and the frame is one tap away.
+  `pairs`: [(held upload id, album photo id)]. `active`: ids of the stacks that stand now; a frame whose photo sits in a
+  stack that an administrator ended is left on the list. A frame of a picture that was deleted for good is never added:
+  it is marked as such and leaves the list. held_return(batch) undoes the step."""
+  home={}
+  for e in self.events():
+   if e.get('deleted'):continue
+   for p in e['photos']:home.setdefault(p['id'],(e,p))
+  stamp=dt.datetime.now(dt.timezone.utc).isoformat();added=0;skipped=0;refused=0;rows={};stacks={};fresh={};grown={}
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   gone=[json.loads(r[0]) for r in con.execute('SELECT fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL')]
+   def deleted_for_good(sha,fp):
+    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(sha,)).fetchone():return True
+    for other in gone if fp else []:
+     score=similarity(fp,other) if 'rgb' in other else None
+     if other.get('pixels')==fp['pixels'] or (score is not None and score<REMOVED_SIMILARITY):return True
+    return False
+   try:con.execute('SELECT 1 FROM photo_stacks LIMIT 1');stacking=True
+   except sqlite3.OperationalError:stacking=False  # a database the album service has not opened yet has no stacks table
+   for ident,twin in pairs:
+    r=con.execute("SELECT sha,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
+    if not r or twin not in home:skipped+=1;continue
+    d=json.loads(r['payload']);e,t=home[twin];date=capture_date(d.get('date'))
+    if not date:skipped+=1;continue
+    if deleted_for_good(r['sha'],d.get('fingerprint')):
+     con.execute("UPDATE upload_files SET payload=json_set(payload,'$.reason',?,'$.held',json_set(json(?),'$.as',status)),status='removed' WHERE id=?",(REMOVED_REASON,json.dumps({'batch':batch}),ident));refused+=1;continue
+    photo='upload-'+ident;stack=None
+    if stacking:
+     if e['id'] not in stacks:stacks[e['id']]=[[i,json.loads(m) if m else [c,a]] for i,c,a,m in con.execute('SELECT id,cover,alternate,members FROM photo_stacks WHERE event=?',(e['id'],)).fetchall()]
+     stack=next((s for s in stacks[e['id']] if twin in s[1]),None)
+     if stack and stack[0] not in active and stack[0] not in fresh:skipped+=1;continue
+     if not stack:
+      stack=[hashlib.sha256(('held|'+twin).encode()).hexdigest()[:24],[twin]];stacks[e['id']].append(stack);fresh[stack[0]]=(e['id'],twin,stack[1])
+     elif stack[0] not in fresh:grown[stack[0]]=stack[1]
+     stack[1].append(photo)
+    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
+    # An import app named the people in the frame; otherwise the frame shows whom the photo it repeats shows.
+    named=[MEMBERS[m] for m in d['members'] if m in MEMBERS] if isinstance(d.get('members'),list) else list(t.get('people',[]))
+    p.update(id=photo,date=date,people=named,selections=[],country=t.get('country') or NO_LOCATION,place=t.get('place',''))
+    if d.get('pet') is True:p['pet']=True
+    if t.get('onTrip'):p['onTrip']=True
+    if e['id'] not in rows:
+     existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(e['id'],)).fetchone()
+     rows[e['id']]=json.loads(existing[0]) if existing else {'id':e['id'],'title':e.get('title',''),'place':e.get('place',''),'notes':'','kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+    rows[e['id']]['photos'].append(p);added+=1
+    con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)),status='published' WHERE id=?",(json.dumps({'as':r['status'],'batch':batch,'behind':twin}),ident))
+   for ident,e in rows.items():
+    e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',e['photos'][0]['id'])
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(ident,json.dumps(e)))
+   for ident,(event,twin,members) in fresh.items():
+    con.execute('INSERT OR REPLACE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',(ident,event,twin,members[1],batch,json.dumps(members),0.0,stamp,twin))
+   for ident,members in grown.items():con.execute('UPDATE photo_stacks SET members=? WHERE id=?',(json.dumps(members),ident))
+  return {'added':added,'events':len(rows),'stacks':len(fresh)+len(grown),'skipped':skipped,'refused':refused}
+ def held_return(self,batch,keep=frozenset()):
+  """Undo one step on the held list. Uploads set aside in it are held again. Frames it added behind a photo leave the
+  album and their stacks and are held again, except those in `keep` (photos an administrator has hidden since)."""
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
+   ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
+   if ids:
+    for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+     e=json.loads(payload)
+     if not any(p['id'] in ids for p in e['photos']):continue
+     e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
+     if not e['photos']:con.execute('DELETE FROM upload_events WHERE id=?',(ident,));continue
+     e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
+     if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+     con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+    try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
+    except sqlite3.OperationalError:found=[]
+    for ident,cover,alternate,members in found:
+     members=json.loads(members) if members else [cover,alternate];left=[i for i in members if i not in ids]
+     if len(left)==len(members):continue
+     if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
+     shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
+     con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
+    for photo in ids:con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held') WHERE id=?",(photo[7:],))
+  return {'returned':back,'taken':len(ids)}
+ def held_add(self,ident,members,prefer=''):
+  """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
+  holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
+  event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
+  with self.connect() as con:r=con.execute("SELECT batch,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
+  if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
+  d=json.loads(r['payload']);date=capture_date(d.get('date'))
+  if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
+  day=date[:10];events=[e for e in self.events() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
+  options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
+  target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
+  place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
+  own={'target':'','title':(place if place!=PLACE_UNSET else 'Family day')+' · '+f"{int(day[8:])} {MONTHS[int(day[5:7])-1]} {day[:4]}",'place':place,'kind':'day','notes':'','photoIds':[ident]}
+  item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
+  if target:
+   try:return self.publish(r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]})
+   except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
+  return self.publish(r['batch'],{'photos':[item],'groups':[own]})
+ # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
+ def create_import(self,payload):
+  """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
+  for that library. Nobody types a title: finishing the batch places the photos into events."""
+  if not self.available:raise ValueError('Document recognition is not enabled yet')
+  if not isinstance(payload,dict) or set(payload)-{'source','library'}:raise ValueError('Invalid batch')
+  source,library=payload.get('source'),payload.get('library')
+  if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
+  ident=uuid.uuid4().hex;spec={'title':'','place':'','notes':'','target':'','kind':'day','import':{'source':source,'library':library}}
+  with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
+  return {'id':ident}
+ def sender_view(self,ident):
+  """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
+  (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
+  state=self.batch(ident)
+  if 'import' in state:
+   for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
+  return state
+ def known(self,payload):
+  """Which of these photos of a library the album has received before, in the same or a newer edit. A photo counts
+  once its batch was finished and its file was read: placed, waiting for a parent, a copy, or refused for good. One
+  that failed, or sits in a batch nobody finished, is not known, so the app sends it again."""
+  if not isinstance(payload,dict) or set(payload)-{'source','library','photos'} or not isinstance(payload.get('source'),str) or not isinstance(payload.get('library'),str):raise ValueError('Invalid request')
+  photos=payload.get('photos')
+  if not isinstance(photos,list) or len(photos)>2000:raise ValueError('Ask about at most 2,000 photos at a time')
+  asked={}
+  for item in photos:
+   if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not isinstance(item.get('rev'),str) or not item['id'] or not item['rev']:raise ValueError('Invalid photo list')
+   hint=clean_hints(item['id'],item['rev']);asked[hint['asset']]=hint['rev']
+  have={};ids=list(asked)
+  with self.connect() as con:
+   for n in range(0,len(ids),400):
+    part=ids[n:n+400]
+    for asset,rev in con.execute("SELECT h.asset,max(h.rev) FROM upload_hints h JOIN upload_files f ON f.id=h.file JOIN upload_batches b ON b.id=f.batch WHERE h.asset IN (%s) AND b.published=1 AND json_extract(b.payload,'$.import.source')=? AND json_extract(b.payload,'$.import.library')=? AND f.status IN ('published','similar','document','duplicate','dismissed','removed','deleted') GROUP BY h.asset"%','.join('?'*len(part)),(*part,payload['source'],payload['library'])):have[asset]=rev
+  return {'known':[a for a in ids if a in have and have[a]>=asked[a]]}
+ def group_settings(self):
+  """(bridge km, weekly home groups) for placing new photos: what `homes-set` stored in the service database, else
+  the family settings of a checkout, else the defaults."""
+  try:
+   with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
+  except sqlite3.OperationalError:rows={}
+  return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
+ def auto_groups(self,photos,tag,off_trip=frozenset()):
+  """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
+  The rules are the ones the family's regrouping follows:
+  - A photo taken at home joins an event that already holds photos of that day nearby, else the week group of that
+    home ("Porto · 7–13 July 2026"), or an event of that one day where weekly groups are off. It never joins a trip.
+  - A photo taken away from home joins the trip that covers its day, else an event with photos of that day nearby,
+    else the trip that ended the day before or starts the day after (one empty day is bridged when the places are
+    closer than the bridge distance). Otherwise it starts a new event with the other new photos of that run of days;
+    three photos or two days make it a trip.
+  - A photo without a place joins a trip of its day only when it shows somebody who travelled. Otherwise it joins
+    the only everyday event of that day, else the week group of the home of that day.
+  - Where no home is known for the day, a photo joins an event with photos of that day nearby, else a new everyday
+    event of its place.
+  `off_trip`: photos the trip rule refused; they are placed as if no trip existed. `tag` makes the ids of new trips
+  unique. Returns groups for publish()."""
+  D=dt.date.fromisoformat;homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings()
+  everything=self.events();taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
+  for e in everything:
+   if e.get('deleted') or not e['photos']:continue
+   g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}
+   pool.append(g);by_id[e['id']]=g
+   # A place name the album already uses within about 20 km names a new event better than the country does.
+   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
+    for q in g['photos']:
+     if located(q):cells.setdefault((round(q['lat'],1),round(q['lon'],1)),(q,g['place']))
+  def place_of(p):
+   best=None
+   for a in (-.2,-.1,0,.1,.2):
+    for b in (-.2,-.1,0,.1,.2):
+     hit=cells.get((round(p['lat']+a,1),round(p['lon']+b,1)))
+     if hit and distance(p,hit[0])<20 and (best is None or distance(p,hit[0])<best[0]):best=(distance(p,hit[0]),hit[1])
+   return best[1] if best else (self.country(p) or '')
+  def reach(g,p):
+   ds=[distance(p,q) for q in g['photos'] if located(q)];return min(ds) if ds else None
+  def within(g,p,km):
+   r=reach(g,p);return r is not None and r<km
+  def closest(groups,p):
+   ranked=sorted(((reach(g,p),n) for n,g in enumerate(groups)),key=lambda r:(r[0] is None,r[0] or 0,r[1]))
+   return groups[ranked[0][1]] if ranked else None
+  def put(g,p):
+   d=D(p['date'][:10]);g['photoIds'].append(p['id'].removeprefix('upload-'));g['photos'].append(p)
+   g['start']=min(g['start'],d) if g['start'] else d;g['end']=max(g['end'],d) if g['end'] else d
+  def fresh(**kw):
+   g={'target':'','id':'','title':'','name':'','place':'','kind':'day','photoIds':[],'start':None,'end':None,'photos':[],**kw};pool.append(g);return g
+  def week(home,d):
+   mon=d-dt.timedelta(days=d.weekday());a=max(mon,dt.date(d.year,1,1),D(home['from']));b=min(mon+dt.timedelta(days=6),dt.date(d.year,12,31),D(home['until']))
+   ident='uploaded-event-week-%s-%s'%(re.sub('[^a-z0-9-]','',home['id'].lower()) or 'home',a.isoformat())
+   if ident in by_id:return by_id[ident]
+   if ident not in weeks:weeks[ident]=fresh(title=(home['name'] or 'Family days')+' · '+span(a,b),place=home['place'],id='' if ident in taken else ident)
+   return weeks[ident]
+  def plain(p,name,place,run=3):
+   """A new everyday event of one place: the photos of a day, and of the next days (at most `run` days apart) when
+   they were taken close by."""
+   d=D(p['date'][:10])
+   for g in reversed(pool):
+    if g['target'] or g['id'] or g['title'] or g.get('away') or g['name']!=name or g['place']!=place or not g['start']:continue
+    step=distance(p,g['photos'][-1])
+    if g['start']<=d<=g['end'] or (0<(d-g['end']).days<=run and (d-g['start']).days<=14 and step is not None and step<120):return g
+   return fresh(name=name,place=place)
+  two=dt.timedelta(days=2)
+  def around(d):return [g for g in pool if g['start'] and g['start']-two<=d<=g['end']+two]
+  def is_trip(g):return g['kind']=='trip' or bool(g.get('away'))
+  def gap(g,d):return (g['start']-d).days if d<g['start'] else (d-g['end']).days if d>g['end'] else 0
+  def on_trip(g):
+   key=(id(g),len(g['photos']))
+   if key not in who:who[key]=travellers(g['photos'],homes,away_km)[0]
+   return who[key]
+  for p in sorted((p for p in photos if located(p)),key=lambda p:p['date']):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);where=whereabouts(p,homes,away_km);near=around(d);trips=p['id'] not in off_trip
+   same=lambda with_trips:[g for g in near if gap(g,d)==0 and (with_trips or not is_trip(g)) and within(g,p,35)]
+   if where=='home':g=closest(same(False),p) or (week(home,d) if weekly else plain(p,home['name'],home['place'],0))
+   elif where=='away' and trips:
+    g=closest([g for g in near if is_trip(g) and gap(g,d)==0],p) or closest(same(True),p) or closest([g for g in near if is_trip(g) and (gap(g,d)==1 or (gap(g,d)==2 and within(g,p,bridge_km)))],p) or fresh(away=True,place=place_of(p))
+   else:g=closest(same(trips),p) or plain(p,'',place_of(p))
+   put(g,p)
+  for p in sorted((p for p in photos if not located(p)),key=lambda p:p['date']):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);people=set(family(p));g=None
+   if homes and people and p['id'] not in off_trip:g=next((g for g in around(d) if is_trip(g) and gap(g,d)==0 and people&on_trip(g)),None)
+   if not g:
+    everyday=[g for g in around(d) if not is_trip(g) and gap(g,d)==0]
+    g=everyday[0] if len(everyday)==1 else week(home,d) if home and weekly else plain(p,home['name'],home['place'],0) if home else plain(p,'','')
+   put(g,p)
+  out=[];n=0
+  for g in pool:
+   if not g['photoIds']:continue
+   if g['target']:out.append({'target':g['target'],'title':'','place':g['place'],'kind':g['kind'],'notes':'','photoIds':g['photoIds']});continue
+   place=g['place'] if g['place'] not in (PLACE_UNSET,NO_LOCATION) else '';days=span(g['start'],g['end']);ident=g['id'];kind='day'
+   title=g['title'] or (g['name'] or place or ('Family day' if g['start']==g['end'] else 'Family days'))+' · '+days
+   if g.get('away') and (len(g['photoIds'])>=3 or g['start']!=g['end']):
+    kind='trip';ident='uploaded-event-trip-%s-%s'%(g['start'].isoformat(),tag[:8])
+    while ident in taken:n+=1;ident='uploaded-event-trip-%s-%s-%d'%(g['start'].isoformat(),tag[:8],n)
+    taken.add(ident)
+   out.append({'target':'','id':ident,'title':title[:160],'place':place or PLACE_UNSET,'kind':kind,'notes':'','photoIds':g['photoIds']})
+  return out
+ def adopt(self,ident,files):
+  """A file that is, byte for byte, one the album read earlier in an import that never placed it would be lost: the
+  album calls it a duplicate, of a photo that is in no event. The earlier file takes its place in this batch."""
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   for f in files:
+    first=con.execute("SELECT f.id FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND f.status='ready' AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
+    if not first:continue
+    con.execute('DELETE FROM upload_files WHERE id=?',(f['id'],));con.execute('UPDATE upload_files SET batch=?,client=?,name=? WHERE id=?',(ident,f['upload'],f['name'],first['id']))
+    con.execute('DELETE FROM upload_hints WHERE file=?',(first['id'],));con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
+ def import_finish(self,ident,payload,settle=None):
+  """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
+  Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it
+  looks like another, or like a document, waits on the parents' list with the people the app named; `settle`, given
+  the ids of such photos, may settle the plain repeats at once. A photo with no capture date at all fails. Asking
+  again changes nothing: each photo is placed once. Returns the counts for the photos asked about, and the events
+  that received them."""
+  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+  if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list) or len(payload['photos'])>MAX_BATCH:raise ValueError('Invalid photo list')
+  asked={}
+  for item in payload['photos']:
+   if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',item['id']) or item['id'] in asked:raise ValueError('Invalid photo list')
+   members=item.get('members',[]);pet=item.get('pet',False)
+   if type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
+   if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
+   if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
+   asked[item['id']]={'members':sorted(members),'pet':pet}
+  with self.lock:
+   state=self.batch(ident)
+   if 'import' not in state:raise LookupError('Batch not found')
+   if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')
+   self.adopt(ident,[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate'])
+   files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   ready=[(u,f) for u,f in files.items() if f['status']=='ready'];undated=[f['id'] for u,f in ready if not capture_date(f.get('date'))]
+   ready=[(u,f) for u,f in ready if f['id'] not in undated]
+   if ready:
+    photos=[{'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}} for u,f in ready]
+    items=[{'id':f['id'],'members':asked[u]['members'],'pet':asked[u]['pet']} for u,f in ready];off=set()
+    for attempt in range(6):
+     try:self.publish(ident,{'photos':items,'groups':self.auto_groups(photos,ident,off)});break
+     except TripDoubt as e:
+      if attempt==5:raise
+      off|={'upload-'+i for i in e.photos}
+   held=[f for f in files.values() if f['status'] in ('similar','document') and 'members' not in f]
+   with self.connect() as con:
+    con.execute('BEGIN IMMEDIATE')
+    for u,f in files.items():
+     if f in held:con.execute("UPDATE upload_files SET payload=json_set(payload,'$.members',json(?),'$.pet',json(?)) WHERE id=?",(json.dumps(asked[u]['members']),json.dumps(asked[u]['pet']),f['id']))
+    for i in undated:con.execute("UPDATE upload_files SET status='error',payload=? WHERE id=?",(json.dumps({'reason':'This photo has no capture date. Add it on the upload page, where the date can be entered'}),i))
+    con.execute('UPDATE upload_batches SET published=1 WHERE id=?',(ident,))
+   for i in undated:
+    for size in ('full','preview','thumb'):(self.root/'images'/f'{i}-{size}.jpg').unlink(missing_ok=True)
+    for kept in (self.root/'originals').glob(i+'.*'):kept.unlink(missing_ok=True)
+   if settle and held:settle([f['id'] for f in held])
+   new={e['id'] for e in self.events()}-before
+   if new:
+    with self.connect() as con:
+     con.execute('BEGIN IMMEDIATE');spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(ident,)).fetchone()[0])
+     spec['import']['newEvents']=sorted(set(spec['import'].get('newEvents',[]))|new);con.execute('UPDATE upload_batches SET payload=? WHERE id=?',(json.dumps(spec),ident))
+   return self.import_summary(ident,list(asked))
+ def import_summary(self,ident,asked):
+  """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
+  behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
+  `waiting`: on the parents' list. `failed`: unreadable, undated, or never received."""
+  state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
+  for u in asked:
+   status=files.get(u,{}).get('status')
+   counts['added' if status=='published' else 'alreadyInAlbum' if status in ('duplicate','dismissed','removed','deleted') else 'waiting' if status in ('similar','document') else 'failed']+=1
+   if status=='published':placed.add('upload-'+files[u]['id'])
+  new=set(state['import'].get('newEvents',[]));titles=self.edits_store.all() if getattr(self,'edits_store',None) else {};events=[]
+  for e in self.events():
+   n=0 if e.get('deleted') else sum(1 for p in e['photos'] if p['id'] in placed)
+   if n:events.append({'id':e['id'],'title':titles.get(e['id'],{}).get('title') or e.get('title',''),'new':e['id'] in new,'photos':n})
+  return {**counts,'events':sorted(events,key=lambda e:e['id'])}
+ def plan(self,ident):
+  """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
+  batch=self.batch(ident);events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
+  for p in sorted(batch['files'],key=lambda p:p.get('date','')):
+   if p['status']!='ready' or not p.get('date'):unresolved.append({'id':p['id'],'status':p['status'],'reason':p.get('reason') or ('Capture date needed' if not p.get('date') else 'Review needed')});continue
+   day=p['date'][:10];candidates,nearest=self.near_events(p,events)
+   target=candidates[0] if len(candidates)==1 else None
+   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(p)) or PLACE_UNSET
+   group=next((g for g in groups if target and g['target']==target['id']),None)
+   if not target:
+    group=next((g for g in reversed(groups) if not g['target'] and g['place']==place and
+     (day==g['end'] or (distance(p,g['_last']) is not None and distance(p,g['_last'])<120 and
+      (dt.date.fromisoformat(day)-dt.date.fromisoformat(g['end'])).days<=3 and
+      (dt.date.fromisoformat(day)-dt.date.fromisoformat(g['start'])).days<=14))),None)
+   if group is None:
+    group={'target':target['id'] if target else '', 'title':target['title'] if target else '',
+     'place':target['place'] if target else place,'kind':target.get('kind','day') if target else 'day',
+     'notes':'','photoIds':[],'start':day,'end':day,'_last':p};groups.append(group)
+   group['photoIds'].append(p['id']);group['end']=day;group['_last']=p
+  for group in groups:
+   group.pop('_last')
+   if not group['target']:
+    group['title']=(group['place'] if group['place']!=PLACE_UNSET else 'Family day')+' · '+group['start']+(' — '+group['end'] if group['start']!=group['end'] else '')
+  return {'groups':groups,'unresolved':unresolved,'notice':'Suggestions based on dates and GPS. Review event grouping and family tags before publishing.'}
+ def event_fingerprints(self, photos):
+  """Fetch just this event's fingerprints, using the existing primary key indexes."""
+  result = {}
+  with self.connect() as db:
+   for photo in photos:
+    ident = photo['id']
+    if ident.startswith('upload-'):
+     row = db.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'", (ident[7:],)).fetchone()
+    else:
+     row = db.execute('SELECT payload FROM photo_fingerprints WHERE id=?', (ident,)).fetchone()
+    if row and row[0]:
+     result[ident] = json.loads(row[0])
+  return result
+
+ def fingerprints(self):
+  """{photo id: fingerprint} for every album photo: the original archive and the published uploads."""
+  out={}
+  with self.connect() as con:
+   for r in con.execute('SELECT id,payload FROM photo_fingerprints'):out[r['id']]=json.loads(r['payload'])
+   for r in con.execute("SELECT id,payload FROM upload_files WHERE status='published'"):
+    fp=json.loads(r['payload']).get('fingerprint')
+    if fp:out['upload-'+r['id']]=fp
+  return out
+ def events(self):
+  events={e['id']:e for e in self.load_base()}
+  with self.connect() as con:
+   for row in con.execute('SELECT payload FROM upload_events'):
+    e=json.loads(row[0])
+    names=self.country_names()
+    for p in e['photos']:
+     if p.get('country') not in names and p.get('country')!=NO_LOCATION:p['country']=self.country_from_place(p.get('place')) or p.get('country')
+    if e['id'] in events:
+     target=events[e['id']];target['photos']+=e['photos'];target['photos'].sort(key=lambda p:p['date'])
+     target['hiddenPhotos']=list(dict.fromkeys(list(target.get('hiddenPhotos',[]))+e.get('hiddenPhotos',[])))
+     target['start']=min(target['start'],e['start']);target['end']=max(target['end'],e['end'])
+    else:events[e['id']]=e
+  if getattr(self,'edits_store',None):
+   for ident,edit in self.edits_store.all().items():
+    if ident in events:
+     if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+     # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
+     # only the admin page takes a photo out of both.
+     if 'hiddenPhotos' in edit:
+      have={p['id'] for p in events[ident]['photos']}
+      events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
+  return sorted(events.values(),key=lambda e:(e['start'],e['end']),reverse=True)
+ def name_use(self):
+  """How many photos carry each person name (as the photo library or an upload wrote it), hidden photos included."""
+  use={}
+  for e in self.events():
+   for p in e['photos']:
+    for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
+  return use
+ def catalog(self,hidden=frozenset()):
+  """Year list for the home page. `hidden`: photos hidden anywhere or removed for good (Admin.hidden_ids),
+  so the counts match /api/library/year/*, which leaves those photos out of every event."""
+  events=self.events();groups={}
+  for e in events:groups.setdefault(e['start'][:4],[]).append(e)
+  m=copy.deepcopy(self.manifest);m['years']=[]
+  for year,es in sorted(groups.items(),reverse=True):
+   facets={};places={};count=0;event_count=0
+   for e in es:
+    hidden_here=set(e.get('hiddenPhotos',[]))|hidden;visible=[] if e.get('deleted') else [p for p in e['photos'] if p['id'] not in hidden_here]
+    if visible:event_count+=1
+    for p in visible:
+     place=p.get('country') or NO_LOCATION;key=','.join(family(p));places[place]=places.get(place,0)+1
+     groups2=facets.setdefault(place,{});groups2[key]=groups2.get(key,0)+1;count+=1
+   m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places})
+  m.update(totalPhotos=sum(y['photos'] for y in m['years']),totalEvents=sum(y['events'] for y in m['years']),uploads=True)
+  return m
+ def original(self,ident):
+  """The file of an uploaded photo as it was received, or None. Only downloads for printing read it; it is never served as it is."""
+  if not re.fullmatch('[a-f0-9]{32}',ident):return None
+  return next(iter(sorted((self.root/'originals').glob(ident+'.*'))),None)
+ def media(self,ident,size):
+  if not re.fullmatch('[a-f0-9]{32}',ident) or size not in ('full','preview','thumb'):raise LookupError('Photo not found')
+  p=self.root/'images'/f'{ident}-{size}.jpg'
+  if not p.is_file():raise LookupError('Photo not found')
+  return p
