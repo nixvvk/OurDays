@@ -28,6 +28,11 @@ The first end-to-end milestone is a synthetic two-camera weekend. One event occu
 
 ## Check the illustrated weekend
 
-With the demo generator from C3 available, run `bash scripts/check-weekend.sh` on a Mac with Node and Apple’s Command Line Tools. The command creates temporary fictional pictures, starts a loopback-only fake album on an ephemeral port and runs the Swift client. The fixture checks raw PNG bytes, two library IDs, a private veto, pet flags, member IDs, capture times, coordinates, bounded batches, late arrivals and repeat imports. It needs no Photos access or real album settings.
+Both checks run the Swift transfer code on a Mac using the [fictional weekend](../demo/README.md). They bind a temporary server to loopback, use separate histories for two cameras and clean up on exit. Neither opens Apple Photos or contacts a household album.
 
-Event placement and manual edits here belong to the fake server. Repeat this scenario against the real service before drawing conclusions about its grouping, edit preservation or storage.
+1. Run `bash scripts/check-weekend.sh` with Node and Apple’s Command Line Tools. A small test server checks PNG bytes, library IDs, the exclusion rule, pets, member IDs, dates, locations and the batch limit.
+2. Run `bash scripts/check-weekend.sh --service` with the [public v2 service](../album/IMPORT.md), Python 3.12, the packages in `album/hosting/requirements.txt` and Tesseract with English data. The runner uses a fresh SQLite database, real document screening and an empty album. It disables weekly home grouping for this fixture.
+
+The real service publishes eight drawings and holds one similar drawing for review. The test verifies a three-frame stack, changes its cover, edits the trip’s title, place and notes, and splits off an evening before sending a late photo. It then verifies the edits, original bytes and home/trip separation through the album and its storage. A repeat run asks the server about all nine revisions and fails if the client tries to open any original.
+
+An initial `similar` result can become a published stack member or a dismissed copy at finish. The client records the final outcome. When only some tentative matches still need review, it reads the batch again to identify them.
