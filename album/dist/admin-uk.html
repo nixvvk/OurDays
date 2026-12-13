@@ -15,10 +15,16 @@
 <section id="admin-workspace" hidden>
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="Перевірка облич">
-  <div class="people-tabs"><button data-queue="guided">Швидке налаштування</button><button data-queue="next">Усі групи <b></b></button><button data-queue="later">На потім <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
+  <div class="people-tabs"><button data-queue="guided">Швидке налаштування</button><button data-queue="discover">Знайти родича</button><button data-queue="next">Усі групи <b></b></button><button data-queue="later">На потім <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
   <select id="people-filter" aria-label="Фільтр за людиною"></select>
  </nav>
  <p class="muted" id="people-progress" role="status"></p>
+ <div id="find-relative" hidden>
+  <h2>Знайти родича</h2>
+  <p>Ці обличчя повторюються на різних фото. Виберіть групу й перевірте кожне обличчя, перш ніж указати ім’я.</p>
+  <div id="relative-grid"></div>
+  <div class="relative-tools"><label>Уточнити збіги для однієї людини <select id="relative-pick"></select></label><button type="button" class="text-button" id="relative-start">Перевірити збіги</button></div>
+ </div>
  <section id="people-round" aria-labelledby="round-title" hidden>
   <div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div>
   <progress id="round-meter" aria-label="Перевірено груп" value="0" max="10"></progress>
@@ -32,6 +38,11 @@
   <p class="muted" id="people-help">Зніміть позначки з інших людей. Відкрийте ціле фото, щоб роздивитися виділене обличчя.</p>
   <div id="people-grid"></div>
   <div id="people-actions">
+   <form id="relative-add" hidden>
+    <label>Ім’я нового родича <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>
+    <button class="text-button" type="submit">Додати до родини</button>
+    <small>Нове ім’я з’явиться у фільтрі родини. Щоб позначити його на фото, підтвердьте вибране.</small>
+   </form>
    <div class="people-confirm"><select id="people-name" aria-label="Ім’я для вибраних облич"></select><button class="primary" data-people-action="confirm">Підтвердити вибрані</button></div>
    <div id="people-ruleout" hidden>
     <button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button>
@@ -58,11 +69,14 @@
  <nav id="care-tools" aria-label="Інструменти альбому">
  <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Огляд</span></a>
 <p>Упорядкування</p>
-<a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Фото на розгляді</span></a>
-<a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Перевірка приватності</span></a>
+<a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Розібрати імпорт</span></a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Схожі фото</span></a>
-<a href="#admin-stacks" data-tool="stacks"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>Обкладинки серій</span></a>
 <a href="?people=1" data-tool="people"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Підтвердити людей</span></a>
+<a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Обкладинки подій</span></a>
+<a href="?people=discover" data-tool="discover"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M2 21v-3a6 6 0 0 1 12 0v3 M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 7v8 M14 11h8"/></svg><span>Знайти родича</span></a>
+<p>Інші інструменти</p>
+<a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Перевірка приватності</span></a>
+<a href="#admin-stacks" data-tool="stacks"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>Обкладинки серій</span></a>
 <p>Відновлення</p>
 <a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото</span></a>
 <a href="#admin-removed" data-tool="removed"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg><span>Видалені події</span></a>
@@ -124,18 +138,27 @@
 
    <div class="care-suggestion"><p class="eyebrow" id="care-kicker"></p><h3 id="care-action"></h3><p id="care-explain"></p><a id="care-go" class="primary"><span></span><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></div>
   </div>
-  <div class="care-list-head"><h3>Справи в альбомі</h3><button class="text-button" type="button" id="care-refresh">Оновити</button></div>
+  <div class="care-list-head"><h3>Упорядкуйте альбом</h3><button class="text-button" type="button" id="care-refresh">Оновити</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
   <p id="care-optional">Альбом можна переглядати, навіть якщо залишилися справи.</p>
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2><p class="muted">На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.</p><div id="admin-review-list"></div></section>
-<section class="admin-review" id="admin-held" hidden><h2>Фото на розгляді</h2><p class="muted">Ці фото ще не видно в альбомі. Виберіть, які додати, а які відкласти. Останню дію можна скасувати.</p><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div></section>
+<section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Ці файли приватні. Порівняйте їх з альбомом, перш ніж додати. Відкладені фото залишаться поза альбомом.</p>
+<div class="task-links"><a href="#admin-members">Зіставити імена з фототеки</a><a href="#admin-review">Перевірити приватність в альбомі</a><a href="/upload-uk.html">Додати відсутні дати</a></div>
+<div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div></section>
 <section class="admin-review" id="admin-series" hidden><h2>Схожі фото</h2><p class="muted" id="scene-help">Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.</p>
 <div id="series-intro"><button class="primary" type="button" id="series-compact">Згрупувати схожі фото</button><p id="series-summary" class="muted"></p><small>Запустіть після додавання фото. Знімайте позначку лише з фото, які хочете приховати. Після десяти рішень або останньої групи альбом врахує ваш вибір і повторить перевірку.</small></div>
-<div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><div id="series-current"></div></section>
+<div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><button id="series-continue" class="primary" type="button" hidden>Продовжити</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Приховані фото</h2><p class="muted">Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
 <div id="admin-years"></div></section>
+<section class="admin-review" id="admin-covers">
+ <h2>Обкладинки подій</h2>
+ <p class="muted">Виберіть обкладинку для кожної події. Тут зібрано неоднозначні випадки й можливі покращення. Ваш вибір впливає на наступні пропозиції. Зміниться лише обрана подія.</p>
+ <div id="cover-progress" role="status"></div>
+ <div id="cover-candidates"></div>
+ <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Пропустити подію</button><button class="text-button" type="button" id="cover-undo" hidden>Скасувати останній вибір</button><a href="#admin-overview">До огляду</a></div>
+</section>
 <section class="admin-review" id="admin-stacks" hidden><h2>Обкладинки серій</h2><p class="muted">Виберіть фото, яке всі побачать першим. Інші кадри залишаться в серії. Спочатку показано серії, де вибір обкладинки найменш певний.</p>
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Згрупувати схожі фото</button><button type="button" id="stacks-undo" class="text-button" hidden>Скасувати останній автоматичний запуск</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Показати ще стоси</button></section>
 <section class="admin-removed" id="admin-removed" hidden><h2>Видалені події</h2><p class="muted">Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.</p><div id="admin-removed-list"></div></section>

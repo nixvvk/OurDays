@@ -166,6 +166,35 @@ class PeopleReviewTests(AdminBase):
   path.write_text(json.dumps(year),encoding='utf-8')
   self.server.store.catalog_key=None
 
+ def test_discover_relative_and_learn_separately(self):
+  self.index()
+  self.assertEqual(self.request(self.route+'/relative',{'name':'Mel'})[0],401)
+  self.login()
+  initial=self.request(self.route+'?view=discover')[1]
+  self.assertEqual(initial['groups'],[{'offset':0,'face':'1','count':2,'events':1}])
+  self.assertEqual(self.request(self.route+'?view=focus&person=missing')[0],400)
+  self.assertEqual(self.request(self.route+'/relative',{'name':''})[0],400)
+  status,added=self.request(self.route+'/relative',{'name':'Mel'})
+  self.assertEqual(status,200,added)
+  m=added['id']
+  self.assertEqual(self.request(self.route+'/relative',{'name':'Mel'})[0],400)
+  self.step(initial,'confirm',['1'],m,409)
+  state=self.request(self.route+'?view=discover')[1]
+  self.assertEqual(state['examples'][m],0)
+  next_state=self.step(state,'confirm',['1'],m)
+  self.assertEqual(next_state['examples'][m],1)
+  self.assertEqual(next_state['groups'],[])
+  focus=self.route+'?view=focus&person='+m
+  step=self.request(focus)[1]
+  self.assertEqual(step['card']['member'],m)
+  self.assertEqual(step['card']['faces'][0]['id'],'3')
+  self.step(step,'confirm',['3'],'anna',400)
+  complete=self.step(step,'confirm',['3'],m)
+  self.assertEqual((complete['guided']['used'],complete['guided']['ready'],complete['examples'][m]),(1,True,2))
+  self.assertEqual(self.request(self.route+'?view=guided')[1]['guided']['used'],0)
+  self.assertEqual(self.request(focus)[1]['guided']['used'],1)
+  self.assertEqual(self.step(complete,'undo')['guided']['used'],0)
+
  def test_rounds_balance_people_update_and_stop_at_five(self):
   self.round_gallery();self.login()
   guided=self.route+'?view=guided'
@@ -826,6 +855,53 @@ class SeriesReviewTests(AdminBase):
   self.assertEqual(self.request(url+'/undo',{'choice':token})[0],409)
   self.assertIsNone(self.request(url)[1]['undo'])
 
+class EventCoverTests(AdminBase):
+ uploads=True
+ path='/api/admin/event-covers'
+ def test_explicit_covers_shared_protected_and_reversible(self):
+  self.assertEqual(self.request(self.path)[0],401)
+  self.assertEqual(self.request(self.path,{'action':'pick'})[0],401)
+  self.login()
+  def current():return self.request('/api/library/year/2020')[1]['events'][0]['cover']
+  state=self.request(self.path)[1]
+  self.assertEqual(current(),'photo-a')
+  self.assertEqual(state['card']['photos'][0]['id'],'photo-a')
+  req={'action':'pick','event':'event','revision':state['revision'],'photo':'stranger'}
+  self.assertEqual(self.request(self.path,req)[0],400)
+  req['photo']='photo-b'
+  code,saved=self.request(self.path,req)
+  self.assertEqual(code,200,saved)
+  self.assertEqual(current(),'photo-b')
+  self.assertEqual(self.request(self.path,req)[0],409)
+  self.assertEqual(saved['answered'],1)
+  self.assertIsNone(saved['card'])
+  back=self.request(self.path,{'action':'undo','revision':saved['revision'],'undo':saved['undo']})[1]
+  self.assertEqual(back['answered'],0)
+  self.assertEqual(current(),'photo-a')
+  self.hide(['photo-b'])
+  req['revision']=back['revision']
+  self.assertEqual(self.request(self.path,req)[0],409)
+  self.assertNotIn('photo-b',str(self.request(self.path)[1]))
+ def test_cover_feedback_changes_ranking_but_never_another_live_event(self):
+  admin=self.server.admin;self.login()
+  for i in range(7):
+   with admin.store.connect() as db:
+    db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,'')",('event-'+str(i),'example-'+str(i),'[0,-1,0,0]'))
+  pictures=self.server.uploads.events()
+  pictures[0]['photos'][1].update(width=1000,height=500)
+  with patch.object(self.server.store,'events',return_value=pictures):
+   card=admin.cover_review()['card']
+   self.assertEqual([p['id'] for p in card['photos']],['photo-a','photo-c','photo-b'])
+  self.assertEqual(self.request('/api/library/year/2020')[1]['events'][0]['cover'],'photo-a')
+
+ def test_hidden_choice_becomes_ineligible(self):
+  self.login()
+  req={'action':'pick','event':'event','photo':'photo-b','revision':self.request(self.path)[1]['revision']}
+  self.assertEqual(self.request(self.path,req)[0],200)
+  self.hide(['photo-b'])
+  self.assertEqual(self.request('/api/library/year/2020')[1]['events'][0]['cover'],'photo-a')
+  self.assertNotIn('photo-b',str(self.request(self.path)[1]))
+
 class AllYearsSeriesTests(AdminBase):
  uploads=True
  queue='/api/admin/series/wider'
@@ -880,6 +956,20 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':card['id'],'action':'separate'})[0],200)
   self.assertEqual(admin.scene_run()['tucked'],0)
   self.assertEqual(self.request('/api/library/year/2026')[1]['events'][0].get('stacks',[]),[])
+ def test_series_rounds_count_only_ten_new_album_choices_once(self):
+  self.login();admin=self.server.admin
+  admin.scene_run()
+  def record(n,source='album'):
+   with admin.store.connect() as db:
+    db.executemany("INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES('sample','[]','','different','',0,'test',?)",[(source,)]*n)
+  record(9);record(1,'event')
+  self.assertEqual(self.request(self.queue)[1]['compact']['newAnswers'],9)
+  record(1)
+  self.assertEqual(admin.scene_run()['rounds'],1)
+  self.assertEqual(admin.scene_run()['rounds'],1)
+  record(10)
+  self.assertEqual(admin.scene_run()['rounds'],2)
+
  def test_uncertain_group_is_reviewed_once_and_teaches_the_next_run(self):
   self.login();admin=self.server.admin
   with patch('hosting.uploads.several_probability',return_value=.55):
@@ -1255,6 +1345,32 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_waiting_import_filters_compare_only_visible_matches(self):
+  self.login()
+  event,other=self.publish(held_scene(1))
+  _,match=self.send(held_scene(1,12,'2020-06-02T15:00:00'))
+  _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  view='/api/admin/held?category='
+  self.assertEqual(self.request(view+'bad')[0],400)
+  row=self.request(view+'match')[1]
+  self.assertEqual(row['totals'],{'match':1,'unmatched':0,'document':1})
+  self.assertEqual(row['filtered'],1)
+  self.assertEqual(row['unsure'][0]['twin']['photo'],other)
+  # Lose the upload-time neighbour. A fresh comparison still finds it
+  # without making this photo a candidate for bulk publication.
+  with self.server.uploads.connect() as db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.similar',json('[]')) WHERE id=?",(match,))
+  self.server.admin.held_cache=None
+  fresh=self.request(view+'match')[1]
+  self.assertGreater(fresh['compared'],0)
+  self.assertEqual(fresh['unsure'][0]['twin']['photo'],other)
+  self.assertEqual(fresh['counts']['frame'],0)
+  self.assertEqual([i['id'] for i in self.request(view+'document')[1]['unsure']],[paper])
+  self.assertEqual(self.request('/api/events/'+event,{'revision':0,'hiddenPhotos':[other]})[0],200)
+  unmatched=self.request(view+'unmatched')[1]['unsure']
+  self.assertEqual([i['id'] for i in unmatched],[match])
+  self.assertNotIn('twin',unmatched[0])
+
  def test_held_uploads_are_sorted_and_counted_for_administrators_only(self):
   event,a1=self.publish(held_scene(1))
   _,copy=self.send(held_scene(1,quality=70));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
