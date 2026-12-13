@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Measure face matching offline
+
+- **What changed** — `recognition/` adds an optional local OpenCV adapter, a matcher, an event-based benchmark and tools for an independent audit. It has no connection to the service.
+- **Why** — Families need to know how often a suggestion could be wrong and how many cases need review. Similar frames from the same occasion can otherwise make test results look too good.
+- **Requested by the owner.** Codex developed the experiment on a Mac.
+- **Checks** — Artificial vectors and images exercise the split, scoring, abstention, review conflicts, model checks and audit. The existing album tests passed. No accuracy claim or test of automatic publication.
+- **Deployment** — None. No service changes, model files or family data are included.
+
 ## 2026-12-13 — Browse trips and filter people on TV
 
 - **What changed** — The TV page in `dist/tv.html`, `tv.js` and `tv.css` has a Trips view, an All years option and photo filters using the album's family labels. Choose any selected person or only the selected people together. The same selection controls covers, stacks, counts, slideshows and Surprise me.
