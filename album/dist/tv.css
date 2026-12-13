@@ -7,7 +7,7 @@ body{margin:0;height:100vh;overflow:hidden}
 #browse[hidden],.player[hidden],[hidden]{display:none!important}
 
 .bar{display:flex;align-items:center;gap:2.4rem;flex:none}
-.brand{font-size:1.7rem;letter-spacing:.02em;white-space:nowrap;color:var(--muted)}
+.brand{max-width:22rem;overflow:hidden;text-overflow:ellipsis;font-size:1.7rem;letter-spacing:.02em;white-space:nowrap;color:var(--muted)}
 .brand-icon{display:inline-block;margin-right:.6rem;color:var(--accent);font-style:italic}
 .years{display:flex;gap:.7rem;overflow:hidden;padding:.6rem .4rem;flex:1;scroll-behavior:smooth}
 .year{flex:none;border:.15rem solid transparent;border-radius:2rem;background:var(--panel);color:var(--muted);font:inherit;font-size:1.5rem;padding:.55rem 1.4rem;cursor:pointer;transition:transform .12s,background .12s}

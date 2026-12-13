@@ -82,6 +82,13 @@ async function check() {
   await waitFor(() => titles() === 'Old Bay');
   document.querySelector('.view').click();
   await waitFor(() => titles() === 'At home,Paper Coast');
+  key('ArrowLeft'); key('Enter'); // first tool is Refresh
+  await waitFor(() => titles() === 'New day,Paper Coast' && document.querySelectorAll('.person').length === 7);
+  document.querySelectorAll('.person')[6].click();
+  await waitFor(() => titles() === 'New day');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => titles() === 'Updated day');
+  if (document.querySelectorAll('.person[aria-pressed=true]').length !== 1) return;
   document.body.dataset.test = 'tv-pass';
 }
 check();
@@ -89,6 +96,7 @@ check();
 
 
 class Album(BaseHTTPRequestHandler):
+    revision = 0
     def log_message(self, *args):
         pass
 
@@ -107,6 +115,13 @@ class Album(BaseHTTPRequestHandler):
             results.append('page')
             page = (view / 'tv.html').read_text(encoding='utf-8')
             respond(self, page.replace('</body>', CONTROLS))
+        elif self.path == '/api/settings':
+            Album.revision += 1
+            names = ['Anna', 'Ben', 'Mia', 'Leo', 'Zoe']
+            if Album.revision > 1:
+                names += ['Sam', 'Pip']
+            send_json(self, dict(site=dict(sourceLanguage='en', title={'en': 'Test'}, caption={'en': 'Day'}),
+                                 members=[dict(id=n.lower(), name={'en': n}, aliases=[n, n+' Jr']) for n in names]))
         elif self.path == '/api/library':
             send_json(self, {'years': [dict(year='2026', photos=3, events=2, url='/year'),
                                        dict(year='2025', photos=1, events=1, url='/older')]})
@@ -117,6 +132,9 @@ class Album(BaseHTTPRequestHandler):
             def picture(name, people):
                 return dict(id=name, date='2026-09-05', people=people, src='/'+name+'.png')
             home = dict(id='home', kind='day', title='At home', start='2026-09-06', photos=[picture('art', [a])])
+            if Album.revision > 1:
+                home.update(title='New day' if Album.revision == 2 else 'Updated day',
+                            photos=[picture('art', ['Pip Jr'])])
             trip = dict(id='paper', kind='trip', cover='art', title='Paper Coast', start='2026-09-05',
                         photos=[picture('art', [a, b, c]), picture('pair', [a, b])])
             old = dict(id='past', kind='trip', title='Old Bay', start='2025-05-10', photos=[picture('art', [b])])
@@ -178,7 +196,7 @@ with tempfile.TemporaryDirectory() as work, listen(Album) as album, listen(Widge
         page = render('index.html')
         if results != ['probe', 'page'] or b'data-test="tv-pass"' not in page:
             raise RuntimeError('TV launch or remote test failed after %d requests' % len(results))
-        print('TV navigation, Trips, people, exact matches, playback, Surprise and reset passed.')
+        print('TV navigation, Trips, people, exact matches, playback, Surprise, reset, Refresh and resume passed.')
     finally:
         widget.shutdown()
         album.shutdown()

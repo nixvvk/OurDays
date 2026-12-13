@@ -117,6 +117,8 @@ For optional face suggestions and grouped private confirmation, follow [People r
 
 Open the album's address followed by `/tv.html` in the TV's browser: a view driven by the remote's arrows, OK and Back. `../tv/` holds a small Samsung app that opens it from the TV's home screen.
 
+After an admin edit, press **Up** from the years, go left to **Refresh** and press **OK**. The TV reloads people, trips and photos from your album. It also checks when you return from another app. A new person needs a tag or a confirmed face on a visible photo to have any matches. See the [TV guide](../tv/README.md) for the Samsung app.
+
 ## Day to day
 
 - **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.

@@ -47,6 +47,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
 - **Deployment** — Pending review.
+## 2026-12-13 — Refresh TV people and years after album edits
+
+- **What changed** — The TV view reloads settings, aliases, years, edits and the selected year on Refresh and on resume. It drops stale requests and preserves valid filters. Updated the setup, agent and Samsung guides and the browser exercise.
+- **Why** — A TV can stay open while someone adds a person or reviews photos. Old controls and cached years could hide those changes.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — The synthetic headless browser exercise covers a new person, refreshed tags, a renamed event, resuming with a filter, Trips, exact pairs and playback. Album JavaScript, launcher, staging and all 220 service tests passed. Physical playback was not tested.
+- **Deployment** — Deployed for testing from `aa3fd1a` on 13 December 2026 after all twelve platform checks passed. Verified backup, unchanged service code, HTTPS health, hosted remote navigation, refresh and recently added filters across all years. The browser test blocked image requests and did not launch the physical TV.
 
 ## 2026-12-13 — GitHub runs the recognition tests
 
