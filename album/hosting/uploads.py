@@ -1357,6 +1357,7 @@ class UploadStore:
   """Year list for the home page. `hidden`: photos hidden anywhere or removed for good (Admin.hidden_ids),
   so the counts match /api/library/year/*, which leaves those photos out of every event."""
   events=self.events();groups={}
+  if getattr(self,'edits_store',None):self.edits_store.confirmed_names(events)
   for e in events:groups.setdefault(e['start'][:4],[]).append(e)
   m=copy.deepcopy(self.manifest);m['years']=[]
   for year,es in sorted(groups.items(),reverse=True):

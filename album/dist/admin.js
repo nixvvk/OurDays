@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -16,7 +16,7 @@ async function api(path,body){
 }
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
-function showLogin(message=''){if(eventReview)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Enter the administrator password.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
+function showLogin(message=''){resetPeople();if(eventReview||peopleMode)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Enter the administrator password.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 function render(){
  events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
@@ -47,6 +47,7 @@ async function loadReview(){try{review=await api('/api/admin/review')}catch(err)
 function renderInbox(){
  if(!review||!held)return;
  const waiting=Object.values(review.kinds||{}).reduce((n,k)=>n+k.total,0),c=held.available?held.counts:{copy:0,frame:0,unsure:0},lines=[];
+ if(peopleState?.available)lines.push(`<li><a href="?people=1">People to confirm · ${peopleState.counts.next}</a></li>`);
  if(waiting)lines.push(`<li><a href="#admin-review">Photos the checks marked for review: ${waiting}</a></li>`);
  if(c.copy+c.frame)lines.push(`<li><a href="#admin-held">Held at upload, settled in two clicks: ${c.copy+c.frame}</a></li>`);
  if(c.unsure)lines.push(`<li><a href="#admin-held">Held at upload, to decide one by one: ${c.unsure}</a></li>`);
@@ -104,6 +105,150 @@ $('#admin-review-list').addEventListener('click',ev=>{
 let series=null,seriesShown='';const seriesKeep=new Set();
 const reviewParams = new URLSearchParams(location.search);
 const eventReview = reviewParams.has('event');
+// People review is a focused part of the signed-in admin page.
+const peopleMode = !eventReview && reviewParams.has('people');
+const peopleWork = $('#people-work');
+const peoplePath = '/api/admin/people';
+let peopleState = null, peopleBusy = false, peopleSession = 0;
+const peoplePicture = $('#people-picture');
+
+function resetPeople(){
+ peopleSession++;
+ peopleState=null;
+ peopleBusy=false;
+ peopleWork.inert=false;
+ peopleWork.removeAttribute('aria-busy');
+ peoplePicture.close();
+ peopleWork.hidden=true;
+ $('#people-grid').replaceChildren();
+ $('#people-note').textContent='';
+}
+
+if(peopleMode){
+ document.body.classList.add('people-mode');
+ $('.admin-main h1').textContent='People to confirm';
+ const back=$('header a.private');
+ back.textContent='Back to admin';
+ back.href=location.pathname;
+}
+
+function personOptions(keys,empty){
+ return '<option value="">'+esc(empty)+'</option>'+keys.map(id=>
+  '<option value="'+esc(id)+'">'+esc(Locale.member(id))+'</option>').join('');
+}
+function updatePeopleSelection(){
+ if(!peopleState?.card)return;
+ const chosen=[...document.querySelectorAll('#people-grid input:checked')];
+ const name=$('#people-name');
+ const assigned=new Set(peopleState.card.faces.filter(f=>chosen.some(box=>box.value===f.id)).flatMap(f=>f.assigned));
+ for(const option of name.options)option.disabled=assigned.has(option.value);
+ if(assigned.has(name.value))name.value='';
+ const loaded=chosen.every(input=>input.closest('article').querySelector('img').dataset.ready==='yes');
+ $('#people-picked').textContent='Selected faces · '+chosen.length;
+ for(const btn of peopleWork.querySelectorAll('#people-actions button')){
+  btn.disabled=!chosen.length||!loaded||(btn.dataset.peopleAction==='confirm'&&!name.value);
+ }
+}
+function drawPeople(state){
+ peopleState=state;
+ const {counts,view,card,offset,total,examples}=state;
+ const done=view==='done';
+ for(const btn of peopleWork.querySelectorAll('[data-queue]')){
+  btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
+  btn.querySelector('b').textContent=counts[btn.dataset.queue];
+ }
+ const filter=$('#people-filter');
+ filter.innerHTML=personOptions(Object.keys(examples),'All suggestions');
+ filter.value=state.person;
+ $('#people-progress').textContent='Confirmed faces · '+Object.values(examples).reduce((a,b)=>a+b,0)+'   /   '+(total?'Group '+(offset+1)+' / '+total:'No groups here');
+ $('#people-prev').disabled=!offset;
+ $('#people-next').disabled=offset+1>=total;
+ $('[data-people-action="undo"]').hidden=!state.undo;
+ $('#people-help').hidden=$('#people-actions').hidden=!card;
+ const grid=$('#people-grid');
+ grid.replaceChildren();
+ const title=$('#people-question'),source=$('#people-source');
+ source.textContent='';
+ if(!card){title.textContent='No groups here';return}
+ const name=card.member?Locale.member(card.member):'';
+ source.textContent=done?'Your decision':card.learned?'Based on your confirmations':name?'Suggested from library tags':'Similar faces';
+ title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
+ for(const f of card.faces){
+  const tile=document.createElement('article');
+  const label=fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
+  tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">View full photo</button>';
+  const input=tile.querySelector('input'),img=tile.querySelector('img');
+  input.value=f.id;
+  tile.querySelector('span').textContent=label;
+  input.onchange=updatePeopleSelection;
+  img.onload=()=>{img.dataset.ready='yes';updatePeopleSelection()};
+  img.onerror=()=>{$('#people-note').textContent='A photo is unavailable. Refresh groups or uncheck it.';updatePeopleSelection()};
+  const path=peoplePath+'/'+f.id;
+  img.src=path+'/crop';
+  tile.querySelector('button').onclick=()=>{
+   const picture=peoplePicture.querySelector('img');
+   picture.alt=label;
+   picture.src=path+'/picture';
+   peoplePicture.querySelector('p').textContent=label;
+   peoplePicture.showModal();
+  };
+  grid.append(tile);
+ }
+ const member=$('#people-name');
+ member.innerHTML=personOptions(Object.keys(examples),'Choose a person');
+ member.value=card.member;
+ $('.people-confirm').hidden=done;
+ $('[data-people-action="later"]').hidden=view!=='next';
+ $('[data-people-action="dismiss"]').hidden=done;
+ $('[data-people-action="reopen"]').hidden=view==='next';
+ updatePeopleSelection();
+}
+async function loadPeople(view='next',person='',offset=0,action=''){
+ if(peopleBusy)return;
+ const session=peopleSession;
+ const note=$('#people-note');
+ peopleBusy=true;
+ peopleWork.inert=true;
+ peopleWork.setAttribute('aria-busy','true');
+ note.textContent='';
+ try{
+  let next;
+  if(action){
+   const {revision,view,person,offset,undo}=peopleState;
+   const faces=[...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
+   next=await api(peoplePath+'/decide',{action,faces,member:$('#people-name').value,revision,view,person,offset,batch:undo});
+  }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));
+  if(session!==peopleSession)return;
+  if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
+  peopleWork.hidden=false;
+  drawPeople(next);
+  if(action)toast(action==='undo'?'Decision undone':action==='confirm'?'Confirmed. Suggestions updated.':'Review updated');
+  if($('#people-question').getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
+ }catch(err){
+  if(session!==peopleSession)return;
+  if(err.status===409){
+   note.textContent='This group changed. Refresh groups before confirming.';
+   $('#people-actions').hidden=true;
+  }else note.textContent=err.message;
+  if(peopleWork.hidden)$('#admin-status').textContent=note.textContent;
+ }finally{
+  if(session===peopleSession){peopleBusy=false;peopleWork.inert=false;peopleWork.removeAttribute('aria-busy')}
+ }
+}
+peoplePicture.onclose=()=>peoplePicture.querySelector('img').removeAttribute('src');
+$('#people-name').onchange=updatePeopleSelection;
+$('#people-filter').onchange=ev=>loadPeople(peopleState.view,ev.target.value);
+peopleWork.onclick=ev=>{
+ const btn=ev.target.closest('button');
+ if(!btn||peopleBusy||!peopleState)return;
+ const {view,person,offset}=peopleState;
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue,person);
+ if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
+ if(btn.id==='people-next')loadPeople(view,person,offset+1);
+ if(btn.id==='people-prev')loadPeople(view,person,offset-1);
+ if(btn.id==='people-refresh')loadPeople(view,person,offset);
+};
+
 const widerReview = !eventReview || reviewParams.get('match') !== 'standard';
 const reviewEventId = reviewParams.get('event') || '';
 const eventSeriesPath = '/api/admin/event-series/' + encodeURIComponent(reviewEventId);
@@ -317,6 +462,15 @@ $('#accounts-list').addEventListener('click',ev=>{
  dialog.showModal();
 });
 async function load(){
+ if(peopleMode){
+  $('#sign-in-hint').hidden=true;
+  $('#admin-login').hidden=true;
+  $('#admin-workspace').hidden=false;
+  $('#admin-logout').hidden=false;
+  $('#admin-status').textContent='';
+  await loadPeople();
+  return;
+ }
  if (eventReview) {
   const focus=reviewParams.get('focus')||'';
   await loadSeries(focus);
@@ -330,7 +484,9 @@ async function load(){
    : 'Select the frames to keep, then confirm.';
   return;
  }
- data=await api('/api/admin/hidden');await loadReview();await loadHeld();await loadSeries();await loadStacks();await loadSettings();await loadMembers();await loadBackup();await loadAccounts();$('#admin-login').hidden=true;$('#admin-workspace').hidden=false;$('#admin-logout').hidden=false;$('#admin-status').textContent=accounts.me?`Signed in as ${accounts.me}.`:'Signed in as an administrator.';render()}
+ data=await api('/api/admin/hidden');await loadReview();await loadHeld();
+ try{peopleState=await api(peoplePath);renderInbox()}catch(err){if(err.status===401)throw err}
+ await loadSeries();await loadStacks();await loadSettings();await loadMembers();await loadBackup();await loadAccounts();$('#admin-login').hidden=true;$('#admin-workspace').hidden=false;$('#admin-logout').hidden=false;$('#admin-status').textContent=accounts.me?`Signed in as ${accounts.me}.`:'Signed in as an administrator.';render()}
 // "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.
 let stacks=null;const stackFocus=new URLSearchParams(location.search).get('stack')||'';
 const stackMark='<strong>Shown in the album</strong>';

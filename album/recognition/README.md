@@ -1,6 +1,6 @@
-# Offline recognition experiment
+# Private face recognition and grouped review
 
-This package measures whether an album could suggest people on new pictures. It has no service integration, network client, photo reader, database or publishing path. Installing the album does not enable recognition.
+Recognition is off by default. The [grouped review setup](#enable-grouped-review-on-a-home-album) is optional. The benchmark below stays independent of the live review queue.
 
 ## Run the tests
 
@@ -11,7 +11,7 @@ python -B -m unittest discover -s recognition -t .
 python -B -m recognition.test_nearcopy
 ```
 
-[The end-to-end test](test_trial.py) builds a fictional example in memory. An adapter for a private experiment can pass a fixed list of `Picture` objects to `recognition.trial.run(pictures, seed=37, error_percent=1)`. The returned summary contains counts and thresholds. No adapter to a real library is included.
+[The end-to-end test](test_trial.py) builds a fictional example in memory. An adapter for a private experiment can pass a fixed list of `Picture` objects to `recognition.trial.run(pictures, seed=37, error_percent=1)`. The returned summary contains counts and thresholds. The live indexer uses a separate command.
 
 ## What counts as evidence
 
@@ -33,3 +33,53 @@ For an independent check, use `evaluation.report` on all cases, including missed
 For an explicitly authorized local run only, install a compatible OpenCV build exposing `FaceDetectorYN` and `FaceRecognizerSF`. Supply trusted local files for [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [SFace 2021dec](https://huggingface.co/opencv/face_recognition_sface/blob/main/face_recognition_sface_2021dec.onnx). Check the upstream model terms for your use. Weights are separate and have their own terms.
 
 `recognition.opencv.Extractor(detector_path, recognizer_path)` checks both SHA-256 digests before loading. Use one instance per worker. Pass an upright BGR image with unsigned eight-bit channels to `extract`. It returns a whole-picture hash and a list of faces. Each face has its box in original pixels, quality measurements and a normalized vector. Do not mix preprocessing or model versions. Do not print or transmit these values.
+
+## Enable grouped review on a home album
+
+An optional indexing command creates a private database alongside the album. An administrator can then review faces in groups. The server never applies a predicted name. Explicit confirmations add to existing photo tags when the album or TV reads them. Reopening a decision removes that extra name and its influence. The original tags stay intact.
+
+### Before indexing
+
+Get the household's permission to process visible faces and keep a biometric index. Check an existing backup and make sure the album directory is private, outside the web root and outside cloud sync. The optional index contains face vectors, positions and similarity links. Keep it on the server. It is separate from the built-in database backup. The decisions are part of the ordinary album database and its backups.
+
+First complete [home setup](../SETUP.md) and add a small set with known people. Stop the album before indexing. The command needs the installed service code for this version and **the same data directory**, including the generated web folder. Use a separate Python environment with the hosting requirements, NumPy and an OpenCV build that supports the [two model APIs](https://docs.opencv.org/4.x/d0/dd4/tutorial_dnn_face.html). The original service needs no additional packages.
+
+On the server, save the two model downloads from [OpenCV YuNet](https://huggingface.co/opencv/face_detection_yunet/blob/main/face_detection_yunet_2023mar.onnx) and [OpenCV SFace](https://huggingface.co/opencv/face_recognition_sface/blob/main/face_recognition_sface_2021dec.onnx) in a private folder outside the checkout. The adapter checks both files against the hashes pinned in `opencv.py`. Use the actual model binaries. An HTML page or Git LFS pointer will fail.
+
+From `album/`, on macOS or Linux, for the default home folder and a private model folder called `OurDaysModels`:
+
+```sh
+umask 077
+python3 -m venv .venv-people
+.venv-people/bin/python -m pip install -r hosting/requirements.txt numpy opencv-python-headless
+album="$HOME/OurDaysAlbum"
+models="$HOME/OurDaysModels"
+.venv-people/bin/python -m recognition.build_index \
+  --db "$album/album.sqlite3" --webroot "$album/web" \
+  --detector "$models/face_detection_yunet_2023mar.onnx" \
+  --recognizer "$models/face_recognition_sface_2021dec.onnx" --workers 2
+```
+
+On Windows use PowerShell in `album` with the equivalent private paths.
+
+```powershell
+py -m venv .venv-people
+$python = ".venv-people\Scripts\python.exe"
+& $python -m pip install -r hosting\requirements.txt numpy opencv-python-headless
+$album = Join-Path $HOME OurDaysAlbum
+$models = Join-Path $HOME OurDaysModels
+& $python -m recognition.build_index --db "$album\album.sqlite3" --webroot "$album\web" --detector "$models\face_detection_yunet_2023mar.onnx" --recognizer "$models\face_recognition_sface_2021dec.onnx" --workers 2
+```
+
+The worker indexes visible pictures only, in a temporary private folder. It checks the completed database before replacing the previous index. It can reuse unchanged pictures on later runs. **After adding photos**, run the command again with the same model files. Allow space for both copies and time for comparisons, which grow quadratically with the number of usable faces. Do not run two workers against the same album directory at once.
+
+### What changes when you answer
+
+Restart the album. In **Just for us → People to confirm**, open a full photo to check the highlighted face. Uncheck any exceptions. Choose or correct the person and press **Confirm selected**. The next group can now use these examples. The matching model stays fixed. The service uses current answers and local similarity links to update suggestions without another model download or training run.
+
+- **Review later** postpones the selection. **Not a family member** is a negative example. Neither action removes a photo.
+- **Undo last decision** reverses your last supported batch. **Reviewed → Return to review** lets you change individual answers later.
+- The queue prioritizes groups. A group has up to twelve mutually similar faces with at most one face per picture. Strong matches already covered by photo tags and isolated unidentified faces can be omitted. New people must first exist under **Family**. A sparse gallery can leave a group without a proposed name.
+- Hiding a photo excludes it from review and example matching. Deleting it for good also removes its choices, face records and similarity links from the active databases. Rebuilding the index excludes hidden photos. Keep separate backups private and follow the album's backup retention procedures.
+
+To turn off review, stop the album and move the file ending in `.people.sqlite3` out of the data directory into a private offline location. Restart the album. The confirmations stay with the album. Reopen any decisions you want to remove before disabling review.

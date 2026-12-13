@@ -57,6 +57,9 @@ class Store:
  def __init__(self,webroot,db):self.migrated=False;self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock();self.db.parent.mkdir(parents=True,exist_ok=True);self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self.connect().close()
  def connect(self):
   db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
+  # Decisions are backed up with edits. Vectors stay in the optional private sidecar.
+  db.execute('CREATE TABLE IF NOT EXISTS person_choice(face INTEGER PRIMARY KEY,photo TEXT NOT NULL,action TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,prior TEXT NOT NULL)')
+  db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
   # Admin records hold IDs, actions and times only; never photo contents.
   db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
@@ -100,6 +103,25 @@ class Store:
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
   return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
+ def confirmed_names(self,events):
+  # Overlay only explicit decisions at read time. Never modify import metadata.
+  with self.connect() as db:
+   rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+  if not rows:return events
+  cfg=self.site_settings()
+  source=cfg['site']['sourceLanguage']
+  members={m['id']:m for m in cfg['members'] if m.get('kind')!='pet'}
+  additions={}
+  for k,m in rows:
+   if m in members:additions.setdefault(k,[]).append(members[m])
+  for event in events:
+   for photo in event.get('photos',[]):
+    if photo['id'] not in additions:continue
+    existing={person_key(a) for a in photo.get('people',[])+photo.get('selections',[])}
+    for m in additions[photo['id']]:
+     if not any(person_key(a) in existing for a in m['aliases']):
+      photo['people']=photo.get('people',[])+[m['name'][source]]
+  return events
  def set_setting(self,key,value):
   if key not in SETTING_KEYS:raise ValueError('Unknown setting')
   with self.lock,self.connect() as db:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
@@ -514,10 +536,266 @@ class Backup:
     except Exception:pass
   self.thread=threading.Thread(target=loop,daemon=True);self.thread.start()
 
+class PeopleReview:
+ """Use local similarity links for suggestions. Only an administrator can add a name."""
+ def __init__(self,admin):
+  self.admin=admin
+  self.store=admin.store
+  self.path=Path(str(self.store.db)+'.people.sqlite3')
+  self.lock=threading.RLock()
+  self.base_key=self.queue_key=None
+
+ def available(self):
+  return self.path.is_file() and not self.path.is_symlink()
+
+ def attach(self,db):
+  db.execute('PRAGMA foreign_keys=ON')
+  db.execute('ATTACH DATABASE ? AS people',(str(self.path),))
+  db.execute('PRAGMA people.secure_delete=ON')
+
+ def erase(self,db,photo):
+  if self.available():
+   self.attach(db)
+   db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_choice WHERE photo=?',(photo,))
+  self.base_key=self.queue_key=None
+
+ def db_stamp(self,db):
+  tables=[db.execute("SELECT max(id) FROM admin_log WHERE action LIKE 'person-%'").fetchone(),
+          db.execute("SELECT count(*),sum(revision),max(updated_at) FROM edits").fetchone(),
+          db.execute("SELECT count(*),max(at) FROM admin_purged").fetchone(),
+          db.execute("SELECT updated_at FROM settings WHERE key='members'").fetchone()]
+  if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_events'").fetchone():
+   tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+  return tuple(tables)
+
+ def version(self):
+  with self.store.connect() as db:
+   revision=self.db_stamp(db)
+  st=self.path.stat()
+  return (self.admin.fingerprint(),st.st_ino,st.st_size,st.st_mtime_ns,
+          json.dumps(self.store.site_settings()['members'],sort_keys=True)),revision
+
+ def refresh(self,key):
+  if self.base_key==key:return
+  settings=self.store.site_settings()
+  self.members={m['id']:m for m in settings['members'] if m.get('kind')!='pet'}
+  source=settings['site']['sourceLanguage']
+  aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
+  visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden}
+  self.visible=visible
+  self.tagged={}
+  sole={}
+  for k,(e,p) in visible.items():
+   tags={person_key(a) for a in p.get('people',[])+p.get('selections',[]) if a}
+   owners={aliases.get(a) for a in tags}
+   if len(owners)==1 and None not in owners:sole[k]=next(iter(owners))
+   self.tagged[k]=owners-{None}
+  with opened(self.path) as db:
+   row=db.execute('SELECT generation FROM meta WHERE version=?',('sface-2021dec-yunet-2023mar-v1',)).fetchone()
+   if not row or not row[0]:raise ValueError('Invalid request')
+   self.generation=row[0]
+   self.frames={i:(p,c) for i,p,c in db.execute('SELECT id,photo,cluster FROM face') if p in visible}
+   self.anchors={i:sole[p] for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE strong=1 AND detections=1') if p in sole}
+   self.hints={}
+   for query,refs,score,gap in db.execute('SELECT query,group_concat(ref),score,gap FROM hint GROUP BY query HAVING count(*)=3'):
+    if query in self.frames:
+     refs=tuple(map(int,refs.split(',')))
+     if all(k in self.anchors for k in refs):
+      self.hints[query]=(refs,score,gap)
+  self.base_key=key
+  self.queue_key=None
+
+ def queue(self):
+  base,revision=self.version()
+  self.refresh(base)
+  if self.queue_key==(base,revision):return
+  # The index has no names. Re-evaluate the evidence against current labels,
+  # excluding hidden, removed, rejected and superseded examples.
+  with self.store.connect() as db:
+   self.attach(db)
+   choices={i:(action,m,batch,actor,prior) for i,action,m,batch,actor,prior in db.execute(
+    'SELECT face,action,member,batch,actor,prior FROM person_choice ORDER BY rowid') if i in self.frames}
+   votes={}
+   for ref,(action,m,_,_,_) in choices.items():
+    if action not in ('confirm','dismiss'):continue
+    for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.5',(ref,)):
+     if target not in self.frames:continue
+     support=votes.setdefault(target,{})
+     support[m]=max(support.get(m,0),score)
+  confirmed={}
+  for face,(act,m,*_) in choices.items():
+   if act=='confirm':confirmed.setdefault(self.frames[face][0],set()).add(m)
+  touched={self.frames[i][1] for i in choices}
+  groups={}
+  counts={'next':0,'later':0,'done':0}
+  for i,(photo,cluster) in self.frames.items():
+   selected=choices.get(i)
+   if selected and selected[0] in ('confirm','dismiss'):
+    key=('done',selected[1],selected[2])
+    groups.setdefault(key,[]).append((i,'saved'))
+    continue
+   suggestion='';reason='unknown';sure=False
+   if i in self.hints:
+    refs,score,gap=self.hints[i]
+    names={choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss') else self.anchors[k] for k in refs}
+    if len(names)==1 and names=={self.anchors[refs[0]]} and all(self.anchors[k] in names for k in refs):
+     suggestion=self.anchors[refs[0]]
+     reason='library'
+     sure=score>=.70 and gap>=.12
+   if i in votes:
+    ranked=sorted(votes[i].items(),key=lambda x:-x[1])
+    winner,best=ranked[0]
+    # A nearby confirmed example can supply a missing name immediately.
+    # A close conflict or a negative example leaves the choice to the parent.
+    previous=suggestion
+    suggestion=winner if len(ranked)==1 or best-ranked[1][1]>=.06 else ''
+    reason='confirmed' if suggestion else 'unknown'
+    sure=sure and previous==suggestion
+   if suggestion not in self.members or suggestion in confirmed.get(photo,()):
+    suggestion='';reason='unknown'
+   if not selected and sure and suggestion and suggestion in self.tagged[photo]:continue
+   view='later' if selected and selected[0]=='later' else 'next'
+   groups.setdefault((view,suggestion,cluster),[]).append((i,reason))
+  cards={v:[] for v in counts}
+  for (view,member,cluster),items in groups.items():
+   # No stream of isolated strangers. Multi-image groups and postponed
+   # questions remain reviewable even when there is no proposed name.
+   if view=='next' and not member and len(items)<2 and cluster not in touched:continue
+   ids=tuple(i for i,_ in items)
+   learned=any(r=='confirmed' for _,r in items)
+   priority=(cluster,) if view=='done' else (int(bool(member)),int(len(ids)>1),int(learned),len(ids),cluster)
+   cards[view].append((priority,member,ids,learned))
+   counts[view]+=1
+  for rows in cards.values():rows.sort(reverse=True)
+  self.cards=cards
+  self.counts=counts
+  self.choices=choices
+  self.confirmed=confirmed
+  self.token=hashlib.sha256(repr((base,revision,self.generation)).encode()).hexdigest()[:32]
+  self.queue_key=(base,revision)
+
+ def state(self,view='next',person='',offset=0):
+  if not self.available():return {'available':False}
+  with self.lock:
+   self.queue()
+   if view not in self.cards or type(offset) is not int or offset<0:raise ValueError('Invalid request')
+   rows=self.cards[view]
+   if person:rows=[row for row in rows if row[1]==person]
+   offset=min(offset,max(0,len(rows)-1))
+   actor=getattr(self.admin.actor,'name','')
+   # Undo refers to this administrator's last operation, never an older
+   # batch merely because the newer one was reopened or is no longer visible.
+   with self.store.connect() as db:
+    last=db.execute("SELECT id,action FROM admin_log WHERE action LIKE 'person-%' AND admin=? ORDER BY id DESC LIMIT 1",(actor,)).fetchone()
+   batch=last[0] if last and last[1] in ('person-confirm','person-dismiss','person-later') and any(c[2]==last[0] for c in self.choices.values()) else 0
+   stats={m:0 for m in self.members}
+   for action,m,*_ in self.choices.values():
+    if action=='confirm' and m in stats:stats[m]+=1
+   result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
+           'counts':self.counts,'examples':stats,'undo':batch,'card':None}
+   if rows:
+    _,suggestion,ids,learned=rows[offset]
+    tiles=[]
+    for i in ids:
+     pid=self.frames[i][0]
+     event,photo=self.visible[pid]
+     tiles.append({'id':str(i),'date':photo.get('date',''),'event':event.get('title',''),
+                   'assigned':sorted(self.confirmed.get(pid,()))})
+    result['card']={'member':suggestion,'learned':learned,'faces':tiles}
+   return result
+
+ def change(self,req):
+  with self.lock:
+   if not self.available():raise LookupError('Photo not found')
+   view,person,offset=req.get('view','next'),req.get('person',''),req.get('offset',0)
+   if not isinstance(view,str) or not isinstance(person,str):raise ValueError('Invalid request')
+   state=self.state(view,person,offset)
+   if req.get('revision')!=state['revision']:raise FileExistsError()
+   action=req.get('action')
+   member=req.get('member','')
+   actor=getattr(self.admin.actor,'name','')
+   if action=='undo':
+    if not state['undo'] or req.get('batch')!=state['undo']:raise FileExistsError()
+    ids=[i for i,c in self.choices.items() if c[2]==state['undo'] and c[3]==actor]
+   else:
+    selected=req.get('faces')
+    if not isinstance(selected,list) or not selected or len(selected)>12 or not all(isinstance(s,str) for s in selected):raise ValueError('Invalid request')
+    if len(selected)!=len(set(selected)):raise ValueError('Invalid request')
+    if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
+    ids=list(map(int,selected))
+    if action not in {'next':('confirm','dismiss','later'),'later':('confirm','dismiss','reopen'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+   if action=='confirm':
+    if not isinstance(member,str) or member not in self.members:raise ValueError('Invalid name')
+    photos={self.frames[i][0] for i in ids}
+    if len(photos)!=len(ids) or any(member in self.confirmed.get(k,()) for k in photos):raise ValueError('Invalid name')
+   else:member=''
+   if action in ('confirm','dismiss','later'):
+    with opened(self.path) as index:
+     for i in ids:
+      k=self.frames[i][0]
+      saved=index.execute('SELECT stamp FROM image WHERE photo=?',(k,)).fetchone()
+      try:stat=self.admin.file_of(self.visible[k][1],'full').stat()
+      except (OSError,LookupError):raise FileExistsError() from None
+      if saved!=(f'{stat.st_size}-{stat.st_mtime_ns}',):raise FileExistsError()
+   # Stale browser tabs cannot overwrite another administrator's answers.
+   expected=self.queue_key
+   with self.store.connect() as db:
+    db.execute('BEGIN IMMEDIATE')
+    if expected[1]!=self.db_stamp(db):raise FileExistsError()
+    stamp=now()
+    batch=db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
+                     (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
+    for i in ids:
+     prior=self.choices.get(i)
+     db.execute('DELETE FROM person_choice WHERE face=?',(i,))
+     new=action
+     if action=='reopen':new='next'
+     if action=='undo':
+      if not prior[4]:continue
+      new=prior[4]
+     db.execute('INSERT INTO person_choice VALUES(?,?,?,?,?,?,?,?)',
+      (i,self.frames[i][0],new,member,batch,actor,stamp,prior[0] if prior and action not in ('undo','reopen') else ''))
+   self.queue_key=None
+   return self.state(view,person,offset)
+
+ def picture(self,ident,context=False):
+  from PIL import Image,ImageOps,ImageDraw
+  with self.lock:
+   if not self.available():raise LookupError('Photo not found')
+   self.refresh(self.version()[0])
+   if ident not in self.frames:raise LookupError('Photo not found')
+   photo=self.frames[ident][0]
+   with opened(self.path) as db:
+    row=db.execute('SELECT x,y,w,h,stamp FROM face JOIN image USING(photo) WHERE id=? AND photo=?',(ident,photo)).fetchone()
+   if not row:raise LookupError('Photo not found')
+   path=self.admin.file_of(self.visible[photo][1],'full')
+   stat=path.stat()
+   if row[4]!=f'{stat.st_size}-{stat.st_mtime_ns}':raise LookupError('Photo not found')
+  with Image.open(path) as source:
+   image=ImageOps.exif_transpose(source).convert('RGB')
+  w,h=image.size
+  x,y,bw,bh=row[0]*w,row[1]*h,row[2]*w,row[3]*h
+  if context:
+   draw=ImageDraw.Draw(image)
+   draw.rectangle((x,y,x+bw,y+bh),outline='#ffcc52',width=max(3,w//240))
+   image.thumbnail((1280,1024))
+  else:
+   size=min(w,h,max(bw,bh)*1.65)
+   left=max(0,min(w-size,x+bw/2-size/2))
+   top=max(0,min(h-size,y+bh/2-size/2))
+   image=image.crop((left,top,left+size,top+size))
+   image.thumbnail((360,360))
+  out=io.BytesIO()
+  image.save(out,'JPEG',quality=88)
+  return out.getvalue()
+
+
 class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
+  self.people=PeopleReview(self)
   self.wider_cache = {}
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
  def hashes(self):
@@ -663,6 +941,9 @@ class Admin:
    for a in m['aliases']:
     n=use.get(person_key(a),0)
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
+  with self.store.connect() as db:
+   linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
+  if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   if members==live['members']:return {'ok':True,'changed':[],**self.members()}
   new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and new[i]!=old[i]]
   if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
@@ -703,6 +984,7 @@ class Admin:
   return self.cache
  def public_year(self,events):
   hidden=self.hidden_ids();out=[]
+  self.store.confirmed_names(events)
   with self.store.connect() as db:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
   for e in events:
@@ -799,7 +1081,9 @@ class Admin:
   if confirm!=photo:raise ValueError('Confirm deleting this photo')
   kind='upload' if photo.startswith('upload-') else 'album';uploads=getattr(self.store,'uploads',None)
   if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
-  with self.store.connect() as db:db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
+  with self.people.lock,self.store.connect() as db:
+   self.people.erase(db,photo)
+   db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
   # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
   # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
@@ -978,7 +1262,13 @@ class Admin:
   with self.store.connect() as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_sorted() or []:held[item['group']]+=1
-  return {'review':review,'held':held,'total':review+sum(held.values())}
+  result={'review':review,'held':held,'total':review+sum(held.values())}
+  if self.people.available():
+   try:
+    result['people']=self.people.state()['counts']['next']
+    result['total']+=result['people']
+   except (sqlite3.Error,OSError,ValueError):pass
+  return result
  def held_list(self,offset=0):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
@@ -1659,6 +1949,18 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='GET' and path=='/api/admin/people':
+    query=parse_qs(urlsplit(self.path).query)
+    offset=query.get('offset',['0'])[0]
+    if not offset.isascii() or not offset.isdigit() or len(offset)>8:raise ValueError('Invalid request')
+    return self.reply(200,admin.people.state(query.get('view',['next'])[0],query.get('person',[''])[0],int(offset)),robots)
+   if method=='POST' and path=='/api/admin/people/decide':return self.reply(200,admin.people.change(payload),robots)
+   face=re.fullmatch(r'/api/admin/people/([0-9]{1,19})/(crop|picture)',path)
+   if method=='GET' and face:
+    body=admin.people.picture(int(face[1]),face[2]=='picture')
+    self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)))
+    self.send_header('Cache-Control','private, no-store');self.send_header('X-Robots-Tag','noindex, nofollow')
+    self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
    if method=='GET' and path=='/api/admin/settings':return self.reply(200,admin.settings(),robots)
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)

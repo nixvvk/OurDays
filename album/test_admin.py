@@ -43,6 +43,126 @@ class AdminBase(unittest.TestCase):
   status,_=self.request('/api/admin/login',{'password':PASSWORD});self.assertEqual(status,200);self.assertTrue(self.cookie.startswith('album_admin='))
  def hide(self,ids,revision=0):
   status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
+class PeopleReviewTests(AdminBase):
+ """No face model or real people needed. Numeric links stand in for the offline worker."""
+ def setUp(self):
+  super().setUp()
+  self.people=self.server.admin.people
+  self.route='/api/admin/people'
+
+ def index(self):
+  # Generate two groups and one directed edge from a different photo.
+  with sqlite3.connect(self.people.path) as db:
+   db.executescript("""
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE meta(version,generation);
+    INSERT INTO meta VALUES('sface-2021dec-yunet-2023mar-v1','test');
+    CREATE TABLE image(photo TEXT PRIMARY KEY,stamp,detections);
+    CREATE TABLE face(id INTEGER PRIMARY KEY,photo REFERENCES image(photo) ON DELETE CASCADE,
+     x,y,w,h,strong,vector,cluster);
+    CREATE TABLE edge(query REFERENCES face(id) ON DELETE CASCADE,ref REFERENCES face(id) ON DELETE CASCADE,score);
+    CREATE TABLE hint(query REFERENCES face(id) ON DELETE CASCADE,ref REFERENCES face(id) ON DELETE CASCADE,score,gap);
+   """)
+   for k,n in enumerate('abc',1):
+    stat=(self.root/f'media/{n}.jpg').stat()
+    db.execute('INSERT INTO image VALUES(?,?,1)',('photo-'+n,f'{stat.st_size}-{stat.st_mtime_ns}'))
+    db.execute("INSERT INTO face VALUES(?,?,.25,.25,.4,.5,1,'private-vector',?)",(k,'photo-'+n,1 if k<3 else 3))
+   db.execute('INSERT INTO edge VALUES(3,1,.75)')
+  db.close()
+
+ def step(self,state,action,ids=None,member='',status=200):
+  request={k:state[k] for k in ('revision','view','person','offset')}
+  request.update(action=action,member=member,faces=ids,batch=state['undo'])
+  result,body=self.request(self.route+'/decide',request)
+  self.assertEqual(result,status,body)
+  return body
+
+ def test_off_by_default_and_auth_required(self):
+  for url in (self.route,self.route+'/1/crop',self.route+'/1/picture'):
+   self.assertEqual(self.request(url)[0],401)
+  self.assertEqual(self.request(self.route+'/decide',{})[0],401)
+  self.login()
+  self.assertEqual(self.request(self.route)[1],{'available':False})
+  self.assertEqual(self.request(self.route+'/1/crop')[0],404)
+  self.assertEqual(self.request(self.route+'?offset=bad')[0],400)
+  self.index()
+  self.assertEqual(self.request(self.route+'/decide',{},headers={'Origin':'https://example.invalid'})[0],403)
+
+ def test_partial_confirmation_teaches_next_card_and_undo_removes_evidence(self):
+  self.index();self.login()
+  page=self.request(self.route)[1]
+  self.assertEqual(page['counts']['next'],1)
+  self.assertEqual(self.request('/api/admin/inbox')[1]['people'],1)
+  self.assertNotIn('vector',json.dumps(page))
+  self.assertNotIn('photo-a',json.dumps(page))
+  self.assertEqual({x['id'] for x in page['card']['faces']},{'1','2'})
+  self.step(page,'confirm',['1','1'],'anna',400)
+  self.step(page,'confirm',['3'],'anna',409)
+  self.step(page,'confirm',['1'],'no-such-member',400)
+  nxt=self.step(page,'confirm',['1'],'anna')
+  self.assertEqual(nxt['total'],2)  # the unselected face is still reviewable
+  self.assertTrue(nxt['card']['learned'])
+  self.assertEqual(nxt['card']['member'],'anna')
+  self.assertEqual(nxt['examples']['anna'],1)
+  self.assertEqual(nxt['card']['faces'][0]['id'],'3')
+  self.step(page,'dismiss',['1'],status=409)
+  self.assertEqual(self.request(self.route+'?person=anna')[1]['total'],1)
+  self.assertEqual(self.request(self.route+'?person=ben')[1]['total'],0)
+  album=self.server.store.events()
+  album[0]['photos'][0]['people']=['Ben']
+  self.assertEqual(self.server.admin.public_year(album)[0]['photos'][0]['people'],['Ben','Anna'])
+  self.assertNotIn('people',self.server.store.events()[0]['photos'][0])
+  self.assertEqual(self.request(self.route+'?view=done')[1]['total'],1)
+  undone=self.step(nxt,'undo')
+  self.assertEqual(undone['examples']['anna'],0)
+  self.assertEqual(len(undone['card']['faces']),2)
+  self.assertNotIn('people',self.server.admin.public_year(self.server.store.events())[0]['photos'][0])
+
+ def test_defer_dismiss_reopen_and_change(self):
+  self.index();self.login()
+  first=self.request(self.route)[1]
+  self.assertEqual(self.step(first,'later',['1','2'])['counts']['later'],1)
+  later=self.request(self.route+'?view=later')[1]
+  self.assertEqual(self.step(later,'dismiss',['1','2'])['counts']['done'],1)
+  reviewed=self.request(self.route+'?view=done')[1]
+  self.assertEqual(self.step(reviewed,'reopen',['1','2'])['counts']['next'],1)
+  fresh=self.request(self.route)[1]
+  self.assertEqual(self.step(fresh,'confirm',['1','2'],'ben')['card']['member'],'ben')
+  with self.assertRaises(ValueError):
+   self.server.admin.save_members([m for m in self.server.store.site_settings()['members'] if m['id']!='ben'])
+
+ def test_hide_purge_and_stale_tabs(self):
+  self.index();self.login()
+  page=self.request(self.route)[1]
+  if HAVE_IMAGES:
+   for kind in ('crop','picture'):
+    code,jpeg=self.request(self.route+'/1/'+kind,raw=True)
+    self.assertEqual(code,200)
+    self.assertTrue(jpeg.startswith(b'\xff\xd8'))
+  self.step(page,'confirm',['1'],'anna')
+  self.hide(['photo-a'])
+  self.assertEqual(self.request(self.route+'/1/crop')[0],404)
+  self.assertEqual(self.request(self.route)[1]['total'],0)
+  self.assertEqual(self.request(self.route+'?view=done')[1]['total'],0)
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
+  with sqlite3.connect(self.people.path) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM face WHERE id=1').fetchone()[0],0)
+   self.assertEqual(db.execute('SELECT count(*) FROM edge').fetchone()[0],0)
+  db.close()
+  with self.server.store.connect() as db:self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+
+ def test_deleted_event_and_changed_picture(self):
+  self.index();self.login()
+  page=self.request(self.route)[1]
+  (self.root/'media/a.jpg').write_bytes(b'replaced')
+  self.step(page,'confirm',['1'],'anna',409)
+  self.assertEqual(self.request(self.route+'/1/crop')[0],404)
+  self.assertEqual(self.request('/api/events/event',{'revision':0,'deleted':True})[0],200)
+  self.step(page,'confirm',['1'],'anna',409)
+  self.assertEqual(self.request(self.route)[1]['counts']['next'],0)
+  self.assertEqual(self.request(self.route+'/2/crop')[0],404)
+
+
 class AdminAlbumTests(AdminBase):
  def test_named_administrators_replace_the_shared_password(self):
   self.login();self.assertEqual(self.request('/api/admin/accounts')[1],{'me':'','shared':True,'accounts':[]})
