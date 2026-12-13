@@ -9,6 +9,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic copies, local changes, repeated app finish, prior choices, cover swaps, round limits and responsive browser checks in both languages. No general accuracy claim. No automatic names, face rebuild or retrospective stacking.
 - **Deployment** — Deployed for testing from `eb4cc1f` after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49172621644). Verified both languages over HTTPS and the installed service on a disposable album, including repeated finish, cover changes, separation and preserved originals. No merge requested.
+## 2026-12-13 — Verify local screening models before loading them
+
+- **What changed** — The optional worker checks four pinned files before starting. The hosting guide covers first setup, separate backups, verification, a synthetic self-test and recovery.
+- **Why** — The worker lives outside the service deployment. Restoring a screened database without it holds new uploads.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic damaged, missing and substituted files, symlinks, detector version and an isolated self-test with the pinned weights. No new dependency in the service. A clean host install was not exercised.
+- **Deployment** — Review only. No installation or album changes.
 
 ## 2026-12-13 — Keep upright image dimensions in private readings
 
