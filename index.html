@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Our Days — One family photo album from separate libraries</title>
-  <meta name="description" content="Bring photos from separate libraries into one family album. Pick a trip, choose who’s in the pictures and watch together on TV. Try it with a sample family.">
+  <title>Our Days — Years of family photos in one timeline</title>
+  <meta name="description" content="Turn years of family photos from separate libraries and old folders into a timeline of trips and days at home. Choose who to include and watch together on TV.">
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/">
-  <meta property="og:title" content="Our Days — One trip. Three cameras. One album.">
-  <meta property="og:description" content="Turn everyone’s photos into one trip you can watch together on TV. Try the sample slideshow and put a family weekend together.">
+  <meta property="og:title" content="Our Days — Twenty years of photos. One family timeline.">
+  <meta property="og:description" content="Choose whose photos to include. Our Days groups them into trips and days at home, ready to watch together on TV. Explore a sample family album.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=tv1">
+  <link rel="stylesheet" href="style.css?v=archive1">
   <link rel="canonical" href="https://ourdays.dev/">
   <script src="tv-demo.js?v=1" defer></script>
-  <script src="trip.js?v=2" defer></script>
+  <script src="trip.js?v=3" defer></script>
 </head>
 <body>
   <header class="wrap">
@@ -24,6 +24,7 @@
     <nav aria-label="Main">
       <a class="on-tv" href="#tv">On TV</a>
       <a class="secondary-nav" href="#how">How it works</a>
+      <a class="secondary-nav" href="#timeline">Timeline</a>
       <a href="#downloads">Downloads</a>
       <a class="secondary-nav" href="#questions">FAQ</a>
       <a class="git" href="https://github.com/nixvvk/OurDays" aria-label="Our Days on GitHub">
@@ -36,7 +37,7 @@
       <div>
         <p class="kicker">Open-source family photo album</p>
         <h1 id="headline">One trip.<br>Three cameras.<br><em>One album.</em></h1>
-        <p class="lead">The best photo of you is on someone else’s phone. Bring everyone’s picks into one album and relive the trip together on TV. Your libraries stay separate.</p>
+        <p class="lead">The best photo of you is on someone else’s phone. Bring a weekend or <a href="#timeline">20 years of family photos</a> into one timeline. Keep your libraries separate and watch together on TV.</p>
         <div class="actions">
           <a class="primary" href="#how">Try a sample trip <span aria-hidden="true">↓</span></a>
           <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>See it on TV</a>
@@ -129,11 +130,58 @@
         </details>
       </div>
     </section>
-    <section class="benefits wrap" aria-labelledby="beyond">
-      <h2 id="beyond">Find that beach day <em>years later.</em></h2>
+    <section class="benefits wrap" id="timeline" aria-labelledby="beyond">
+      <div class="archive-intro">
+        <div>
+          <p class="kicker">Beyond one weekend</p>
+          <h2 id="beyond">Twenty years of photos.<br> <em>One family timeline.</em></h2>
+        </div>
+        <p>Two photo libraries, an old hard drive and years of pictures you never got around to sorting. Choose family members by name to bring in the photos they’re tagged in. Our Days uses dates and available locations to group them into trips and days at home.</p>
+      </div>
+      <div class="archive-bar">
+        <span>Sample family album</span>
+        <fieldset id="archive-switch" hidden>
+          <legend class="sr">Compare the sample photos before and after import</legend>
+          <label><input name="arrange" type="radio" value="sources" aria-controls="sources"><span>Before</span></label>
+          <label><input name="arrange" type="radio" value="years" aria-controls="years" checked><span>After</span></label>
+        </fieldset>
+      </div>
+      <div id="sources" class="archive-sources" hidden>
+        <figure>
+          <div><img loading="lazy" src="trip/ride.jpg" alt="Lia riding on Dad’s back"><img loading="lazy" src="trip/coffee.jpg" alt="Coffees at a café"><img loading="lazy" src="trip/birthday.webp" alt="Lia’s first birthday"></div>
+          <figcaption>Mum’s library <small>Apple Photos</small></figcaption>
+        </figure>
+        <figure>
+          <div><img loading="lazy" src="trip/spin.jpg" alt="Dancing on the beach"><img loading="lazy" src="trip/tiles.jpg" alt="Blue patterned tiles"><img loading="lazy" src="trip/canal.webp" alt="Mum and Dad by a canal"></div>
+          <figcaption>Dad’s library <small>Google Photos export</small></figcaption>
+        </figure>
+        <figure>
+          <div><img loading="lazy" src="trip/canoe.webp" alt="A canoe at sunset"><img loading="lazy" src="trip/lake.webp" alt="Grandparents on a camping trip"></div>
+          <figcaption>Grandparents’ drive <small>Old camera folders</small></figcaption>
+        </figure>
+      </div>
+      <ol class="archive-years" id="years" aria-label="Sample family timeline, newest first">
+        <li><time datetime="2026-06">2026</time>
+          <img loading="lazy" src="trip/ride.jpg" alt="Lia and Dad on the beach">
+          <div>Cascais <small>June · Family trip</small></div>
+        </li>
+        <li><time datetime="2020-03">2020</time>
+          <img loading="lazy" src="trip/birthday.webp" alt="Mum and Lia with a birthday cake">
+          <div>Lia’s first birthday <small>March · At home</small></div>
+        </li>
+        <li><time datetime="2013-11">2013</time>
+          <img loading="lazy" src="trip/canal.webp" alt="Mum and Dad on a canal bridge">
+          <div>Amsterdam <small>November · Weekend away</small></div>
+        </li>
+        <li><time datetime="2004-07">2004</time>
+          <img loading="lazy" src="trip/lake.webp" alt="Grandma and Grandpa pitching a tent by a lake">
+          <div>Camping in the Alps <small>July · Family trip</small></div>
+        </li>
+      </ol>
+      <p class="archive-note" id="archive-note" role="status">Add Grandma’s camera folder today and the camping trip appears 22 years before the beach weekend. You can rename events and adjust the groups.</p>
       <div class="columns">
-        <article><h3>Choose people, skip the scrolling</h3>
-        <p>Start with names already in Apple Photos or a Google Photos export. Mark someone “Keep out” to skip pictures they’re tagged in, even group shots. Check the matches before sending.</p></article>
+        <article><h3>Start with the names you have</h3>
+        <p>Use people already tagged in Apple Photos or Google Takeout. For old folders without names, label a group of photos at once in the Windows app. Review the matches before sending.</p></article>
         <article><h3>One cover, every take</h3>
         <p>Ten takes of the same laugh? Stack similar shots behind one cover. Open the stack whenever you want the other takes. Possible duplicates and documents can wait for review.</p></article>
         <article><h3>Just the two of you</h3>
@@ -144,7 +192,7 @@
       <div class="wrap halves">
         <div>
           <p class="kicker">Getting started</p>
-          <h2 id="start">Try one weekend.</h2>
+          <h2 id="start">Start with any year.</h2>
           <p>One person sets up the album on a Mac, Windows PC or Linux computer using Git, Python and a terminal. Keep it running while the family browses on your home Wi-Fi.</p>
           <a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md" class="primary">Open the setup guide <span aria-hidden="true">↗</span></a>
         </div>
@@ -180,6 +228,11 @@
         <details open>
           <summary>Can I send a trip to relatives who live elsewhere?</summary>
           <p>Yes. Open the trip and choose <strong>Download photos</strong>. You’ll get a ZIP of the pictures you see, including one cover per stack. Send it through your usual chat or email. You can also download a single photo. The album itself stays on your home network.</p>
+        </details>
+        <details id="old-photos">
+          <summary>Do we need to sort our old photos first?</summary>
+          <p>You can <a href="#timeline">build the timeline</a> in any order. Pick the family members to include. A photo can show other people too. Mark someone <strong>Keep out</strong> to skip pictures they’re tagged in, including group shots. Check the results because names can be missing or wrong.</p>
+          <p>The album needs a date to place a photo. Scans and files from old drives may have missing dates or the date they were copied. Check those dates before importing. If a location is missing, the album uses other pictures from that day and your home settings to help place it.</p>
         </details>
         <details>
           <summary>Who can see our photos?</summary>

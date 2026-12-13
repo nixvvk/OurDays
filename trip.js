@@ -21,6 +21,21 @@ for (const link of document.querySelectorAll('a[href="#install"],a[href="#tv-set
 addEventListener('hashchange', revealAnswer)
 revealAnswer()
 
+// Two views of the same fictional collection. No files are read from the visitor.
+const archiveSwitch = byId('archive-switch')
+const timelineNote = byId('archive-note').textContent
+function showArchive() {
+  const before = archiveSwitch.querySelector('input:checked').value === 'sources'
+  byId('sources').hidden = !before
+  byId('years').hidden = before
+  byId('archive-note').textContent = before
+    ? 'The beach photos are on two phones. The camping trip is still on a drive. Choose After to see where they go.'
+    : timelineNote
+}
+archiveSwitch.onchange = showArchive
+archiveSwitch.hidden = false
+showArchive()
+
 // A self-contained, illustrated walkthrough. No file picker, account or backend.
 const sources = [
   ['Mum', 'Apple Photos', ['coffee', 'ice', 'ride']],
