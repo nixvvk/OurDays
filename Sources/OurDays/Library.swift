@@ -101,14 +101,18 @@ struct SourceLibrary: Sendable {
     // A future importer can request positions from the very same verified scan.
     @discardableResult
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
-                positionsFor album: AlbumInfo? = nil) throws -> [String: [String: PeopleIndex.Region]] {
+                positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
+        throws -> [String: [String: PeopleIndex.Region]] {
         var requests = [String: Set<String>]()
-        if album != nil {
+        if let album {
             let included = policy.included
-            for shot in selection {
+            let prior = try linked?.requests(history: history, policy: policy, album: album) ?? []
+            for shot in selection + prior {
                 let cards = shot.cards.intersection(included).subtracting(shot.petCards)
                 guard !cards.isEmpty else { continue }
-                requests[shot.id.prefix(while: { $0 != "/" }).uppercased()] = cards
+                let key = shot.id.prefix(while: { $0 != "/" }).uppercased()
+                guard requests[key] == nil else { throw ImportProblem.changed }
+                requests[key] = cards
             }
         }
         let scan = try scan(namedCards: requests)
@@ -125,7 +129,8 @@ struct SourceLibrary: Sendable {
                 == Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         else { throw ImportProblem.changed }
         guard let album else { return [:] }
-        var positions = [String: [String: PeopleIndex.Region]]()
+        var positions = linked?.positions(in: fresh, index: scan.index, adjusted: scan.adjusted,
+                                          history: history, policy: policy, album: album) ?? [:]
         for shot in current.ready where !scan.adjusted.contains(shot.id) {
             let members = scan.index.memberPositions(for: shot, policy: policy, album: album)
             if !members.isEmpty { positions[shot.id] = members }
