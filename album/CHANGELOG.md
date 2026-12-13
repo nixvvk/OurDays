@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Confirm people in groups on the admin page
+
+- **What changed** — Optional local indexing in `recognition/`, signed-in English and Ukrainian review in `dist/admin*` and an additive tag overlay in `hosting/`. Parents can select part of a group, confirm or change a name, set it aside or undo the decision. Permanent deletion clears the corresponding face records and choices.
+- **Why** — A parent should be able to teach the album from several similar shots in one step. The service uses confirmations and rejections on subsequent suggestions and never publishes an inferred name.
+- **Requested by the owner.** Codex built and tested the change on macOS with fictional examples.
+- **Checks** — The service, JavaScript and optional recognition tests passed. Browser checks covered both languages, mobile and desktop layouts, the full picture, partial decisions, learning and undo. Windows indexing and a household's own decisions still need verification.
+- **Deployment** — Pending. Indexing is opt-in. No images, weights or private data ship with the code.
+
 ## 2026-12-13 — Report independent occasions in recognition checks
 
 - **What changed** — The offline benchmark reports block support by partition and outcome and checks cutoffs through 0.80. Its README clarifies the scope of CI.
