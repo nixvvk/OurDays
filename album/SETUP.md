@@ -1,0 +1,148 @@
+# Set up Our Days for your family
+
+This starts a family album on a computer at home. Phones, computers and the TV on the same home network open it in a browser; the Our Days apps send photos to it. Nothing leaves your home.
+
+It takes about ten minutes. This is the quick way: one command, one program. It is meant for trying the album with your own family. "What this set-up does not do" below says where it stops.
+
+## What you need
+
+- A computer that stays at home and stays on while the family uses the album: a Mac or a Linux computer. Windows should work too, but nobody has tried it yet.
+- Python 3.10 or newer, and git. `python3 --version` shows yours. The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1.
+- Your home network. The album answers devices on it and nobody else.
+
+To look at the album with a made-up family before you put your own in, run `.venv/bin/python local_album.py` after step 1.
+
+## 1. Get the code
+
+```sh
+git clone https://github.com/nixvvk/OurDays.git
+cd OurDays/album
+python3 -m venv .venv
+.venv/bin/pip install -r hosting/requirements.txt
+```
+
+Optional, and worth it: install `tesseract`, the text reader the album uses to notice photos of documents (passports, tickets, invoices) and hold them back for you instead of showing them to the family.
+
+- Mac: `brew install tesseract`
+- Linux: `sudo apt install tesseract-ocr`
+
+Without it the album still works; it just holds nothing back as a document.
+
+## 2. Describe your family
+
+```sh
+cp config/family.example.json config/family.json
+```
+
+Open `config/family.json` in a text editor and replace the made-up family with yours. `config/README.md` explains every field. The ones that matter on day one:
+
+- **`site.title`, `site.caption`**: the album's name and the line under it.
+- **`site.uploadNote`**: a line shown next to the people on the "Add photos" page. The example's text is about the made-up family: replace it or make it `{}`.
+- **`site.festive`**: `true` shows a winter decoration; `false` leaves it out.
+- **Languages:** the pages come in English and Ukrainian, and the language picker offers both. Write names and titles under `"en"`; the `"uk"` versions are optional. Keep `sourceLanguage` as `"en"`.
+- **`members`**: everyone whose photos belong in the album. `id` is a short permanent name in small latin letters, such as `"anna"`. `aliases` are the names this person has in your photo libraries (the People names in Apple Photos or Google Photos). A dog or a cat gets `"kind": "pet"`.
+- **`homes`**: the city you live in, and earlier homes. Each has a short `id` in small latin letters, a `name` (used in event titles) and a `place` label, the city's `lat` and `lon` in decimal degrees (south and west are negative), and `from` and `until` dates written like `"2019-09-01"`, or `null` for "always" and "still". The album uses homes to tell a trip from a week at home. They never reach a browser.
+- **`server`**: leave it as it is. `home_album.py` uses this computer's own address.
+
+Check the file before you start:
+
+```sh
+.venv/bin/python album_config.py
+```
+
+It answers `OK: 4 family members, 2 homes, languages en, uk`, or names the field it does not accept. In such a message `members[1]` means the second member: counting starts at zero.
+
+Git ignores `config/family.json`, so your family stays out of the repository.
+
+## 3. Start the album
+
+```sh
+.venv/bin/python home_album.py
+```
+
+The first start:
+
+1. makes the album folder, `OurDaysAlbum` in your home folder;
+2. asks for an **administrator**: a name, and a password of at least 10 characters, typed twice (nothing shows while you type). The administrator signs in to the admin page to look at held photos, hide or return photos and change settings. Choose a parent;
+3. prints the album's address, for example `http://192.168.0.23:8770/`.
+
+On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album.
+
+Leave the program running. Stop it with Ctrl+C. Start it again with the same command: the album is kept.
+
+Run it in a terminal the first time. Started without one (from a script or a start-up job), it does not ask and the admin page stays closed until you add an administrator: see "Day to day".
+
+## 4. Open it
+
+Open the printed address in a browser on any phone or computer at home. A new album says "The album is empty".
+
+## 5. Add photos
+
+- **From Apple Photos, on a Mac:** the Our Days app. **From Google Photos Takeout or folders, on Windows:** the Our Days Windows preview. Both are on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form.
+- **A handful of photos from any device:** the "Add photos" page of the album.
+
+You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Photos it is unsure about (a document, another frame of a photo it already shows) wait on the admin page.
+
+## 6. The admin page
+
+The "Just for us" link in the album's header, signed in as the administrator from step 3. There you:
+
+- look at photos that wait for a decision, and add them or set them aside;
+- hide photos, return them, or delete them for good;
+- change the album's name and the family members;
+- add other administrators and change passwords;
+- set a **backup folder**: another disk or a network folder that this computer has connected, which only your family can open. Do this early.
+
+Administrators sign in again after every restart of the album.
+
+## 7. The TV
+
+Open the album's address followed by `/tv.html` in the TV's browser: a view driven by the remote's arrows, OK and Back. `../tv/` holds a small Samsung app that opens it from the TV's home screen.
+
+## Day to day
+
+- **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
+- **Update:** stop the album, run `git pull` in the `OurDays` folder, start it again. The pages are rebuilt at every start.
+- **Change the family file:** edit `config/family.json`, then stop and start the album. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
+- **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal. It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
+- **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Add the same options to every command, `add-admin` included.
+
+## Where everything is kept
+
+All of it is in the album folder (`OurDaysAlbum` in your home folder unless you chose another):
+
+| In the folder | What it is |
+|---|---|
+| `album.sqlite3` | the album's database: events, people, decisions, administrators |
+| `uploads/` | every photo as it was received, and the sizes the pages show |
+| `web/` | the built pages |
+| `family.json` | a copy of your family file with this computer's address, written at every start. What you change on the admin page is in the database |
+
+The folder is readable by your account only. A backup is the backup folder set on the admin page, or a copy of the whole folder made while the album is stopped.
+
+**Restoring from the backup folder.** The note inside the backup is written for the lasting installation and names its folders. For this set-up:
+
+1. Stop the album.
+2. Make a new, empty album folder.
+3. Copy the newest file from the backup's `database/` into it and name it `album.sqlite3`.
+4. Copy the backup's `uploads/images/` and `uploads/originals/` into it as `uploads/images/` and `uploads/originals/`.
+5. Start the album with `--folder` pointing at the new folder.
+
+## What this set-up does not do
+
+- **No HTTPS.** The connection is plain HTTP, so the administrator's password crosses your home network unencrypted. On a home network you trust, that is acceptable for a trial. A lasting installation should put a web server with a certificate in front of the service: `hosting/README.md` describes the layout, and there is no install script for it yet.
+- **The address can change.** Your router may give the computer another address after a restart, and `home_album.py` then prints the new one. Reserve the computer's address in the router's settings to keep it. If the family should type a name instead, give the computer one on your network and start with `--address http://that-name:8770`. Browsers and the TV can use the name; the apps still need the address with the numbers, which `home_album.py` keeps printing for them.
+- **Nothing outside your home can open it,** by design: a caller whose address is not a home-network address is refused. Do not forward a port to it from the internet.
+- **Faces are not recognised by the album itself yet.** Who is in a photo comes from the People names in your photo library, or from what you tick while adding photos.
+
+## If something goes wrong
+
+- **"Port 8770 is taken":** another program uses it. Add `--port 8771`.
+- **A phone cannot open the address:** check that the phone is on the same network (not a guest network), and that the computer's firewall lets Python accept connections.
+- **"Invalid site address":** the album was opened by a name it does not know. Use the printed address, or list the name under `server.otherHosts` in `config/family.json` and start again.
+- **"The album answers on the home network only":** the request came from outside the home network, for example through a VPN.
+- **`config/family.json` is refused:** the message names the field and what it expected.
+- **"No module named 'PIL'":** the command was run with another Python than the one of step 1. Use `.venv/bin/python`.
+- **"… already holds other files":** `--folder` points at a folder with something else in it. Choose a new or empty one.
+
+Found a problem? Open an issue on GitHub. The repository is public: describe it without real names, places or photos.

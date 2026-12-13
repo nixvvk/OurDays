@@ -4,7 +4,9 @@ Two Python files make the service: `shared_edits.py` (the album's shared edits, 
 
 ## Running it on a home server
 
-An install script and a step-by-step guide for a new family are not written yet. Until then, the layout the examples below assume is:
+**Starting an album for your family:** follow [`../SETUP.md`](../SETUP.md). It uses `home_album.py`, which runs this service and hands out the pages from one command, for devices on the home network, over plain HTTP.
+
+A lasting installation puts a web server with a certificate in front of the service. There is no install script for that yet. The layout the examples below assume is:
 
 - code in `/opt/family-album` with its own Python environment in `/opt/family-album/venv`;
 - the built pages in `/srv/family-photos/current/`;

@@ -1760,8 +1760,9 @@ def family_hosts(webroot):
  if not hosts:raise RuntimeError('Family settings: no server names (server.url, server.host)')
  return hosts|{'localhost','127.0.0.1'}
 
-def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None):
- server=ThreadingHTTPServer(('127.0.0.1',port),Handler);server.store=Store(webroot,db);server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
+def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None,bind='127.0.0.1'):
+ # `bind`: 127.0.0.1 when a web server in front hands requests over; home_album.py passes the home network's side.
+ server=ThreadingHTTPServer((bind,port),Handler);server.store=Store(webroot,db);server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
  if uploads:
   try:from .uploads import UploadStore
   except ImportError:from uploads import UploadStore
@@ -1826,7 +1827,8 @@ if __name__=='__main__':
    sys.exit(0 if removed else 'Administrator not found')
   name=' '.join(a.name.split())
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
-  first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  try:first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  except EOFError:sys.exit('No password was given. Run this in a terminal, or give the password twice on standard input, one per line')
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
   moment=now()
   with store.connect() as db:
@@ -1865,7 +1867,8 @@ if __name__=='__main__':
   print(f"Added for review: {result['added']}; already known: {result['known']}");sys.exit(0)
  if sys.argv[1:2]==['hash-password']:
   # Prints a line for the admin password file. The password itself is never stored or printed.
-  first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  try:first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  except EOFError:sys.exit('No password was given. Run this in a terminal, or give the password twice on standard input, one per line')
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
   print(hash_password(first));sys.exit(0)
  p=argparse.ArgumentParser();p.add_argument('--webroot',default='/srv/family-photos/current');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--port',type=int,default=8767);p.add_argument('--uploads',action='store_true');a=p.parse_args();server=serve(a.webroot,a.db,a.port,uploads=a.uploads);server.backup.watch();server.serve_forever()
