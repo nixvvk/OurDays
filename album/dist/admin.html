@@ -15,10 +15,17 @@
 <section id="admin-workspace" hidden>
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="People review">
-  <div class="people-tabs"><button data-queue="next">To review <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
+  <div class="people-tabs"><button data-queue="guided">Quick setup</button><button data-queue="next">All groups <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
   <select id="people-filter" aria-label="Filter by person"></select>
  </nav>
  <p class="muted" id="people-progress" role="status"></p>
+ <section id="people-round" aria-labelledby="round-title" hidden>
+  <div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div>
+  <progress id="round-meter" aria-label="Groups answered" value="0" max="10"></progress>
+  <p id="round-description"></p>
+  <p id="round-facts"></p>
+  <div class="round-links"><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
+ </section>
  <div class="people-panel">
   <p id="people-source" class="eyebrow"></p>
   <h2 id="people-question" tabindex="-1"></h2>
@@ -41,10 +48,10 @@
  <div class="people-footer">
   <button class="text-button" id="people-refresh">Refresh groups</button>
   <button class="text-button" data-people-action="undo" hidden>Undo last decision</button>
-  <div><button id="people-prev" class="text-button">Previous group</button><button id="people-next" class="text-button">Next group</button></div>
+  <div id="people-paging"><button id="people-prev" class="text-button">Previous group</button><button id="people-next" class="text-button">Next group</button></div>
  </div>
  <p id="people-note" role="alert"></p>
- <p class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
+ <p id="people-guidance" class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
 </section>
 <aside id="care-rail">
  <div class="care-mobile"><a href="#admin-overview">Overview</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>All tools</button></div>

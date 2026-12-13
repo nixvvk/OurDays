@@ -73,9 +73,21 @@ $models = Join-Path $HOME OurDaysModels
 
 The worker indexes visible pictures only, in a temporary private folder. It checks the completed database before replacing the previous index. It can reuse unchanged pictures on later runs. **After adding photos**, run the command again with the same model files. Allow space for both copies and time for comparisons, which grow quadratically with the number of usable faces. Do not run two workers against the same album directory at once.
 
+### Quick setup
+
+Open **People** in the admin tools. Quick setup offers up to ten groups at a time across the family. It starts with the existing library tags and your previous decisions. Past confirmations count as examples without using up any of the new rounds. The next question is shared across devices and progress survives a restart. Choose **All groups** for the full queue and individual name filters. Decisions there still teach the album without spending a setup question.
+
+1. For a relative with fewer than three confirmed events, look for a clear example, preferably from a new occasion. The album rotates between relatives and looks across five-year age bands.
+2. Once there are several examples, focus on missing names and gaps in time. People with at least 24 confirmed faces from six or more events leave the guided rotation. These are workload limits, not accuracy guarantees. If no eligible named group is available, setup can offer up to two unnamed groups per round.
+3. At each break, check how many names you added and how often you confirmed a relative in an event for the first time. Choose whether to continue. Setup ends early when no suitable group remains or a round after the first adds neither names nor new events. After round three, setup is complete. An extra round is available if the previous one added a name or covered at least three new person and event pairs. Five rounds is the limit.
+
+A partial confirmation spends one question. The other faces remain in the full review tools. **Review later** spends one question without adding a label. Undo is available for your last supported decision before advancing to the next round. The private service stores round progress with your edits. Opening the page never confirms a name.
+
+Suggestions are recalculated from existing similarity links after each decision. For each person, only the best match per event contributes, with the three strongest events weighted 50/30/20 and normalized when fewer are available. The guide omits weak or close library matches. These suggestions are for review only. The album never treats an unanswered suggestion as a training example. A new picture needs an index update before it can appear here.
+
 ### What changes when you answer
 
-Restart the album. In **Just for us → People to confirm**, open a full photo to check the highlighted face. Uncheck any exceptions. Choose or correct the person and press **Confirm selected**. The next group can now use these examples. The matching model stays fixed. The service uses current answers and local similarity links to update suggestions without another model download or training run.
+Restart the album. In **People to confirm**, open a full photo to check the highlighted face. Uncheck any exceptions. Choose or correct the person and press **Confirm selected**. The next group can now use these examples. The matching model stays fixed. The service uses current answers and local similarity links to update suggestions without another model download or training run.
 
 - If the suggested name is wrong for every face, choose **None of these are …**. You can press it immediately or after unchecking every face. For one face the button reads **This isn’t …**. It rules out that name for the whole group, without assigning another name or changing any photo tags. Find the faces under **Later → All suggestions** to identify them. **Undo last decision** reverses the correction. A partial selection still applies only to the checked faces.
 - **Review later** postpones the selection. **Not a family member** is a negative example. Neither action removes a photo.
