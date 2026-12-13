@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Rule out a suggested name for an entire group
+
+- **What changed** — Both People review pages in `dist/admin*` let a parent reject the suggested name before or after clearing all checks. The group goes to Later. The service in `hosting/shared_edits.py` remembers which name was ruled out for each face. Undo restores the previous state. See `recognition/README.md`.
+- **Why** — Sometimes a whole suggestion is wrong. The faces might belong to another relative. Clearing all checks used to leave the parent without a way to answer.
+- **Requested by the owner.** Codex built and tested the change on macOS using a fictional album.
+- **Checks** — Service and browser tests cover empty and partial selections, a changed dropdown, name filters, a learned suggestion, a new identification, undo and stale pages. Both languages were tested at phone and desktop widths. No real group was decided.
+- **Deployment** — Deployed for testing from `1929041` on 13 December 2026 after all nine platform checks passed. Verified backups, service health, both languages, protected People access and unchanged counts for photos, events and existing decisions.
+
 ## 2026-12-13 — Guide families through album administration
 
 - **What changed** — The English and Ukrainian pages in `dist/admin*` now open with album totals, a recommended next step and a checklist. Each tool has its own view. New family members start with a name and get a suggested import code. See `locales/uk-admin.tsv` and `test_locales.cjs` for translations and checks.

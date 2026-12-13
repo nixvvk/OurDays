@@ -118,6 +118,82 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(len(undone['card']['faces']),2)
   self.assertNotIn('people',self.server.admin.public_year(self.server.store.events())[0]['photos'][0])
 
+ def library_suggestions(self):
+  # Two untagged faces, three individual library references to the example family.
+  self.index()
+  path=self.root/'assets/year.json'
+  year=json.loads(path.read_text(encoding='utf-8'))
+  photos=year['events'][0]['photos']
+  with sqlite3.connect(self.people.path) as db:
+   for n in (4,5,6):
+    photo=f'reference-{n}'
+    photos.append({**photos[0],'id':photo,'people':['Anna']})
+    db.execute("INSERT INTO image VALUES(?, 'test', 1)",(photo,))
+    db.execute("INSERT INTO face VALUES(?,?,.25,.25,.4,.5,1,'test',?)",(n,photo,n))
+    for query in (1,2):db.execute("INSERT INTO hint VALUES(?,?,.62,.11)",(query,n))
+  db.close()
+  path.write_text(json.dumps(year),encoding='utf-8')
+  self.server.store.catalog_key=None
+
+ def test_reject_whole_suggestion_is_scoped_undoable_and_never_a_confirmation(self):
+  self.library_suggestions();self.login()
+  before=self.server.admin.public_year(self.server.store.events())
+  page=self.request(self.route+'?person=anna')[1]
+  self.assertEqual(page['card']['member'],'anna')
+  self.assertFalse(page['card']['learned'])
+  ids=[f['id'] for f in page['card']['faces']]
+  self.assertEqual(set(ids),{'1','2'})
+  self.step(page,'reject',[],'anna',400)
+  self.step(page,'reject',ids[:1],'anna',409)
+  self.step(page,'reject',ids,'ben',409)
+  self.step(page,'reject',['1','3'],'anna',409)
+  rejected=self.step(page,'reject',ids,'anna')
+  self.assertIsNone(rejected['card'])
+  self.assertEqual(rejected['counts'],{'next':0,'later':1,'done':0})
+  self.assertEqual(sum(rejected['examples'].values()),0)
+  self.assertEqual(self.server.admin.public_year(self.server.store.events()),before)
+  self.step(page,'reject',ids,'anna',409)
+  later=self.request(self.route+'?view=later')[1]
+  self.assertEqual(later['card']['member'],'')
+  self.step(later,'reject',ids,'anna',409)
+  undone=self.step(rejected,'undo')
+  self.assertEqual(undone['card'],page['card'])
+  with self.server.store.connect() as db:self.assertEqual(db.execute('SELECT count(*) FROM person_exclusion').fetchone()[0],0)
+
+ def test_rejection_survives_reopen_but_another_person_can_be_confirmed(self):
+  self.library_suggestions();self.login()
+  page=self.request(self.route)[1]
+  ids=['1','2']
+  self.step(page,'later',ids)
+  later=self.request(self.route+'?view=later')[1]
+  rejected=self.step(later,'reject',ids,'anna')
+  self.assertEqual(rejected['card']['member'],'')
+  restored=self.step(rejected,'undo')
+  self.assertEqual(restored['card'],later['card'])
+  rejected=self.step(restored,'reject',ids,'anna')
+  self.step(rejected,'reopen',ids)
+  self.people.base_key=None
+  new=self.request(self.route)[1]
+  self.assertEqual(new['card']['member'],'')
+  fixed=self.step(new,'confirm',ids,'ben')
+  self.assertEqual(fixed['examples']['ben'],2)
+  self.assertEqual(fixed['examples']['anna'],0)
+  self.assertEqual(fixed['card']['member'],'ben')
+  self.assertEqual(self.step(fixed,'undo')['card']['member'],'')
+  self.hide(['photo-a'])
+  self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute('SELECT face,member FROM person_exclusion').fetchall(),[(2,'anna')])
+
+ def test_reject_learned_suggestion_preserves_the_original_confirmation(self):
+  self.index();self.login()
+  learned=self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  self.assertTrue(learned['card']['learned'])
+  rejected=self.step(learned,'reject',['3'],'anna')
+  self.assertEqual(rejected['examples']['anna'],1)
+  self.assertEqual(self.request(self.route+'?view=later')[1]['card']['member'],'')
+  self.assertEqual(self.step(rejected,'undo')['card'],learned['card'])
+
  def test_defer_dismiss_reopen_and_change(self):
   self.index();self.login()
   first=self.request(self.route)[1]

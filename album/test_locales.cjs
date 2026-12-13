@@ -83,3 +83,47 @@ for(const lang of ['en','uk']){
   assert.equal(adminPage(lang,'?stack=example').ctx.destination(),'stacks');
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' reject a named group even when all faces are unchecked, without confirming anyone',()=>{
+  const {ctx}=adminPage(lang);
+  const fields=new Map();
+  const field=selector=>{
+   if(!fields.has(selector))fields.set(selector,{});
+   return fields.get(selector);
+  };
+  const photos=[{ready:'yes'},{ready:'yes'}];
+  const inputs=photos.map((dataset,i)=>({value:String(i+1),checked:true,
+   closest:()=>({querySelector:()=>({dataset})})}));
+  const card={member:'anna',faces:inputs.map(input=>({id:input.value,assigned:[]}))};
+  ctx.card=card;
+  vm.runInContext("peopleState={card,view:'next'};peopleWork.querySelectorAll=()=>[]",ctx);
+  ctx.document.querySelector=field;
+  ctx.document.querySelectorAll=selector=>selector.endsWith(':checked')?inputs.filter(el=>el.checked):inputs;
+  Object.assign(field('#people-name'),{value:'anna',options:[]});
+  const reject=field('[data-people-action="reject"]');
+  const confirm=field('[data-people-action="confirm"]');
+  ctx.updatePeopleSelection();
+  assert.equal(reject.disabled,false);
+  inputs[0].checked=false;
+  ctx.updatePeopleSelection();
+  assert.equal(field('#people-ruleout').hidden,true);
+  inputs[1].checked=false;
+  ctx.updatePeopleSelection();
+  assert.equal(field('#people-ruleout').hidden,false);
+  assert.equal(reject.disabled,false);
+  assert.equal(confirm.disabled,true);
+  assert.equal(field('#people-all').hidden,false);
+  photos[0].ready='no';
+  ctx.updatePeopleSelection();
+  assert.equal(reject.disabled,true);
+  photos[0].ready='yes';
+  card.member='';
+  ctx.updatePeopleSelection();
+  assert.equal(field('#people-ruleout').hidden,true);
+  card.member='anna';
+  vm.runInContext("peopleState.view='done'",ctx);
+  ctx.updatePeopleSelection();
+  assert.equal(field('#people-ruleout').hidden,true);
+ });
+}

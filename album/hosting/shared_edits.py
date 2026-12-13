@@ -60,6 +60,8 @@ class Store:
   # Decisions are backed up with edits. Vectors stay in the optional private sidecar.
   db.execute('CREATE TABLE IF NOT EXISTS person_choice(face INTEGER PRIMARY KEY,photo TEXT NOT NULL,action TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,prior TEXT NOT NULL)')
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
+  # Rejecting one suggestion is independent of confirming a relative or dismissing a visitor.
+  db.execute('CREATE TABLE IF NOT EXISTS person_exclusion(face INTEGER NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,PRIMARY KEY(face,member))')
   # Admin records hold IDs, actions and times only; never photo contents.
   db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
@@ -560,6 +562,7 @@ class PeopleReview:
    self.attach(db)
    db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_choice WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_exclusion WHERE photo=?',(photo,))
   self.base_key=self.queue_key=None
 
  def db_stamp(self,db):
@@ -618,6 +621,8 @@ class PeopleReview:
    self.attach(db)
    choices={i:(action,m,batch,actor,prior) for i,action,m,batch,actor,prior in db.execute(
     'SELECT face,action,member,batch,actor,prior FROM person_choice ORDER BY rowid') if i in self.frames}
+   excluded={(i,m) for i,p,m in db.execute('SELECT face,photo,member FROM person_exclusion')
+             if i in self.frames and self.frames[i][0]==p and m in self.members}
    votes={}
    for ref,(action,m,_,_,_) in choices.items():
     if action not in ('confirm','dismiss'):continue
@@ -640,7 +645,10 @@ class PeopleReview:
    suggestion='';reason='unknown';sure=False
    if i in self.hints:
     refs,score,gap=self.hints[i]
-    names={choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss') else self.anchors[k] for k in refs}
+    # A rejected name cannot serve as library evidence for another face.
+    # An explicit confirmation still takes precedence over a library tag.
+    names={choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss')
+           else '' if (k,self.anchors[k]) in excluded else self.anchors[k] for k in refs}
     if len(names)==1 and names=={self.anchors[refs[0]]} and all(self.anchors[k] in names for k in refs):
      suggestion=self.anchors[refs[0]]
      reason='library'
@@ -654,7 +662,8 @@ class PeopleReview:
     suggestion=winner if len(ranked)==1 or best-ranked[1][1]>=.06 else ''
     reason='confirmed' if suggestion else 'unknown'
     sure=sure and previous==suggestion
-   if suggestion not in self.members or suggestion in confirmed.get(photo,()):
+   # Veto only the rejected name, after ranking. Never promote a runner-up.
+   if (i,suggestion) in excluded or suggestion not in self.members or suggestion in confirmed.get(photo,()):
     suggestion='';reason='unknown'
    if not selected and sure and suggestion and suggestion in self.tagged[photo]:continue
    view='later' if selected and selected[0]=='later' else 'next'
@@ -690,7 +699,7 @@ class PeopleReview:
    # batch merely because the newer one was reopened or is no longer visible.
    with self.store.connect() as db:
     last=db.execute("SELECT id,action FROM admin_log WHERE action LIKE 'person-%' AND admin=? ORDER BY id DESC LIMIT 1",(actor,)).fetchone()
-   batch=last[0] if last and last[1] in ('person-confirm','person-dismiss','person-later') and any(c[2]==last[0] for c in self.choices.values()) else 0
+   batch=last[0] if last and last[1] in ('person-confirm','person-dismiss','person-later','person-reject') and any(c[2]==last[0] for c in self.choices.values()) else 0
    stats={m:0 for m in self.members}
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
@@ -726,13 +735,17 @@ class PeopleReview:
     if len(selected)!=len(set(selected)):raise ValueError('Invalid request')
     if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
     ids=list(map(int,selected))
-    if action not in {'next':('confirm','dismiss','later'),'later':('confirm','dismiss','reopen'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if action not in {'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if action=='reject':
+     # A whole-card action is never inferred from an empty or partial selection.
+     if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
+     if len(ids)!=len(state['card']['faces']):raise FileExistsError()
    if action=='confirm':
     if not isinstance(member,str) or member not in self.members:raise ValueError('Invalid name')
     photos={self.frames[i][0] for i in ids}
     if len(photos)!=len(ids) or any(member in self.confirmed.get(k,()) for k in photos):raise ValueError('Invalid name')
-   else:member=''
-   if action in ('confirm','dismiss','later'):
+   elif action!='reject':member=''
+   if action in ('confirm','dismiss','later','reject'):
     with opened(self.path) as index:
      for i in ids:
       k=self.frames[i][0]
@@ -753,11 +766,15 @@ class PeopleReview:
      db.execute('DELETE FROM person_choice WHERE face=?',(i,))
      new=action
      if action=='reopen':new='next'
+     if action=='reject':
+      db.execute('INSERT INTO person_exclusion VALUES(?,?,?,?)',(i,self.frames[i][0],member,batch))
+      new='later'
      if action=='undo':
+      db.execute('DELETE FROM person_exclusion WHERE face=? AND batch=?',(i,state['undo']))
       if not prior[4]:continue
       new=prior[4]
      db.execute('INSERT INTO person_choice VALUES(?,?,?,?,?,?,?,?)',
-      (i,self.frames[i][0],new,member,batch,actor,stamp,prior[0] if prior and action not in ('undo','reopen') else ''))
+      (i,self.frames[i][0],new,member if new=='confirm' else '',batch,actor,stamp,prior[0] if prior and action not in ('undo','reopen') else ''))
    self.queue_key=None
    return self.state(view,person,offset)
 

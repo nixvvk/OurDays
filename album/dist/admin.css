@@ -99,6 +99,11 @@
 #people-actions{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
 .people-confirm .primary{width:auto;padding:14px 22px}
 .people-secondary{font-size:14px;margin-top:10px}
+#people-ruleout{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-top:12px}
+#people-ruleout button{border:1px solid #a7bdb5;border-radius:10px;padding:11px 16px;font-weight:600;min-height:44px;overflow-wrap:anywhere;max-width:100%;white-space:normal}
+#people-ruleout button:hover{background:#edf1e9}
+#people-ruleout small{flex:1 1 270px;color:var(--muted);font-size:14px;line-height:1.45}
+.people-secondary:has(#people-all:not([hidden])) [data-people-action]:disabled{display:none}
 #people-picked{margin-right:auto}.people-footer .text-button,.people-secondary button{padding:10px 5px}
 #people-picture{width:min(92vw,1000px);padding:16px;border:0;border-radius:16px}
 #people-picture img{display:block;width:100%;max-height:70vh;object-fit:contain}
