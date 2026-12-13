@@ -10,6 +10,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Checks** — The service, JavaScript and optional recognition tests passed. Browser checks covered both languages, mobile and desktop layouts, the full picture, partial decisions, learning and undo. Windows indexing and a household's own decisions still need verification.
 - **Deployment** — Pending. Indexing is opt-in. No images, weights or private data ship with the code.
 
+## 2026-12-13 — Report independent occasions in recognition checks
+
+- **What changed** — The offline benchmark reports block support by partition and outcome and checks cutoffs through 0.80. Its README clarifies the scope of CI.
+- **Why** — Repeated frames can make an estimate look better supported than it is.
+- **Requested by the owner.** Codex tested the optional suite on macOS with artificial data. No new accuracy claims.
+- **Deployment** — Not applicable. This is a measurement tool.
+
 ## 2026-12-13 — Measure face matching offline
 
 - **What changed** — `recognition/` adds an optional local OpenCV adapter, a matcher, an event-based benchmark and tools for an independent audit. It has no connection to the service.

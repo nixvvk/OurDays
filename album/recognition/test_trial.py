@@ -25,6 +25,9 @@ class TrialTests(unittest.TestCase):
         self.assertEqual(result["status"], "proxy_only")
         self.assertEqual(result["holdout"]["correct"], result["partition_sizes"]["holdout"])
         self.assertEqual(result["holdout"]["impostors"], 0)
+        self.assertEqual(result["partition_blocks"], result["partition_sizes"])
+        self.assertEqual(result["reference_blocks"], result["references"])
+        self.assertEqual(result["holdout"]["blocks"]["correct"], result["partition_blocks"]["holdout"])
         self.assertEqual(run(reversed(pictures), seed=5, error_percent=1), result)
 
     def test_keep_bridges_even_without_a_label(self):

@@ -50,12 +50,16 @@ def run(pictures, *, seed, error_percent):
                   largest_block=max(blocks.values(), default=0),
                   broad_clusters=len(broad_groups(rows, links)),
                   partition_sizes=dict(Counter(a.part for a in plan.values())))
+    result["partition_blocks"] = {part: len({a.block for a in plan.values() if a.part == part})
+                                  for part in result["partition_sizes"]}
     if result["broad_clusters"]:
         return dict(result, status="inspect_copy_links")
     labeled = [p for p in pictures if p.key in plan and p.sole_member and len(p.faces) == 1]
     result["single_face_examples"] = len(labeled)
+    result["single_face_blocks"] = len({plan[p.key].block for p in labeled})
     refs = [p for p in labeled if plan[p.key].part == "train" and p.faces[0].usable(reference=True)]
     result["references"] = len(refs)
+    result["reference_blocks"] = len({plan[p.key].block for p in refs})
     occasions = Counter(member for member, _ in {
         (p.sole_member, plan[p.key].block) for p in refs
     })
@@ -73,7 +77,7 @@ def run(pictures, *, seed, error_percent):
         ranks = gallery.rank([p.faces[0].vector for p in query],
                              blocks=[plan[p.key].block for p in query],
                              years=[p.year for p in query])
-        return [Probe(p.sole_member, tuple(rank), p.faces[0].usable())
+        return [Probe(p.sole_member, tuple(rank), p.faces[0].usable(), plan[p.key].block)
                 for p, rank in zip(query, ranks)]
 
     validation = probes("validation")

@@ -52,8 +52,18 @@ class Matching(unittest.TestCase):
         self.assertIsNone(choose([good] * 99, error_percent=1))
         self.assertIsNone(choose([bad] * 110, error_percent=1))
         stress = Probe(1, (match, other), True)
-        self.assertIsNone(choose([stress] * 110, error_percent=1))
+        # A threshold above the old grid of .70 now rejects this runner-up.
+        self.assertEqual(choose([stress] * 110, error_percent=1).score, .80)
+        strong = Probe(1, (Evidence(1, .95, (1, 2, 3)), Evidence(2, .83, (4, 5, 6))), True)
+        self.assertIsNone(choose([strong] * 110, error_percent=1))
         mixed = [good] * 100 + [bad]
         self.assertIsNone(choose(mixed, error_percent=.5))
         rule = choose(mixed, error_percent=1)
         self.assertEqual(count(mixed, rule)['wrong'], 1)
+
+    def test_repeated_frames_count_once_per_block_per_outcome(self):
+        rank = (Evidence(1, .85, (1, 2, 3)),)
+        rows = [Probe(1, rank, True, 7)] * 12 + [Probe(2, rank, True, 8)]
+        scores = count(rows, Rule(.8, .03))
+        self.assertEqual(scores["correct"], 12)
+        self.assertEqual(scores["blocks"], dict(total=2, correct=1, wrong=1, review=0, unknown=0, impostors=1))
