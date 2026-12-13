@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Preserve face decisions independently of detector row IDs
+
+- **What changed** — The service records original upright face positions and private IDs alongside new decisions. The people-faces command counts prior answers read-only by default. Explicit application links old rows or records one of four reasons in a single transaction. Undo retains positions and permanent deletion removes them.
+- **Why** — A new detector generation can reorder faces. The album needs an immutable reference for each decision before changing readers. No worker dependency was added to the service.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Sixteen fictional review tests passed, including idempotence, link reuse, neighbours, stale files, deletion, a forced rollback and review continuity. The command was also checked for numeric-only output. No live migration or deployment.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
