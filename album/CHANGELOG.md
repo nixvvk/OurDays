@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Sometimes a whole suggestion is wrong. The faces might belong to another relative. Clearing all checks used to leave the parent without a way to answer.
 - **Requested by the owner.** Codex built and tested the change on macOS using a fictional album.
 - **Checks** — Service and browser tests cover empty and partial selections, a changed dropdown, name filters, a learned suggestion, a new identification, undo and stale pages. Both languages were tested at phone and desktop widths. No real group was decided.
-- **Deployment** — Pending People review checks.
+- **Deployment** — Deployed for testing from `1929041` on 13 December 2026 after all nine platform checks passed. Verified backups, service health, both languages, protected People access and unchanged counts for photos, events and existing decisions.
 
 ## 2026-12-13 — Guide families through album administration
 
