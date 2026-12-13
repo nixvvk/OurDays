@@ -388,6 +388,9 @@ html:has(#admin-confirm[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){.care-task{transition:none}}
 .admin-page .held-pages select{font:inherit;letter-spacing:normal;color:var(--ink);appearance:auto;min-height:38px;min-width:64px;padding:4px 8px}
 .member>details,.member>.care-alias{grid-column:1/-1}
+.member .birth-field input{font-variant-numeric:tabular-nums}
+.member .birth-field+details{grid-column:auto;align-self:center}
+.birth-help{margin:0 0 20px;max-width:68ch;padding:14px 18px;font-size:15px;line-height:1.55;border-radius:14px;background:#e8f1e9}
 .member summary{cursor:pointer;color:var(--muted);font-size:14px}
 .member details label{max-width:320px;margin-top:8px}
 .member details p{font-size:13px;margin:6px 0;color:var(--muted)}
