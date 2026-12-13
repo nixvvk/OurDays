@@ -35,4 +35,4 @@ Both checks run the Swift transfer code on a Mac using the [fictional weekend](.
 
 The real service publishes eight drawings and holds one similar drawing for review. The test verifies a three-frame stack, changes its cover, edits the trip’s title, place and notes, and splits off an evening before sending a late photo. It then verifies the edits, original bytes and home/trip separation through the album and its storage. A repeat run asks the server about all nine revisions and fails if the client tries to open any original.
 
-An initial `similar` result can become a published stack member or a dismissed copy at finish. The client records the final outcome. When only some tentative matches still need review, it reads the batch again to identify them.
+An initial `similar` result can become a published stack member or a dismissed copy at finish. The client records the final outcome. When any photos need review, the app reads the batch again to identify them. A duplicate from an earlier unfinished transfer can become a held file, even if the total waiting count stays the same.
