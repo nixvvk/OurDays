@@ -14,6 +14,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Detection order can change during indexing. Preserving fixed decisions, uncertain placements and vetoes prevents accidental reassignment or a new training example.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Nine synthetic planner, placement, source and stand-in tests passed, including repeated bytes, invalid input, reordered and missing faces, collisions, aspect changes and atomic output. Also checked uniqueness and card kinds in combination with the named-card scheduler. Interface 2 needs the upright reader from #41. No household run.
+## 2026-12-13 — Preserve face decisions independently of detector row IDs
+
+- **What changed** — The service records original upright face positions and private IDs alongside new decisions. The people-faces command counts prior answers read-only by default. Explicit application links old rows or records one of four reasons in a single transaction. Undo retains positions and permanent deletion removes them.
+- **Why** — A new detector generation can reorder faces. The album needs an immutable reference for each decision before changing readers. No worker dependency was added to the service.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Sixteen fictional review tests passed, including idempotence, link reuse, neighbours, stale files, deletion, a forced rollback and review continuity. The command was also checked for numeric-only output. No live migration or deployment.
 - **Deployment** — Pending review.
 
 ## 2026-12-13 — GitHub runs the recognition tests

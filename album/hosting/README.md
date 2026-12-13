@@ -131,3 +131,17 @@ Instructions for a family member's assistant: `/upload-guide.txt`. The helper `/
 ## HTTPS
 
 The service hands out the home certificate authority's PUBLIC certificate at `/api/tls/ca` once the administrator has set HTTPS up on the web server; device steps are in `/https-guide.txt`. The set-up scripts for the web server are not part of this repository yet.
+
+### Preserve existing People answers across reader changes
+
+The service records a private upright position for each new face decision in the same transaction. The saved ID identifies an answer independently of any detector row. These positions are sensitive. Protect the album database and its backups accordingly. The existing review tables remain authoritative. Nothing here starts a new worker or assigns a name.
+
+To count existing answers before a migration, run the following from the album directory with its Python environment. Supply the actual database and the folder containing the served index page.
+
+```sh
+python hosting/shared_edits.py people-faces --db "$database" --webroot "$web"
+```
+
+This opens the album and current sidecar read-only. Compare the sum of placed, already accounted for and the four failure reasons with the distinct old faces in the decision and exclusion tables. A missing detection, photo mismatch, changed file or missing file is recorded without guessing a position. Investigate unexpected counts before proceeding. A changed timestamp alone can cause a refusal. The procedure reads dimensions and orientation from headers. Do not rebuild or replace the index during a migration.
+
+Only after an owner-approved migration and a verified restorable backup, repeat the command with `--apply`. A single transaction adds links, including explicit unplaced reasons. Run the preview again and check that all answers are accounted for. The procedure leaves the current queue and answers in place. To stop here, leave the original index and service in use. No cutover is implied.

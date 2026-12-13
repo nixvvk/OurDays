@@ -57,6 +57,7 @@ class Store:
  def __init__(self,webroot,db):self.migrated=False;self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock();self.db.parent.mkdir(parents=True,exist_ok=True);self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self.connect().close()
  def connect(self):
   db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
+  face_tables(db)
   # Decisions are backed up with edits. Vectors stay in the optional private sidecar.
   db.execute('CREATE TABLE IF NOT EXISTS person_choice(face INTEGER PRIMARY KEY,photo TEXT NOT NULL,action TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,prior TEXT NOT NULL)')
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
@@ -549,6 +550,125 @@ class Backup:
     except Exception:pass
   self.thread=threading.Thread(target=loop,daemon=True);self.thread.start()
 
+def face_tables(db):
+ # Keep durable geometry in the album. Images and vectors never enter these tables.
+ db.execute("""CREATE TABLE IF NOT EXISTS person_face(
+  id TEXT PRIMARY KEY,photo TEXT NOT NULL,x REAL NOT NULL,y REAL NOT NULL,size REAL NOT NULL,
+  width INTEGER NOT NULL,height INTEGER NOT NULL,revision TEXT NOT NULL,convention TEXT NOT NULL,at TEXT NOT NULL)""")
+ db.execute('CREATE INDEX IF NOT EXISTS person_face_photo ON person_face(photo)')
+ db.execute("""CREATE TABLE IF NOT EXISTS person_face_link(
+  face INTEGER PRIMARY KEY,photo TEXT NOT NULL,saved TEXT,reason TEXT,
+  CHECK ((saved IS NULL) != (reason IS NULL)))""")
+ db.execute('CREATE INDEX IF NOT EXISTS person_face_saved ON person_face_link(saved)')
+
+def upright_size(path,revision):
+ """Read the same upright geometry as the old detector without decoding pixels."""
+ from PIL import Image
+ def current():
+  st=path.stat()
+  return f'{st.st_size}-{st.st_mtime_ns}'==revision
+ if not current():return None
+ with Image.open(path) as image:
+  w,h=image.size
+  orientation=image.getexif().get(274,1)
+  if orientation not in range(1,9):return None
+ if not current():return None
+ return (h,w) if orientation>=5 else (w,h)
+
+def old_position(index,face,photo,resolve):
+ row=index.execute("""SELECT f.photo,x,y,w,h,stamp FROM face f
+  JOIN image USING(photo) WHERE f.id=?""",(face,)).fetchone() if index is not None else None
+ if not row:return None,'no_detection'
+ detected,x,y,w,h,revision=row
+ if detected!=photo:return None,'photo_mismatch'
+ if (not all(type(n) in (float,int) for n in (x,y,w,h)) or not 0<w<=1 or not 0<h<=1
+     or not 0<=x+w/2<1 or not 0<=y+h/2<1):return None,'no_detection'
+ try:shape=upright_size(resolve(photo),revision)
+ except (FileNotFoundError,LookupError,PermissionError):return None,'file_missing'
+ except (OSError,ValueError,TypeError,SyntaxError):return None,'file_changed'
+ if shape is None:return None,'file_changed'
+ width,height=shape
+ size=max(w*width,h*height)/max(width,height)
+ return (x+w/2,y+h/2,size,width,height,revision),None
+
+def save_position(db,index,face,photo,position,reason):
+ if reason:
+  db.execute('INSERT INTO person_face_link VALUES(?,?,NULL,?)',(face,photo,reason))
+  return
+ x,y,size,width,height,revision=position
+ convention='upright-center-long-v1'
+ candidates=[]
+ for ident,a,b,s in db.execute("""SELECT id,x,y,size FROM person_face
+   WHERE photo=? AND revision=? AND convention=? AND width=? AND height=?""",
+   (photo,revision,convention,width,height)):
+  # A second detection still in this index can never reuse the first one's link.
+  if not .67<=size/s<=1.5 or ((x-a)*width)**2+((y-b)*height)**2>(.25*s*max(width,height))**2:continue
+  linked=db.execute('SELECT face FROM person_face_link WHERE saved=?',(ident,)).fetchall()
+  if not any(index.execute('SELECT 1 FROM face WHERE id=? AND photo=?',(old,photo)).fetchone() for old, in linked):
+   candidates.append(ident)
+ ident=candidates[0] if len(candidates)==1 else None
+ if ident is not None:
+  # Require uniqueness in the reverse direction too, including unanswered faces.
+  a,b,s=db.execute('SELECT x,y,size FROM person_face WHERE id=?',(ident,)).fetchone()
+  for ox,oy,ow,oh in index.execute('SELECT x,y,w,h FROM face WHERE photo=? AND id!=?',(photo,face)):
+   if None in (ox,oy,ow,oh):continue
+   other=max(ow*width,oh*height)/max(width,height)
+   if .67<=other/s<=1.5 and ((ox+ow/2-a)*width)**2+((oy+oh/2-b)*height)**2<=(.25*s*max(width,height))**2:
+    ident=None;break
+ if ident is None:
+  ident='f'+secrets.token_hex(8)
+  db.execute('INSERT INTO person_face VALUES(?,?,?,?,?,?,?,?,?,?)',(ident,photo,*position,convention,now()))
+ db.execute('INSERT INTO person_face_link VALUES(?,?,?,NULL) ON CONFLICT(face) DO UPDATE SET saved=excluded.saved,reason=NULL',
+            (face,photo,ident))
+
+def migrate_faces(database,webroot,apply=False):
+ """Only this command backfills existing answers. Opening a dry run never initializes the service."""
+ database=Path(database).resolve()
+ webroot=Path(webroot).resolve()
+ sidecar=Path(str(database)+'.people.sqlite3')
+ if not database.is_file() or sidecar.is_symlink():raise ValueError
+ counts=dict(placed=0,no_detection=0,photo_mismatch=0,file_changed=0,file_missing=0,already=0)
+ mode='rw' if apply else 'ro'
+ with opened(database.as_uri()+'?mode='+mode,uri=True,timeout=10) as db,contextlib.ExitStack() as stack:
+  if not apply:db.execute('PRAGMA query_only=ON')
+  db.execute('BEGIN IMMEDIATE' if apply else 'BEGIN')
+  if apply:face_tables(db)
+  def has(table):
+   return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone())
+  linked={i for i, in db.execute('SELECT face FROM person_face_link')} if has('person_face_link') else set()
+  answers=db.execute("""SELECT face,min(photo),max(photo) FROM
+   (SELECT face,photo FROM person_choice UNION SELECT face,photo FROM person_exclusion)
+   GROUP BY face ORDER BY face""").fetchall()
+  index=None
+  if sidecar.is_file():
+   index=stack.enter_context(opened(sidecar.as_uri()+'?mode=ro',uri=True))
+   index.execute('BEGIN')
+  sources={}
+  if index is not None and any(i not in linked for i,_,_ in answers):
+   try:_,events=archive_load(webroot,db,archive_key(webroot,db))
+   except FileNotFoundError:events=[]
+   if has('upload_events'):events.extend(json.loads(row) for row, in db.execute('SELECT payload FROM upload_events'))
+   sources={p['id']:p['src'] for event in events for p in event['photos']}
+  def resolve(photo):
+   url=sources[photo]
+   match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/full',url)
+   if match:
+    root=database.parent/'uploads'/'images'
+    path=(root/(match[1]+'-full.jpg')).resolve()
+   else:
+    root=webroot
+    path=(webroot/url.lstrip('/')).resolve()
+   if not path.is_relative_to(root):raise LookupError
+   return path
+  for face,photo,last in answers:
+   if face in linked:
+    counts['already']+=1
+    continue
+   position,reason=old_position(index,face,photo,resolve) if photo==last else (None,'photo_mismatch')
+   counts[reason or 'placed']+=1
+   if apply:save_position(db,index,face,photo,position,reason)
+ return counts
+
 class PeopleReview:
  """Use local similarity links for suggestions. Only an administrator can add a name."""
  def __init__(self,admin):
@@ -570,6 +690,8 @@ class PeopleReview:
   if self.available():
    self.attach(db)
    db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_choice WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_exclusion WHERE photo=?',(photo,))
   self.base_key=self.queue_key=None
@@ -907,19 +1029,22 @@ class PeopleReview:
     photos={self.frames[i][0] for i in ids}
     if len(photos)!=len(ids) or any(member in self.confirmed.get(k,()) for k in photos):raise ValueError('Invalid name')
    elif action!='reject':member=''
-   if action in ('confirm','dismiss','later','reject'):
-    with opened(self.path) as index:
-     for i in ids:
-      k=self.frames[i][0]
-      saved=index.execute('SELECT stamp FROM image WHERE photo=?',(k,)).fetchone()
-      try:stat=self.admin.file_of(self.visible[k][1],'full').stat()
-      except (OSError,LookupError):raise FileExistsError() from None
-      if saved!=(f'{stat.st_size}-{stat.st_mtime_ns}',):raise FileExistsError()
    # Stale browser tabs cannot overwrite another administrator's answers.
    expected=self.queue_key
    with self.store.connect() as db:
     db.execute('BEGIN IMMEDIATE')
     if expected[1]!=self.db_stamp(db):raise FileExistsError()
+    if action in ('confirm','dismiss','later','reject'):
+     with opened(self.path.resolve().as_uri()+'?mode=ro',uri=True) as index:
+      index.execute('BEGIN')
+      if index.execute('SELECT generation FROM meta').fetchone()!=(self.generation,):raise FileExistsError()
+      for i in ids:
+       photo=self.frames[i][0]
+       position,reason=old_position(index,i,photo,lambda k:self.admin.file_of(self.visible[k][1],'full'))
+       if reason:raise FileExistsError()
+       previous=db.execute('SELECT photo,saved FROM person_face_link WHERE face=?',(i,)).fetchone()
+       if previous and previous[0]!=photo:raise FileExistsError()
+       if not previous or not previous[1]:save_position(db,index,i,photo,position,None)
     stamp=now()
     batch=db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
                      (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
@@ -2658,6 +2783,14 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
 if __name__=='__main__':
  for stream in (sys.stdout,sys.stderr):  # a letter the console cannot show is printed as \\uXXXX instead of stopping the command
   if hasattr(stream,'reconfigure'):stream.reconfigure(errors='backslashreplace')
+ if sys.argv[1:2]==['people-faces']:
+  p=argparse.ArgumentParser(description='Count saved face links. Only --apply writes them.')
+  p.add_argument('command');p.add_argument('--db',type=Path,default=Path('/var/lib/family-album/edits.sqlite3'))
+  p.add_argument('--webroot',type=Path);p.add_argument('--apply',action='store_true');a=p.parse_args()
+  root=a.webroot or (a.db.parent/'web' if (a.db.parent/'web').is_dir() else Path('/srv/family-photos/current'))
+  try:print(json.dumps(migrate_faces(a.db,root,a.apply),sort_keys=True))
+  except (ValueError,OSError,LookupError,sqlite3.Error):sys.exit('Could not verify the album or face index. No links saved.')
+  sys.exit(0)
  if sys.argv[1:2] in (['stacks-auto'],['scenes-auto']):
   p=argparse.ArgumentParser(description='Stack groups of near-identical photos automatically. Without --apply it only counts and changes nothing.')
   p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
