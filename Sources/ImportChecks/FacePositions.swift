@@ -55,6 +55,57 @@ func checkFacePositions(in folder: URL, album: AlbumInfo, suffix: String) throws
     precondition(upright.x == 0.2 && abs(upright.y - 0.3) < 1e-10 && upright.size == 0.1)
     precondition(two["a"]?.size == 0.1 && two["b"]?.x == 0.8)
     precondition(Set(positions(image("mixed")).keys) == ["a"])
+    var history = History()
+    history.connect("https://album.invalid")
+    history.policy = policy
+    history.record(pair, as: .confirmed)
+    let fresh = history.applying(to: Catalog(people: [], shots: [pair]))
+    let prior = fresh.shots[0]
+    let links = [prior.id: prior.revision!]
+    func review(_ list: [Shot], _ visible: [String: Date], _ record: History) -> LinkedPositionReview? {
+        try? LinkedPositionReview(reviewed: list, visibleLinks: visible, history: record,
+                                  policy: policy, album: album)
+    }
+    precondition(review([prior], [:], history) == nil)
+    precondition(review([prior, prior], links, history) == nil)
+    precondition(review([pair], links, history) == nil)
+    precondition(review([prior], [prior.id: Date(timeIntervalSince1970: 101)], history) == nil)
+    let checked = review([prior], links, history)!
+    let requestedShots = try checked.requests(history: history, policy: policy, album: album)
+    precondition(requestedShots == [prior] && policy.evaluate(prior) == .known)
+    func existing(_ shots: [Shot], _ record: History, adjusted: Set<String> = [])
+        -> [String: [String: PeopleIndex.Region]] {
+        checked.positions(in: Catalog(people: [], shots: shots), index: index, adjusted: adjusted,
+                          history: record, policy: policy, album: album)
+    }
+    precondition(existing([prior], history) == [prior.id: two])
+    precondition(existing([prior], history, adjusted: [prior.id]).isEmpty)
+    precondition(existing([], history).isEmpty)
+    for result in [History.Result.waiting, .failed] {
+        var changed = history
+        changed.record(pair, as: result)
+        precondition(review([prior], links, changed) == nil && existing([prior], changed).isEmpty)
+    }
+    var changed = history
+    changed.connect("https://another.invalid")
+    changed.policy = policy
+    changed.record(pair, as: .confirmed)
+    precondition(existing([prior], changed).isEmpty)
+    var older = prior
+    older.revision = Date(timeIntervalSince1970: 99)
+    precondition(review([older], [older.id: older.revision!], history) == nil)
+    precondition(existing([older], history).isEmpty)
+    for flag in [\Shot.hidden, \Shot.screenshot, \Shot.needsReview, \Shot.rejected] {
+        var privateShot = prior
+        privateShot[keyPath: flag] = true
+        precondition(review([privateShot], links, history) == nil)
+        precondition(existing([privateShot], history).isEmpty)
+    }
+    policy.rules["second"] = .exclude
+    changed = history
+    changed.policy = policy
+    precondition(review([prior], links, changed) == nil && existing([prior], changed).isEmpty)
+    policy.rules["second"] = .include
     for id in ["conflict", "collision", "missing", "text", "outside", "zero", "unselected"] {
         precondition(positions(image(id)).isEmpty)
     }
