@@ -48,7 +48,7 @@ class LoadTests(unittest.TestCase):
         self.broken(lambda d: d['server'].update(url='album.local/'))
 
     def test_missing_file_says_what_to_do(self):
-        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(album_config.ConfigError, 'family.example.json'):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, self.assertRaisesRegex(album_config.ConfigError, 'family.example.json'):
             album_config.load(Path(tmp) / 'family.json')
 
 
@@ -60,7 +60,7 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_reads_the_family_from_the_web_root(self):
         import uploads
         cfg = album_config.load(ROOT / 'fixtures/small-family.json')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service()), encoding='utf-8')
             self.assertEqual(uploads.load_family(tmp), Path(tmp) / uploads.FAMILY_FILE)
             self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia'})
@@ -71,7 +71,7 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_view_of_this_family_matches_the_old_code(self):
         import uploads
         cfg = album_config.load()
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service(), ensure_ascii=False), encoding='utf-8')
             uploads.load_family(tmp)
         self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia', 'leo': 'Leo', 'zoe': 'Zoe'})
@@ -83,15 +83,15 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_answers_only_to_the_names_in_the_settings(self):
         import shared_edits
         cfg = album_config.load(ROOT / 'fixtures/small-family.json')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / 'family-settings.json').write_text(json.dumps(cfg.service()), encoding='utf-8')
             self.assertEqual(shared_edits.family_hosts(tmp), {'album.local', 'localhost', '127.0.0.1'})
-        with tempfile.TemporaryDirectory() as tmp:  # a checkout: this family's own settings
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # a checkout: this family's own settings
             self.assertEqual(shared_edits.family_hosts(tmp), {'album.local', 'album', '192.168.0.10', 'localhost', '127.0.0.1'})
 
     def test_without_any_settings_the_service_refuses_to_start(self):
         import uploads
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(uploads, '__file__', str(Path(tmp) / 'app' / 'uploads.py')):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, unittest.mock.patch.object(uploads, '__file__', str(Path(tmp) / 'app' / 'uploads.py')):
             with self.assertRaisesRegex(RuntimeError, 'Family settings not found'): uploads.load_family(Path(tmp) / 'site')
 
 
@@ -100,7 +100,7 @@ class PagesTests(unittest.TestCase):
     def sources(self): return (ROOT / 'dist/family-filter.js').read_text(encoding='utf-8'), (ROOT / 'dist/locale.js').read_text(encoding='utf-8')
 
     def members(self, filter_js):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / 'f.js').write_text(filter_js, encoding='utf-8')
             out = subprocess.run(['node', '-e', "const f=require('./f.js');console.log(JSON.stringify(f.members.map(m=>({id:m.id,label:m.label,aliases:m.aliases}))))"], cwd=tmp, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
         return json.loads(out)
@@ -144,7 +144,7 @@ class ScriptsTests(unittest.TestCase):
         self.assertIn("SERVER,HOSTS='http://album.local',{'album.local'}\n", source)  # a neutral default; no family's address
         for name in ('192.168', "'album'", 'ben'): self.assertNotIn(name, source)
         cfg = album_config.load(ROOT / 'fixtures/small-family.json'); text = r.agent_upload_for(cfg, source)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / 'tool').mkdir(); (Path(tmp) / 'tool/agent_upload.py').write_text(text, encoding='utf-8')
             out = subprocess.run([sys.executable, '-X', 'utf8', '-c', "import agent_upload as a;print(a.SERVER,sorted(a.HOSTS));a.Client('http://album.local')\ntry:a.Client('http://192.168.0.10')\nexcept ValueError:print('refused')"],
                                  cwd=Path(tmp) / 'tool', capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
@@ -166,7 +166,7 @@ class ScriptsTests(unittest.TestCase):
     def test_a_familys_own_place_names_add_to_the_shared_list(self):
         import build_locales
         self.assertFalse(build_locales.FAMILY_TERMS.exists(), 'config/album.tsv is one family\'s file; the tests run without it')
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             own = Path(tmp) / 'album.tsv'; own.write_text('Seaside village\tСело біля моря\nPorto\tПорту!\n', encoding='utf-8')
             with unittest.mock.patch.object(build_locales, 'FAMILY_TERMS', own): pairs, months = build_locales.album_terms()
         self.assertEqual((pairs['Seaside village'], pairs['Porto'], months['April'][0]), ('Село біля моря', 'Порту!', 'Квітень'))
@@ -217,7 +217,7 @@ class SiteSettingsTests(unittest.TestCase):
 
     def test_service_serves_current_settings_and_admin_changes_win(self):
         import shared_edits
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = shared_edits.Store(tmp, Path(tmp) / 'db.sqlite3')
             self.assertEqual(store.site_settings(), {**album_config.load().public()})
             store.set_setting('site.caption', {'ru': 'наш альбом'}); store.set_setting('site.festive', False)
@@ -228,7 +228,7 @@ class SiteSettingsTests(unittest.TestCase):
 
     def test_settings_script_is_served_to_pages(self):
         import shared_edits, threading, urllib.request
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp); (root / 'assets').mkdir(); (root / 'index.html').write_text('<html data-album-url="/assets/index.json">', encoding='utf-8'); (root / 'assets/index.json').write_text(json.dumps({'years': []}), encoding='utf-8')
             server = shared_edits.serve(tmp, Path(tmp) / 'db.sqlite3', port=0); thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
             try:

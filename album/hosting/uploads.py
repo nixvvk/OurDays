@@ -513,7 +513,8 @@ class UploadStore:
   with self.connect() as con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
    if not row:return False
-   con.execute("UPDATE upload_files SET status='processing' WHERE id=?",(row['id'],))
+   # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
+   if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
   try:
    with self.connect() as con:

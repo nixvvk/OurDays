@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
-import argparse,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+import argparse,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +25,14 @@ STACK_PAGE=24    # automatic stacks sent to the admin page at a time
 HELD_PAGE=24     # held uploads of the unsure kind sent to the admin page at a time
 SERIES_PAGE=6   # series sent to the admin page at a time  # proposals of one kind sent to the admin page at a time
 def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
+@contextlib.contextmanager
+def opened(path,**options):
+ """A database file that is committed and then closed at the end of the block. A plain `with sqlite3.connect(...)`
+ commits but leaves the file open, and Windows will not move, replace or remove a file that is open."""
+ con=sqlite3.connect(path,**options)
+ try:
+  with con:yield con
+ finally:con.close()
 def hash_password(password,salt=None,rounds=PBKDF2_ROUNDS):
  salt=salt or os.urandom(16);digest=hashlib.pbkdf2_hmac('sha256',password.encode(),salt,rounds)
  return f'pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}'
@@ -316,19 +324,19 @@ def archive_fold(webroot,db,apply=False,undo=False):
   for name,value in (('archive.manifest',{**manifest,'years':[]}),('archive.folded',{'at':now(),'from':key,'events':len(events),'photos':len(photos)})):
    con.execute('INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)',(name,json.dumps(value,ensure_ascii=False),now()))
  before=album_snapshot(webroot,db)
- with tempfile.TemporaryDirectory() as folder:   # the trial: a private copy of the database
+ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:   # the trial: a private copy of the database
   trial=Path(folder)/'trial.sqlite3'
-  with sqlite3.connect(db) as source,sqlite3.connect(trial) as target:source.backup(target)
-  with sqlite3.connect(trial) as con:write(con)
+  with opened(db) as source,opened(trial) as target:source.backup(target)
+  with opened(trial) as con:write(con)
   report['identical']=album_snapshot(webroot,trial)==before
  if not report['identical']:raise ValueError('The album would not come out the same: nothing was changed')
  if not apply:return report
  copy_to=db.with_name('edits-before-archive-fold.sqlite3')
- with sqlite3.connect(db) as source,sqlite3.connect(copy_to) as target:source.backup(target)
+ with opened(db) as source,opened(copy_to) as target:source.backup(target)
  with store.connect() as con:
   write(con);con.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'archive-unfold' if undo else 'archive-fold','','','',''))
  if album_snapshot(webroot,db)!=before:   # must not happen after the trial; take it back rather than leave a doubt
-  with sqlite3.connect(copy_to) as source,sqlite3.connect(db) as target:
+  with opened(copy_to) as source,opened(db) as target:
    rows=list(source.execute('SELECT id,position,payload FROM archive_events'));kept=list(source.execute("SELECT key,value,updated_at FROM settings WHERE key IN ('archive.folded','archive.manifest')"))
    target.execute('DELETE FROM archive_events');target.execute("DELETE FROM settings WHERE key IN ('archive.folded','archive.manifest')")
    target.executemany('INSERT INTO archive_events VALUES(?,?,?)',rows);target.executemany('INSERT INTO settings VALUES(?,?,?)',kept)
@@ -447,9 +455,9 @@ class Backup:
    for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+'.sqlite3');part=target.with_name(target.name+'.part')
-   with sqlite3.connect(self.store.db,timeout=30) as src,sqlite3.connect(part) as dst:src.backup(dst)
-   with sqlite3.connect(part) as copy:
-    if copy.execute('PRAGMA integrity_check').fetchone()[0]!='ok':part.unlink();raise ValueError('The copy of the database did not pass its check; the backup was stopped')
+   with opened(self.store.db,timeout=30) as src,opened(part) as dst:src.backup(dst)
+   with opened(part) as copy:sound=copy.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+   if not sound:part.unlink();raise ValueError('The copy of the database did not pass its check; the backup was stopped')
    os.replace(part,target);copies=sorted(p for p in (root/'database').glob('edits-*.sqlite3'))
    for old in copies[:-BACKUP_DATABASES]:old.unlink()
    result['databases']=min(len(copies),BACKUP_DATABASES)

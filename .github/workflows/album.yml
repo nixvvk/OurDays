@@ -37,6 +37,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install what SETUP.md installs
         run: python -m pip install -r hosting/requirements.txt
+      - name: Install the text reader on Linux, so the album is tested with it and without it
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
       - name: Page and script tests
         run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
       - name: Service tests

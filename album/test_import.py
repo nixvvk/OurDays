@@ -27,7 +27,7 @@ class ImportTests(unittest.TestCase):
  SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60,'bridgeKm':300,'weeklyHomeGroups':True}}
  def setUp(self):
   self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]   # one who travels, two who stay at home
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(base.photo(1))
   shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
   trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
@@ -265,7 +265,7 @@ class ImportHTTPTests(unittest.TestCase):
 class SettingsTests(unittest.TestCase):
  def test_a_member_of_the_family_settings_may_be_a_pet(self):
   data=json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'));data['members'].append({'id':'rex','name':{'en':'Rex','uk':'Рекс'},'aliases':['Rex'],'kind':'pet'})
-  with tempfile.TemporaryDirectory() as tmp:
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
    path=Path(tmp)/'family.json';path.write_text(json.dumps(data),encoding='utf-8');family=album_config.load(path)
    self.assertEqual([m.get('kind') for m in family.public()['members']],[None]*(len(data['members'])-1)+['pet'])
    data['members'][-1]['kind']='robot';path.write_text(json.dumps(data),encoding='utf-8')

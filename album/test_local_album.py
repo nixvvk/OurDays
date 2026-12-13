@@ -13,7 +13,7 @@ def looks_like_paper(path):
 
 class LocalAlbumTests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.folder=Path(self.tmp.name);self.servers=[]
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.tmp.name);self.servers=[]
   members,aliases=u.MEMBERS,u.ALIASES;self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
  def tearDown(self):
   for server,thread in self.servers:self.stop(server,thread)

@@ -18,7 +18,7 @@ class AdminBase(unittest.TestCase):
  uploads=False
  def extra_events(self,photos):return []
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'media').mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'media').mkdir()
   for name in ('a','b','c'):(self.root/f'media/{name}.jpg').write_bytes(album_jpeg(name))
   photos=[{'id':f'photo-{n}','src':f'/media/{n}.jpg','preview':f'/media/{n}.jpg','thumb':f'/media/{n}.jpg','date':f'2020-05-0{i+1}T10:00:00'} for i,n in enumerate('abc')]
   (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year.json'}]}),encoding='utf-8')
@@ -956,7 +956,7 @@ class BackupTests(AdminBase):
  uploads=True
  new_event=HiddenFollowsPhotoTests.new_event
  def setUp(self):
-  super().setUp();self.place=tempfile.TemporaryDirectory();self.folder=Path(self.place.name).resolve();self.keeper=self.server.backup
+  super().setUp();self.place=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.place.name).resolve();self.keeper=self.server.backup
  def tearDown(self):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
@@ -1028,7 +1028,7 @@ class BackupTests(AdminBase):
   self.request('/api/admin/backup',{'folder':''});self.assertIsNone(self.keeper.read('backup.home'));self.assertEqual(self.keeper.run()['error'],'No backup folder is set')
  def test_a_folder_the_album_cannot_write_to_is_refused(self):
   import os
-  if os.geteuid()==0:self.skipTest('root can write anywhere')
+  if os.name=='nt' or os.geteuid()==0:self.skipTest('folder permissions do not stop writes here (Windows, or running as root)')
   self.folder.chmod(0o555)
   try:
    self.login();status,d=self.request('/api/admin/backup',{'folder':str(self.folder)});self.assertEqual(status,400);self.assertIn('cannot write to this folder',d['error'])
@@ -1052,7 +1052,7 @@ class BackupTests(AdminBase):
    req=urllib.request.urlopen(base+'/api/library/year/2020');return [(e['id'],e.get('title'),[p['id'] for p in e['photos']],e.get('hiddenPhotos')) for e in json.load(req)['events']]
   original=album(self.url)
   # Follow the README of the backup on an empty computer: database, uploaded photos, first archive.
-  with tempfile.TemporaryDirectory() as fresh:
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as fresh:
    fresh=Path(fresh);(fresh/'index.html').write_text((self.root/'index.html').read_text(encoding='utf-8'),encoding='utf-8')
    shutil.copy(sorted((self.copy()/'database').iterdir())[-1],fresh/'edits.sqlite3')
    shutil.copytree(self.copy()/'uploads/images',fresh/'uploads/images');shutil.copytree(self.copy()/'uploads/originals',fresh/'uploads/originals');shutil.copytree(self.copy()/'site/media',fresh/'media');shutil.copytree(self.copy()/'site/assets',fresh/'assets')
