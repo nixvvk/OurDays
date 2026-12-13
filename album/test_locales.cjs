@@ -12,3 +12,74 @@ test('Stored English album text is shown as is in English and translated on Ukra
  assert.equal(en.content('Porto and surroundings · 1–3 April 2024'),'Porto and surroundings · 1–3 April 2024');assert.equal(uk.content('Porto and surroundings · 1–3 April 2024'),'Порту та околиці · 1–3 квітня 2024');
  assert.equal(uk.content('Kraków · 29 September — 7 October 2025'),'Краків · 29 вересня — 7 жовтня 2025');assert.equal(uk.content('Italy and France · 4–8 August 2025'),'Італія і Франція · 4–8 серпня 2025');
  assert.equal(uk.content('April in Horley'),'Квітень in Horley');assert.equal(uk.content('Steventon'),'Steventon');assert.equal(uk.content('No location'),'Без геопозначки');assert.equal(uk.content('Zimbabwe'),'Зімбабве');});
+
+// Exercise the same recommendations and links in both generated pages.
+// An unconfigured session keeps this unit test offline and signed out.
+function adminPage(lang,search=''){
+ const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
+ const links=Array.from(html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g),
+  ([,href,tool])=>({dataset:{tool},href}));
+ const document={
+  addEventListener(){},querySelector(){return {addEventListener(){}}},
+  querySelectorAll(selector){return selector==='[data-tool]'?links:[]}
+ };
+ const ctx={document,window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
+  fetch:async()=>({ok:true,json:async()=>({configured:false})})};
+ vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
+ return {ctx,html,links};
+}
+for(const lang of ['en','uk']){
+ test(lang+' admin prioritizes privacy and unpublished photos before routine tasks',()=>{
+  const {carePlan}=adminPage(lang).ctx;
+  const library={totalPhotos:4}, inbox={review:1,held:{copy:0,frame:1,unsure:2},people:9000};
+  const groups={available:true,compact:{},open:3};
+  const copy={folder:'test',last:{ok:true},running:false};
+  const plan=()=>carePlan(library,inbox,groups,copy);
+  assert.equal(plan().next.key,'review');
+  inbox.review=0;
+  assert.equal(plan().next.key,'held');
+  assert.equal(plan().next.amount,3);
+  inbox.held={copy:0,frame:0,unsure:0};
+  assert.equal(plan().next.key,'series');
+  groups.open=0;
+  assert.equal(plan().next.key,'album');
+  assert.ok(plan().rows.some(row=>row.key==='people'));
+  delete inbox.people;
+  assert.ok(!plan().rows.some(row=>row.key==='people'));
+  assert.equal(carePlan(library,inbox,groups,null).next.key,'refresh');
+  assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
+  assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
+  assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
+  copy.last.ok=false;
+  assert.equal(plan().next.key,'backup');
+  groups.compact=null;
+  assert.equal(plan().next.key,'series');
+  library.totalPhotos=0;
+  assert.equal(plan().next.key,'members');
+  assert.equal(carePlan(library,inbox,groups,copy,true).next.key,'upload');
+ });
+ test(lang+' family names suggest distinct import codes within the server limit',()=>{
+  const {suggestedCode}=adminPage(lang).ctx;
+  assert.equal(suggestedCode('Élodie',new Set(['elodie','elodie-2'])),'elodie-3');
+  assert.equal(suggestedCode('Μαρία',new Set(['person'])),'person-2');
+  assert.match(suggestedCode('123'+ 'Ab'.repeat(30),new Set()),/^[a-z][a-z0-9-]{0,30}$/);
+ });
+ test(lang+' administration links open their own section and preserve older bookmarks',()=>{
+  const {ctx,html,links}=adminPage(lang);
+  assert.equal(ctx.destination(),'overview');
+  for(const key of ['overview','review','held','series','stacks','removed','hidden','members','settings','backup','accounts','history']){
+   const {href}=links.find(a=>a.dataset.tool===key);
+   assert.ok(html.includes('id="admin-'+key+'"'));
+   ctx.location.hash=href;
+   assert.equal(ctx.destination(),key);
+  }
+  assert.equal(links.find(a=>a.dataset.tool==='people').href,'?people=1');
+  ctx.location.hash='#admin-years';
+  assert.equal(ctx.destination(),'hidden');
+  ctx.location.hash='#admin-log';
+  assert.equal(ctx.destination(),'history');
+  ctx.location.hash='#unknown';
+  assert.equal(ctx.destination(),'overview');
+  assert.equal(adminPage(lang,'?stack=example').ctx.destination(),'stacks');
+ });
+}
