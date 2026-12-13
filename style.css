@@ -433,3 +433,10 @@ html:lang(uk) h2{line-height:1.1}
   html:lang(uk) .hero .actions{gap:.85rem}
   html:lang(uk) .archive-bar{align-items:flex-start;flex-direction:column;gap:.85rem}
 }
+
+.assistant-jump{display:inline-block;margin-top:1.2rem;color:var(--ink);font-weight:550;text-underline-offset:.25em}
+.assistant{margin:1.6rem 0 1.2rem;padding:clamp(1rem,2.1vw,1.6rem);border-radius:1.2rem;background:#fffaf2;scroll-margin-top:2rem}
+.assistant blockquote{margin:1.1rem 0 0;padding-left:1rem;border-left:3px solid #bf633e;line-height:1.5;font-size:1rem;overflow-wrap:anywhere;user-select:all}
+.assistant .actions{margin-top:1.15rem;gap:.8rem 1rem;flex-wrap:wrap}
+.assistant .primary{margin:0}
+.assistant #copy-status:not(:empty){display:block;font-size:.95rem;margin-top:.7rem}
