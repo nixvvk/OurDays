@@ -16,20 +16,43 @@ ET.register_namespace('', WIDGET)
 ET.register_namespace('tizen', TIZEN)
 
 
+LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
+
+
 def album_origin(value):
-    """Only permit a single named LAN origin or a private IPv4 literal."""
+    """Keep HTTP local. Allow a household's own DNS name over HTTPS."""
     if not re.fullmatch(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/?', value):
         raise ValueError('Enter the home server origin without a path.')
     parts = urlsplit(value)
     host = parts.hostname
-    if not host or parts.port == 0:
-        raise ValueError('Invalid home server address.')
-    if not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local', host):
+    try:
+        port = parts.port
+    except ValueError as error:
+        raise ValueError('Choose a port between 1 and 65535.') from error
+    if port == 0:
+        raise ValueError('Choose a port between 1 and 65535.')
+    try:
         ip = ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        labels = host.split('.')
+        # A browser can interpret short, hex or octal numeric hosts as IPv4.
+        if (len(host) > 253 or len(labels) < 2 or not all(LABEL.fullmatch(s) for s in labels)
+                or re.fullmatch(r'(?:[0-9]+|0x[0-9a-f]*)', labels[-1])):
+            raise ValueError('Use a complete DNS name or a private IPv4 address.')
+        if parts.scheme == 'http' and not (len(labels) == 2 and labels[-1] == 'local'):
+            raise ValueError('Use HTTPS for this name. HTTP requires private IPv4 or a .local name.')
+    else:
         if not any(ip in ipaddress.ip_network(net) for net in
                    ('192.168.0.0/16', '172.16.0.0/12', '10.0.0.0/8')):
-            raise ValueError('Use a private IPv4 address or a .local name.')
-    return parts.scheme + '://' + parts.netloc.lower()
+            raise ValueError('The IPv4 address must be on a private home network.')
+    return parts.scheme + '://' + host + (f':{port}' if port is not None else '')
+
+
+def origin_argument(value):
+    try:
+        return album_origin(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 def stage(source, origin, output):
@@ -72,7 +95,7 @@ def unsigned(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('origin', type=album_origin)
+    parser.add_argument('origin', type=origin_argument)
     parser.add_argument('--source', type=Path, default=ROOT / 'tv')
     parser.add_argument('--unsigned', action='store_true', help='also make an unsigned archive for inspection')
     options = parser.parse_args()

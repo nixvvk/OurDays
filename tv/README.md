@@ -2,7 +2,7 @@
 
 The app opens the read-only `/tv.html` view on your home server. The TV needs a connection to that server whenever you use the app. The package contains the server address, an icon and the launcher. Keep the package private.
 
-We tested version 1.0.2 on a Samsung TV running Tizen 10.0. The album loaded on a normal launch and the TV remote worked. The Mac can disconnect after installation.
+We tested version 1.0.3 on a Samsung TV running Tizen 10.0. The album and covers loaded over HTTPS and simulated remote keys worked. The physical remote was checked on 1.0.2. The Mac can disconnect after installation.
 
 ## Before you begin
 
@@ -15,6 +15,7 @@ We tested version 1.0.2 on a Samsung TV running Tizen 10.0. The album loaded on 
 Our Tizen 10 test exposed two separate issues. A `.local` name worked on the Mac but failed on the TV. Using the server's private IP address reached the server, but the TV did not trust its home certificate.
 
 - Prefer HTTPS with a hostname or IP address covered by a certificate the TV trusts.
+- With a trusted certificate for your own DNS name, use that exact HTTPS address when staging (for example `https://photos.example.org`). Check that the TV resolves it to your home server on the LAN. Staging checks the address format only. Keep the album on your home network.
 - If the TV cannot resolve a `.local` name, try the server's private IPv4 address. A DHCP reservation helps keep it stable.
 - If the server already offers HTTP and you accept unencrypted traffic on the home network, you can explicitly stage a TV-only address such as `http://192.168.10.8`. That worked in our test. Anyone able to intercept that traffic could see or change it. The launcher never falls back to HTTP on its own.
 
