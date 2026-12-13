@@ -264,7 +264,7 @@ def archive_key(webroot,con):
  try:row=con.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
  except sqlite3.OperationalError:row=None   # a database the album service has not opened yet
  if row:return 'db:'+json.loads(row[0])['at']
- match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text())
+ match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text(encoding='utf-8'))
  if not match:raise ValueError('Album manifest missing')
  return match[1]
 def archive_load(webroot,con,key):
@@ -275,7 +275,7 @@ def archive_load(webroot,con,key):
  def read(url):
   p=(webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(webroot.resolve()):raise ValueError('Invalid album path')
-  return json.loads(p.read_text())
+  return json.loads(p.read_text(encoding='utf-8'))
  m=read(key);return m,[e for y in m['years'] for e in read(y['url'])['events']]
 def album_snapshot(webroot,db):
  """Everything the album serves from its events, as one text: used to prove that a change of storage changed nothing."""
@@ -296,7 +296,7 @@ def archive_fold(webroot,db,apply=False,undo=False):
  db=Path(db);store=Store(webroot,db)
  with store.connect() as con:
   key=archive_key(webroot,con);folded=key.startswith('db:')
-  match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text())
+  match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text(encoding='utf-8'))
   try:manifest,events=archive_load(webroot,con,match[1]) if match else (None,None)
   except (OSError,ValueError,KeyError):manifest,events=None,None
  report={'folded':folded,'applied':False,'albumFiles':events is not None}
@@ -514,7 +514,7 @@ class Admin:
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
  def hashes(self):
   path=self.password_file or ADMIN_PASSWORD_FILE
-  try:return [l.strip() for l in path.read_text().splitlines() if l.strip() and not l.lstrip().startswith('#')]
+  try:return [l.strip() for l in path.read_text(encoding='utf-8').splitlines() if l.strip() and not l.lstrip().startswith('#')]
   except OSError:return []
  def accounts(self):
   with self.store.connect() as db:return [dict(zip(('key','name','hash','created','updated'),r)) for r in db.execute('SELECT key,name,hash,created_at,updated_at FROM admins ORDER BY created_at,key')]
@@ -1772,6 +1772,8 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup
  return server
 if __name__=='__main__':
+ for stream in (sys.stdout,sys.stderr):  # a letter the console cannot show is printed as \\uXXXX instead of stopping the command
+  if hasattr(stream,'reconfigure'):stream.reconfigure(errors='backslashreplace')
  if sys.argv[1:2]==['stacks-auto']:
   p=argparse.ArgumentParser(description='Stack groups of near-identical photos automatically. Without --apply it only counts and changes nothing.')
   p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
@@ -1852,7 +1854,7 @@ if __name__=='__main__':
   p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--apply',action='store_true');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
   if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
   try:
-   rows=[json.loads(line) for line in Path(a.file).read_text().splitlines() if line.strip()];print(json.dumps(Store(Path(a.db).parent,a.db).focus_add(rows,apply=a.apply)))
+   rows=[json.loads(line) for line in Path(a.file).read_text(encoding='utf-8').splitlines() if line.strip()];print(json.dumps(Store(Path(a.db).parent,a.db).focus_add(rows,apply=a.apply)))
   except (OSError,ValueError) as e:sys.exit(f'Nothing was stored: {e}')
   sys.exit(0)
  if sys.argv[1:2]==['review-add']:
@@ -1862,7 +1864,7 @@ if __name__=='__main__':
   p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('file');p.add_argument('--source',required=True);p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
   if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
   try:
-   items=[json.loads(line) for line in Path(a.file).read_text().splitlines() if line.strip()];result=Store(Path(a.db).parent,a.db).review_add(items,a.source)
+   items=[json.loads(line) for line in Path(a.file).read_text(encoding='utf-8').splitlines() if line.strip()];result=Store(Path(a.db).parent,a.db).review_add(items,a.source)
   except (OSError,ValueError) as e:sys.exit(f'Nothing was added: {e}')
   print(f"Added for review: {result['added']}; already known: {result['known']}");sys.exit(0)
  if sys.argv[1:2]==['hash-password']:

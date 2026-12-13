@@ -23,8 +23,8 @@ def family_sources(cfg,filter_js,locale_js):
 
 def family(config=None):
  cfg=album_config.load(config);paths=ROOT/'dist/family-filter.js',ROOT/'dist/locale.js'
- for path,text in zip(paths,family_sources(cfg,*(p.read_text() for p in paths))):
-  if path.read_text()!=text:path.write_text(text)
+ for path,text in zip(paths,family_sources(cfg,*(p.read_text(encoding='utf-8') for p in paths))):
+  if path.read_text(encoding='utf-8')!=text:path.write_text(text,encoding='utf-8')
 
 FAMILY_TERMS=ROOT/'config/album.tsv'
 def album_terms():
@@ -33,7 +33,7 @@ def album_terms():
  pairs={};months={}
  def read(path,own):
   seen=set()
-  for n,line in enumerate(path.read_text().splitlines(),1):
+  for n,line in enumerate(path.read_text(encoding='utf-8').splitlines(),1):
    if not line.strip():continue
    cells=line.split('\t')
    if len(cells) not in (2,3) or not all(cells) or cells[0] in seen or (not own and (cells[0] in pairs or cells[0] in months)):raise SystemExit(f"{'config' if own else 'locales'}/album.tsv line {n}: expected English<TAB>Ukrainian, each English text once")
@@ -61,7 +61,7 @@ def album_translator(pairs,months):
 def ukrainian(name='uk.tsv'):
  """English interface text -> Ukrainian, from locales/uk.tsv (album and upload pages) or locales/uk-admin.tsv (admin page)."""
  pairs={}
- for n,line in enumerate((ROOT/'locales'/name).read_text().splitlines(),1):
+ for n,line in enumerate((ROOT/'locales'/name).read_text(encoding='utf-8').splitlines(),1):
   if not line.strip():continue
   try:en,uk=line.split('\t')
   except ValueError:raise ValueError(f'locales/{name} line {n}: expected English<TAB>Ukrainian')
@@ -142,15 +142,15 @@ def build(report=False):
  family()
  # AlbumMessages: the service's English messages and their Ukrainian wording ({} marks a value). AlbumEnglish: album text terms.
  dump=lambda value:json.dumps(value,ensure_ascii=False,separators=(',',':'))
- (ROOT/'dist/locale-data.js').write_text('window.AlbumMessages='+dump(ukrainian('messages.tsv'))+';\nwindow.AlbumEnglish='+dump(dict(zip(('terms','months'),album_terms())))+';\n')
+ (ROOT/'dist/locale-data.js').write_text('window.AlbumMessages='+dump(ukrainian('messages.tsv'))+';\nwindow.AlbumEnglish='+dump(dict(zip(('terms','months'),album_terms())))+';\n',encoding='utf-8')
  lists={};used={}
  for source,dest,script,name in PAGES:
   pairs=lists.setdefault(name,ukrainian(name));seen=used.setdefault(name,set())
-  text=(ROOT/f'dist/{script}.js').read_text();text=translate(text,pairs,js_text(text),seen)
-  (ROOT/f'dist/{script}.uk.js').write_text(text.replace('href="/?year=','href="/uk.html?year='))
-  html=(ROOT/'dist'/source).read_text();html=translate(html,pairs,html_text(html),seen)
+  text=(ROOT/f'dist/{script}.js').read_text(encoding='utf-8');text=translate(text,pairs,js_text(text),seen)
+  (ROOT/f'dist/{script}.uk.js').write_text(text.replace('href="/?year=','href="/uk.html?year='),encoding='utf-8')
+  html=(ROOT/'dist'/source).read_text(encoding='utf-8');html=translate(html,pairs,html_text(html),seen)
   for a,b in [('<html lang="en">','<html lang="uk">'),(f'src="/{script}.js"',f'src="/{script}.uk.js"'),*LINKS]:html=html.replace(a,b)
-  (ROOT/'dist'/dest).write_text(html)
+  (ROOT/'dist'/dest).write_text(html,encoding='utf-8')
  unused=sorted(f'{name}: {en}' for name,pairs in lists.items() for en in set(pairs)-used[name])
  if report and unused:print('translations no page uses:',unused)
  return unused

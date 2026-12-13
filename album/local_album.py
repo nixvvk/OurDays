@@ -107,7 +107,7 @@ def build_pages(work, web, family):
     for name in ('dist', 'locales'): shutil.copytree(ROOT / name, work / name)
     for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
     code = 'import sys, pathlib, refresh_static_frontend as pages; pages.OUT = pathlib.Path(sys.argv[1]); pages.frontend("/assets/manifest.json")'
-    done = subprocess.run([sys.executable, '-B', '-c', code, str(web)], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, '-X', 'utf8', '-B', '-c', code, str(web)], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError('The pages could not be built: ' + done.stderr.strip()[-600:])
     shutil.rmtree(work, ignore_errors=True)
 
@@ -123,7 +123,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
     from hosting import shared_edits, uploads
     settings = album_config.load(family); raw = json.loads(family.read_text(encoding='utf-8'))
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
-    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}))
+    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
     build_pages(folder / 'pages-build', web, family)
     server = shared_edits.serve(web, db, port, hosts={'127.0.0.1', 'localhost'}, uploads=True)
     server.RequestHandlerClass = local_handler(shared_edits.Handler, web)
@@ -157,7 +157,15 @@ def wait(done, what, seconds=180):
         time.sleep(.05)
 
 
+def plain_output():
+    """A letter the console cannot show is printed as \\uXXXX instead of stopping the program: a Windows console with
+    output sent to a file, for a family whose names are not in its alphabet."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'): stream.reconfigure(errors='backslashreplace')
+
+
 def main():
+    plain_output()
     p = argparse.ArgumentParser(description='A local album to try things on, with a made-up family. 127.0.0.1 only.')
     p.add_argument('--family', help='a family settings file; default: the example family')
     p.add_argument('--folder', help='keep the album here between runs; default: a temporary folder, removed at the end')
