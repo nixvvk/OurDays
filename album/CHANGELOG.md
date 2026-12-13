@@ -33,6 +33,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — The legacy fixture test passed on main. In an isolated checkout combining #41 and #42, python -m unittest recognition.rebuild_check recognition.test_old_index recognition.test_interface2 passed all six tests, including zero wrong placements. Run the explicit rebuild suite with both dependencies present. No real photos.
 - **Deployment** — Pending review.
+## 2026-12-13 — Keep short People rounds separate from all possible matches
+
+- **What changed** — Interface 2 keeps library questions beyond the first event and period. Missing names take priority. A parent confirmation can retrieve nearby faces from that event for review only. The setup helper suggests examples on separate occasions when references are sparse, rotates across people, offers up to ten cards per round and pauses after three. Two extra rounds require an explicit choice.
+- **Why** — A library without face positions needs a few starting examples. Limiting the review screen should not discard later candidates or spend all the questions on existing tags.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — All 44 recognition tests on this branch, 220 service tests and 43 JavaScript tests passed. A separate integration with the interface-2 branches checked planning, vetoes, undo and the round limits on fictional data. The reader orientation test used an installed OpenCV environment. These tests do not establish recognition accuracy.
+- **Deployment** — Pending review. The planner needs #42. The album service still needs to call the setup helper. Automatic naming stays off.
 
 ## 2026-12-13 — GitHub runs the recognition tests
 

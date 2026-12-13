@@ -143,6 +143,11 @@ def plan(data, readings, dimensions=None):
             if version == 2:
                 questions[-1]['kind'] = 'match'
     questions.sort(key=lambda c: (-len(c['faces']), c['person'], c['faces'][0]))
+    if data['interface'] == 2:
+        from .questions import schedule
+        questions, reserved = schedule(
+            photos, faces, labels, veto, ranks, known, rows, questions, limits)
+        unknown = [k for k in unknown if k not in reserved]
     recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
     summary = {}
     for member in known:
