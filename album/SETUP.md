@@ -6,9 +6,11 @@ It takes about ten minutes. This is the quick way: one command, one program. It 
 
 ## What you need
 
-- A computer that stays at home and stays on while the family uses the album: a Mac or a Linux computer. Windows should work too, but nobody has tried it yet.
-- Python 3.10 or newer, and git. `python3 --version` shows yours. The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1.
+- A computer that stays at home and stays on while the family uses the album: a Mac, a Linux computer or a Windows PC.
+- Python 3.10 or newer, and git. `python3 --version` shows yours (`py --version` on Windows). The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1.
 - Your home network. The album answers devices on it and nobody else.
+
+How far this has been tried: the album's tests run on Windows, Mac and Linux, with Python 3.10, 3.13 and 3.15, for every change. The steps of this guide have been walked through by hand on a Mac only. On Windows and Linux, tell us how it goes.
 
 To look at the album with a made-up family before you put your own in, run `.venv/bin/python local_album.py` after step 1.
 
@@ -21,10 +23,22 @@ python3 -m venv .venv
 .venv/bin/pip install -r hosting/requirements.txt
 ```
 
+On Windows, in PowerShell:
+
+```powershell
+git clone https://github.com/nixvvk/OurDays.git
+cd OurDays\album
+py -m venv .venv
+.venv\Scripts\pip install -r hosting\requirements.txt
+```
+
+From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\python` on Windows.
+
 Optional, and worth it: install `tesseract`, the text reader the album uses to notice photos of documents (passports, tickets, invoices) and hold them back for you instead of showing them to the family.
 
 - Mac: `brew install tesseract`
 - Linux: `sudo apt install tesseract-ocr`
+- Windows: the installer linked from the tesseract project's installation page. Afterwards `tesseract --version` must work in a new PowerShell window; if it does not, add its folder to PATH.
 
 Without it the album still works; it just holds nothing back as a document.
 
@@ -33,6 +47,8 @@ Without it the album still works; it just holds nothing back as a document.
 ```sh
 cp config/family.example.json config/family.json
 ```
+
+On Windows: `copy config\family.example.json config\family.json`. Save the file as UTF-8, which Notepad does by default.
 
 Open `config/family.json` in a text editor and replace the made-up family with yours. `config/README.md` explains every field. The ones that matter on day one:
 
@@ -66,7 +82,7 @@ The first start:
 2. asks for an **administrator**: a name, and a password of at least 10 characters, typed twice (nothing shows while you type). The administrator signs in to the admin page to look at held photos, hide or return photos and change settings. Choose a parent;
 3. prints the album's address, for example `http://192.168.0.23:8770/`.
 
-On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album.
+On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album. On Windows, Windows Security asks the same: allow it for private networks, and check that your home network is set as a private network in the Windows network settings.
 
 Leave the program running. Stop it with Ctrl+C. Start it again with the same command: the album is kept.
 
@@ -101,7 +117,7 @@ Open the album's address followed by `/tv.html` in the TV's browser: a view driv
 
 ## Day to day
 
-- **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
+- **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
 - **Update:** stop the album, run `git pull` in the `OurDays` folder, start it again. The pages are rebuilt at every start.
 - **Change the family file:** edit `config/family.json`, then stop and start the album. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
 - **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal. It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
@@ -145,4 +161,8 @@ The folder is readable by your account only. A backup is the backup folder set o
 - **"No module named 'PIL'":** the command was run with another Python than the one of step 1. Use `.venv/bin/python`.
 - **"… already holds other files":** `--folder` points at a folder with something else in it. Choose a new or empty one.
 
-Found a problem? Open an issue on GitHub. The repository is public: describe it without real names, places or photos.
+## Tell us how it went
+
+Open an issue at https://github.com/nixvvk/OurDays/issues. Say which system and Python version you used, what you did, and the message you got.
+
+The repository is public. Describe the problem without real names, places or photos, and never attach the album folder, its database or your family file.

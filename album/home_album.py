@@ -66,7 +66,8 @@ def home_handler(base, client_check=home_address):
 def family_for_home(source, folder, address):
     """The family's settings as this album uses them: the same file with this computer's address as the album's
     address. Kept in the album folder, outside anything a browser can download, and readable by its owner only."""
-    try: raw = json.loads(Path(source).read_text(encoding='utf-8'))
+    try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
+    except UnicodeDecodeError: raise SystemExit(f'{source}: save it as UTF-8 text (in Notepad: Save as, Encoding: UTF-8)')
     except FileNotFoundError: raise SystemExit(f'{source}: not found.\nCopy config/family.example.json to config/family.json, put your family in it (SETUP.md, step 2) and start again.')
     except json.JSONDecodeError as e: raise SystemExit(f'{source}: not valid JSON ({e})')
     if not isinstance(raw, dict): raise SystemExit(f'{source}: expected a family settings file (config/README.md)')

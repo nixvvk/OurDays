@@ -43,7 +43,9 @@ node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.c
 .venv/bin/python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
-The tests use the made-up family in `config/family.example.json` and pictures they draw themselves.
+The tests use the made-up family in `config/family.example.json` and pictures they draw themselves. They need no text reader (tesseract): the one test that reads real text is skipped without it.
+
+GitHub runs the same tests on Windows, Mac and Linux with Python 3.10, 3.13 and 3.15 for every change under `album/` (`.github/workflows/album.yml`).
 
 ## Not here yet
 
