@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Short rounds help a family resolve disagreements and spot overconfident matches without reviewing every suggestion.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fictional vectors, an end-to-end four-round exercise with the interface 2 worker and both languages in headless Chrome. Tests cover access control, undo, changed photos, training exclusions and separate counts. No accuracy claim or automatic naming policy.
-- **Deployment** — Pending platform checks. The optional worker needs the combined planner and scheduler described in `recognition/README.md`.
+- **Deployment** — Deployed for testing from `cc289c2` on 13 December 2026 after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49156047946). Verified backups, HTTPS, protected access, both admin pages and a new draw with no answers. Existing choices stayed unchanged. The optional worker uses the combined planner and scheduler described in `recognition/README.md`.
 
 ## 2026-12-13 — Refresh TV people and years after album edits
 
