@@ -1,0 +1,255 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Win32;
+using OurDays.Import;
+
+namespace OurDays.Desktop;
+
+public partial class MainWindow : Window
+{
+    private readonly AlbumClient client = new();
+    private CancellationTokenSource? active;
+    private Library? library;
+    private Selection? selection;
+    private int step;
+    private bool finished, rulesChanged;
+    private static readonly string[] Titles = ["Library", "Album", "People", "Review", "Send"];
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Closed += (_, _) => { active?.Cancel(); client.Dispose(); };
+        Filter.SelectionChanged += (_, _) => RefreshPhotos();
+        ShowStep(0);
+    }
+
+    private void ShowStep(int number)
+    {
+        step = number;
+        Feedback.Text = "";
+        Scroll.ScrollToTop();
+        thumbnails.Cancel();
+        thumbnails.Dispose();
+        thumbnails = new();
+        Steps.Children.Clear();
+        for (int i = 0; i < Titles.Length; i++)
+        {
+            Pages.Children[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
+            Steps.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 0, 11),
+                Margin = new Thickness(10, 4, 10, 4),
+                Background = i == step ? new SolidColorBrush(Color.FromRgb(54, 86, 79)) : Brushes.Transparent,
+                Child = new TextBlock { Text = $"{(i < step || finished ? "✓" : (i + 1).ToString())}    {Titles[i]}",
+                    FontWeight = FontWeights.SemiBold, FontSize = 17, Foreground = Brushes.White }
+            });
+        }
+        StepNumber.Text = $"STEP {number + 1} OF 5";
+        Back.Visibility = Restart.Visibility = step == 0 || finished ? Visibility.Collapsed : Visibility.Visible;
+        Next.IsEnabled = true;
+        switch (step)
+        {
+            case 0:
+                Heading.Text = "Where are your photos?";
+                Hint.Text = "Choose one source to scan on this computer.";
+                Next.Content = "Choose folder…";
+                break;
+            case 1:
+                Heading.Text = $"{library!.Photos.Count:N0} photos found";
+                Hint.Text = "This report stays local. You can stop here or connect to a family album.";
+                Report.Text = library.Counts();
+                Samples.Children.Clear();
+                foreach (var photo in library.Photos.Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
+                Next.Content = "Connect";
+                Next.IsEnabled = library.Photos.Count > 0;
+                break;
+            case 2:
+                Heading.Text = "Who belongs in the album?";
+                Hint.Text = $"Connected to {selection!.Album.Info.Album} at {selection.Album.Address}";
+                bool labeled = selection.Rules.Count > 0;
+                LabelSearch.Visibility = labeled ? Visibility.Visible : Visibility.Collapsed;
+                LabelsNote.Text = labeled
+                    ? "Search Google labels below. Choose an album member to select matching photos. Keep out blocks the entire picture. Changing rules resets manual edits."
+                    : "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.";
+                LabelsNote.Text += " Missing or incorrect labels can let someone through. Add missing members in the album settings.";
+                RenderLabels();
+                Next.Content = "Review photos";
+                break;
+            case 3:
+                Heading.Text = "Review your photos";
+                Hint.Text = "Check pictures, choose who’s in them, then apply. Double-click a picture for a larger preview.";
+                Next.Content = "Review import";
+                RefreshPhotos();
+                break;
+            case 4:
+                var s = selection!;
+                DestinationName.Text = $"{s.Album.Info.Album}  ·  {s.Album.Address}";
+                Heading.Text = finished ? "Import complete" : $"Send {s.Count:N0} photos?";
+                Hint.Text = finished ? "Check held photos on the album’s admin page." : "Check the destination before you share.";
+                OpenAlbum.Visibility = finished ? Visibility.Visible : Visibility.Collapsed;
+                Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
+                if (!finished)
+                {
+                    var items = s.Library.Photos.Where(p => s.Get(p) != null).ToArray();
+                    Details.Text = $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n" +
+                        string.Join("\n", s.Album.Info.Members.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
+                            .Where(x => x.count > 0).Select(x => $"{x.m.Name}    {x.count:N0}"));
+                    Warning.Text = (s.Album.Address.Scheme == "http" ? "HTTP is unencrypted on your network. " : "") +
+                        "Send checks selected IDs and revisions, then transfers new original files, embedded metadata, dates, locations and member tags. Each completed batch can appear in the family album. Stop cannot undo completed uploads.";
+                }
+                Next.Content = finished ? "New import" : "Send to album";
+                break;
+        }
+    }
+
+    private async void NextClick(object sender, RoutedEventArgs args)
+    {
+        if (finished) { Reset(); return; }
+        if (step == 2)
+        {
+            if (rulesChanged) selection!.ApplyRules();
+            rulesChanged = false;
+            ShowStep(3);
+            return;
+        }
+        if (step == 3)
+        {
+            if (marked.Values.Any(box => box.IsChecked == true))
+            {
+                Feedback.Text = "Apply or clear the checkmarks on this page first.";
+                return;
+            }
+            if (selection!.Count > 0) ShowStep(4);
+            return;
+        }
+        var picker = new OpenFolderDialog { Title = "Choose a local photo folder" };
+        if (step == 0 && picker.ShowDialog(this) != true) return;
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = false;
+        Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        var stop = operation.Token;
+        try
+        {
+            if (step == 0)
+            {
+                Feedback.Text = "Reading this folder…";
+                var path = picker.FolderName;
+                bool takeout = Google.IsChecked == true;
+                var count = new Progress<int>(n => { if (active == operation) Feedback.Text = $"Scanning · {n:N0} photos"; });
+                library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
+                ShowStep(1);
+            }
+            else if (step == 1)
+            {
+                Feedback.Text = "Reading album settings…";
+                var target = await client.Connect(Address.Text, stop);
+                selection = new Selection(library!, target);
+                rulesChanged = true;
+                Filter.SelectedIndex = 0;
+                Search.Clear();
+                LabelSearch.Clear();
+                labelPage = 0;
+                Date.SelectedDate = null;
+                ZoneTools.IsExpanded = false;
+                bool hasDates = library!.IsTakeout && library.Photos.Any(p => p.Data.TakenAt != null);
+                ZoneTools.Visibility = hasDates ? Visibility.Visible : Visibility.Collapsed;
+                if (hasDates)
+                {
+                    ZonePicker.ItemsSource = TimeZoneInfo.GetSystemTimeZones();
+                    ZonePicker.SelectedValue = TimeZoneInfo.Local.Id;
+                }
+                BuildTags();
+                ShowStep(2);
+            }
+            else
+            {
+                var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = text; });
+                var result = await client.Send(selection!, ProfileKey(), progress, stop);
+                finished = true;
+                ShowStep(4);
+                Details.Text = $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n" +
+                    $"{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
+                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : "");
+            }
+        }
+        catch (Exception ex)
+        {
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => problem.Message,
+                OperationCanceledException when stop.IsCancellationRequested => step == 4 ?
+                    "Stopped. Choose Resume to continue with the same photos. Earlier batches may already be visible." : "Stopped.",
+                HttpRequestException or OperationCanceledException =>
+                    "Could not reach the album. Check its address, trusted certificate and network connection.",
+                _ => "Could not read the selected files or local settings. Check permissions and try again."
+            };
+            if (step == 4) Next.Content = "Resume";
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = step != 1 || library!.Photos.Count > 0;
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static string ProfileKey()
+    {
+        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, "import.key");
+        if (!File.Exists(file))
+        {
+            using var stream = File.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Write(RandomNumberGenerator.GetBytes(32));
+        }
+        byte[] key = File.ReadAllBytes(file);
+        if (key.Length != 32) throw new ImportProblem("The local import key is incomplete.");
+        return Convert.ToHexString(key);
+    }
+
+    private void Reset()
+    {
+        finished = false;
+        selection = null;
+        library = null;
+        marked.Clear();
+        dateLabels.Clear();
+        visible = [];
+        foreach (Panel panel in new Panel[] { Samples, Cards, Labels, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
+        LabelSearch.Clear();
+        Search.Clear();
+        Report.Text = Details.Text = DestinationName.Text = "";
+        ShowStep(0);
+    }
+
+    private void BackClick(object sender, RoutedEventArgs e)
+    {
+        if (step == 2 && selection!.Count > 0 && MessageBox.Show(this, "Reconnecting resets this selection. Continue?",
+            "Our Days", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (step == 1) Reset();
+        else ShowStep(step - 1);
+    }
+    private void RestartClick(object sender, RoutedEventArgs e) => Reset();
+    private void StopClick(object sender, RoutedEventArgs e) => active?.Cancel();
+    private void CopyCounts(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(Report.Text); Feedback.Text = "Counts copied. No names or file paths included."; }
+        catch (System.Runtime.InteropServices.COMException) { Feedback.Text = "Clipboard busy. Try again."; }
+    }
+    private void OpenClick(object sender, RoutedEventArgs e)
+    {
+        try { Process.Start(new ProcessStartInfo(selection!.Album.Address.AbsoluteUri) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { Feedback.Text = "Open the address above in your browser."; }
+    }
+}
