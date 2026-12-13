@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Account for every saved face in interface 2
+
+- **What changed** — The planner and sources validate current states and return one placement or explicit reason per ID. Faces retain their reading index, usability and saved ID. Review cards hold at most twelve references. The original interface remains available.
+- **Why** — Detection order can change during indexing. Preserving fixed decisions, uncertain placements and vetoes prevents accidental reassignment or a new training example.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Nine synthetic planner, placement, source and stand-in tests passed, including repeated bytes, invalid input, reordered and missing faces, collisions, aspect changes and atomic output. Interface 2 needs the upright reader from #41. No household run.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
