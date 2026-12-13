@@ -1,11 +1,17 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><title data-site-title="Admin page · {name}">Admin page · Our Days</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css"><script defer src="/api/settings.js"></script><script defer src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/locale.js"></script><script defer src="/admin.js"></script></head>
-<body class="admin-page"><header class="topbar"><a class="brand" href="/"><span data-site="name">our days</span></a><a class="private" href="/">← Back to album</a><span class="private">Administrators only</span><button id="admin-logout" class="text-button" hidden>Sign out</button><label class="language-picker"><span class="sr-only">Language</span><select id="language" aria-label="Language"><option value="en">English</option><option value="uk">Українська</option></select></label></header>
-<main class="admin-main"><p class="eyebrow">HIDDEN PHOTOS</p><h1>What is kept<br>out of the album.</h1>
-<p class="muted">All hidden photos are collected here by year and event. Only someone signed in as an administrator can see them. Any photo can be returned to the album, one at a time or all hidden photos of an event at once. To return or delete several, tick them or click the photos themselves: a bar with actions appears at the bottom. An uploaded photo can be deleted for good; an original-archive photo can be hidden for good, and its file stays on the server for now. Every action is written to the log.</p>
-<p id="sign-in-hint" class="muted">It is better to enter the password on the site’s protected address (https) once it is set up: on the ordinary address the password travels over the home network unencrypted. After five wrong passwords within 15 minutes, sign-in is closed for all devices until 15 minutes have passed since the first of those attempts.</p>
+<body class="admin-page"><header class="topbar">
+<a class="brand" href="/"><span class="album-mark"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg></span><span data-site="name">our days</span></a>
+<a class="private" href="/">← Back to album</a>
+<label class="language-picker"><span class="sr-only">Language</span><select id="language" aria-label="Language"><option value="en">English</option><option value="uk">Українська</option></select></label>
+<button id="admin-logout" class="text-button" hidden>Sign out</button></header>
+<main class="admin-main">
+<div class="admin-gate">
+<p class="eyebrow">Administrators only</p><h1>Manage your album</h1>
 <p id="admin-status" role="status">Checking access…</p>
 <form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Administrator name<input name="name" autocomplete="username" maxlength="30"></label><label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Sign in</button><p id="login-error" role="alert"></p></form>
+<details id="sign-in-hint"><summary>About signing in</summary><p>Use the secure HTTPS address to keep your password private. Five failed attempts in 15 minutes pause sign-in on all devices for up to 15 minutes.</p></details>
+</div>
 <section id="admin-workspace" hidden>
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="People review">
@@ -35,29 +41,106 @@
  <p id="people-note" role="alert"></p>
  <p class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
 </section>
-<section class="admin-inbox" id="admin-inbox" hidden><h2>Waiting for you</h2><ul id="admin-inbox-list"></ul></section>
-<div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
-<section class="admin-review" id="admin-review" hidden><h2>Needs review</h2><p class="muted">Photos that an automatic check on the home server marked as possible documents or possibly intimate. The check only suggests: nothing here is hidden until you decide. “Hide” takes a photo out of the album; it then appears in the hidden photos below and can be returned. “Keep” leaves it in the album. Either way the photo is not suggested again. The check makes mistakes in both directions.</p><div id="admin-review-list"></div></section>
-<section class="admin-review" id="admin-held" hidden><h2>Held at upload</h2><p class="muted">Photos that were held back when they were uploaded, because they look like a photo that is already here or like a document, and nobody decided about them then. They are not in the album. The steps below erase nothing, and the last step can be undone.</p><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div></section>
-<section class="admin-review" id="admin-series" hidden><h2>Similar frames</h2><p class="muted" id="scene-help">Start with automatic grouping. The album keeps distinct poses and expressions visible where it can. You can expand a stack to see every original. Review only the uncertain groups below.</p>
-<div id="series-intro"><button class="primary" type="button" id="series-compact">Compact similar photos</button><p id="series-summary" class="muted"></p><small>Run again after an import. Uncheck a frame only if you want to hide it. Press A to keep the group or S to skip it.</small></div>
+<aside id="care-rail">
+ <div class="care-mobile"><a href="#admin-overview">Overview</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>All tools</button></div>
+ <nav id="care-tools" aria-label="Album tools">
+ <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span></a>
+<p>Organize</p>
+<a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Waiting uploads</span></a>
+<a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
+<a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
+<a href="#admin-stacks" data-tool="stacks"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>Stack covers</span></a>
+<a href="?people=1" data-tool="people"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
+<p>Restore</p>
+<a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Hidden photos</span></a>
+<a href="#admin-removed" data-tool="removed"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg><span>Removed events</span></a>
+<p>Manage</p>
+<a href="#admin-members" data-tool="members"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Family</span></a>
+<a href="#admin-settings" data-tool="settings"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><span>Album settings</span></a>
+<a href="#admin-backup" data-tool="backup"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 4h16l2 11v4q0 1-1 1H3q-1 0-1-1v-4zM2 14h20M6 17h1m3 0h1M12 6v6m-2-4 2-2 2 2"/></svg><span>Backup</span></a>
+<a href="#admin-accounts" data-tool="accounts"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span>Administrators</span></a>
+<a href="#admin-history" data-tool="history"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7M12 7v5l4 2"/></svg><span>Activity log</span></a>
+ </nav>
+</aside>
+<div id="care-content">
+ <div id="care-state" role="status" hidden><span></span><button type="button" class="text-button" hidden>Try again</button></div>
+ <div id="care-view" hidden>
+ <section id="admin-overview" hidden>
+  <div class="care-title"><div><h2>Album overview</h2><p id="care-totals"></p></div><a class="care-add" href="/upload.html"><span aria-hidden="true">+</span> Add photos</a></div>
+  <div class="care-feature">
+   <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+ <defs>
+  <linearGradient id="care-sky" x2="0" y2="1"><stop stop-color="#f8edd6"/><stop offset="1" stop-color="#ffdaa3"/></linearGradient>
+  <linearGradient id="care-mist"><stop stop-color="#f8edd6"/><stop offset=".42" stop-color="#f8edd6" stop-opacity="0"/></linearGradient>
+  <linearGradient id="care-water" x2="0.3" y2="1"><stop stop-color="#a8d1c5"/><stop offset="1" stop-color="#5a9e97"/></linearGradient>
+ </defs>
+ <path fill="url(#care-sky)" d="M0 0h460v244H0z"/>
+ <circle cx="267" cy="93" r="44" fill="#ec9662"/>
+ <g fill="#fffae9" opacity=".8"><path d="M99 77q8-11 30-8 22-24 47-3 15-2 23 5l20 6z"/><path d="M304 56q9-5 25-6 15-15 33-4 9-3 20 4l21 6z"/></g>
+ <path fill="#d2c79e" d="M0 88q48-33 114 4t91 18q24-6 70 15l60-30 52 33 73-16v80H0z"/>
+ <path fill="#90aa93" d="M0 106q74-34 155 2t76 30H0z"/>
+ <path fill="#739e8c" d="M159 149q25-12 76-18t100-35q51-27 125-24v79z"/>
+ <path fill="url(#care-water)" d="M0 138h460v106H0z"/>
+ <path fill="#fff1cd" opacity=".82" d="M221 138h82l-51 4 41 3-32 3 21 3-37 5 24-7-31-1 16-4z"/>
+ <path fill="#518478" d="M258 139c62-16 82-21 124-48l78-30v106l-43-13-56-6-52-7z"/>
+ <path fill="#f3cc94" d="M292 160q50-5 88-22l80-9v115H271l49-28q30-19 57-28-11-8-44-13z"/>
+ <path fill="#ce7852" d="M322 162q66-23 138-24v106H290l72-53-20-10z"/>
+ <path fill="#945c41" d="m349 168 41-9-18 17 10 18-21-6-7-3zm57 9 54-22v72l-69 17 23-38-11-9z"/>
+ <path fill="#386e61" d="M294 161l12-6q2-9 13-7 11-12 24-5l44-21 73-6v39l-65-5-26 8-29 1z"/>
+ <g stroke="#fff9df" stroke-width="2" stroke-linecap="round" opacity=".85">
+  <path d="M171 159h25m-46 5h16m61 5h11m-71 21h22m42-10h8m22 13h16m-78 24h52m-32-14h7m68-20h15m-27 31h9m-106 9h12"/>
+ </g>
+ <g fill="#fff6d8"><path d="m218 142-16 30 16-2zm3 6 8 21-8 1z"/></g>
+ <path fill="#b85e40" d="m199 174 32-2-6 6h-20z"/>
+ <path fill="#d9a271" d="m378 114 19-9 34 8v29l-53-2z"/>
+ <path fill="#fff6d8" d="m378 114 16-15 14 15v31h-30z"/>
+ <path fill="#b65a3c" d="m374 115 19-20 27 3 15 16-27 1-15-14-14 14z"/>
+ <path fill="#f8dfaf" d="M347 124h33v25h-33z"/>
+ <path fill="#c66b47" d="m342 126 9-11h23l6 11z"/>
+ <path fill="#24574f" d="M352 133h5v8h-5zm13 0h6v15h-6zm25-19h6v7h-6zm-4 19q5-10 11 0v12h-11zm30-10h5v8h-5z"/>
+ <g fill="#205449">
+  <path d="M331 151q-8-6-1-45 2-17 5 0 8 33-1 45zm28-36q-6-26 2-46 7 9 5 46zm12 0q-4-28 2-34 6 15 3 34zM440 147q-11-26 0-84 5-24 8 0 15 88-8 84z"/>
+  <path d="M311 159q12-19 27-9 12-15 30-3 11-14 31-4 20-21 39-10l22-8v39l-69-7z"/>
+ </g>
+ <path fill="#387a6b" d="M0 142q41-41 116-14l60 31-85 4z"/>
+ <path fill="#396e5b" d="M0 172q69-43 133-6t48 42l38 36H0z"/>
+ <path fill="#234f43" d="M0 170q32-34 85-9 21 13 43 12 23 2 32 19 20-8 32 12 19-4 27 14 20-9 40 14l19 12H0z"/>
+ <path fill="#143f36" d="M279 244q22-16 63-19 11-31 45-18 15-36 49-28 7-14 24-15v80z"/>
+ <g stroke="#254b40" stroke-width="2" stroke-linecap="round"><path d="M184 47q7-2 12 5 0-7 10-10m4 18q5-1 9 3 2-5 8-6m-71-21q5-2 11 3 1-5 7-7"/></g>
+ <path d="M0 0h460v244H0z" fill="url(#care-mist)"/>
+</svg>
+
+   <div class="care-suggestion"><p class="eyebrow" id="care-kicker"></p><h3 id="care-action"></h3><p id="care-explain"></p><a id="care-go" class="primary"><span></span><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></div>
+  </div>
+  <div class="care-list-head"><h3>Album checklist</h3><button class="text-button" type="button" id="care-refresh">Refresh</button></div>
+  <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
+  <p id="care-optional">You can enjoy the album while you work through these suggestions.</p>
+ </section>
+<section class="admin-review" id="admin-review" hidden><h2>Privacy check</h2><p class="muted">These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.</p><div id="admin-review-list"></div></section>
+<section class="admin-review" id="admin-held" hidden><h2>Waiting uploads</h2><p class="muted">These photos are still private. Choose which ones to add to the album or set aside. You can undo the last step.</p><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div></section>
+<section class="admin-review" id="admin-series" hidden><h2>Similar photos</h2><p class="muted" id="scene-help">Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.</p>
+<div id="series-intro"><button class="primary" type="button" id="series-compact">Group similar photos</button><p id="series-summary" class="muted"></p><small>Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.</small></div>
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Refresh groups</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Undo last decision</button><div id="series-current"></div></section>
+<section id="admin-hidden" hidden><h2>Hidden photos</h2><p class="muted">Only administrators can see these photos. Select photos to return them to the album or remove them permanently.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
-<div id="admin-years"></div>
-<section class="admin-review" id="admin-stacks" hidden><h2>Stacks of similar photos</h2><p class="muted">Near-identical photos are stacked: the album shows one photo of the group and keeps the others one tap away. Nothing is hidden. The least certain choices come first. Click a photo to show it in the album instead.</p>
-<div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Stack similar photos now</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>
-<section class="admin-removed" id="admin-removed" hidden><h2>Removed events</h2><p class="muted">Events that someone removed entirely. Events folded into weeks and trips by grouping are not shown here: their photos are still in the album. Photos hidden inside an event stay hidden after it is restored.</p><div id="admin-removed-list"></div></section>
-<section class="admin-settings" id="admin-settings"><h2>Album settings</h2><p class="muted">The album’s name, the caption under it and the note on the upload page, for each language of the site. Changes are visible to everyone as soon as they are saved; the site does not need updating. An empty translation means “same as the main language”.</p>
+<div id="admin-years"></div></section>
+<section class="admin-review" id="admin-stacks" hidden><h2>Stack covers</h2><p class="muted">Select the photo you want everyone to see first. Other shots stay in the stack. The least certain choices appear first.</p>
+<div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Group similar photos</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>
+<section class="admin-removed" id="admin-removed" hidden><h2>Removed events</h2><p class="muted">Restore an event to show it in the album again. Any hidden photos inside it stay hidden.</p><div id="admin-removed-list"></div></section>
+<section class="admin-settings" id="admin-settings"><h2>Album settings</h2><p class="muted">Your changes appear for everyone when you save. Leave a translation blank to use the main language.</p>
 <form id="settings-form"><div id="settings-languages"></div><label class="settings-check"><input type="checkbox" name="festive"> Festive decoration of the pages (snowflakes, holiday colours)</label><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form></section>
-<section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Who is in the family: the “Who is in the photo” filter and the tags at upload work with these people. “Names in the photo library” are what this person is called in Apple Photos or Google Photos by those who upload; separate them with commas. A name that is already on photos cannot be removed. The code is used by upload helpers and does not change after creation.</p>
-<form id="members-form"><div id="members-list"></div><p id="members-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save family</button><button type="button" id="member-add" class="text-button">Add a person</button></div></form></section>
-<section class="admin-settings" id="admin-backup"><h2>Backup</h2><p class="muted">A second copy of the whole album, made once a day in a folder you choose: another disk in the computer that runs the album, a disk plugged into it, or a network folder it has connected. Only what changed is copied. The copy holds every photo, hidden ones too, and the album database, so choose a folder that only the family can open. Nothing is sent outside your home.</p>
-<form id="backup-form"><label class="backup-folder">Backup folder: its full path on the computer that runs the album<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save folder</button><button type="button" id="backup-run" class="text-button" hidden>Back up now</button></div></form>
+<section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
+<form id="members-form"><div id="members-list"></div><div class="settings-actions"><p id="members-error" role="alert"></p><button class="primary" type="submit">Save family</button><button type="button" id="member-add" class="text-button">Add a person</button></div><div id="care-saved" hidden>Family list saved.<a href="/upload.html">Add photos</a><a href="#admin-overview">Back to overview</a></div></form></section>
+<section class="admin-settings" id="admin-backup"><h2>Backup</h2><p class="muted">Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.</p>
+<form id="backup-form"><label class="backup-folder">Backup folder<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save folder</button><button type="button" id="backup-run" class="text-button" hidden>Back up now</button></div></form>
 <p id="backup-status" role="status"></p><p id="backup-warning" hidden></p><div id="backup-held" hidden><p></p><button type="button" id="backup-removals" class="text-button">Remove them from the backup too</button></div></section>
 <section class="admin-settings" id="admin-accounts"><h2>Administrators</h2><p class="muted" id="accounts-note"></p><div id="accounts-list"></div>
 <form id="password-form" class="account-form" hidden><h3>Change your password</h3><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><label>New password (at least 10 characters)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>New password again<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Change password</button></form>
 <form id="account-form" class="account-form"><h3 id="account-form-title">Add an administrator</h3><label>Name (for example, Mum)<input name="name" autocomplete="off" required maxlength="30"></label><label>Password for them (at least 10 characters)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Password again<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Your current password<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Add administrator</button></form></section>
-<section class="admin-log"><h2>Activity log</h2><p class="muted">Who signed in, what was returned and deleted, which settings were changed. Only photo and event IDs, setting names and administrator names are recorded. Passwords are never recorded.</p><table><thead><tr><th>Date and time</th><th>Administrator</th><th>What happened</th><th>Event title</th><th>Photo ID</th></tr></thead><tbody id="admin-log"></tbody></table></section>
+<section class="admin-log" id="admin-history"><h2>Activity log</h2><p class="muted">See who signed in and what changed. Passwords are never recorded.</p><table><thead><tr><th>Date and time</th><th>Administrator</th><th>What happened</th><th>Event title</th><th>Photo ID</th></tr></thead><tbody id="admin-log"></tbody></table></section>
+<div id="care-empty" hidden><p></p><a href="#admin-overview">Back to overview</a></div>
+ </div>
+</div>
 </section></main>
 <dialog id="people-picture"><img alt=""><form method="dialog"><p></p><button class="text-button">Close picture</button></form></dialog>
 <dialog id="admin-confirm"><form method="dialog" class="admin-confirm"><img id="confirm-image" alt=""><h2 id="confirm-title"></h2><p id="confirm-text"></p><p id="confirm-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Cancel</button><button id="confirm-ok" value="ok" class="primary"></button></div></form></dialog>
