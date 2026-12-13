@@ -1,0 +1,100 @@
+namespace OurDays.Import;
+
+public sealed record Member(string Id, string Name, string[] Aliases, string Kind)
+{
+    public bool Matches(string label) => Aliases.Append(Name).Contains(label, StringComparer.OrdinalIgnoreCase);
+    public override string ToString() => Kind == "pet" ? Name + " (pet)" : Name;
+}
+
+public sealed record AlbumInfo(int Contract, string Album, Member[] Members);
+public sealed record Limits(bool Enabled, bool IndexReady, bool KeepsOriginals, long MaxFileBytes, int MaxBatch, string[] Formats);
+public sealed record Destination(Uri Address, AlbumInfo Info, Limits Limits);
+
+public sealed record LabelRule(string Label, int Count)
+{
+    public Member? Include { get; set; }
+    public bool KeepOut { get; set; }
+}
+
+public sealed record Choice(Photo Photo, string[] Members, string? FallbackDate);
+public sealed class Selection
+{
+    public Library Library { get; }
+    public Destination Album { get; }
+    public IReadOnlyDictionary<string, LabelRule> Rules { get; }
+    private readonly Dictionary<Photo, Choice> chosen = [];
+    private readonly HashSet<Photo> excluded = [];
+    private readonly HashSet<Photo> available;
+    private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
+    private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
+    public int Count => chosen.Count;
+    public int Blocked => excluded.Count;
+    public int Unsupported => Library.Photos.Count - available.Count;
+    public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
+    public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo);
+
+    public Selection(Library library, Destination album)
+    {
+        Library = library;
+        Album = album;
+        available = library.Photos.Where(p => p.Bytes <= album.Limits.MaxFileBytes &&
+            album.Limits.Formats.Contains(p.Format, StringComparer.OrdinalIgnoreCase)).ToHashSet();
+        Rules = library.Photos.SelectMany(p => p.Data.People).GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .ToDictionary(g => g.Key, g => new LabelRule(g.Key, g.Count()), StringComparer.OrdinalIgnoreCase);
+    }
+
+    private bool Veto(Photo photo) => photo.Data.People.Any(label => Rules[label].KeepOut);
+
+    public void ApplyRules()
+    {
+        excluded.Clear();
+        chosen.Clear();
+        foreach (var photo in available)
+        {
+            if (Veto(photo)) { excluded.Add(photo); continue; }
+            var matches = photo.Data.People.Select(label => Rules[label].Include).OfType<Member>().ToArray();
+            if (matches.Length != 0) Assign(photo, matches);
+        }
+    }
+
+    public void Assign(Photo photo, IEnumerable<Member> members, DateOnly? date = null)
+    {
+        if (!CanChoose(photo) || Veto(photo)) throw new ImportProblem("This photo is excluded.");
+        var ids = members.Select(m => m.Id).Distinct().Order().ToArray();
+        if (ids.Length == 0 || ids.Any(id => !Album.Info.Members.Any(m => m.Id == id)))
+            throw new ImportProblem("Choose at least one family member or pet.");
+        chosen[photo] = new Choice(photo, ids, date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    public void Remove(Photo photo) => chosen.Remove(photo);
+
+    // A Unix timestamp gives the instant but not the time zone where the photo was taken.
+    // Keep this choice separate from the original metadata used to detect stale previews.
+    public void SetTimeZone(TimeZoneInfo zone)
+    {
+        defaultZone = zone;
+        tripZones.Clear();
+    }
+
+    public void SetTimeZone(Photo photo, TimeZoneInfo zone)
+    {
+        if (CanChoose(photo) && photo.Data.TakenAt != null) tripZones[photo] = zone;
+    }
+
+    public string? DateHint(Photo photo)
+    {
+        if (photo.Data.TakenAt is not { } instant) return Get(photo)?.FallbackDate;
+        var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
+        // v2 preserves the wall clock in X-Taken-At. Keep the offset at capture time, including DST.
+        return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    internal Choice[] Reviewed()
+    {
+        var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
+        if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)))
+            throw new ImportProblem("Check the selected photos and exclusions again.");
+        return items;
+    }
+}
