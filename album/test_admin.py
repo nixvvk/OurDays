@@ -973,7 +973,7 @@ def held_scene(seed,px=0,date='2020-06-01T10:00:00',quality=92,paper=False):
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
 class HeldInboxTests(AdminBase):
  """Uploads held back at upload time wait for an administrator. Copies of album photos are set aside, other frames of a
- moment go behind the photo they repeat, the rest is decided one by one. Nothing is erased and each step can be undone."""
+ moment go behind the photo they repeat, the rest can be reviewed together. Nothing is erased and each step can be undone."""
  uploads=True
  def setUp(self):
   super().setUp();store=self.server.uploads;store.available=True
@@ -1071,6 +1071,53 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request('/api/admin/held/add',{'photo':paper,'members':['ben']})[0],404)
   self.assertEqual(self.request('/api/admin/inbox')[1]['total'],0)
   log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual([(l['action'],l['photo']) for l in log[:2]],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
+ def test_bulk_add_is_explicit_atomic_and_reversible_across_batches(self):
+  event,original=self.publish(held_scene(1))
+  _,late=self.send(held_scene(1,12,'2020-06-01T15:00:00'))
+  _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  def add(*items):return self.request('/api/admin/held/add-many',{'photos':list(items)})
+  a={'photo':late,'members':['ben'],'differentPhoto':True}
+  b={'photo':paper,'members':['anna'],'notDocument':True,'differentPhoto':True}
+  self.assertEqual(add(a,b)[0],401)
+  self.login()
+  for bad in [(),(a,)*97,(a,a),(a,{**b,'notDocument':False}),({**a,'differentPhoto':False},b),(a,{**b,'members':['nobody']})]:
+   self.assertEqual(add(*bad)[0],400)
+  self.assertEqual([self.state(i)[0] for i in (late,paper)],['similar','document'])
+  self.assertEqual([p['id'] for p in self.album(event)['photos']],[original])
+  status,r=add(a,b)
+  self.assertEqual((status,r.get('added'),r.get('events')),(200,2,2),r)
+  self.assertEqual([self.state(i)[0] for i in (late,paper)],['published','published'])
+  self.assertEqual(add(a,b)[0],404)
+  self.assertEqual(self.counts()['unsure'],0)
+  first,second=self.album(event)['photos']
+  self.assertEqual(first['people'],second['people'])
+  other=next(p for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos'] if p['id']=='upload-'+paper)
+  self.assertNotEqual(first['people'],other['people'])
+  self.assertTrue(self.request('/api/admin/held')[1]['last']['manual'])
+  self.assertEqual(self.request('/api/admin/held/undo',{'batch':r['batch']})[1]['taken'],2)
+  self.assertEqual([self.state(i)[0] for i in (late,paper)],['similar','document'])
+  self.assertEqual([p['id'] for p in self.album(event)['photos']],[original])
+  self.assertEqual(self.counts()['unsure'],2)
+ def test_bulk_set_aside_only_applies_to_the_reviewed_list(self):
+  self.publish(held_scene(1))
+  _,copy=self.send(held_scene(1,quality=70))
+  _,later=self.send(held_scene(1,12,'2020-06-02T15:00:00'))
+  _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  self.login()
+  page=self.request('/api/admin/held?offset=99&limit=48')[1]
+  self.assertEqual((page['offset'],page['page'],page['counts']['unsure']),(0,48,2))
+  self.assertEqual(self.request('/api/admin/held?limit=999')[1]['page'],24)
+  for ids in [[later,later],[copy,paper]]:
+   self.assertEqual(self.request('/api/admin/held/decide',{'action':'dismiss','photos':ids})[0],404)
+  one=self.decide('dismiss',photos=[later])
+  self.assertEqual(self.request('/api/admin/held/decide',{'action':'dismiss-unsure','ticket':page['ticket']})[0],409)
+  self.assertEqual(self.state(paper)[0],'document')
+  self.assertEqual(self.request('/api/admin/held/undo',{'batch':one['batch']})[0],200)
+  both=self.decide('dismiss-unsure',ticket=self.request('/api/admin/held')[1]['ticket'])
+  self.assertEqual(both['dismissed'],2)
+  self.assertEqual(self.counts(),{'copy':1,'frame':0,'unsure':0})
+  self.assertEqual(self.request('/api/admin/held/undo',{'batch':both['batch']})[1]['returned'],2)
+  self.assertEqual(self.counts(),{'copy':1,'frame':0,'unsure':2})
 class BackupTests(AdminBase):
  # A second copy of the album in a folder the family chose: complete, checked, restorable, and private to administrators.
  uploads=True
