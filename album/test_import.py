@@ -48,6 +48,34 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_offline_gate_and_mixed_import(self):
+  from privacy_worker import flag
+  self.assertTrue(flag([],0.41))
+  self.assertTrue(flag([('BUTTOCKS_EXPOSED',.26)],0.01))
+  self.assertFalse(flag([('FACE_MALE',.99)],.01))
+  with self.assertRaises(ValueError):flag([],float('nan'))
+  (self.root/'privacy').mkdir()
+  self.store.close();self.store=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False)
+  self.assertIsNotNone(self.store.screening)
+  (self.root/'privacy').rmdir()
+  self.store.close();self.store=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False);self.store.rebuild_index()
+  b=self.open();me=[self.ids[1]]
+  shot=base.photo_at(11,'2018-06-01T10:00:00',self.HOME)
+  held=self.send(b,'offline',base.photo_at(33,'2018-06-01T11:00:00',self.HOME))
+  self.assertNotIn('thumb',held)
+  self.assertTrue(self.store.status()['privacyGate'])
+  self.assertEqual(self.store.plan(b)['unresolved'][0]['status'],'private')
+  self.store.screening.check=lambda path:'clear'
+  for tag,photo in [('one',shot),('two',frame(shot)),('dup',shot)]:self.send(b,tag,photo)
+  self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT
+  self.send(b,'paper',frame(shot,30))
+  data={tag:me for tag in ['offline','one','two','dup','paper']}
+  self.assertEqual(self.counts(self.finish(b,data)),(2,1,2,0))
+  self.assertEqual(self.counts(self.finish(b,data)),(2,1,2,0))
+  waiting=self.store.held({})
+  self.assertEqual(sorted(x['private'] for x in waiting),[False,True])
+  self.assertTrue(next(x for x in waiting if x['private'])['unavailable'])
+  self.assertEqual(next(x for x in waiting if not x['private'])['status'],'document')
  def test_photos_taken_at_home_gather_in_the_week_of_that_home(self):
   b=self.open();me=[self.ids[1]];week='uploaded-event-week-hometown-2016-03-07'
   for n,day in enumerate(('2016-03-08','2016-03-10')):self.assertEqual(self.send(b,f'h{n}',base.photo_at(11+6*n,day+'T10:00:00',self.HOME))['status'],'ready')

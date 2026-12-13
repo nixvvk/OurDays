@@ -1536,13 +1536,13 @@ class Admin:
  def review(self):
   """Open proposals, by kind, strongest first. A proposal whose photo no longer exists is closed quietly."""
   index=self.review_index();edits=self.store.all();kinds={k:{'total':0,'items':[]} for k in REVIEW_KINDS};gone=[]
-  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score FROM review_items WHERE state='open' ORDER BY score DESC,id").fetchall()
-  for ident,kind,photo,score in rows:
+  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score,source FROM review_items WHERE state='open' ORDER BY score DESC,id").fetchall()
+  for ident,kind,photo,score,source in rows:
    if photo not in index or kind not in kinds:gone.append((now(),ident));continue
    e,p,hidden=index[photo];kinds[kind]['total']+=1
    if len(kinds[kind]['items'])<REVIEW_PAGE:
     shown=lambda size:f'/api/admin/media/{photo}/{size}' if hidden else p.get(size) or p['src']
-    kinds[kind]['items'].append({'photo':photo,'score':round(score,3),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
+    kinds[kind]['items'].append({'photo':photo,'score':None if source=='local-privacy-v1' else round(score,3),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
   if gone:
    with self.store.connect() as db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
   return {'kinds':kinds,'page':REVIEW_PAGE}
@@ -1656,6 +1656,7 @@ class Admin:
   series decisions change; None without uploads."""
   uploads=getattr(self.store,'uploads',None)
   if not uploads:return None
+  if uploads.screening:return uploads.held({})
   key=self.held_key()
   if fresh or not self.held_cache or self.held_cache[0]!=key:
    items=uploads.held(self.album_index())
@@ -1737,15 +1738,18 @@ class Admin:
   photo it resembles, and the last step that can be undone."""
   items=self.held_for_review()
   if items is None:return {'available':False}
-  index=self.album_index();edits=self.store.all();counts={'copy':0,'frame':0,'unsure':0};cards=[]
+  gated=bool(self.store.uploads.screening)
+  index={} if gated else self.album_index();edits={} if gated else self.store.all();counts={'copy':0,'frame':0,'unsure':0};cards=[]
   for i in items:counts[i['group']]+=1
   def kind(i):
+   if i.get('private'):return 'sensitive'
    if i['status']=='document':return 'document'
    return 'match' if i['twin'] in index and not index[i['twin']][2] else 'unmatched'
   waiting=[i for i in items if i['group']=='unsure']
-  found,compared=self.current_matches(waiting,index)
+  found,compared=({},0) if gated else self.current_matches(waiting,index)
   waiting=[{**i,'twin':found[i['id']]} if i['id'] in found else i for i in waiting]
-  totals={k:sum(kind(i)==k for i in waiting) for k in ('match','document','unmatched')}
+  categories=('sensitive','document','unmatched') if gated else ('match','document','unmatched')
+  totals={k:sum(kind(i)==k for i in waiting) for k in categories}
   if category not in ('all',*totals):raise ValueError('Invalid request')
   unsure=[i for i in waiting if category=='all' or kind(i)==category]
   offset=max(0,min(int(offset),max(len(unsure)-1,0)))
@@ -1754,9 +1758,13 @@ class Admin:
   page=unsure[offset:offset+limit]
   names={m['id'] for m in self.store.site_settings()['members']}
   with self.store.uploads.connect() as con:
+   exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
    card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
+   if gated:
+    card.update(private=i['private'],unavailable=i['unavailable'])
+    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    raw=source[i['id']]
    imported=json.loads(raw[0]) if raw and raw[0] else []
@@ -1771,7 +1779,7 @@ class Admin:
   if row:
    b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
    if row[3]:last['manual']=True
-  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -1811,6 +1819,7 @@ class Admin:
    seen.add(photo)
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
+   if item.get('private'):raise ValueError('This photo needs a private review by an administrator')
    if item['status']=='document' and entry.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
    if entry.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
    twin=index.get(item['twin']);prefer=''
@@ -1820,7 +1829,7 @@ class Admin:
   results=uploads.held_add_many(rows,batch)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')
   return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
- def held_add(self,photo,members):
+ def held_add(self,photo,members,privacy_checked=False,date=''):
   """Add one held upload to the album with the people the administrator named (UploadStore.held_add chooses the event)."""
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
@@ -1829,7 +1838,7 @@ class Admin:
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-  done=uploads.held_add(photo,members,prefer);self.held_cache=None
+  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure')
   return {'ok':True,'event':done['eventId'],'year':done['year'],'eventTitle':self.store.all().get(done['eventId'],{}).get('title') or event.get('title','')}
@@ -2125,6 +2134,21 @@ class Admin:
    if not set(group)<=available[eid] or any(k in reviewed for k in group):continue
    ident=hashlib.sha256('|'.join(sorted(group)).encode()).hexdigest()[:24]
    queue[ident]=(lookup[eid],group)
+  # A saved compact pass predates new imports. Re-evaluate only affected events,
+  # preserving the existing queue, stacks and explicit answers. The decision
+  # route uses this same function to validate a submitted group.
+  fresh={e['id']:{p['id'] for p in e['photos'] if p.get('seriesHint') and p['id'] not in hidden} for e in lookup.values()}
+  if any(fresh.values()):
+   stacks=self.active_stacks(db,reviewed)
+   reserved={p for _,group in queue.values() for p in group}
+   for eid,additions in fresh.items():
+    if not additions:continue
+    for cover,others in stacks.get(eid,{}).values():reserved.update([cover,*others])
+    if not additions-reserved:continue
+    e=lookup[eid]
+    for ident,group in self.group_event(e,hidden,reviewed,True,cached=True).items():
+     if additions.intersection(group) and reserved.isdisjoint(group):
+      queue[ident]=(e,group);reserved.update(group)
   report=json.loads(row[1])
   report['newAnswers']=db.execute("SELECT count(*) FROM event_series_choices WHERE id>? AND source='album'",(row[2],)).fetchone()[0]
   return queue,report
@@ -2579,7 +2603,7 @@ class Handler(BaseHTTPRequestHandler):
     match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb)',path)
     if match:
      if 'upload-'+match[1] in self.server.admin.hidden_ids():raise LookupError('Photo not found')
-     return self.send_jpeg(uploads.media(*match.groups()),'private, max-age=2592000')
+     return self.send_jpeg(uploads.upload_media(*match.groups()),'private, max-age=2592000')
    except LookupError as e:return self.reply(404,{'error':str(e)})
    except Exception:return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
   self.reply(404,{'error':'Not found'})
@@ -2640,6 +2664,9 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb)',path)
+   if method=='GET' and held_media and getattr(self.server,'uploads',None):
+    return self.send_jpeg(self.server.uploads.upload_media(*held_media.groups(),admin=True),'private, no-store')
    if method in ('GET','POST') and path=='/api/admin/event-covers':
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
@@ -2678,7 +2705,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
    if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
-   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members')),robots)
+   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)
    if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
    if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action')),robots)
    event_review = re.fullmatch(r'/api/admin/event-series/([A-Za-z0-9_-]{1,160})(?:/(decide|undo))?', path)
