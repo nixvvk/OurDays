@@ -1,0 +1,23 @@
+{
+  "home.holiday": [["{holiday} at home","{holiday} удома"],["At home for {holiday}","Удома · {holiday}"]],
+  "trip.holiday": [["{holiday} · {place}","{holiday} · {place}"],["{place} · {holiday}","{place} · {holiday}"]],
+  "person.birthday": [["{person}’s birthday","{person} · день народження"],["Birthday · {person}","День народження · {person}"]],
+  "trip.route": [["{route}","{route}"]],
+  "trip.long": [["{duration} in {country}","{country} · {duration}"],["{country} · {duration}","{duration} · {country}"]],
+  "trip.weekend": [["A weekend in {place}","{place} · вихідні"],["{place} for the weekend","Вихідні · {place}"]],
+  "trip.back": [["Back in {place}","Знову · {place}"],["{place} again","{place} · іще одна поїздка"],["{season} in {place} again","{season} · {place} знову"]],
+  "trip.season": [["{season} in {place}","{season} · {place}"],["{place} · {season}","{place} · {season}"]],
+  "day.out": [["A day in {place}","{place} · день"],["{place} for the day","Одноденна поїздка · {place}"],["{period} in {place}","{period} · {place}"]],
+  "home.guest": [["At home with {person}","Удома · {person}"],["{person} at home","{person} · удома"]],
+  "home.season": [["{part} at home","{part} вдома"],["Home · {part}","Удома · {part}"]],
+  "plain": [["{place}","{place}"],["{place} · {part}","{place} · {part}"],["{part} · {place}","{part} · {place}"]],
+  "season": [["Winter","Зима"],["Spring","Весна"],["Summer","Літо"],["Autumn","Осінь"]],
+  "part": [["Early {month}","Початок {month}"],["Mid-{month}","Середина {month}"],["Late {month}","Кінець {month}"]],
+  "months": [["January","січня"],["February","лютого"],["March","березня"],["April","квітня"],["May","травня"],["June","червня"],["July","липня"],["August","серпня"],["September","вересня"],["October","жовтня"],["November","листопада"],["December","грудня"]],
+  "days": ["days","днів"],
+  "weeks": ["Two weeks","два тижні"],
+  "generic": [["Family day","Родинний день"],["Family days","Родинні дні"],["Family photos","Родинні фото"],["Together","Разом"]],
+  "holiday": {"01-01":["New Year","Новий рік"],"12-25":["Christmas","Різдво"]},
+  "period": {"morning":["Morning","Ранок"],"afternoon":["Afternoon","Після обіду"],"evening":["Evening","Вечір"],"night":["Night","Ніч"]},
+  "day_units": ["день","дні"]
+}
