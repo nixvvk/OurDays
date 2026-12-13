@@ -770,6 +770,9 @@ class PeopleReview:
    row=db.execute('SELECT generation FROM meta WHERE version=?',('sface-2021dec-yunet-2023mar-v1',)).fetchone()
    if not row or not row[0]:raise ValueError('Invalid request')
    self.generation=row[0]
+   # A zero-face image was scanned too. Count missing visible imports only.
+   indexed={p for p, in db.execute('SELECT photo FROM image')}
+   self.waiting_index=sum(p.startswith('upload-') and p not in indexed for p in visible)
    self.frames={i:(p,c) for i,p,c in db.execute('SELECT id,photo,cluster FROM face') if p in visible}
    self.anchors={i:sole[p] for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE strong=1 AND detections=1') if p in sole}
    self.hints={}
@@ -821,7 +824,14 @@ class PeopleReview:
   # Prefer a reliable first example. Then look for missing tags and
   # distinct years. Rotate across people even if the last answer was No.
   targets={m for m in self.members if by_member[m]<24 or len(events[m])<6}
-  if focus:targets={focus}
+  # Limit short setup across both entry points. Switching to one person
+  # must not start another five rounds after five family rounds for them.
+  prior=self.family_rounds.get(focus,0) if focus else 0
+  limit=max(0,self.MAX_ROUNDS-prior)
+  if focus:targets={focus} if current<=limit else set()
+  else:
+   targets={m for m in targets if in_round[m] or
+            self.family_rounds.get(m,0)+self.focus_rounds.get(m,0)<self.MAX_ROUNDS}
   best={}
   unknown=None
   candidates=set()
@@ -875,12 +885,12 @@ class PeopleReview:
   # Always pause at the normal stopping point and require an explicit
   # request for each extra round. The full queue remains available.
   useful=bool(new_names or new_events)
-  more=bool(full and picked and current<self.MAX_ROUNDS and
+  more=bool(full and picked and current<limit and
             (current==1 or useful) and
-            (current<self.NORMAL_ROUNDS or new_names or new_events>=3))
+            (current+prior<self.NORMAL_ROUNDS or new_names or new_events>=3))
   remaining=min(self.ROUND_SIZE-used,len(candidates)) if picked and not full else 0
-  ready=not remaining and (not more or current>=self.NORMAL_ROUNDS)
-  info={'number':current,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
+  ready=not remaining and (not more or current+prior>=self.NORMAL_ROUNDS)
+  info={'number':current,'prior':prior,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
                'size':self.ROUND_SIZE,'used':used,'remaining':remaining,
                'ready':ready,'more':more,'newNames':new_names,'events':new_events,
                'why':why if remaining else ''}
@@ -900,6 +910,8 @@ class PeopleReview:
    excluded={(i,m) for i,p,m in db.execute('SELECT face,photo,member FROM person_exclusion')
              if i in self.frames and self.frames[i][0]==p and m in self.members}
    steps=db.execute('SELECT batch,round,action,target FROM person_round_step ORDER BY batch').fetchall()
+   self.family_rounds=dict(db.execute("SELECT target,count(distinct round) FROM person_round_step WHERE action!='advance' AND target!='' GROUP BY target"))
+   self.focus_rounds=dict(db.execute("SELECT target,count(distinct round) FROM person_focus_step WHERE action!='advance' GROUP BY target"))
    # Manual names apply immediately. Do not use answers to random checks
    # as training examples while the verification draw is still open.
    held={i for i, in db.execute("""SELECT face FROM person_check
@@ -1076,7 +1088,7 @@ class PeopleReview:
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
-           'counts':self.counts,'checks':checks,'examples':stats,'undo':batch,'card':None,'guided':guided}
+           'counts':self.counts,'checks':checks,'waitingIndex':self.waiting_index,'examples':stats,'undo':batch,'card':None,'guided':guided}
    if view=='discover':
     start=offset//12*12
     result['groups']=[{'offset':k,'face':str(row[2][0]),'count':len(row[2]),'events':row[0][0]}
@@ -2250,6 +2262,27 @@ class Admin:
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'scene-undo',str(len(installed)),'','series',getattr(self.actor,'name','')))
   return {'ok':True,'removed':len(installed),'restored':len(prior)}
 
+ def rendition_view(self,db,hidden,reviewed,stacks):
+  """Compare a changed pose once against a verified copy stack. Carry answers across cover swaps."""
+  extra=set()
+  pairs={}
+  for ident,eid in db.execute("SELECT id,event FROM photo_stacks WHERE batch LIKE 'rendition-%'"):
+   entry=stacks.get(eid,{}).get(ident)
+   if not entry:continue
+   cover,other=entry
+   if cover in hidden:continue
+   extra.update(other)
+   for pid in (cover,*other):pairs[pid]=cover
+  if not extra:return hidden,reviewed,set()
+  projected=dict(reviewed)
+  for pid,cover in pairs.items():
+   for previous in reviewed.get(pid,()):
+    peer=pairs.get(previous,previous)
+    if peer!=cover:
+     projected[cover]=projected.get(cover,set())|{peer}
+     projected[peer]=projected.get(peer,set())|{cover}
+  return hidden|extra,projected,set(pairs)
+
  def scene_pending(self,db,events,hidden,reviewed):
   row=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
   if not row:return None,None
@@ -2266,10 +2299,13 @@ class Admin:
   fresh={e['id']:{p['id'] for p in e['photos'] if p.get('seriesHint') and p['id'] not in hidden} for e in lookup.values()}
   if any(fresh.values()):
    stacks=self.active_stacks(db,reviewed)
+   hidden,reviewed,twins=self.rendition_view(db,hidden,reviewed,stacks)
    reserved={p for _,group in queue.values() for p in group}
    for eid,additions in fresh.items():
     if not additions:continue
-    for cover,others in stacks.get(eid,{}).values():reserved.update([cover,*others])
+    for cover,others in stacks.get(eid,{}).values():
+     if cover not in twins:reserved.update([cover,*others])
+    additions=additions-twins
     if not additions-reserved:continue
     e=lookup[eid]
     for ident,group in self.group_event(e,hidden,reviewed,True,cached=True).items():
@@ -2451,7 +2487,9 @@ class Admin:
   if event is None:
    raise LookupError('Event not found. Refresh the album.')
   reviewed, keepers = self.series_history(db, wider)
-  return event, self.group_event(event, self.hidden_ids(), reviewed, wider), keepers
+  hidden=self.hidden_ids()
+  if wider:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,self.active_stacks(db,reviewed,event_id))
+  return event, self.group_event(event, hidden, reviewed, wider), keepers
 
  def album_series_list(self, focus='', *, refresh=False):
   """A resumable all-years review over live events. Only explicit choices are persisted."""
@@ -2470,6 +2508,7 @@ class Admin:
    self.wider_cache.clear()
   with self.store.connect() as db:
    queue,report=self.scene_pending(db,events,hidden,reviewed)
+   if queue is None:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,stacks)
   legacy=queue is None
   if legacy:queue={}
   for event in (events if legacy else []):

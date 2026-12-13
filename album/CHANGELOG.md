@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — One place for similar photos and their covers
+
+- **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.
+- **Why** — Keep real variations available for review without making families compare several copies of one picture. Distinguish the frame shown for a stack from the picture on an event card.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic copies, local changes, repeated app finish, prior choices, cover swaps, round limits and responsive browser checks in both languages. No general accuracy claim. No automatic names, face rebuild or retrospective stacking.
+- **Deployment** — Deployed for testing from `eb4cc1f` after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49172621644). Verified both languages over HTTPS and the installed service on a disposable album, including repeated finish, cover changes, separation and preserved originals. No merge requested.
+
 ## 2026-12-13 — Keep upright image dimensions in private readings
 
 - **What changed** — The incremental reader in recognition/read.py stores upright pixel dimensions and changes the reader version. A single transaction protects the last complete generation across failures and interruptions.

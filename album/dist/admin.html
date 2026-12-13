@@ -16,6 +16,8 @@
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="People review">
   <div class="people-tabs"><button data-queue="checks" hidden>Face checks</button><button data-queue="guided">Quick setup</button><button data-queue="discover">Find a relative</button><button data-queue="next">All groups <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
+  <p class="muted" id="people-index" hidden></p>
+  <label id="guided-person-field" hidden>Short rounds for <select id="guided-person"></select></label>
   <select id="people-filter" aria-label="Filter by person"></select>
  </nav>
  <p class="muted" id="people-progress" role="status"></p>
@@ -83,13 +85,12 @@
  <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span></a>
 <p>Organize</p>
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Sort imports</span></a>
-<a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
+<a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
 <a href="?people=1" data-tool="people"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
+<a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Event covers</span></a>
 <a href="?people=discover" data-tool="discover"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M2 21v-3a6 6 0 0 1 12 0v3 M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 7v8 M14 11h8"/></svg><span>Find a relative</span></a>
-<p>More tools</p>
-<a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
-<a href="#admin-stacks" data-tool="stacks"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>Stack covers</span></a>
+
 <p>Restore</p>
 <a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Hidden photos</span></a>
 <a href="#admin-removed" data-tool="removed"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg><span>Removed events</span></a>
@@ -159,7 +160,8 @@
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">These uploads are private. Set aside keeps a photo out of the album. Only an administrator can release a photo held for privacy, one at a time.</p>
 <div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a></div>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div></section>
-<section class="admin-review" id="admin-series" hidden><h2>Similar photos</h2><p class="muted" id="scene-help">Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.</p>
+<section class="admin-review" id="admin-series" hidden><h2>Similar photos</h2>
+<nav class="group-tabs" aria-label="Similar photos"><a href="#admin-series" aria-current="page">Review groups</a><a href="#admin-stacks" data-tool="stacks"><span>Groups and covers</span></a></nav><p class="muted" id="scene-help">Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.</p>
 <div id="series-intro"><button class="primary" type="button" id="series-compact">Group similar photos</button><p id="series-summary" class="muted"></p><small>Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.</small></div>
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Refresh groups</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Undo last decision</button><button id="series-continue" class="primary" type="button" hidden>Continue</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Hidden photos</h2><p class="muted">Only administrators can see these photos. Select photos to return them to the album or remove them permanently.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
@@ -172,7 +174,8 @@
  <div id="cover-candidates"></div>
  <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Skip this event</button><button class="text-button" type="button" id="cover-undo" hidden>Undo last choice</button><a href="#admin-overview">Back to overview</a></div>
 </section>
-<section class="admin-review" id="admin-stacks" hidden><h2>Stack covers</h2><p class="muted">Select the photo you want everyone to see first. Other shots stay in the stack. The least certain choices appear first.</p>
+<section class="admin-review" id="admin-stacks" hidden><h2>Similar photos</h2>
+<nav class="group-tabs" aria-label="Similar photos"><a href="#admin-series">Review groups</a><a href="#admin-stacks" aria-current="page">Groups and covers</a></nav><p class="muted">Choose the photo that represents each group. Everyone can open it to see the other shots. Event covers are chosen separately.</p>
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Group similar photos</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>
 <section class="admin-removed" id="admin-removed" hidden><h2>Removed events</h2><p class="muted">Restore an event to show it in the album again. Any hidden photos inside it stay hidden.</p><div id="admin-removed-list"></div></section>
 <section class="admin-settings" id="admin-settings"><h2>Album settings</h2><p class="muted">Your changes appear for everyone when you save. Leave a translation blank to use the main language.</p>
