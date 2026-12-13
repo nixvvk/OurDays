@@ -1,47 +1,91 @@
-# Samsung TV app for the album
+# Our Days on a Samsung TV
 
-A tiny wrapper app. It gives the album an icon on the TV home screen and passes the remote's arrows, OK and Back to the album's TV view (`/tv.html` on the home server). All the real code is in `album/dist/tv.*`; this folder only opens it.
+The app opens the read-only `/tv.html` view on your home server. The TV needs a connection to that server whenever you use the app. The package contains the server address, an icon and the launcher. Keep the package private.
 
-The one family-specific setting is the `ALBUM` address at the top of `index.html`.
+We tested version 1.0.3 on a Samsung TV running Tizen 10.0. The album and covers loaded over HTTPS and simulated remote keys worked. The physical remote was checked on 1.0.2. The Mac can disconnect after installation.
 
-Status: written but **not yet installed on a TV**. The steps below follow Samsung's usual developer install route and community guides; expect to adjust details for your TV model and Tizen Studio version.
+For other platforms, see [Bringing Our Days to another TV](../docs/TV-platforms.md).
 
-## Before you start
+## Browse with the remote
 
-- The TV view must be deployed on the home server (`http://<server>/tv.html` opens in a browser).
-- Computer and TV on the same home network.
-- A Samsung account (free), needed to create the signing certificate.
+From the year row press **Up** to reach **Trips**. Press **OK** to see trips from all years. Use **Down** to return to the year row and choose a year, or **All events** to bring back days at home.
 
-## 1. Install the tools on the computer
+On the top row move right to a name and press **OK** to select it. Press **OK** on other names to add them. **Any selected** shows photos with at least one of those people. Switch it to **Only together** for pictures with all selected people and no other tagged family members. Choosing **Only together** before choosing names looks for the whole family. **Everyone** clears the people filter. Matches use the tags already in your album.
 
-Install Tizen Studio (with CLI) from Samsung's developer site. In its Package Manager add **TV Extensions** and **Samsung Certificate Extension**.
+Press **Down** twice from the top row to reach the pictures. Press **OK** to open or pause and **Back** to return. The people and trip filters apply to covers, slideshows and **Surprise me**. Reloading the TV page starts fresh.
 
-## 2. Put the TV in developer mode
+## Before you begin
 
-1. On the TV open **Apps**.
-2. Open App Settings and enter `12345` with the remote (on some models: press 1, 2, 3, 4, 5 while on the Apps screen).
-3. Switch **Developer mode** on and enter the **computer's** IP address.
-4. Restart the TV (hold the power button until it reboots).
+- Open your album's `/tv.html` in the TV browser. Check that the TV can resolve the hostname and trusts the HTTPS certificate. Trust settings on the Mac do not carry over to the TV.
+- Connect the TV and development computer to the same home network. Note both IP addresses. The TV's developer dialog takes the **computer's address**. Commands on the computer take the **TV's address**.
+- Install the [Tizen command-line tools and Samsung Certificate Extension](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html). You also need Certificate Manager and a Samsung account.
 
-## 3. Connect and create the certificate
+### Choose the address the TV can reach
 
-1. In Tizen Studio's Device Manager, add the TV by its IP address and connect.
-2. In Certificate Manager create a **Samsung** certificate profile (not a Tizen one). Sign in with the Samsung account. For the distributor certificate, include the TV's DUID (Device Manager can fill it in; it is also under Support > About on the TV).
-3. Keep the author certificate file and its password somewhere safe, outside this repository. Updates must be signed with the same author certificate.
+Our Tizen 10 test exposed two separate issues. A `.local` name worked on the Mac but failed on the TV. Using the server's private IP address reached the server, but the TV did not trust its home certificate.
 
-## 4. Build and install
+- Prefer HTTPS with a hostname or IP address covered by a certificate the TV trusts.
+- With a trusted certificate for your own DNS name, use that exact HTTPS address when staging (for example `https://photos.example.org`). Check that the TV resolves it to your home server on the LAN. Staging checks the address format only. Keep the album on your home network.
+- If the TV cannot resolve a `.local` name, try the server's private IPv4 address. A DHCP reservation helps keep it stable.
+- If the server already offers HTTP and you accept unencrypted traffic on the home network, you can explicitly stage a TV-only address such as `http://192.168.10.8`. That worked in our test. Anyone able to intercept that traffic could see or change it. The launcher never falls back to HTTP on its own.
 
-From this folder, with the profile name you chose:
+Run the commands below from the repository root. These paths assume the default macOS installation. Replace the example addresses.
 
-```bash
-tizen package -t wgt -s <profile-name> -- .
-tizen install -n "Our Days.wgt" -t <tv-device-name>
+```sh
+export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
+tizen version
+sdb version
 ```
 
-The app appears in the TV's app list. Add it to the home screen: highlight it, hold OK, choose "Add to Home".
+## Enable Developer Mode and connect
 
-## Known limits
+1. On the TV, open **Home → Apps** and scroll down to **App Settings**. Stay on that screen.
+2. On the [small Samsung remote](https://www.samsung.com/ae/support/tv-audio-video/navigate-your-samsung-tv-using-the-smart-remote-control/), briefly press the settings/123 button. If a menu appears, select **123** or press the button again until the keypad appears. Use the ring and centre button to enter **1 2 3 4 5**.
+3. Switch **Developer Mode** on. Enter the computer's IP address in **Host PC IP**. Select **OK** at the bottom.
+4. With the TV on, [hold Power until the TV restarts](https://www.samsung.com/ca/support/tv-audio-video/reset-my-samsung-tv/) and the Samsung logo reappears. Reopen Apps and look for **Develop Mode**. See [Samsung's connection guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) for screenshots.
+5. On the computer, replace the example IP with the TV's current address.
 
-- Developer mode can switch itself off after a TV firmware update; the app may then need reinstalling.
-- The certificate is tied to this TV. Another TV needs its DUID added and a new package.
-- Never commit certificates, passwords or the `.wgt` file.
+```sh
+tv=192.168.10.25:26101
+sdb connect "$tv"
+sdb devices
+```
+
+Look for your TV with the state `device`. If it refuses the connection, verify the host address and restart the TV first. If the TV has restarted and the connection still fails, check `sdb devices`. When no other devices are using the bridge, restart the local bridge and reconnect.
+
+```sh
+sdb kill-server
+sdb start-server
+sdb connect "$tv"
+sdb devices
+```
+
+## Create the signing profile
+
+In Certificate Manager click **+ → Samsung → TV**. Create a profile called `OurDays`. Create an author certificate and sign in to Samsung yourself. Create a distributor certificate with **Public** privileges. Include the connected TV's device ID (DUID) using **+** if needed, then finish the wizard. [Samsung's certificate guide](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html) shows each screen.
+
+Keep the author certificate and password safe for future updates. Never commit credentials, device IDs, screenshots or signed packages.
+
+## Build and install
+
+Use the origin of your album, without `/tv.html`. The staging script writes a fresh private folder under `build/samsung/` and limits the launcher to the selected host. Leave the tracked files in `tv/` unchanged.
+
+```sh
+umask 077
+stage=$(python3 scripts/stage-tv.py https://album.local)
+out=$(mktemp -d "$PWD/build/samsung/private.XXXXXX")
+tizen build-web -out "$out/result" -- "$stage"
+tizen package -t wgt -s OurDays -o "$out" -- "$out/result"
+```
+
+Check the package filename printed by Tizen. In our Tizen 10 test, `Our Days.wgt` transferred successfully but installation failed with an empty platform log. A copy named `OurDays.wgt` installed immediately. The name on the TV stays **Our Days**. [Samsung's TV command-line guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html) specifies the full application ID for launch.
+
+```sh
+cp "$out/Our Days.wgt" "$out/OurDays.wgt"
+tizen install -s "$tv" -n OurDays.wgt -- "$out"
+tizen run -s "$tv" -p OurDaysTv1.OurDays
+```
+
+Test the arrows, OK, pause and Back on your TV. If startup stalls, check the address from the TV browser and press OK to retry. See the [TV testing notes](../docs/TV-testing.md) for a desktop test using fictional pictures.
+
+If an older build shows a black screen, rebuild and reinstall with the same signing profile. Version 1.0.2 includes a separate stylesheet so Tizen can display the connection error and retry instructions even when the server is offline.
