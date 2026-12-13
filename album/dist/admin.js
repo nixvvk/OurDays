@@ -18,6 +18,7 @@ function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('sho
 let byName=false;
 function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;
+ family=null;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
@@ -858,6 +859,7 @@ function memberBlock(m,isNew){
  <legend>${isNew?'New person':esc(m.name[family.sourceLanguage]||m.id)}</legend>
  ${names}
  <label class="care-alias">Names in the photo library, separated by commas<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
+ ${m.kind==='pet'?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
  <details><summary>Advanced options</summary>
  <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
  <p>This code links imports to the right person. It stays the same after saving.</p></details>
@@ -898,8 +900,14 @@ $('#members-list').addEventListener('click',ev=>{
 $('#members-form').onsubmit=async ev=>{
  ev.preventDefault();
  fillCodes();
- const members=[...document.querySelectorAll('#members-list .member')].map(f=>({id:f.querySelector('[name=id]').value.trim(),name:Object.fromEntries(family.languages.map(l=>[l,f.querySelector(`[name="name.${l}"]`).value])),aliases:f.querySelector('[name=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean)}));
- try{const r=await api('/api/admin/members',{members});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.message}
+ const members=[...document.querySelectorAll('#members-list .member')].map(f=>{
+  const birth=f.querySelector('[name=birthday]');
+  return {id:f.querySelector('[name=id]').value.trim(),
+   name:Object.fromEntries(family.languages.map(l=>[l,f.querySelector(`[name="name.${l}"]`).value])),
+   aliases:f.querySelector('[name=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean),
+   ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
+ });
+ try{const r=await api('/api/admin/members',{members});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.message}
 };
 let accounts=null;
 function renderAccounts(){

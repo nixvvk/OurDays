@@ -51,7 +51,8 @@ def screen(plan, people, photos, blocks, readings, feedback):
         for k in card['faces']:
             key = tuple(k)
             p, row = key[0], rows[key]
-            if (m not in codes or m in photos[p]['names'] or (p, m) in present or p in disputed
+            if (m not in codes or m in photos[p]['names'] or m in photos[p].get('ineligible', ())
+                    or (p, m) in present or p in disputed
                     or row['saved'] is not None or not row['usable'] or row['person'] is not None
                     or row['suggestion'] != dict(person=m, strength='sure')):
                 continue

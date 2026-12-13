@@ -1,7 +1,7 @@
 import io,json,sqlite3,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
 from pathlib import Path
 from unittest.mock import patch
-from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load,opened
+from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load,opened,before_birth
 try:
  import PIL,pillow_heif
  HAVE_IMAGES=True
@@ -17,11 +17,12 @@ def album_jpeg(name):
 class AdminBase(unittest.TestCase):
  uploads=False
  def extra_events(self,photos):return []
+ def manifest(self):return {'years':[{'year':'2020','url':'/assets/year.json'}]}
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'media').mkdir()
   for name in ('a','b','c'):(self.root/f'media/{name}.jpg').write_bytes(album_jpeg(name))
   photos=[{'id':f'photo-{n}','src':f'/media/{n}.jpg','preview':f'/media/{n}.jpg','thumb':f'/media/{n}.jpg','date':f'2020-05-0{i+1}T10:00:00'} for i,n in enumerate('abc')]
-  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year.json'}]}),encoding='utf-8')
+  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps(self.manifest()),encoding='utf-8')
   events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
   (self.root/'assets/year.json').write_text(json.dumps({'events':events}),encoding='utf-8')
   self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n',encoding='utf-8')
@@ -88,6 +89,67 @@ class PeopleReviewTests(AdminBase):
   self.index()
   self.assertEqual(self.request(self.route+'/decide',{},headers={'Origin':'https://example.invalid'})[0],403)
 
+ def birthday(self,born):
+  members=self.request('/api/admin/members')[1]['members']
+  next(m for m in members if m['id']=='anna')['birthday']=born
+  self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
+
+ def test_birth_date_uses_shared_precision_and_local_capture_day(self):
+  def blocked(date,born,**extra):return 'a' in before_birth(dict(date=date,**extra),{'a':born})
+  self.assertTrue(blocked('2007-12-31','2008'))
+  self.assertFalse(blocked('2008-01-01','2008'))
+  self.assertTrue(blocked('2008-01-31T23:59:00-11:00','2008-02-01'))
+  self.assertFalse(blocked('2008-02-01T00:01:00+12:00','2008-02-01'))
+  self.assertTrue(blocked('2007','2008-02-01'))
+  self.assertTrue(blocked('2008-01','2008-02-01'))
+  for uncertain in ('2008','2008-02','2007-02-29','2007-invalid','',None):
+   self.assertFalse(blocked(uncertain,'2008-02-01'))
+  self.assertFalse(blocked('2007-01-01','2008',dateFrom='estimated'))
+  self.assertFalse(before_birth({'date':'2007-01-01'},{}))
+
+ def test_birthday_refreshes_library_matches_and_only_restricts_suggestions(self):
+  self.library_suggestions(reference_date='2020-05-03');self.login()
+  old=self.request(self.route+'?person=anna')[1]
+  self.assertEqual(len(old['card']['faces']),2)
+  self.birthday('2020-05-02')
+  self.step(old,'confirm',['1'],'anna',409)
+  page=self.request(self.route+'?person=anna')[1]
+  self.assertEqual([x['id'] for x in page['card']['faces']],['2'])
+  self.assertNotIn('birthday',json.dumps(page))
+  self.birthday('2020')
+  self.assertEqual(len(self.request(self.route+'?person=anna')[1]['card']['faces']),2)
+  self.birthday('2022')
+  self.assertIsNone(self.request(self.route+'?person=anna')[1]['card'])
+  self.assertIsNone(self.request(self.route+'?view=focus&person=anna')[1]['card'])
+  self.birthday('')
+  self.assertEqual(len(self.request(self.route+'?person=anna')[1]['card']['faces']),2)
+
+ def test_prebirth_confirmations_stay_without_teaching_or_rewriting_answers(self):
+  self.index();self.login()
+  page=self.request(self.route)[1]
+  self.step(page,'confirm',['1'],'anna')
+  self.assertEqual(self.request(self.route+'?person=anna')[1]['card']['faces'][0]['id'],'3')
+  self.birthday('2020-05-02')
+  self.assertIsNone(self.request(self.route+'?person=anna')[1]['card'])
+  self.assertEqual(self.request(self.route+'?view=done')[1]['card']['member'],'anna')
+  self.assertEqual(self.request(self.route)[1]['examples']['anna'],1)
+  self.birthday('')
+  self.assertEqual(self.request(self.route+'?person=anna')[1]['card']['faces'][0]['id'],'3')
+
+ def test_prebirth_checks_skip_pending_rows_and_preserve_verification(self):
+  self.mixed_gallery();self.login()
+  page=self.request(self.route+'?view=checks')[1]
+  page=self.step(page,'later',['104'])
+  page=self.step(page,'reject',['105'],'anna')
+  self.birthday('2022')
+  self.step(page,'confirm',['106'],'anna',409)
+  info=self.request(self.route+'?view=checks')[1]['checks']
+  self.assertEqual(info['skipped'],9)
+  self.assertEqual(info['done'],2)
+  self.assertEqual(info['verification']['anna']['wrong'],1)
+  self.assertTrue(info['more'])
+  self.assertFalse(info['automatic'])
+
  def test_partial_confirmation_teaches_next_card_and_undo_removes_evidence(self):
   self.index();self.login()
   page=self.request(self.route)[1]
@@ -118,7 +180,7 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(len(undone['card']['faces']),2)
   self.assertNotIn('people',self.server.admin.public_year(self.server.store.events())[0]['photos'][0])
 
- def library_suggestions(self):
+ def library_suggestions(self,reference_date=None):
   # Two untagged faces, three individual library references to the example family.
   self.index()
   path=self.root/'assets/year.json'
@@ -127,7 +189,7 @@ class PeopleReviewTests(AdminBase):
   with sqlite3.connect(self.people.path) as db:
    for n in (4,5,6):
     photo=f'reference-{n}'
-    photos.append({**photos[0],'id':photo,'people':['Anna']})
+    photos.append({**photos[0],'id':photo,'people':['Anna'],'date':reference_date or photos[0]['date']})
     db.execute("INSERT INTO image VALUES(?, 'test', 1)",(photo,))
     db.execute("INSERT INTO face VALUES(?,?,.25,.25,.4,.5,1,'test',?)",(n,photo,n))
     for query in (1,2):db.execute("INSERT INTO hint VALUES(?,?,.62,.11)",(query,n))
@@ -549,6 +611,28 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(run('add-admin','бабуся',text='long enough 9\nlong enough 9\n').returncode,0);self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Бабуся','password':'long enough 9'})[0],200)
   # with no administrators left, the shared setup password works again
   self.assertEqual(run('remove-admin','Бабуся').returncode,0);self.assertNotEqual(run('remove-admin','Бабуся').returncode,0);self.cookie='';self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],200)
+ def test_birthday_private_optional_and_compatible_with_old_editors(self):
+  self.login()
+  route='/api/admin/members'
+  members=self.request(route)[1]['members']
+  first=members[0]
+  first['birthday']='2008-02-29'
+  self.assertEqual(self.request(route,{'members':members})[0],200)
+  for path in ('/api/settings','/api/settings.js','/api/admin/settings','/api/admin/hidden'):
+   code,content=self.request(path,raw=True)
+   self.assertEqual(code,200)
+   self.assertNotIn(b'2008-02-29',content)
+   self.assertNotIn(b'birthday',content)
+  del first['birthday']
+  self.assertEqual(self.request(route,{'members':members})[1]['members'][0]['birthday'],'2008-02-29')
+  for invalid in ('2007-02-29','9999','20','2008-02','2008-2-9','invalid',[],False,2008,None):
+   first['birthday']=invalid
+   self.assertEqual(self.request(route,{'members':members})[0],400)
+  self.assertEqual(self.request(route)[1]['members'][0]['birthday'],'2008-02-29')
+  first['birthday']=''
+  self.assertEqual(self.request(route,{'members':members})[1]['members'][0]['birthday'],'')
+  self.assertEqual(self.server.store.birthdays(),{})
+
  def test_members_can_be_added_and_renamed_but_names_on_photos_stay(self):
   self.assertEqual(self.request('/api/admin/members')[0],401);self.assertEqual(self.request('/api/admin/members',{'members':[]})[0],401)
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']];first=members[0];old_name=first['name'][source]
@@ -1924,11 +2008,11 @@ class ArchiveFoldTests(AdminBase):
  uploads=HAVE_IMAGES
  def extra_events(self,photos):
   return [{'id':'trip','title':'Trip','place':'Hills','kind':'trip','start':'2020-06-01','end':'2020-06-02','cover':'photo-t','photos':[{'id':'photo-t','src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':'2020-06-01T09:00:00'}]}]
+ def manifest(self):
+  # Install the final manifest before the background upload worker can cache it.
+  return {**super().manifest(),'schema':2,'title':'Album','eventRedirects':{'old-trip':{'id':'trip','year':'2020'}}}
  def setUp(self):
   super().setUp();self.db=self.root/'edits.sqlite3'
-  (self.root/'assets/index.json').write_text(json.dumps({'schema':2,'title':'Album','eventRedirects':{'old-trip':{'id':'trip','year':'2020'}},'years':[{'year':'2020','url':'/assets/year.json'}]}),encoding='utf-8')
-  self.server.store.catalog_key=None   # the manifest was rewritten: read it again
-  if self.uploads:self.server.uploads.base_key=None
  def served(self):
   out={'edits':self.request('/api/album-edits')[1]['edits']}
   if self.uploads:out.update(library=self.request('/api/library')[1],year=self.request('/api/library/year/2020')[1])
