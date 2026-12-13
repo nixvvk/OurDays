@@ -8,11 +8,16 @@ struct SourceLibrary: Sendable {
     // PhotoKit identifiers are opaque. Support only libraries whose asset
     // UUIDs can actually be matched to the local identifiers on this Mac.
     func scan() throws -> Catalog {
+        try scan(namedCards: [:]).catalog
+    }
+
+    private func scan(namedCards: [String: Set<String>]) throws
+        -> (catalog: Catalog, index: PeopleIndex, adjusted: Set<String>) {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard package.pathExtension.lowercased() == "photoslibrary" else { throw ImportProblem.unavailable }
         let db = package.appendingPathComponent("database/Photos.sqlite")
-        let index = try PeopleIndex.read(database: db)
+        let index = try PeopleIndex.read(database: db, namedCards: namedCards)
         let options = PHFetchOptions()
         options.includeHiddenAssets = false
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
@@ -21,12 +26,14 @@ struct SourceLibrary: Sendable {
         var crops = [String: (id: String, region: PeopleIndex.Region)]()
         var unmatched = false
         var available = Set<String>()
+        var adjusted = Set<String>()
         assets.enumerateObjects { asset, _, _ in
             guard !asset.isHidden else { return }
             let id = asset.localIdentifier
             let key = id.prefix(while: { $0 != "/" }).uppercased()
             guard index.assets.contains(key) else { unmatched = true; return }
             let cards = index.membership[key] ?? []
+            if namedCards[key] != nil, asset.hasAdjustments { adjusted.insert(id) }
             available.formUnion(cards)
             var shot = Shot(id: id, cards: cards)
             shot.petCards = cards.intersection(index.pets)
@@ -61,7 +68,7 @@ struct SourceLibrary: Sendable {
             (-(counts[$0.id] ?? 0), $0.id) < (-(counts[$1.id] ?? 0), $1.id)
         }
         result.crops = crops
-        return result
+        return (result, index, adjusted)
     }
 
     func image(_ shot: Shot, network: Bool) throws -> CurrentFile {
@@ -90,8 +97,22 @@ struct SourceLibrary: Sendable {
         return try CurrentFile(bytes: data, type: type)
     }
 
-    func verify(selection: [Shot], people: [Person], policy: Policy, history: History) throws {
-        var fresh = try history.applying(to: scan())
+    // Contract 2 has no face field. Existing callers leave positionsFor nil.
+    // A future importer can request positions from the very same verified scan.
+    @discardableResult
+    func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
+                positionsFor album: AlbumInfo? = nil) throws -> [String: [String: PeopleIndex.Region]] {
+        var requests = [String: Set<String>]()
+        if album != nil {
+            let included = policy.included
+            for shot in selection {
+                let cards = shot.cards.intersection(included).subtracting(shot.petCards)
+                guard !cards.isEmpty else { continue }
+                requests[shot.id.prefix(while: { $0 != "/" }).uppercased()] = cards
+            }
+        }
+        let scan = try scan(namedCards: requests)
+        var fresh = history.applying(to: scan.catalog)
         let recognized = Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         for i in fresh.shots.indices {
             if let approved = recognized[fresh.shots[i].id], approved.revision == fresh.shots[i].revision {
@@ -103,6 +124,13 @@ struct SourceLibrary: Sendable {
               Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
                 == Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         else { throw ImportProblem.changed }
+        guard let album else { return [:] }
+        var positions = [String: [String: PeopleIndex.Region]]()
+        for shot in current.ready where !scan.adjusted.contains(shot.id) {
+            let members = scan.index.memberPositions(for: shot, policy: policy, album: album)
+            if !members.isEmpty { positions[shot.id] = members }
+        }
+        return positions
     }
 
     func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,

@@ -259,6 +259,9 @@ let fakeAlbum = try AlbumClient("https://album.invalid/") { request in
     return (infoPayload, 200)
 }
 let album = try await fakeAlbum.info()
+try checkFacePositions(in: work, album: album, suffix: "")
+try checkFacePositions(in: work, album: album, suffix: "FORFACE")
+print("Local named positions, ambiguous detections and exclusion checks passed")
 precondition(album.match(Person(id: "A", name: " iv "), previous: nil) == "a")
 precondition(album.match(Person(id: "B", name: "T"), previous: nil) == nil)
 precondition(album.match(Person(id: "B", name: "T"), previous: "b") == "b")
@@ -296,6 +299,7 @@ actor InterruptedConnection {
         case let path where path.hasSuffix("/finish"):
             let object = try JSONSerialization.jsonObject(with: request.httpBody!) as! Dict
             let rows = object["photos"] as! [Dict]
+            precondition(rows.allSatisfy { Set($0.keys) == ["id", "members", "pet"] })
             precondition(rows.count == (creates == 1 ? 2 : 1))
             precondition(rows.allSatisfy { $0["members"] as? [String] == ["a"] && $0["pet"] as? Bool == false })
             precondition(polls >= 3)

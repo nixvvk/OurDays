@@ -12,6 +12,14 @@ A contributor chooses what to share from their own library. They should never ha
 
 Apple provides [PhotoKit asset access](https://developer.apple.com/documentation/photos/phasset). The People mapping depends on a nonpublic database layout. The [OSXPhotos project](https://github.com/RhetTbull/osxphotos) documents a broader adapter and provides a useful [schema reference](https://github.com/RhetTbull/osxphotos/blob/main/osxphotos/_constants.py). Our Days does not bundle it.
 
+## Named face positions · local preparation only
+
+The normal wizard does not collect named face positions. The optional verification path can request the original People index regions for selected asset and card pairs during the fresh scan. Only verified, ready pictures can yield positions. The result uses album member IDs in memory. A changed selection stops verification. Edited assets, unnamed cards, pets, invalid coordinates and conflicting assignments produce no hint for the affected photo or face. Existing unnamed group thumbnails stay separate.
+
+The local values are the raw center and size from Photos. A thumbnail crop includes padding and cannot serve as a face position. The [OSXPhotos coordinate reference](https://rhettbull.github.io/osxphotos/_modules/osxphotos/personinfo.html) illustrates why the image orientation matters. Before enabling transfer, agree on the coordinate system for the actual uploaded file and verify rotated, mirrored and edited examples on a Mac.
+
+Version 2 has no field for these positions. The app adds none to network requests, manifests or saved history. The original image bytes can contain their own metadata. A future extension needs explicit support from the album and a clear choice in Preview. Run `swift run ImportChecks` to exercise both synthetic People index layouts and check the existing finish request.
+
 ## Sending to a version 2 album
 
 The Mac only contacts the origin the owner chooses. It requests album information before matching members locally. Sending requires a separate action in Preview. It rechecks the selection and member list, checks the upload limits and known revisions, and sends the current file bytes for each remaining photo. Transfers checkpoint the batch ID, pending items and acknowledged IDs on this Mac. Resume uses that batch and rechecks the selection. Finish waits for all received IDs to leave the queue. An interrupted finish can be repeated safely. If a batch has partial failures, check known revisions again to avoid guessing which items to skip on future runs.
