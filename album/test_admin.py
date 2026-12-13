@@ -1,7 +1,7 @@
 import io,json,sqlite3,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
 from pathlib import Path
 from unittest.mock import patch
-from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load
+from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load,opened
 try:
  import PIL,pillow_heif
  HAVE_IMAGES=True
@@ -168,14 +168,13 @@ class PeopleReviewTests(AdminBase):
 
  def mixed_gallery(self):
   self.round_gallery()
-  with self.server.store.connect() as db, sqlite3.connect(self.people.path) as index:
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
    db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
    for n in range(12):
     i=104+n
     stamp=index.execute('SELECT stamp FROM image WHERE photo=?',(f'example-{i}',)).fetchone()[0]
     db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',
                (n,i,f'example-{i}','anna' if n<11 else 'ben',int(n in (1,2,4,11)),stamp))
-  index.close()
 
  def test_blind_checks_are_per_person_and_explicit(self):
   self.mixed_gallery()
@@ -226,11 +225,10 @@ class PeopleReviewTests(AdminBase):
 
  def test_checks_hold_out_random_examples_until_complete(self):
   self.index();self.login()
-  with self.server.store.connect() as db, sqlite3.connect(self.people.path) as index:
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
    db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
    for i,p,stamp in index.execute('SELECT id,photo,stamp FROM face JOIN image USING(photo) WHERE id<3'):
     db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',(i-1,i,p,'anna',int(i==1),stamp))
-  index.close()
   page=self.request(self.route+'?view=checks')[1]
   page=self.step(page,'confirm',['1'],'anna')
   self.assertEqual(page['examples']['anna'],1)
@@ -248,7 +246,7 @@ class PeopleReviewTests(AdminBase):
    page=self.step(page,'reject' if i==105 else 'confirm',[str(i)],'anna')
   self.assertEqual(page['checks']['verification']['anna'],dict(right=2,wrong=1,unsure=0))
   self.assertFalse(self.request(self.route+'?view=guided')[1]['undo'])
-  with self.server.store.connect() as db:
+  with opened(self.server.store.db) as db:
    db.execute("UPDATE person_choice SET action='next',batch=-1 WHERE face IN (105,106)")
    db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('now','person-reopen','','','','')")
   page=self.request(self.route+'?view=checks')[1]
@@ -264,11 +262,10 @@ class PeopleReviewTests(AdminBase):
   self.library_suggestions();self.login()
   self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
   old=self.request(self.route)[1]
-  with self.server.store.connect() as db, sqlite3.connect(self.people.path) as index:
+  with opened(self.server.store.db) as db, opened(self.people.path) as index:
    db.execute("INSERT INTO person_check_run VALUES(1,'test','fixed',1)")
    for i,p,stamp in index.execute('SELECT id,photo,stamp FROM face JOIN image USING(photo)'):
     db.execute('INSERT INTO person_check VALUES(?,?,?,?,?,?,NULL,NULL)',(i-1,i,p,'anna',1,stamp))
-  index.close()
   self.step(old,'confirm',['1'],'anna',409)
   page=self.request(self.route+'?view=checks')[1]
   self.hide(['photo-a'])
@@ -279,9 +276,8 @@ class PeopleReviewTests(AdminBase):
   self.step(normal,'confirm',[normal['card']['faces'][0]['id']],'anna')
   page=self.request(self.route+'?view=checks')[1]
   self.assertFalse(page['checks']['done'])
-  with sqlite3.connect(self.people.path) as index:
+  with opened(self.people.path) as index:
    index.execute("UPDATE meta SET generation='other'")
-  index.close()
   self.assertEqual(self.request(self.route+'?view=checks')[0],409)
   self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
 

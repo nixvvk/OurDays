@@ -99,6 +99,6 @@ class Checks(unittest.TestCase):
                 self.assertEqual(prepare(root, path, True, (1, 1)), dict(preview, saved=True))
                 with self.assertRaises(FileExistsError):
                     prepare(root, path, True)
-            with store.connect() as db:
+            with closing(store.connect()) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM person_check').fetchone(), (2,))
                 self.assertEqual(db.execute('SELECT count(*) FROM person_choice').fetchone(), (0,))
