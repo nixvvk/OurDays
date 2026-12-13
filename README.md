@@ -61,6 +61,8 @@ The app reads the index again before writing or sending. A changed selection sto
 - The app preserves the current file exactly as supplied by PhotoKit, including any embedded EXIF, GPS or other metadata. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
 - Preview saves card rules, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
 
+For help, [prepare a report without family details](PRIVACY.md#reporting-a-problem) or [report a security concern privately](SECURITY.md).
+
 ## Development
 
 ```sh
