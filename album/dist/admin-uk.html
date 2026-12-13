@@ -7,6 +7,34 @@
 <p id="admin-status" role="status">Перевіряємо доступ…</p>
 <form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Ім’я адміністратора<input name="name" autocomplete="username" maxlength="30"></label><label>Пароль<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Увійти</button><p id="login-error" role="alert"></p></form>
 <section id="admin-workspace" hidden>
+<section id="people-work" hidden aria-labelledby="people-question">
+ <nav class="people-controls" aria-label="Перевірка облич">
+  <div class="people-tabs"><button data-queue="next">Перевірити <b></b></button><button data-queue="later">На потім <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
+  <select id="people-filter" aria-label="Фільтр за людиною"></select>
+ </nav>
+ <p class="muted" id="people-progress" role="status"></p>
+ <div class="people-panel">
+  <p id="people-source" class="eyebrow"></p>
+  <h2 id="people-question" tabindex="-1"></h2>
+  <p class="muted" id="people-help">Зніміть позначки з інших людей. Відкрийте ціле фото, щоб роздивитися виділене обличчя.</p>
+  <div id="people-grid"></div>
+  <div id="people-actions">
+   <div class="people-confirm"><select id="people-name" aria-label="Ім’я для вибраних облич"></select><button class="primary" data-people-action="confirm">Підтвердити вибрані</button></div>
+   <div class="people-secondary"><span id="people-picked" role="status"></span>
+    <button class="text-button" data-people-action="later">Переглянути пізніше</button>
+    <button class="text-button" data-people-action="dismiss">Не з родини</button>
+    <button class="text-button" data-people-action="reopen">Перевірити знову</button>
+   </div>
+  </div>
+ </div>
+ <div class="people-footer">
+  <button class="text-button" id="people-refresh">Оновити групи</button>
+  <button class="text-button" data-people-action="undo" hidden>Скасувати останнє рішення</button>
+  <div><button id="people-prev" class="text-button">Попередня група</button><button id="people-next" class="text-button">Наступна група</button></div>
+ </div>
+ <p id="people-note" role="alert"></p>
+ <p class="muted">Після підтвердження ім’я з’явиться в родинному альбомі, а приклад допоможе точніше впізнавати людей. Позначки медіатеки збережуться. Відкладені фото залишаться в альбомі.</p>
+</section>
 <section class="admin-inbox" id="admin-inbox" hidden><h2>Чекає на вас</h2><ul id="admin-inbox-list"></ul></section>
 <div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <section class="admin-review" id="admin-review" hidden><h2>Потребує перегляду</h2><p class="muted">Фото, які автоматична перевірка на домашньому сервері позначила як можливі документи або можливо інтимні. Перевірка лише пропонує: нічого тут не приховується, доки ви не вирішите. «Приховати» прибирає фото з альбому; воно з’являється серед прихованих фото нижче, і його можна повернути. «Залишити» лишає його в альбомі. У будь-якому разі це фото більше не пропонується. Перевірка помиляється в обидва боки.</p><div id="admin-review-list"></div></section>
@@ -30,6 +58,7 @@
 <form id="account-form" class="account-form"><h3 id="account-form-title">Додати адміністратора</h3><label>Ім’я (наприклад, Мама)<input name="name" autocomplete="off" required maxlength="30"></label><label>Пароль для цієї людини (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Додати</button></form></section>
 <section class="admin-log"><h2>Журнал дій</h2><p class="muted">Хто увійшов, що повернули й що видалили, які налаштування змінювали. Записуються лише номери фото й подій, назви налаштувань та імена адміністраторів. Паролі не записуються.</p><table><thead><tr><th>Коли</th><th>Адміністратор</th><th>Дія</th><th>Подія</th><th>Фото</th></tr></thead><tbody id="admin-log"></tbody></table></section>
 </section></main>
+<dialog id="people-picture"><img alt=""><form method="dialog"><p></p><button class="text-button">Закрити фото</button></form></dialog>
 <dialog id="admin-confirm"><form method="dialog" class="admin-confirm"><img id="confirm-image" alt=""><h2 id="confirm-title"></h2><p id="confirm-text"></p><p id="confirm-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Скасувати</button><button id="confirm-ok" value="ok" class="primary"></button></div></form></dialog>
 <dialog id="account-remove"><form method="dialog" class="admin-confirm account-form"><h2 id="account-remove-title"></h2><p>Ця людина більше не зможе увійти на сторінку адміністратора. Для підтвердження введіть свій поточний пароль.</p><label>Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" maxlength="1000"></label><p class="account-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Скасувати</button><button id="account-remove-ok" value="ok" class="primary danger">Прибрати</button></div></form></dialog>
 <div id="admin-bar" class="admin-bar" hidden><span id="admin-bar-count" role="status"></span><button type="button" id="bar-restore" class="admin-restore">Повернути вибрані</button><button type="button" id="bar-delete" class="admin-delete">Видалити назавжди</button><button type="button" id="bar-clear" class="text-button">Зняти вибір</button></div>
