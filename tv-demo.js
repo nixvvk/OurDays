@@ -9,12 +9,14 @@
   const expand = remote.querySelector('.expand')
   const zoom = document.getElementById('enlarged')
   const filters = document.getElementById('tv-filters')
+  const uk = document.documentElement.lang === 'uk'
+  const playLabel = play.querySelector('span').textContent
   const frames = [
-    {id:'spin', mum:true, alt:'Mum and Lia dancing by the sea'},
-    {id:'ride', dad:true, alt:'Lia riding on Dad’s back'},
-    {id:'shell', alt:'Lia showing a seashell'},
-    {id:'ice', alt:'Lia eating ice cream'},
-    {id:'family', mum:true, dad:true, alt:'Lia with both parents on the beach'}
+    {id:'spin', mum:true, alt:screen.firstElementChild.alt},
+    {id:'ride', dad:true, alt:uk ? 'Тато катає Лію на спині' : 'Lia riding on Dad’s back'},
+    {id:'shell', alt:uk ? 'Лія показує мушлю' : 'Lia showing a seashell'},
+    {id:'ice', alt:uk ? 'Лія їсть морозиво' : 'Lia eating ice cream'},
+    {id:'family', mum:true, dad:true, alt:uk ? 'Лія з мамою й татом на пляжі' : 'Lia with both parents on the beach'}
   ]
   for (const [i, frame] of frames.entries()) {
     const img = i === 0 ? screen.firstElementChild : new Image()
@@ -34,7 +36,8 @@
     remote.querySelector('.position').textContent = (index + 1) + ' / ' + slides.length
     // Announce manual changes without interrupting a screen reader every six seconds.
     const status = document.getElementById('tv-status')
-    status.textContent = timer ? '' : current.alt + '. Photo ' + (index + 1) + ' of ' + slides.length
+    const count = uk ? 'Фото ' + (index + 1) + ' із ' + slides.length : 'Photo ' + (index + 1) + ' of ' + slides.length
+    status.textContent = timer ? '' : current.alt + '. ' + count
     for (const control of remote.querySelectorAll('button:not(.expand)')) {
       control.disabled = slides.length === 1
     }
@@ -42,7 +45,7 @@
   function playback(on) {
     clearInterval(timer)
     timer = on && slides.length > 1 ? setInterval(() => advance(1), 6000) : null
-    play.querySelector('span').textContent = timer ? 'Pause' : 'Play trip'
+    play.querySelector('span').textContent = timer ? (uk ? 'Пауза' : 'Pause') : playLabel
     play.querySelector('path').setAttribute('d', timer ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 4v16l13-8z')
     display()
   }

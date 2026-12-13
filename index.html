@@ -8,15 +8,21 @@
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="uk_UA">
   <meta property="og:title" content="Our Days — Twenty years of photos. One family timeline.">
   <meta property="og:description" content="Choose whose photos to include. Our Days groups them into trips and days at home, ready to watch together on TV. Explore a sample family album.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=archive1">
+  <link rel="stylesheet" href="style.css?v=language1">
   <link rel="canonical" href="https://ourdays.dev/">
-  <script src="tv-demo.js?v=1" defer></script>
-  <script src="trip.js?v=3" defer></script>
+  <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
+  <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
+  <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/">
+  <script src="language.js?v=1"></script>
+  <script src="tv-demo.js?v=2" defer></script>
+  <script src="trip.js?v=4" defer></script>
 </head>
 <body>
   <header class="wrap">
@@ -31,6 +37,10 @@
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
       </a>
     </nav>
+    <div class="languages" role="group" aria-label="Language">
+      <a lang="en" hreflang="en" href="./" aria-current="page" aria-label="English" title="English">EN</a>
+      <a lang="uk" hreflang="uk" href="uk.html" aria-label="Українська" title="Українська">УКР</a>
+    </div>
   </header>
   <main>
     <section class="hero wrap" aria-labelledby="headline">
@@ -62,6 +72,7 @@
       <form method="dialog"><button class="dismiss" aria-label="Close film" autofocus>×</button></form></div>
       <video playsinline controls preload="none" poster="trip/family.jpg" src="cascais.mp4">
         <track kind="captions" srclang="en" label="English" src="cascais.vtt">
+        <track kind="captions" srclang="uk" label="Українська" src="cascais.uk.vtt">
         <a href="cascais.mp4">Open video</a>
       </video>
       <div class="player-bottom"><a href="cascais.mp4" download>Save film (MP4)</a><a href="#how" id="try-next">Try the sample trip →</a></div>
