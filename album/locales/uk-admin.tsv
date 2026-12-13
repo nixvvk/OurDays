@@ -329,7 +329,6 @@ Album tools	Інструменти альбому
 Organize	Упорядкування
 Privacy check	Перевірка приватності
 Similar photos	Схожі фото
-Stack covers	Обкладинки серій
 Confirm people	Підтвердити людей
 Restore	Відновлення
 Hidden photos	Приховані фото
@@ -344,7 +343,6 @@ Group similar shots into stacks. Everyone can open a stack to see the originals.
 Group similar photos	Згрупувати схожі фото
 Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.	Запустіть після додавання фото. Знімайте позначку лише з фото, які хочете приховати. Після десяти рішень або останньої групи альбом врахує ваш вибір і повторить перевірку.
 Only administrators can see these photos. Select photos to return them to the album or remove them permanently.	Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.
-Select the photo you want everyone to see first. Other shots stay in the stack. The least certain choices appear first.	Виберіть фото, яке всі побачать першим. Інші кадри залишаться в серії. Спочатку показано серії, де вибір обкладинки найменш певний.
 Restore an event to show it in the album again. Any hidden photos inside it stay hidden.	Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.
 Your changes appear for everyone when you save. Leave a translation blank to use the main language.	Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.
 Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.	Додайте тих, кого хочете знаходити в альбомі. Вкажіть імена з Apple Photos або Google Фото. Людину, яка вже позначена на фото, не можна вилучити.
@@ -407,7 +405,6 @@ Similar photo review is unavailable.	Перегляд схожих фото не
 Stacks are unavailable.	Серії недоступні.
 Opening…	Відкриваємо…
 Could not confirm sign-out. Reconnect and try signing out again.	Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.
-Compare the groups that need your help and choose which photos to keep.	Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.
 No groups waiting	Немає груп для перевірки
 Rules out this name for the whole group. You can identify these faces in Later.	Відхиляє це ім’я для всієї групи. Ви зможете вказати, хто це, у розділі «На потім».
 Select all faces	Вибрати всі обличчя
@@ -435,7 +432,6 @@ Names added this round ·	Імен за раунд ·
 Examples from new events ·	Приклади з нових подій ·
 Try optional round	Додатковий раунд
 Start round	Почати раунд
-Teach the album who’s who in short rounds of up to ten groups.	Допоможіть альбому впізнавати рідних у коротких раундах до десяти груп.
 Setup complete	Налаштування завершено
 Sort imports	Розібрати імпорт
 Find a relative	Знайти родича
@@ -446,7 +442,6 @@ New relative’s name	Ім’я нового родича
 Add to family	Додати до родини
 Adding the name creates a family filter. Only Confirm selected will tag photos.	Нове ім’я з’явиться у фільтрі родини. Щоб позначити його на фото, підтвердьте вибране.
 Event covers	Обкладинки подій
-More tools	Інші інструменти
 Organize your album	Упорядкуйте альбом
 Match library names	Зіставити імена з фототеки
 Check privacy in the album	Перевірити приватність в альбомі
@@ -571,3 +566,11 @@ These uploads are private. Set aside keeps a photo out of the album. Only an adm
 Show private photos on this page	Показати приватні фото на цій сторінці
 Documents and screenshots	Документи й знімки екрана
 Looks like a screenshot	Схоже на знімок екрана
+Imported photos awaiting a local face scan ·	Імпортовані фото, що очікують на локальний пошук облич ·
+. Ask your album host to refresh the People index.	. Попросіть адміністратора сервера оновити індекс облич.
+Short rounds for	Короткі раунди для
+Whole family	Усієї родини
+Groups and covers	Групи й обкладинки
+Choose the photo that represents each group. Everyone can open it to see the other shots. Event covers are chosen separately.	Виберіть головне фото для кожної групи. Решту кадрів можна побачити, відкривши групу. Обкладинки подій вибираються окремо.
+Start with names from your library. Review a person in up to five short rounds.	Почніть з імен із фототеки. Для кожної людини можна пройти до п’яти коротких раундів.
+Review uncertain groups and choose the photo shown for each stack.	Перевірте сумнівні групи й виберіть головне фото для кожної серії.

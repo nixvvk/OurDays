@@ -470,3 +470,10 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-photo .private-reveal:hover{background:#27564c}
 .admin-photo [hidden]{display:none!important}
 .held-card [data-held-date]{display:block;width:100%;font:inherit;margin:.3rem 0}
+.group-tabs{display:flex;flex-wrap:wrap;gap:.25rem;padding:.25rem;background:#edf2ed;border-radius:14px;width:fit-content;margin:1rem 0}
+.group-tabs a{display:flex;align-items:center;justify-content:center;flex:1 1 auto;padding:.65rem 1rem;border-radius:11px;color:#245749;font-weight:650;text-decoration:none}
+.group-tabs a[aria-current]{background:#1b5449;color:white}
+.group-tabs a:focus-visible{outline:2px solid #aa502d;outline-offset:2px}
+.event-review .group-tabs{display:none}
+#guided-person-field{font-size:.92rem;color:var(--muted);max-width:100%}
+#guided-person{max-width:100%}

@@ -372,6 +372,15 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(focus)[1]['guided']['used'],1)
   self.assertEqual(self.step(complete,'undo')['guided']['used'],0)
 
+ def test_switching_back_to_family_does_not_restart_the_person_limit(self):
+  self.round_gallery();self.login()
+  route=self.route+'?view=guided'
+  initial=self.request(route)[1]
+  first=initial['card']['member']
+  with self.people.store.connect() as db:
+   for n in range(1,6):db.execute("INSERT INTO person_focus_step VALUES(?,?,?,?)",(n,n,'later',first))
+  self.people.queue_key=None
+  self.assertNotEqual(self.request(route)[1]['card']['member'],first)
  def test_rounds_balance_people_update_and_stop_at_five(self):
   self.round_gallery();self.login()
   guided=self.route+'?view=guided'
@@ -412,6 +421,12 @@ class PeopleReviewTests(AdminBase):
   self.step(s,'advance',status=409)
   self.assertGreater(self.request(self.route)[1]['total'],50)
   self.assertEqual(sum(s['examples'].values()),80)
+  for person in set(targets):
+   focused=self.request(self.route+'?view=focus&person='+person)[1]
+   self.assertEqual(focused['guided']['prior'],5)
+   self.assertTrue(focused['guided']['ready'])
+   self.assertFalse(focused['card'])
+   self.step(focused,'advance',status=409)
   undone=self.step(s,'undo')
   self.assertEqual(undone['guided']['used'],9)
   self.assertTrue(undone['card'])
@@ -1676,6 +1691,74 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request('/api/admin/held/add',{'photo':i,'members':['ben'],'privacyChecked':True})[0],200)
   self.assertEqual(self.request(public,raw=True)[0],200)
   self.assertEqual(self.request(media)[0],404)
+ def test_import_app_stacks_once_and_preserves_a_changed_frame(self):
+  from hosting.uploads import PrivacyGate
+  self.login();store=self.server.uploads
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'clear'
+  b=store.create_import({'source':'folder','library':'Test'})['id']
+  for name,content in [('first',held_scene(1)),('copy',held_scene(1,quality=80)),('pose',held_scene(1,12))]:
+   store.receive(b,name,name+'.jpg',io.BytesIO(content),len(content))
+  checked(store,b)
+  for _ in range(2):
+   result=store.import_finish(b,{'photos':[{'id':i,'members':['ben']} for i in ('pose','copy','first')]})
+   self.assertEqual((result['added'],result['waiting']),(3,0))
+   card=self.request('/api/admin/stacks')[1]['stacks'][0]
+   event=self.album(card['event'])
+   self.assertEqual((len(event['photos']),len(event['stacks']),len(card['photos'])),(3,1,2))
+   self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],1)
+ def test_verified_copy_stacks_and_another_pose_still_reaches_review(self):
+  self.login()
+  store=self.server.uploads
+  from hosting.uploads import PrivacyGate
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'clear'
+  event,original=self.publish(held_scene(1))
+  with store.connect() as db:db.execute("INSERT INTO scene_review VALUES('fixture',?, '{}',0)",(json.dumps({'pending':[]}),))
+  b,i=self.send(held_scene(1,quality=80),event)
+  self.assertEqual(self.state(i)[1].get('renditions'),[original])
+  self.assertNotIn('renditions',store.sender_view(b)['files'][0])
+  store.publish(b,{'photos':[{'id':i,'members':['ben']}]})
+  same='upload-'+i
+  e=self.album(event)
+  self.assertEqual([(s['cover'],s['photos']) for s in e.get('stacks',[])],[(original,[original,same])])
+  self.assertEqual({p['id'] for p in e['photos']},{original,same})
+  self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],0)
+  event,pose=self.publish(held_scene(1,12),event)
+  queue=self.request('/api/admin/series/wider')[1]
+  self.assertEqual(queue['open'],1,queue)
+  group=queue['series'][0]
+  ids=[p['id'] for p in group['photos']]
+  self.assertEqual(set(ids),{original,pose})
+  self.assertEqual(self.request('/api/admin/series/wider/decide',{'event':event,'series':group['id'],'keep':ids,'different':True})[0],200)
+  self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],0)
+  card=self.request('/api/admin/stacks')[1]['stacks'][0]
+  self.assertEqual(self.request('/api/admin/stacks/cover',{'stack':card['id'],'photo':same})[0],200)
+  self.assertEqual(self.album(event)['stacks'][0]['cover'],same)
+  self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],0)
+ def test_rendition_needs_a_same_capture_and_cannot_override_a_decision(self):
+  self.login()
+  from hosting.uploads import PrivacyGate
+  store=self.server.uploads
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'clear'
+  event,first=self.publish(held_scene(1))
+  event,second=self.publish(held_scene(1,date='2020-06-01T10:00:01',quality=80),event)
+  self.assertFalse(self.album(event).get('stacks'))
+  group=self.request('/api/admin/series/wider')[1]['series'][0]
+  self.assertEqual(self.request('/api/admin/series/wider/decide',{'event':event,'series':group['id'],'keep':[first,second],'different':True})[0],200)
+  self.publish(held_scene(1,quality=85),event)
+  self.assertFalse(self.album(event).get('stacks'))
+ def test_rendering_rejects_small_local_change(self):
+  from hosting.uploads import same_rendering
+  from PIL import Image,ImageDraw
+  original=Image.open(io.BytesIO(held_scene(1))).convert('RGB')
+  resized=original.resize((360,240),Image.Resampling.LANCZOS)
+  self.assertTrue(same_rendering(original,resized))
+  self.assertFalse(same_rendering(original,original.crop((0,0,440,320))))
+  changed=original.copy()
+  ImageDraw.Draw(changed).arc((94,240,106,246),0,180,fill='black',width=2)
+  self.assertFalse(same_rendering(original,changed))
  def test_new_frames_reach_an_existing_series_queue_and_saved_answer_stands(self):
   self.login()
   store=self.server.uploads

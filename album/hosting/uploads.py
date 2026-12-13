@@ -64,6 +64,24 @@ def fingerprint(im):
  return {'hash':f'{bits:016x}','rgb':list(rgb.tobytes()),'ratio':im.width/im.height,
   'pixels':hashlib.sha256(im.size.__repr__().encode()+im.tobytes()).hexdigest()}
 
+def same_rendering(left,right):
+ """Global RGB difference is insufficient. Veto a small changed region too."""
+ from PIL import ImageChops
+ if min(*left.size,*right.size)<200:return False
+ if abs(math.log((left.width/left.height)/(right.width/right.height)))>.002:return False
+ # Compare at the smaller resolution. A mild blur removes block noise from a
+ # re-encode. A concentrated change (eyes, mouth or hand) should stay apart.
+ size=min((left.size,right.size),key=lambda d:d[0]*d[1])
+ scale=min(1.,900/max(size))
+ size=tuple(round(n*scale) for n in size)
+ def normal(im):
+  return im.convert('RGB').resize(size,Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(1))
+ delta=ImageChops.difference(normal(left),normal(right))
+ if sum(ImageStat.Stat(delta).mean)/(3*255)>.015:return False
+ if max(b for _,b in delta.getextrema())>30:return False
+ grid=delta.resize(tuple(max(1,n//8) for n in size),Image.Resampling.BOX)
+ return max(b for _,b in grid.getextrema())<=12
+
 def similarity(a,b,*,max_hash_distance=8,max_colour_rms=24):
  if abs(math.log(a['ratio']/b['ratio']))>.06:return None
  distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
@@ -768,6 +786,56 @@ class UploadStore:
      if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
    except Exception:path.unlink(missing_ok=True);raise
   self.wake.set();return {'id':ident}
+ def matching_renditions(self,ident,candidates,base):
+  """Outside the write transaction, verify at most four likely source images."""
+  matches=[];seen=set()
+  for score,item in sorted(candidates,key=lambda x:x[0]):
+   if score>5 or len(seen)>=4:break
+   if 'batch' in item and not item['canCompare']:continue
+   key='upload-'+item['id'] if 'batch' in item else item['id']
+   if key in seen:continue
+   seen.add(key)
+   try:
+    if 'batch' in item:
+     path=self.media(item['id'],'full')
+    else:
+     src=base.get(key,{}).get('src','')
+     if not src or not src.startswith('/'):continue
+     path=(self.webroot/src.lstrip('/')).resolve()
+     if not path.is_relative_to(self.webroot.resolve()):continue
+    with Image.open(self.media(ident,'full')) as recent,Image.open(path) as previous:
+     if same_rendering(recent,ImageOps.exif_transpose(previous)):matches.append(key)
+   except (ValueError,OSError,LookupError,Image.DecompressionBombError):continue
+  return matches
+
+ def stack_renditions(self,con,event,selected,copies):
+  """Keep every asset. Only previously untouched photos in the same event can form a new stack."""
+  if not any(p['id'] in copies for p in selected):return
+  if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='photo_stacks'").fetchone():return
+  eid=event['id'];hidden=set(event.get('hiddenPhotos',[]))
+  available={p['id']:p for p in event['photos']+selected if p['id'] not in hidden}
+  if event.get('deleted'):return
+  locked=set()
+  for row in con.execute('SELECT photos FROM event_series_choices WHERE event=?',(eid,)):locked.update(json.loads(row[0]))
+  for row in con.execute("SELECT photos FROM series WHERE event=? AND state IN ('done','skipped')",(eid,)):locked.update(json.loads(row[0]))
+  for c,a,m in con.execute('SELECT cover,alternate,members FROM photo_stacks WHERE event=?',(eid,)):
+   locked.update(json.loads(m) if m else (c,a))
+  grouped={};alternates=set()
+  for p in selected:
+   photo=p['id']
+   if photo in locked or photo in grouped or photo not in available:continue
+   for twin in copies.get(photo,()):
+    if twin not in available or twin==photo or twin in locked or twin in alternates:continue
+    prior=available[twin]
+    if not family(p) or family(p)!=family(prior) or bool(p.get('pet'))!=bool(prior.get('pet')):continue
+    stamp=capture_date(prior.get('date'))
+    if not stamp or stamp!=p.get('date') or stamp.endswith('T00:00:00'):continue
+    grouped.setdefault(twin,[twin]).append(photo);alternates.add(photo);break
+  for cover,ids in grouped.items():
+   stack=hashlib.sha256('|'.join(sorted(ids)).encode()).hexdigest()[:24]
+   con.execute('INSERT OR IGNORE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',
+    (stack,eid,cover,ids[1],'rendition-'+stack,json.dumps(ids),0.,dt.datetime.now(dt.timezone.utc).isoformat(),cover))
+
  def process_one(self):
   with self.connect() as con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
@@ -806,18 +874,19 @@ class UploadStore:
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
     doc=screenshot_hold() if screen else (self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
     data['document']=doc
-    candidates=[];active={p['id'] for e in self.load_base() for p in e['photos']}
+    candidates=[];active={p['id']:p for e in self.load_base() for p in e['photos']}
     with self.connect() as con:
      for r in con.execute('SELECT payload FROM photo_fingerprints'):
       candidate=json.loads(r['payload'])
       if candidate['id'] not in active:continue
       score=similarity(fp,candidate)
       if score is not None:candidates.append((score,candidate))
-     for r in con.execute("SELECT id,batch,payload FROM upload_files WHERE id!=? AND status IN ('ready','document','similar','published')",(ident,)):
+     for r in con.execute("SELECT id,batch,status,payload FROM upload_files WHERE id!=? AND status IN ('ready','document','similar','published')",(ident,)):
       other=json.loads(r['payload']);candidate=other.get('fingerprint')
       if not candidate:continue
       score=similarity(fp,candidate)
-      if score is not None:candidates.append((score,{**candidate,'id':r['id'],'src':other['thumb'],'batch':r['batch'],'date':other.get('date','')}))
+      if score is not None:candidates.append((score,{**candidate,'id':r['id'],'src':other['thumb'],'batch':r['batch'],'date':other.get('date',''),
+       'canCompare':r['status']=='published' or (r['status']=='ready' and r['batch']==row['batch'] and other.get('privacy')=='clear')}))
     data['similar']=[{k:c[k] for k in ('id','src','eventId','date','batch') if k in c} for _,c in sorted(candidates,key=lambda x:x[0])[:3]]
     exact=next((c for _,c in candidates if c['pixels']==fp['pixels']),None)
     removed=self.removed_match(fp)
@@ -841,6 +910,8 @@ class UploadStore:
      data['seriesHint']=bool(candidates);data['similar']=[]
      if status!='document':
       status='ready' if data['privacy']=='clear' and capture_date(data.get('date')) else 'similar'
+      if status=='ready' and candidates:
+       data['renditions']=self.matching_renditions(ident,candidates,active)
   except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
   except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
   finally:
@@ -876,7 +947,7 @@ class UploadStore:
   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
   # A previous placement in this batch may already hold SQLite's exclusive
   # lock. A second connection would wait on the very transaction running here.
-  spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings(con)
+  spec=json.loads(b['payload']);photos=[];copies={};seen=set();on_trip=set();homes,away_km=self.trip_settings(con)
   for item in payload['photos']:
    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
@@ -901,6 +972,7 @@ class UploadStore:
    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
    p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
    if d.get('seriesHint'):p['seriesHint']=True
+   if d.get('renditions') and r['status']=='ready' and d.get('privacy')=='clear' and date==capture_date(d.get('date')):copies[p['id']]=d['renditions']
    if item.get('pet') is True:p['pet']=True
    photos.append(p)
   if not photos:raise ValueError('Select at least one reviewed photo')
@@ -934,6 +1006,7 @@ class UploadStore:
     if refused:raise TripDoubt(refused)
     for p in selected:
      if p['id'] in doubts:p['onTrip']=True
+   self.stack_renditions(con,whole,selected,copies)
    e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(event_id,json.dumps(e)));result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4],'photos':len(selected)})
    if events is not None:
@@ -1397,6 +1470,7 @@ class UploadStore:
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
   state=self.batch(ident)
+  for f in state['files']:f.pop('renditions',None)
   if self.screening:
    for f in state['files']:
     verdict=f.pop('privacy',None);f.pop('seriesHint',None)
