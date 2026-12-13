@@ -47,7 +47,14 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(out['faces'][80]['saved'], 'one')
         self.assertEqual(out['faces'][80]['source'], 'parent')
         self.assertEqual(out['faces'][81]['suggestion']['person'], 'a')
-        self.assertTrue(all(c['kind']=='match' for c in out['cards']))
+        questions = {ref:c for c in out['cards'] for ref in c['faces']}
+        self.assertEqual(len(questions), sum(len(c['faces']) for c in out['cards']))
+        self.assertEqual(questions['80', 1]['kind'], 'match')
+        for c in out['cards']:
+            self.assertIn(c['kind'], ('match', 'named'))
+            for p, _ in c['faces']:
+                self.assertEqual(c['person'] in self.data['photos'][int(p)]['names'],
+                                 c['kind'] == 'named')
 
     def test_reorder_missing_neighbour_and_collision(self):
         original = self.readings['80'][0]
