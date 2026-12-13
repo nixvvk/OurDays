@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — GitHub runs the recognition tests
+
+- **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
+- **Why** — These tests skip themselves when NumPy or OpenCV is missing, and the album's own job installs neither on purpose. Until now they ran only where someone had the extra packages, and a plain run anywhere else reported success with nothing tested.
+- **Requested by the owner.** Claude built it.
+- **Checks** — The new step was run as written in two places. Without NumPy it fails and lists the nine skipped test files. With NumPy 2.5 and OpenCV 5.1 on Linux (Python 3.12) all 36 tests pass under the strict text-encoding settings. Not checked before the pull request: Windows, Mac and Python 3.13. The job's first run on GitHub is that check.
+- **Deployment** — Nothing to deploy. No album code changed.
+
 ## 2026-12-13 — Organize the admin tools around five family tasks
 
 - **What changed** — Both admin pages now lead with imports, series, people, event covers and finding a relative. The service in `hosting/shared_edits.py` compares unresolved imports against current visible fingerprints, keeps suspected documents out of bulk stacking, counts series rounds, learns cover preferences from explicit votes and keeps individual face rounds separate. See `hosting/README.md`.
