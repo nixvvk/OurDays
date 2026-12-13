@@ -4,27 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Our Days — One family photo album from separate libraries</title>
-  <meta name="description" content="Bring everyone’s photos of a trip together without sharing entire libraries. Choose people, preview the matches and browse one family timeline at home. Try a sample trip.">
+  <meta name="description" content="Bring photos from separate libraries into one family album. Pick a trip, choose who’s in the pictures and watch together on TV. Try it with a sample family.">
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/">
   <meta property="og:title" content="Our Days — One trip. Three cameras. One album.">
-  <meta property="og:description" content="Everyone took photos. Now bring them together. Try a family weekend with sample photos from two libraries and a friend.">
+  <meta property="og:description" content="Turn everyone’s photos into one trip you can watch together on TV. Try the sample slideshow and put a family weekend together.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=cascais1">
+  <link rel="stylesheet" href="style.css?v=tv1">
   <link rel="canonical" href="https://ourdays.dev/">
-  <script src="trip.js?v=1" defer></script>
+  <script src="tv-demo.js?v=1" defer></script>
+  <script src="trip.js?v=2" defer></script>
 </head>
 <body>
   <header class="wrap">
     <a class="brand" href="./"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Main">
-      <a href="#how">How it works</a>
+      <a class="on-tv" href="#tv">On TV</a>
+      <a class="secondary-nav" href="#how">How it works</a>
       <a href="#downloads">Downloads</a>
-      <a href="#questions">FAQ</a>
-      <a class="git" href="https://github.com/nixvvk/OurDays">
+      <a class="secondary-nav" href="#questions">FAQ</a>
+      <a class="git" href="https://github.com/nixvvk/OurDays" aria-label="Our Days on GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
       </a>
     </nav>
@@ -34,10 +36,10 @@
       <div>
         <p class="kicker">Open-source family photo album</p>
         <h1 id="headline">One trip.<br>Three cameras.<br><em>One album.</em></h1>
-        <p class="lead">The best photo of you is on someone else’s phone. Each of you chooses who to include. Our Days turns everyone’s picks into one family timeline while your libraries stay separate.</p>
+        <p class="lead">The best photo of you is on someone else’s phone. Bring everyone’s picks into one album and relive the trip together on TV. Your libraries stay separate.</p>
         <div class="actions">
           <a class="primary" href="#how">Try a sample trip <span aria-hidden="true">↓</span></a>
-          <a class="textlink" href="#downloads">Set up at home <span aria-hidden="true">→</span></a>
+          <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>See it on TV</a>
         </div>
       </div>
       <div class="prints">
@@ -63,6 +65,46 @@
       </video>
       <div class="player-bottom"><a href="cascais.mp4" download>Save film (MP4)</a><a href="#how" id="try-next">Try the sample trip →</a></div>
     </dialog>
+    <section class="living" id="tv" aria-labelledby="tv-heading">
+      <div class="wrap tv-layout">
+        <div class="tv-story">
+          <p class="kicker">Our Days on TV</p>
+          <h2 id="tv-heading">Hand the kids<br> <em>the remote.</em></h2>
+          <p>Remember the beach but forget the year? Open <strong>Trips</strong>, pick who’s in the pictures and press <strong>OK</strong>. The whole family can watch together from the sofa.</p>
+        </div>
+        <div class="tv-preview" aria-label="Sample slideshow of a family trip to Cascais" role="group">
+          <div class="tv-room">
+            <img class="room-photo" src="trip/living-room.webp" alt="A family on the sofa watching their beach trip together" width="1536" height="1024" loading="lazy">
+            <div class="tv-slides" id="tv-slides">
+              <img src="trip/spin.jpg" alt="Mum and Lia dancing by the sea" width="960" height="640">
+            </div>
+          </div>
+          <div class="remote" id="remote" hidden>
+            <button type="button" class="rewind" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button type="button" class="play">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>
+              <span>Play trip</span>
+            </button>
+            <button type="button" class="forward" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <span class="position" aria-hidden="true"></span>
+            <button type="button" class="expand" aria-label="Enlarge slideshow" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+            <span class="sr" id="tv-status" role="status"></span>
+          </div>
+        </div>
+        <div class="tv-actions">
+          <fieldset id="tv-filters" hidden>
+            <legend>Try the sample trip</legend>
+            <label><input type="radio" name="person" value="everyone" checked><span>Everyone</span></label>
+            <label><input type="radio" name="person" value="mum"><span>With Mum</span></label>
+            <label><input type="radio" name="person" value="dad"><span>With Dad</span></label>
+          </fieldset>
+          <a href="#tv-setup" class="textlink">How to watch on your TV <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+    <dialog id="enlarged" aria-label="Cascais sample slideshow">
+      <form method="dialog"><button class="dismiss" aria-label="Close slideshow" autofocus>×</button></form>
+    </dialog>
     <section class="example" aria-label="Try a sample trip" id="how">
       <div class="wrap">
         <div class="demo" id="demo" hidden>
@@ -77,6 +119,7 @@
           <div class="demo-controls">
             <div class="actions"><button class="primary" id="next"></button><button class="quiet" id="back" hidden>Back</button></div>
             <p class="hint" id="hint" role="status"></p>
+            <a class="textlink" href="#tv" id="watch-picks" hidden>See these photos in the TV demo <span aria-hidden="true">↑</span></a>
           </div>
         </div>
         <noscript><h2>Try a weekend in Cascais</h2><p>Enable JavaScript for the interactive example, or <a href="cascais.mp4">watch the film</a>.</p></noscript>
@@ -93,8 +136,8 @@
         <p>Start with names already in Apple Photos or a Google Photos export. Mark someone “Keep out” to skip pictures they’re tagged in, even group shots. Check the matches before sending.</p></article>
         <article><h3>One cover, every take</h3>
         <p>Ten takes of the same laugh? Stack similar shots behind one cover. Open the stack whenever you want the other takes. Possible duplicates and documents can wait for review.</p></article>
-        <article><h3>Find it again together</h3>
-        <p>Remember the beach but forget the year? Browse by place or filter by who was there. Open the trip on a phone or play it on the TV over your home network.</p></article>
+        <article><h3>Just the two of you</h3>
+        <p>Pick two names and choose <strong>Only together</strong> on TV. You’ll see photos of the pair with no other tagged family members. Or choose <strong>Surprise me</strong> to let the album pick a memory.</p></article>
       </div>
     </section>
     <section class="start" id="downloads" aria-labelledby="start">
@@ -128,6 +171,12 @@
     <section class="faq wrap" id="questions">
       <div><p class="kicker">Good to know</p><h2>Questions</h2></div>
       <div>
+        <details id="tv-setup">
+          <summary>How do we watch on our TV?</summary>
+          <p>Once you’ve <a href="#downloads">set up the album</a>, keep the computer running and connect the TV to the same home network. In the TV’s browser, try opening your home album address with <code>/tv.html</code> at the end. Browser and remote support vary by model.</p>
+          <p>On Samsung, you can also <a href="https://github.com/nixvvk/OurDays/blob/main/tv/README.md">build and install the TV launcher</a>. It’s a developer preview tested on one Tizen 10 TV. It requires Developer Mode, a computer and a Samsung signing certificate.</p>
+          <p>From the year row, press <strong>Up</strong> then <strong>OK</strong> for Trips. Select names to filter. Press <strong>Down</strong> twice to reach the pictures, <strong>OK</strong> to play or pause and <strong>Back</strong> to return.</p>
+        </details>
         <details open>
           <summary>Can I send a trip to relatives who live elsewhere?</summary>
           <p>Yes. Open the trip and choose <strong>Download photos</strong>. You’ll get a ZIP of the pictures you see, including one cover per stack. Send it through your usual chat or email. You can also download a single photo. The album itself stays on your home network.</p>
@@ -150,7 +199,7 @@
 
         <details>
           <summary>Can I try it before setting up the album?</summary>
-          <p><a href="#how">Try the sample trip</a> in this browser. You can also choose <strong>Try the demo</strong> in the Mac app without giving it Photos access, or scan a folder locally on Windows. Start with a small test set and keep your originals backed up.</p>
+          <p><a href="#how">Try the sample trip</a> or <a href="#tv">play the TV demo</a> in this browser. You can also choose <strong>Try the demo</strong> in the Mac app without giving it Photos access, or scan a folder locally on Windows. Start with a small test set and keep your originals backed up.</p>
         </details>
       </div>
     </section>
