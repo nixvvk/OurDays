@@ -12,20 +12,31 @@ class Probe:
     expected: int
     ranking: tuple
     good: bool
+    block: int | None = None
 
 
 def count(probes, rule):
     """Also test a missing identity by removing its whole gallery from the ranking."""
     c = Counter(total=len(probes), correct=0, wrong=0, review=0, unknown=0, impostors=0)
+    blocks = {k: set() for k in c}
     for probe in probes:
+        if probe.block is not None:
+            blocks['total'].add(probe.block)
         chosen = decide(probe.ranking, rule, good=probe.good)
         if chosen < 1:
-            c['review' if chosen == -1 else 'unknown'] += 1
+            outcome = 'review' if chosen == -1 else 'unknown'
         else:
-            c['correct' if chosen == probe.expected else 'wrong'] += 1
+            outcome = 'correct' if chosen == probe.expected else 'wrong'
+        c[outcome] += 1
+        if probe.block is not None:
+            blocks[outcome].add(probe.block)
         alternatives = [e for e in probe.ranking if e.member != probe.expected]
         if decide(alternatives, rule, good=probe.good) > 0:
             c['impostors'] += 1
+            if probe.block is not None:
+                blocks['impostors'].add(probe.block)
+    if blocks['total']:
+        c['blocks'] = {k: len(v) for k, v in blocks.items()}
     return dict(c)
 
 
@@ -38,7 +49,7 @@ def choose(validation, *, error_percent):
     if not (0 < error_percent <= 100):
         raise ValueError('Specify a positive percentage')
     candidates = []
-    for threshold, gap in product(range(38, 71, 2), (3, 5, 8, 10, 12, 15, 20)):
+    for threshold, gap in product(range(38, 81, 2), (3, 5, 8, 10, 12, 15, 20)):
         rule = Rule(threshold / 100, gap / 100)
         c = count(validation, rule)
         auto = c['correct'] + c['wrong']
