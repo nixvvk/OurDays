@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Keep a family title when an event changes
+
+- **What changed** — Persist the recipe and prepared labels as part of a versioned event edit. Mark explicit renames as personal. Use the prepared wording in album cards and the editor. Regrouping respects personal titles.
+- **Why** — A change of language, a saved note or a moved picture should not rename a memory.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic revision, literal title, restart, move, regroup and localization checks. Combined with the separate suggestion engine on a disposable album in Chrome. No scheduling or existing album rewrite.
+- **Deployment** — Review only. No installation or album changes.
+
 ## 2026-12-13 — Keep upright image dimensions in private readings
 
 - **What changed** — The incremental reader in recognition/read.py stores upright pixel dimensions and changes the reader version. A single transaction protects the last complete generation across failures and interruptions.
