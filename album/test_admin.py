@@ -135,6 +135,120 @@ class PeopleReviewTests(AdminBase):
   path.write_text(json.dumps(year),encoding='utf-8')
   self.server.store.catalog_key=None
 
+ def round_gallery(self):
+  # Five fictional relatives. One has already been confirmed on many days.
+  self.index()
+  path=self.root/'assets/year.json'
+  year=json.loads(path.read_text(encoding='utf-8'))
+  original=year['events'][0]['photos'][0]
+  stat=(self.root/'media/a.jpg').stat()
+  stamp=f'{stat.st_size}-{stat.st_mtime_ns}'
+  with sqlite3.connect(self.people.path) as db,self.server.store.connect() as main:
+   def example(i,tag=None):
+    photo={**original,'id':f'example-{i}','date':f'{2000+i%21}-01-01T10:00:00'}
+    if tag:photo['people']=[tag]
+    year['events'].append(dict(id=f'day-{i}',title='A day',start=photo['date'][:10],end=photo['date'][:10],
+                               photos=[photo],cover=photo['id']))
+    db.execute('INSERT INTO image VALUES(?,?,1)',(photo['id'],stamp))
+    db.execute("INSERT INTO face VALUES(?,?,.25,.25,.4,.5,1,'test',?)",(i,photo['id'],i))
+    return photo['id']
+   for n,member in enumerate(('Anna','Ben','Mia','Leo','Zoe')):
+    refs=list(range(10+n*3,13+n*3))
+    for ref in refs:example(ref,member)
+    for k in range(32):
+     face=100+n*40+k
+     example(face,member if k<4 else None)
+     for ref in refs:db.execute('INSERT INTO hint VALUES(?,?,.62,.12)',(face,ref))
+   for i in range(400,430):
+    pid=example(i)
+    main.execute("INSERT INTO person_choice VALUES(?,?,'confirm','anna',?,'old','test','')",(i,pid,-i))
+  db.close()
+  path.write_text(json.dumps(year),encoding='utf-8')
+  self.server.store.catalog_key=None
+
+ def test_rounds_balance_people_update_and_stop_at_five(self):
+  self.round_gallery();self.login()
+  guided=self.route+'?view=guided'
+  s=self.request(guided)[1]
+  self.assertEqual(s['examples']['anna'],30)
+  self.assertEqual(s['guided']['used'],0)
+  self.assertEqual(self.request('/api/admin/inbox')[1]['people'],10)
+  self.assertEqual(self.request(guided+'&person=anna')[0],400)
+  self.step(s,'advance',status=409)
+  seen=set()
+  for number in range(1,6):
+   targets=[]
+   for n in range(10):
+    self.assertEqual((s['guided']['number'],s['guided']['used']),(number,n))
+    card=s['card'];target=card['member']
+    self.assertNotEqual(target,'anna')
+    targets.append(target)
+    ids=[f['id'] for f in card['faces']]
+    self.assertFalse(seen.intersection(ids))
+    seen.update(ids)
+    old=s
+    s=self.step(s,'confirm',ids,target)
+    if n==0:
+     self.step(old,'confirm',ids,target,409)
+     self.people.base_key=None
+     self.assertEqual(self.request(guided)[1]['guided'],s['guided'])
+   self.assertEqual(len(set(targets[:4])),4)
+   self.assertFalse(s['card'])
+   self.assertEqual(s['guided']['more'],number<5)
+   self.assertEqual(s['guided']['ready'],number>=3)
+   self.assertEqual(s['guided']['events'],10)
+   self.assertEqual(self.request('/api/admin/inbox')[1]['people'],0)
+   if number>=3:self.assertEqual(s['guided']['newNames'],10)
+   if number<5:
+    previous=s
+    s=self.step(s,'advance')
+    self.step(previous,'advance',status=409)
+  self.step(s,'advance',status=409)
+  self.assertGreater(self.request(self.route)[1]['total'],50)
+  self.assertEqual(sum(s['examples'].values()),80)
+  undone=self.step(s,'undo')
+  self.assertEqual(undone['guided']['used'],9)
+  self.assertTrue(undone['card'])
+
+ def test_rounds_stop_on_stalled_coverage_and_keep_manual_review_separate(self):
+  self.round_gallery();self.login()
+  guided=self.route+'?view=guided'
+  s=self.request(guided)[1]
+  for number in (1,2):
+   for _ in range(10):
+    s=self.step(s,'later',[f['id'] for f in s['card']['faces']])
+   if number==1:s=self.step(s,'advance')
+  self.assertTrue(s['guided']['ready'])
+  self.assertFalse(s['guided']['more'])
+  self.assertEqual(s['guided']['newNames'],0)
+  self.assertEqual(s['counts']['later'],20)
+  manual=self.request(self.route+'?person=anna')[1]
+  self.step(manual,'advance',status=409)
+  self.step(manual,'confirm',[f['id'] for f in manual['card']['faces']],'anna')
+  self.assertEqual(self.request(guided)[1]['guided'],s['guided'])
+
+ def test_guided_partial_does_not_repeat_the_cluster_and_undo_restores_it(self):
+  self.library_suggestions();self.login()
+  guided=self.route+'?view=guided'
+  original=self.request(guided)[1]
+  self.assertEqual(original['card']['member'],'anna')
+  page=self.step(original,'confirm',['1'],'anna')
+  self.assertEqual(page['guided']['used'],1)
+  self.assertEqual(page['guided']['newNames'],1)
+  self.assertEqual(page['card']['faces'][0]['id'],'3')
+  self.assertTrue(page['card']['learned'])
+  manual=self.request(self.route)[1]
+  self.assertGreater(manual['total'],1)
+  undo=self.step(page,'undo')
+  self.assertEqual(undo['guided'],original['guided'])
+  self.assertEqual(undo['card'],original['card'])
+  rejected=self.step(undo,'reject',['1','2'],'anna')
+  self.assertTrue(rejected['guided']['ready'])
+  self.assertEqual(rejected['counts']['later'],1)
+  self.assertEqual(rejected['guided']['events'],0)
+  self.assertEqual(self.step(rejected,'undo')['card'],original['card'])
+
+
  def test_reject_whole_suggestion_is_scoped_undoable_and_never_a_confirmation(self):
   self.library_suggestions();self.login()
   before=self.server.admin.public_year(self.server.store.events())
