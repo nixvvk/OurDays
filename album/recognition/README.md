@@ -35,3 +35,7 @@ For an independent check, use `evaluation.report` on all cases, including missed
 For an explicitly authorized local run only, install a compatible OpenCV build exposing `FaceDetectorYN` and `FaceRecognizerSF`. Supply trusted local files for [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [SFace 2021dec](https://huggingface.co/opencv/face_recognition_sface/blob/main/face_recognition_sface_2021dec.onnx). Check the upstream model terms for your use. Weights are separate and have their own terms.
 
 `recognition.opencv.Extractor(detector_path, recognizer_path)` checks both SHA-256 digests before loading. Use one instance per worker. Pass an upright BGR image with unsigned eight-bit channels to `extract`. It returns a whole-picture hash and a list of faces. Each face has its box in original pixels, quality measurements and a normalized vector. Do not mix preprocessing or model versions. Do not print or transmit these values.
+
+## Model setup
+
+Use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
