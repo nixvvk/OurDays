@@ -39,6 +39,8 @@ Changes must keep these true. Each has tests; do not weaken them.
 - `dist/upload-guide.txt`, `dist/https-guide.txt`: guides served by the site. `{{marks}}` in them are filled from the family settings by the build.
 - `config/`: family settings, described in `config/README.md`.
 - `refresh_static_frontend.py`: builds the pages into `deploy/`.
+- `local_album.py`: starts the real service and pages on 127.0.0.1 with a made-up family and drawn pictures, to try a change or an import app. It builds its pages from a copy, so the page sources here stay as they are.
+- `home_album.py`: the album for a family of its own, from one command (`SETUP.md`): the same service and pages, kept in a folder, answering the home network only. It refuses callers whose address is not a home-network address.
 - `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py`: maintenance scripts that plan and apply regrouping through the service. Each is a dry run unless told to apply.
 - `skills/`: step-by-step procedures for agents.
 
@@ -48,7 +50,7 @@ From `album/`, with the packages in `hosting/requirements.txt` installed:
 
 ```bash
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-python3 -m unittest test_shared_edits test_admin test_uploads test_import test_https_client test_config
+python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
 ## Skills

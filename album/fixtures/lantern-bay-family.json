@@ -1,0 +1,19 @@
+{
+ "site": {
+  "title": {"en": "Lantern Bay"},
+  "caption": {"en": "a made-up family for import checks"},
+  "sourceLanguage": "en",
+  "languages": ["en"],
+  "festive": false
+ },
+ "members": [
+  {"id": "ivy", "name": {"en": "Ivy"}, "aliases": ["Ivy", "Iv"]},
+  {"id": "kit", "name": {"en": "Kit"}, "aliases": ["Kit"]},
+  {"id": "pip", "name": {"en": "Pip"}, "aliases": ["Pip"], "kind": "pet"}
+ ],
+ "homes": [
+  {"id": "acorn-quay", "name": "Acorn Quay", "place": "Acorn Quay", "lat": 38.1, "lon": -29.8, "from": null, "until": null}
+ ],
+ "grouping": {"awayKm": 60, "bridgeKm": 300, "coastKm": 25, "weeklyHomeGroups": false},
+ "server": {"url": "http://album.local", "host": "album.local", "otherHosts": []}
+}
