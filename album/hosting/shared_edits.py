@@ -63,6 +63,9 @@ class Store:
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
   # Rejecting one suggestion is independent of confirming a relative or dismissing a visitor.
   db.execute('CREATE TABLE IF NOT EXISTS person_exclusion(face INTEGER NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,PRIMARY KEY(face,member))')
+  # Only the offline planner may create a review draw. It cannot grant naming rights.
+  db.execute('CREATE TABLE IF NOT EXISTS person_check_run(id INTEGER PRIMARY KEY CHECK(id=1),generation TEXT NOT NULL,token TEXT NOT NULL,round INTEGER NOT NULL)')
+  db.execute("CREATE TABLE IF NOT EXISTS person_check(position INTEGER PRIMARY KEY,face INTEGER UNIQUE NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,verify INTEGER NOT NULL,stamp TEXT NOT NULL,batch INTEGER,result TEXT)")
   # Shared onboarding budget. No face IDs or copies of the gallery.
   db.execute('CREATE TABLE IF NOT EXISTS person_round_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS event_cover_vote(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT UNIQUE NOT NULL,photo TEXT NOT NULL,delta TEXT NOT NULL,actor TEXT NOT NULL)')
@@ -692,12 +695,14 @@ class PeopleReview:
    db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_check WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_choice WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_exclusion WHERE photo=?',(photo,))
   self.base_key=self.queue_key=None
 
  def db_stamp(self,db):
   tables=[db.execute("SELECT max(id) FROM admin_log WHERE action LIKE 'person-%'").fetchone(),
+          db.execute("SELECT token,round FROM person_check_run WHERE id=1").fetchone(),
           db.execute("SELECT count(*),sum(revision),max(updated_at) FROM edits").fetchone(),
           db.execute("SELECT count(*),max(at) FROM admin_purged").fetchone(),
           db.execute("SELECT updated_at FROM settings WHERE key='members'").fetchone()]
@@ -861,9 +866,14 @@ class PeopleReview:
    excluded={(i,m) for i,p,m in db.execute('SELECT face,photo,member FROM person_exclusion')
              if i in self.frames and self.frames[i][0]==p and m in self.members}
    steps=db.execute('SELECT batch,round,action,target FROM person_round_step ORDER BY batch').fetchall()
+   # Manual names apply immediately. Do not use answers to random checks
+   # as training examples while the verification draw is still open.
+   held={i for i, in db.execute("""SELECT face FROM person_check
+    WHERE verify=1 AND batch IS NOT NULL AND EXISTS(SELECT 1 FROM person_check WHERE batch IS NULL)
+    AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
    votes={}
    for ref,(action,m,_,_,_) in choices.items():
-    if action not in ('confirm','dismiss'):continue
+    if ref in held or action not in ('confirm','dismiss'):continue
     for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.5',(ref,)):
      if target not in self.frames:continue
      # Re-score the local links from explicit examples on every decision.
@@ -889,7 +899,7 @@ class PeopleReview:
     refs,score,gap=self.hints[i]
     # A rejected name cannot serve as library evidence for another face.
     # An explicit confirmation still takes precedence over a library tag.
-    names={choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss')
+    names={'' if k in held else choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss')
            else '' if (k,self.anchors[k]) in excluded else self.anchors[k] for k in refs}
     if len(names)==1 and names=={self.anchors[refs[0]]} and all(self.anchors[k] in names for k in refs):
      suggestion=self.anchors[refs[0]]
@@ -930,6 +940,7 @@ class PeopleReview:
   for rows in cards.values():rows.sort(reverse=True)
   self.cards=cards
   self.counts=counts
+  self.excluded=excluded
   self.choices=choices
   self.confirmed=confirmed
   self.quality=quality
@@ -947,13 +958,60 @@ class PeopleReview:
   self.token=hashlib.sha256(repr((base,revision,self.generation)).encode()).hexdigest()[:32]
   self.queue_key=(base,revision)
 
+ def check_state(self):
+  """A fixed, blinded sample. Changes elsewhere never earn verification credit."""
+  with contextlib.closing(self.store.connect()) as db:
+   run=db.execute('SELECT generation,round FROM person_check_run WHERE id=1').fetchone()
+   if not run or run[0]!=self.generation:return None,[]
+   rows=db.execute('SELECT position,face,photo,member,verify,batch,result,stamp FROM person_check ORDER BY position').fetchall()
+  current=run[1]
+  stats={m:dict(right=0,wrong=0,unsure=0) for m in self.members}
+  remaining=[];answered=0;skipped=0;future=0;done=0
+  with opened(self.path) as index:
+   for slot,i,p,m,verify,batch,result,stamp in rows:
+    number=slot//self.ROUND_SIZE+1
+    if i not in self.frames or self.frames[i][0]!=p or m not in self.members:
+     skipped+=1
+     continue
+    decision=self.choices.get(i)
+    if batch:
+     # A later edit cannot remove a failed check or credit a reopened match.
+     if result=='right' and (not decision or decision[2]!=batch):
+      result='wrong' if decision and decision[0]=='confirm' and decision[1]!=m else 'unsure'
+     if verify:stats[m][result]+=1
+     done+=1
+     if number==current:answered+=1
+     continue
+    if (number<current or decision or (i,m) in self.excluded or m in self.tagged.get(p,()) or m in self.confirmed.get(p,())
+        or index.execute('SELECT stamp FROM image WHERE photo=?',(p,)).fetchone()!=(stamp,)):
+     skipped+=1
+     continue
+    try:stat=self.admin.file_of(self.visible[p][1],'full').stat()
+    except (OSError,LookupError):stat=None
+    if not stat or stamp!=f'{stat.st_size}-{stat.st_mtime_ns}':
+     skipped+=1
+     continue
+    if number==current:remaining.append(((slot,),m,(i,),False))
+    elif number>current:future+=1
+  info={'number':current,'used':answered,'size':answered+len(remaining),'remaining':len(remaining),
+        'more':bool(future and not remaining),'ready':not remaining and not future,'total':done+len(remaining)+future,
+        'done':done,'skipped':skipped,'rounds':max(current,max((r[0]//self.ROUND_SIZE+1 for r in rows),default=1)),
+        'automatic':False,'targetPercent':1,'verification':stats if not remaining else {}}
+  return info,remaining[:1]
+
  def state(self,view='next',person='',offset=0):
   if not self.available():return {'available':False}
   with self.lock:
    self.queue()
    if type(offset) is not int or offset<0:raise ValueError('Invalid request')
    guided=self.guided
-   if view=='focus':
+   checks,pending=self.check_state()
+   if view=='start':view='checks' if checks and not checks['ready'] else 'guided'
+   if view=='checks':
+    if person or offset:raise ValueError('Invalid request')
+    if not checks:raise FileExistsError()
+    rows=pending
+   elif view=='focus':
     if person not in self.members or offset:raise ValueError('Invalid request')
     with self.store.connect() as db:
      steps=db.execute('SELECT batch,round,action,target FROM person_focus_step WHERE target=? ORDER BY batch',(person,)).fetchall()
@@ -974,13 +1032,16 @@ class PeopleReview:
     with self.store.connect() as db:
      step=db.execute('SELECT round FROM person_round_step WHERE batch=?',(batch,)).fetchone()
      target=db.execute('SELECT round,target FROM person_focus_step WHERE batch=?',(batch,)).fetchone()
+     mixed=db.execute('SELECT position FROM person_check WHERE batch=?',(batch,)).fetchone()
+    if (view=='checks')!=bool(mixed):batch=0
+    if mixed and (not checks or mixed[0]//self.ROUND_SIZE+1!=checks['number']):batch=0
     if step and step[0]!=self.guided['number']:batch=0
     if target and (view!='focus' or target!=(guided['number'],person)):batch=0
    stats={m:0 for m in self.members}
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
-           'counts':self.counts,'examples':stats,'undo':batch,'card':None,'guided':guided}
+           'counts':self.counts,'checks':checks,'examples':stats,'undo':batch,'card':None,'guided':guided}
    if view=='discover':
     start=offset//12*12
     result['groups']=[{'offset':k,'face':str(row[2][0]),'count':len(row[2]),'events':row[0][0]}
@@ -1003,11 +1064,14 @@ class PeopleReview:
    if not isinstance(view,str) or not isinstance(person,str):raise ValueError('Invalid request')
    state=self.state(view,person,offset)
    if req.get('revision')!=state['revision']:raise FileExistsError()
+   if view=='start':raise ValueError('Invalid request')
    action=req.get('action')
    member=req.get('member','')
    actor=getattr(self.admin.actor,'name','')
    if action=='advance':
-    if view not in ('guided','focus') or not state['guided']['more']:raise FileExistsError()
+    if view=='checks':
+     if not state['checks']['more']:raise FileExistsError()
+    elif view not in ('guided','focus') or not state['guided']['more']:raise FileExistsError()
     ids=[]
    elif action=='undo':
     if not state['undo'] or req.get('batch')!=state['undo']:raise FileExistsError()
@@ -1019,7 +1083,7 @@ class PeopleReview:
     if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
     ids=list(map(int,selected))
     if view=='focus' and action=='confirm' and member!=person:raise ValueError('Invalid name')
-    if action not in {'focus':('confirm','dismiss','later','reject'),'discover':('confirm','dismiss','later'),'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if action not in {'checks':('confirm','later','dismiss','reject'),'focus':('confirm','dismiss','later','reject'),'discover':('confirm','dismiss','later'),'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
     if action=='reject':
      # A whole-card action is never inferred from an empty or partial selection.
      if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
@@ -1045,12 +1109,25 @@ class PeopleReview:
        previous=db.execute('SELECT photo,saved FROM person_face_link WHERE face=?',(i,)).fetchone()
        if previous and previous[0]!=photo:raise FileExistsError()
        if not previous or not previous[1]:save_position(db,index,i,photo,position,None)
+    if view=='checks':
+     stat=self.path.stat()
+     if (stat.st_ino,stat.st_size,stat.st_mtime_ns)!=expected[0][1:4]:raise FileExistsError()
     stamp=now()
     batch=db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
                      (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
     if action=='undo':
+     db.execute('UPDATE person_check SET batch=NULL,result=NULL WHERE batch=?',(state['undo'],))
      db.execute('DELETE FROM person_round_step WHERE batch=?',(state['undo'],))
      db.execute('DELETE FROM person_focus_step WHERE batch=?',(state['undo'],))
+    elif view=='checks':
+     if action=='advance':
+      db.execute('UPDATE person_check_run SET round=round+1 WHERE id=1')
+     else:
+      matches=action=='confirm' and member==state['card']['member']
+      outcome='unsure' if action=='later' else 'right' if matches else 'wrong'
+      count=db.execute('UPDATE person_check SET batch=?,result=? WHERE face=? AND member=? AND batch IS NULL',
+                       (batch,outcome,ids[0],state['card']['member'])).rowcount
+      if count!=1:raise FileExistsError()
     elif view=='focus':
      db.execute('INSERT INTO person_focus_step VALUES(?,?,?,?)',
                 (batch,state['guided']['number']+int(action=='advance'),action,person))
@@ -1682,7 +1759,9 @@ class Admin:
   result={'review':review,'held':held,'total':review+sum(held.values())}
   if self.people.available():
    try:
-    guided=self.people.state('guided')['guided']
+    state=self.people.state('start')
+    guided=state['checks'] if state['view']=='checks' else state['guided']
+    if state['view']=='checks':result['peopleChecks']=guided['total']-guided['done']
     result['people']=guided['remaining']
     result['peopleReady']=guided['ready']
     result['total']+=result['people']
