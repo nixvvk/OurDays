@@ -285,7 +285,11 @@ class ServiceMessagesTests(unittest.TestCase):
     """The service speaks English; locales/messages.tsv gives every message its Ukrainian wording for Ukrainian pages."""
     SOURCES = ('hosting/shared_edits.py', 'hosting/uploads.py')
     # Words the document check looks for inside photographed documents.
-    ALLOWED = ('паспорт', 'фамилия', 'дата рождения', 'счет на оплату', 'посадочный', 'рейс', 'пациент', 'диагноз')
+    ALLOWED = ('паспорт', 'фамилия', 'дата рождения', 'счет на оплату', 'посадочный', 'рейс', 'пациент', 'диагноз',
+               'прізвище', 'ім’я', 'имя', 'счёт на оплату', 'громадянство', 'дата народження', 'рахунок', 'номер рахунку',
+               'квитанція', 'податок', 'посадковий', 'пасажир', 'пацієнт', 'діагноз', 'лабораторія',
+               'знімок екран[ау]', 'скриншот', 'сповіщення', 'уведомления', 'понеділок', 'вівторок',
+               'середа', 'четвер', 'п’ятниця', 'субота', 'неділя')
 
     def messages(self):
         found = set()

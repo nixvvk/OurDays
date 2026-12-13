@@ -22,6 +22,14 @@ Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the reques
 
 The album's name and its members, in the album's main language. `aliases` are the names the family's photo libraries use for that member, so the app can match its own people to members. `kind` is `person` or `pet`.
 
+### Documents and screenshots
+
+The album looks for screenshot markers in the incoming file before removing metadata. It also checks native PNG dimensions and looks for a phone clock or home indicator in resized screen captures. A photo used as wallpaper may have family members in it. That does not clear a screen capture. Files cropped or stripped of these clues can still slip through. A matching aspect ratio alone does not trigger a hold.
+
+The text check uses Tesseract TSV locally. Independent document fields and machine-readable identity lines can trigger a hold even on a small card. A generic page of text needs readable words spread across lines. OCR text is discarded. The upload status for both types remains `document`. Confirm a false positive only after inspecting the picture. An additional privacy hold takes precedence over any document decision. Previously reviewed pictures are left as they were.
+
+Measure precision as confirmed documents or screenshots divided by all reviewed flags, including false alarms. Check a random sample of unflagged files for misses too. A decision to set a photo aside can have many reasons, so agreement with past choices is only a proxy.
+
 ### 2. `GET /api/uploads/status`
 
 `enabled`, `indexReady` and `keepsOriginals` must all be `true` before sending; `error` is a sentence (empty when all is well). `maxFileBytes` and `maxBatch` are the limits for one file and for the number of files in one batch; `formats` lists what the album reads.
