@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A TV can stay open while someone adds a person or reviews photos. Old controls and cached years could hide those changes.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — The synthetic headless browser exercise covers a new person, refreshed tags, a renamed event, resuming with a filter, Trips, exact pairs and playback. Album JavaScript, launcher, staging and all 220 service tests passed. Physical playback was not tested.
-- **Deployment** — Pending review.
+- **Deployment** — Deployed for testing from `aa3fd1a` on 13 December 2026 after all twelve platform checks passed. Verified backup, unchanged service code, HTTPS health, hosted remote navigation, refresh and recently added filters across all years. The browser test blocked image requests and did not launch the physical TV.
 
 ## 2026-12-13 — GitHub runs the recognition tests
 
