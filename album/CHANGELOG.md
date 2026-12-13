@@ -15,6 +15,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — The worker lives outside the service deployment. Restoring a screened database without it holds new uploads.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic damaged, missing and substituted files, symlinks, detector version and an isolated self-test with the pinned weights. No new dependency in the service. A clean host install was not exercised.
+## 2026-12-13 — Choose short event names from known facts
+
+- **What changed** — An isolated naming function proposes a public recipe and English and Ukrainian labels. The rules use supplied dates, location context and confirmed appearances. The inputs stay private.
+- **Why** — Make a family timeline readable while avoiding unsupported claims or changes to a title someone wrote.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional home weeks, routes, returns, full and partial dates, holidays, both hemispheres, name thresholds, deterministic neighbouring titles and the TV length limit. No live title generation yet.
 - **Deployment** — Review only. No installation or album changes.
 
 ## 2026-12-13 — Keep upright image dimensions in private readings
