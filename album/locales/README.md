@@ -9,6 +9,12 @@ The album and upload pages are written in English (`dist/index.html`, `dist/app.
 | `messages.tsv` | Every message the service can answer with (English) and its Ukrainian wording; `{}` stands for a value such as a number or a name. Published as `AlbumMessages` in `dist/locale-data.js`; Ukrainian pages look messages up there. A test fails when the service has a message that is not listed. |
 | `album.tsv` | English album text (place and country names, months, words the service writes into titles) and its Ukrainian wording. Published as `AlbumEnglish`; Ukrainian pages translate stored English text with it, whole words only. A month has a third column: its form after a day number. Add a line here when a place any family may meet should read in Ukrainian; one family's own places and titles go into `config/album.tsv`, which git ignores and the build reads after this file. |
 
+## Event suggestions
+
+`event-names.json` contains paired English and Ukrainian templates used by [the service](../hosting/event_names.py). Each pattern has an ordered list of alternatives. Keep indices stable when adding another wording. A stored recipe contains the pattern, wording index and only the paired public words it uses. Do not put home coordinates, face counts, dates of birth or family configuration here. A place or a name in Ukrainian stays in its supplied form.
+
+The service input uses a verified home or away classification. Unknown location does not authorize either. A weekend includes Saturday and Sunday. A two-week title needs precisely fourteen days. A rare visitor appears in at most one tenth of at least ten previous home events and a majority of the current photos. A person always needs three confirmed photos and at least one fifth of the event. Birthday suggestions require explicit opt-in and a full matching date. The calendar deliberately covers a small set of countries. Other calendars can add family dates. The first implementation accepts a prepared snapshot only.
+
 ## How the Ukrainian copy is made
 
 The build replaces English text only where a page holds text for people: between tags and in `aria-label`, `placeholder`, `title` and `alt` attributes, and inside strings in the scripts. A word that is part of code is left alone: inside a class name, an id, an address or a data attribute, or a string that is nothing but one lowercase word (a key such as `'event'`).
