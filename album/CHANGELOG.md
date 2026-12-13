@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Confirmation dialogs for album administration
+
+- **What changed** — Both admin pages now share one confirmation dialog in `dist/admin.html`, `admin.js` and `admin.css`. It uses the current section's icon, a named action and a separate treatment for destructive choices. Photo previews and the administrator password check stay inside the dialog.
+- **Why** — Browser prompts looked different on each device. The new dialogs show the consequences and keep Cancel and the action visible on short screens.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Service and JavaScript tests, and synthetic browser checks in both languages for keyboard cancellation, previews, restoring a photo and narrow or landscape viewports. No live decisions made.
+- **Deployment** — Pending platform checks.
+
 ## 2026-12-13 — Mix questions and random face checks
 
 - **What changed** — An optional offline worker in `recognition/prepare_checks.py` prepares one fixed draw. The service in `hosting/shared_edits.py` and both admin pages offer up to four rounds of ten. Only explicit choices change names. The report separates random checks by person. Automatic naming stays off.

@@ -29,6 +29,46 @@ function adminPage(lang,search=''){
  return {ctx,html,links};
 }
 for(const lang of ['en','uk']){
+ test(lang+' confirmations cancel safely and resist duplicate submits',async()=>{
+  const {ctx,links,html}=adminPage(lang);
+  assert.match(html,/id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text"/);
+  assert.match(html,/id="confirm-cancel" type="button" autofocus/);
+  assert.doesNotMatch(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/\bconfirm\s*\(/);
+  const fields=new Map();
+  function node(key){
+   if(!fields.has(key))fields.set(key,{dataset:{},classList:{toggle(){}},querySelector:node,
+    setAttribute(){},removeAttribute(k){delete this[k]},scrollIntoView(){},focus(){}});
+   return fields.get(key);
+  }
+  ctx.document.querySelector=node;
+  for(const link of links)link.querySelector=selector=>({textContent:link.dataset.tool,cloneNode(){return selector}});
+  node('.care-symbol').replaceChildren=()=>{};
+  const form=node('form'),dialog=node('#admin-confirm'),ok=node('#confirm-ok');
+  form.elements={current:node('input')};
+  dialog.showModal=()=>{dialog.open=true};
+  dialog.close=()=>{dialog.open=false;dialog.onclose()};
+  let calls=0;
+  const ask=()=>ctx.askAdmin('accounts','Question','Remove','Details',{password:true,submit:async()=>{
+   if(++calls===1)throw Error('Try again');
+   return true;
+  }});
+  const cancel=ask();
+  form.elements.current.value='example';
+  node('#confirm-cancel').onclick();
+  assert.equal(await cancel,false);
+  assert.equal(calls,0);
+  assert.equal(form.elements.current.value,'');
+  const result=ask(),event={preventDefault(){},submitter:ok};
+  assert.equal(await ask(),false);
+  await form.onsubmit(event);
+  assert.equal(node('#confirm-error').textContent,'Try again');
+  assert.ok(dialog.open);
+  const first=form.onsubmit(event);
+  await form.onsubmit(event);await first;
+  assert.equal(await result,true);
+  assert.equal(calls,2);
+  assert.equal(node('#confirm-error').textContent,'');
+ });
  test(lang+' admin prioritizes privacy and unpublished photos before routine tasks',()=>{
   const {carePlan}=adminPage(lang).ctx;
   const library={totalPhotos:4}, inbox={review:1,held:{copy:0,frame:1,unsure:2},people:9000};

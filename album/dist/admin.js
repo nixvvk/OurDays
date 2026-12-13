@@ -38,6 +38,62 @@ function showLogin(message=''){
  login.elements[byName&&!login.elements.name.value?'name':'password'].focus();
 }
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
+// A close, a navigation or an expired session always cancels the question.
+// Only an explicit submit can run an action. Keep sensitive errors in the dialog.
+function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
+ const dialog=$('#admin-confirm'),section=tools.get(tool);
+ if(dialog.open||dialog.onclose)return Promise.resolve(false);
+ const epoch=navigation,form=dialog.querySelector('form'),input=form.elements.current;
+ const ok=$('#confirm-ok'),cancel=$('#confirm-cancel'),close=$('#confirm-close');
+ const image=$('#confirm-image'),error=$('#confirm-error');
+ dialog.dataset.tool=tool;
+ dialog.classList.toggle('destructive',danger);
+ dialog.querySelector('.care-symbol').replaceChildren(section.querySelector('svg').cloneNode(true));
+ $('#confirm-section').textContent=section.querySelector('span').textContent;
+ $('#confirm-title').textContent=title;
+ $('#confirm-text').textContent=text;
+ ok.textContent=action;
+ input.disabled=$('#confirm-password').hidden=!password;
+ image.hidden=!preview;
+ if(preview)image.src=preview;
+ let result=false;
+ function busy(on){
+  ok.disabled=cancel.disabled=close.disabled=on;
+  input.readOnly=on;
+  form.setAttribute('aria-busy',String(on));
+ }
+ return new Promise(resolve=>{
+  close.onclick=cancel.onclick=()=>dialog.close();
+  dialog.oncancel=ev=>{if(ok.disabled)ev.preventDefault()};
+  dialog.onclose=()=>{
+   dialog.onclose=dialog.oncancel=form.onsubmit=close.onclick=cancel.onclick=null;
+   busy(false);
+   input.value='';input.disabled=true;
+   image.removeAttribute('src');
+   $('#confirm-title').textContent=$('#confirm-text').textContent=error.textContent='';
+   resolve(epoch===navigation?result:false);
+  };
+  form.onsubmit=async ev=>{
+   ev.preventDefault();
+   if(ev.submitter!==ok||ok.disabled||!dialog.open)return;
+   if(epoch!==navigation)return dialog.close();
+   busy(true);
+   error.textContent='';
+   try{
+    result=submit?await submit(input.value):true;
+    if(dialog.open)dialog.close();
+   }catch(err){
+    if(!dialog.open)return;
+    busy(false);
+    error.textContent=err.message;
+    if(password){input.value='';input.focus()}else ok.focus();
+    error.scrollIntoView({block:'nearest'});
+   }
+  };
+  dialog.showModal();
+  dialog.querySelector('.confirm-content').scrollTop=0;
+ });
+}
 function render(){
  events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
@@ -156,7 +212,11 @@ async function heldRun(fn){
  try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
 }
 async function heldPage(offset,limit,category=heldKind){
- if(heldSelected.size&&!confirm('Changing pages clears the selection. Continue?')){ $('[data-held-limit]').value=held.page;return }
+ if(heldSelected.size&&!await askAdmin('held','Clear your selection?','Clear selection',
+  'Changing the page or filter clears the photos you selected.')){
+  const limit=$('[data-held-limit]');if(limit)limit.value=held.page;
+  return;
+ }
  await heldRun(async()=>{
   heldSelected.clear();heldKind=category;heldOffset=offset;heldLimit=limit;
   await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
@@ -165,8 +225,15 @@ async function heldPage(offset,limit,category=heldKind){
 async function heldStep(action,photos){
  const all=action==='dismiss-unsure';
  const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
- const ask=action==='add-frames'?`Add these photos (${n}) to the album behind the photos they repeat? The album will keep showing the same photos. This step can be undone.`:all?`Set aside all waiting photos across all pages (${n})? Copies and other frames stay where they are. This step can be undone.`:n>1||heldSelected.size?`Set aside these photos (${n})? They stay on the server, and this step can be undone.`:'';
- if(ask&&!confirm(ask))return;
+ if(action==='add-frames'){
+  if(!await askAdmin('held',`Stack matching photos (${n})?`,'Add to stacks',
+   'Each photo will go behind its match. The same covers will stay visible. You can undo this step.'))return;
+ }else if(all||n>1||heldSelected.size){
+  const title=all?`Set aside all waiting photos (${n})?`:`Set aside these photos (${n})?`;
+  const text=all?'This applies to all pages. Copies and other frames stay where they are. You can undo this step.':
+   'These photos will stay on the server. You can undo this step.';
+  if(!await askAdmin('held',title,'Set aside',text))return;
+ }
  return heldRun(async()=>{
   const r=await api('/api/admin/held/decide',photos?{action,photos}:all?{action,ticket:held.ticket}:{action});
   if(all){heldSelected.clear();heldPeople.clear();heldOffset=0}
@@ -178,7 +245,8 @@ async function addHeldSelection(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  if(!chosen.length||chosen.some(p=>!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length;
- if(!confirm(`Add selected photos to the family album (${chosen.length}) with the people marked on each?\n Possible documents · ${papers}\n Confirm you checked every photo for documents and duplicates. You can undo this step.`))return;
+ if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
+  `Everyone will see the photos with the names you marked. You can undo this step.\n\nPossible documents · ${papers}\nConfirm you checked every photo for documents and duplicates.`))return;
  const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
@@ -218,13 +286,17 @@ $('#admin-held').addEventListener('click',async ev=>{
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- if(ev.target.closest('[data-held-add]')&&!confirm('Add this photo to the family album with the selected names? Check it is safe to share and you want to keep it even if a similar photo is already there.'))return;
+ if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',
+  'Everyone will see this photo with the selected names. Check that it is safe to share and worth keeping even if a similar photo is already there.',
+  {preview:card.querySelector('img').src}))return;
  if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
- if(action==='keep'&&back&&!confirm(`Photos that are hidden now (${back}) will appear in the album again, and everyone who opens it will see them. Continue?`))return;
- if(action==='hide'&&photos.length>1&&!confirm(`Hide the selected photos (${photos.length}) from the album? They can be returned from the hidden photos.`))return;
+ if(action==='keep'&&back&&!await askAdmin('review',`Show hidden photos (${back})?`,'Return to album',
+  'Everyone who opens the album will see these photos again.'))return;
+ if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Hide the selected photos (${photos.length})?`,
+  'Hide selected','You can restore them later from Hidden photos.'))return;
  try{const r=await api('/api/admin/review/decide',{kind,photos,action});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Photos hidden: ${r.decided}`:`Photos kept in the album: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
@@ -306,7 +378,8 @@ $('#relative-add').onsubmit=async ev=>{
  ev.preventDefault();
  const form=ev.target,name=form.elements.relative.value.trim(),before=peopleState;
  if(!name||peopleBusy||before.view!=='discover')return;
- if(!confirm('Add this name to the family list on all devices? You will check the faces separately.'))return;
+ if(!await askAdmin('discover',`Add “${name}” to the family?`,'Add to family',
+  'This name will appear on all devices. You will check the faces separately.'))return;
  const session=peopleSession;
  const selected=new Set([...document.querySelectorAll('#people-grid input:checked')].map(b=>b.value));
  peopleBusy=true;peopleWork.inert=true;
@@ -696,7 +769,9 @@ async function decideSeries(how){
   finally { seriesBusy = false; }
   return;
  }
- if(!keep.length&&!confirm(`None of these frames (${s.photos.length}) will stay in the album. They can be returned from the hidden photos. Continue?`))return;seriesBusy=true;
+ if(!keep.length&&!await askAdmin('series',`Hide every frame (${s.photos.length})?`,'Hide from the album',
+  'No frames from this group will stay visible. You can restore them later from Hidden photos.'))return;
+ seriesBusy=true;
  try {
   const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
   const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
@@ -762,7 +837,10 @@ $('#settings-form').onsubmit=async ev=>{
  for(const key of ['title','caption','uploadNote']){body[key]={};for(const l of settings.site.languages)body[key][l]=f.elements[key+'.'+l].value}
  try{const r=await api('/api/admin/settings',body);toast(r.changed.length?'Settings saved':'Nothing changed');await load()}catch(err){$('#settings-error').textContent=err.message}
 };
-$('#settings-reset').onclick=async()=>{if(!confirm('Return the name, captions and decoration to what was set when the album was installed?'))return;try{await api('/api/admin/settings/reset',{});toast('Settings reset to the original');await load()}catch(err){$('#settings-error').textContent=err.message}};
+$('#settings-reset').onclick=async()=>{
+ if(!await askAdmin('settings','Reset album settings?','Reset to original',
+  'The album name, captions and decoration will return to their original settings.',{danger:true}))return;
+ try{await api('/api/admin/settings/reset',{});toast('Settings reset to the original');await load()}catch(err){$('#settings-error').textContent=err.message}};
 let family=null;
 // Keep existing import keys stable. Offer a readable, unique suggestion
 // when a new name is entered, including a fallback for non-Latin names.
@@ -857,7 +935,10 @@ $('#backup-form').onsubmit=async ev=>{
 };
 async function startBackup(removals){$('#backup-error').textContent='';try{backup=await api('/api/admin/backup/run',{removals});renderBackup();loadBackup()}catch(err){$('#backup-error').textContent=err.message}}
 $('#backup-run').onclick=()=>startBackup(false);
-$('#backup-removals').onclick=()=>{if(confirm('Remove from the backup the files that are no longer in the album? Do this only if those photos were deleted on purpose.'))startBackup(true)};
+$('#backup-removals').onclick=async()=>{
+ if(await askAdmin('backup','Remove files from the backup?','Remove files',
+  'Files that are no longer in the album will also be removed from the backup. Continue only if you deleted them on purpose.',{danger:true}))startBackup(true);
+};
 async function loadAccounts(){accounts=await api('/api/admin/accounts');byName=!accounts.shared;renderAccounts()}
 const formError=(f,text)=>{f.querySelector('.account-error').textContent=text};
 $('#password-form').onsubmit=async ev=>{
@@ -872,11 +953,15 @@ $('#account-form').onsubmit=async ev=>{
   if(r.signedOut){byName=true;$('#admin-login').elements.name.value=name;return showLogin('Your account is created. Sign in with your name and new password.')}
   toast('Administrator added');await load()}catch(err){formError(f,err.message)}
 };
-$('#accounts-list').addEventListener('click',ev=>{
- const b=ev.target.closest('[data-account-remove]');if(!b)return;const name=b.closest('.account').dataset.account,dialog=$('#account-remove'),f=dialog.querySelector('form'),ok=$('#account-remove-ok');
- $('#account-remove-title').textContent=`Remove the administrator “${name}”?`;f.reset();formError(f,'');
- ok.onclick=async e=>{e.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/accounts/remove',{name,current:f.elements.current.value});dialog.close();f.reset();if(r.signedOut)return showLogin('You removed your own account.');toast('Administrator removed');await load()}catch(err){formError(f,err.message)}finally{ok.disabled=false}};
- dialog.showModal();
+$('#accounts-list').addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-account-remove]');if(!b)return;
+ const name=b.closest('.account').dataset.account;
+ const result=await askAdmin('accounts',`Remove the administrator “${name}”?`,'Remove administrator',
+  'This person will no longer be able to sign in to the admin page. To confirm, enter your current password.',
+  {danger:true,password:true,submit:current=>api('/api/admin/accounts/remove',{name,current})});
+ if(!result)return;
+ if(result.signedOut)return showLogin('You removed your own account.');
+ toast('Administrator removed');await load();
 });
 // The overview uses counts only. No private thumbnail is placed in the
 // document until an administrator opens that particular tool.
@@ -905,7 +990,7 @@ $('#care-tools').addEventListener('click',ev=>{
  }
 });
 document.addEventListener('keydown',ev=>{
- if(ev.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){
+ if(ev.key==='Escape' && !document.querySelector('dialog[open]') && menu.getAttribute('aria-expanded')==='true'){
   toggleTools(false);menu.focus();
  }
 });
@@ -1078,7 +1163,11 @@ function drawCovers(){
 }
 async function loadCovers(offset=0,action='',photo=''){
  const section=$('#admin-covers'),epoch=navigation;
- if(action==='pick'&&!confirm('Use this event cover for everyone? You can undo the last choice.'))return;
+ if(action==='pick'){
+  const picked=coverState.card?.photos.find(p=>p.id===photo);
+  if(!picked||!await askAdmin('covers','Use this event cover?','Use this cover',
+   'Everyone will see this cover. You can undo your last choice.',{preview:picked.url}))return;
+ }
  section.inert=true;
  try{
   const result=await api(coverPath+'?offset='+offset,action?{action,offset,photo,
@@ -1103,6 +1192,7 @@ const emptyMessages={
  stacks:'Stacks are unavailable.'
 };
 async function openTool(move=false){
+ if($('#admin-confirm').open)$('#admin-confirm').close();
  const version=++navigation;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
@@ -1202,7 +1292,8 @@ $('#stacks-more').onclick=()=>loadStacks(stacks.offset+stacks.stacks.length).cat
 let compactBusy=false;
 async function compactScenes(resume=false,learn=false){
  if(compactBusy||eventReview)return;
- if(!learn&&!resume&&!confirm('Group similar photos across all years? Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.'))return;
+ if(!learn&&!resume&&!await askAdmin('series','Group similar photos across all years?','Group similar photos',
+  'Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.'))return;
  compactBusy=true;
  const run=$('#series-compact'),now=$('#stacks-run'),box=$('#series-current');
  run.disabled=now.disabled=true;box.inert=true;
@@ -1222,7 +1313,8 @@ async function compactScenes(resume=false,learn=false){
 $('#series-compact').onclick=()=>compactScenes();
 $('#stacks-run').onclick=()=>compactScenes();
 $('#stacks-undo').onclick=async()=>{
- if(!stacks.last||!confirm(`Undo the last automatic run? Its stacks (${stacks.last.stacks}) open up and every photo shows separately again. Nothing is hidden or deleted.`))return;
+ if(!stacks.last||!await askAdmin('stacks','Undo the last automatic run?','Undo grouping',
+  `Every photo in these stacks (${stacks.last.stacks}) will show separately again. Nothing will be hidden or deleted.`))return;
  try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(`Stacks opened: ${r.removed}`);await loadStacks()}catch(err){toast(err.message)}
 };
 $('#stacks-list').addEventListener('click',async ev=>{
@@ -1230,7 +1322,8 @@ $('#stacks-list').addEventListener('click',async ev=>{
  try{
   if(act){
    const hide=act.dataset.stackAct==='hide';
-   if(hide&&!confirm('Hide the other photos of this stack from the album? They can be returned from the hidden photos.'))return;
+   if(hide&&!await askAdmin('stacks','Hide the other photos in this stack?','Hide the others',
+    'Only the cover will stay visible. You can restore the other photos later from Hidden photos.'))return;
    await api('/api/admin/stacks/decide',{stack:row.dataset.stack,action:act.dataset.stackAct});row.remove();
    toast(hide?'The other photos are hidden.':'These photos now show separately.');await loadStacks();
   }else if(frame&&!frame.classList.contains('shown')){
@@ -1241,27 +1334,56 @@ $('#stacks-list').addEventListener('click',async ev=>{
  }catch(err){toast(err.message)}
 });
 function photoOf(id){for(const y of data.years)for(const e of y.events){const p=e.photos.find(p=>p.id===id);if(p)return {e,p}}}
-function confirmAction(act,id){
- const dialog=$('#admin-confirm'),ok=$('#confirm-ok');let e,p,body,done;
- if(act==='restore-event'){e=events.get(id);p=e.photos[0];body={event:id,confirm:id};done=`Photos returned: ${e.photos.length}`}
- else{({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};done=act==='restore'?'Photo returned to the album':p.kind==='upload'?'Photo deleted for good':'Photo hidden for good'}
- $('#confirm-image').src=p.preview;$('#confirm-error').textContent='';
- if(act==='restore-event'){$('#confirm-title').textContent=`Return all hidden photos of the event (${e.photos.length})?`;$('#confirm-text').textContent=`These photos (${e.photos.length}) will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see them. The picture shows the first of them. You can hide photos again in the event editor.`;ok.textContent='Yes, return all';ok.classList.remove('danger')}
- else if(act==='restore'){$('#confirm-title').textContent='Return the photo to the album?';$('#confirm-text').textContent=`The photo will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see it. You can hide it again in the event editor.`;ok.textContent='Yes, return';ok.classList.remove('danger')}
- else if(p.kind==='upload'){$('#confirm-title').textContent='Delete the photo for good?';$('#confirm-text').textContent='The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.';ok.textContent='Yes, delete for good';ok.classList.add('danger')}
- else{$('#confirm-title').textContent='Hide the archive photo for good?';$('#confirm-text').textContent='The photo will stay hidden for good: it cannot be returned from here, and it cannot be uploaded again. The file itself is still on the server: deleting original-archive files is not set up yet.';ok.textContent='Yes, hide for good';ok.classList.add('danger')}
- ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{await api('/api/admin/'+act,body);dialog.close();toast(done);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
- dialog.showModal();
+async function confirmAction(act,id){
+ let e,p,body,done,title,text,action;
+ if(act==='restore-event'){
+  e=events.get(id);p=e.photos[0];body={event:id,confirm:id};
+  done=`Photos returned: ${e.photos.length}`;
+ }else{
+  ({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};
+  done=act==='restore'?'Photo returned to the album':p.kind==='upload'?'Photo deleted for good':'Photo hidden for good';
+ }
+ if(act==='restore-event'){
+  title=`Return all hidden photos of the event (${e.photos.length})?`;
+  text=`These photos (${e.photos.length}) will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see them. The picture shows the first of them. You can hide photos again in the event editor.`;
+  action='Return all';
+ }else if(act==='restore'){
+  title='Return the photo to the album?';
+  text=`The photo will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see it. You can hide it again in the event editor.`;
+  action='Return to album';
+ }else if(p.kind==='upload'){
+  title='Delete the photo for good?';
+  text='The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.';
+  action='Delete for good';
+ }else{
+  title='Hide the archive photo for good?';
+  text='The file stays on the server. You cannot restore this photo from here or upload it again.';
+  action='Hide for good';
+ }
+ if(await askAdmin('hidden',title,action,text,{preview:p.preview,danger:act==='delete',
+  submit:()=>api('/api/admin/'+act,body)})){
+  toast(done);await load();
+ }
 }
 function showPicked(){const n=picked.size,kinds=[...picked].map(id=>photoOf(id)?.p.kind);$('#admin-bar').hidden=!n||activeTool!=='hidden'||workspace.hidden;$('#admin-bar-count').textContent=`Selected now: ${photoWord(n)}`;$('#bar-delete').textContent=kinds.every(k=>k==='album')?'Hide for good':'Delete for good'}
 function setPicked(card,on){card.classList.toggle('picked',on);card.querySelector('[data-pick]').checked=on;if(on)picked.add(card.dataset.photo);else picked.delete(card.dataset.photo)}
-function confirmMany(act){
- const dialog=$('#admin-confirm'),ok=$('#confirm-ok'),ids=[...picked],n=ids.length,first=photoOf(ids[0]),uploads=ids.filter(id=>photoOf(id)?.p.kind==='upload').length,album=n-uploads;
- $('#confirm-image').src=first.p.preview;$('#confirm-error').textContent='';
- if(act==='restore-many'){$('#confirm-title').textContent=`Return the selected photos (${n})?`;$('#confirm-text').textContent=`The selected photos (${n}) will appear again in their events, and everyone who opens the album will see them. The picture shows the first of them.`;ok.textContent='Yes, return';ok.classList.remove('danger')}
- else{$('#confirm-title').textContent=`Delete the selected photos (${n}) for good?`;$('#confirm-text').textContent=(uploads?`Uploaded photos (${uploads}) will be deleted from the home server. This cannot be undone, and they cannot be uploaded again. `:'')+(album?`Original-archive photos (${album}) will stay hidden for good: they cannot be returned, and their files are still on the server. `:'')+'The picture shows the first of the selected photos.';ok.textContent=`Yes, delete ${n}`;ok.classList.add('danger')}
- ok.onclick=async ev=>{ev.preventDefault();ok.disabled=true;try{const r=await api('/api/admin/'+act,act==='delete-many'?{photos:ids,confirm:n}:{photos:ids});picked.clear();dialog.close();toast(act==='restore-many'?`Photos returned: ${r.restored}`:`Photos deleted: ${r.deleted}`);await load()}catch(err){$('#confirm-error').textContent=err.message}finally{ok.disabled=false}};
- dialog.showModal();
+async function confirmMany(act){
+ const ids=[...picked],n=ids.length;if(!n)return;
+ const uploads=ids.filter(id=>photoOf(id)?.p.kind==='upload').length,archive=n-uploads;
+ const restore=act==='restore-many';
+ const title=restore?`Return the selected photos (${n})?`:uploads?
+  `Delete the selected photos (${n}) for good?`:`Hide the selected photos permanently (${n})?`;
+ const action=restore?'Return selected':uploads?'Delete for good':'Hide for good';
+ const text=restore?`The selected photos (${n}) will appear again in their events, and everyone who opens the album will see them. The picture shows the first of them.`:
+  [uploads?`Uploaded photos (${uploads}) will be deleted from the home server. This cannot be undone, and they cannot be uploaded again.`:'',
+   archive?`Archive photos (${archive}) will stay hidden permanently. Their files stay on the server.`:'',
+   'The picture shows the first of the selected photos.'].filter(Boolean).join('\n\n');
+ const r=await askAdmin('hidden',title,action,text,{preview:photoOf(ids[0]).p.preview,danger:!restore,
+  submit:()=>api('/api/admin/'+act,restore?{photos:ids}:{photos:ids,confirm:n})});
+ if(!r)return;
+ picked.clear();
+ toast(restore?`Photos returned: ${r.restored}`:uploads?`Photos deleted: ${r.deleted}`:`Photos hidden: ${r.deleted}`);
+ await load();
 }
 $('#admin-years').addEventListener('click',ev=>{
  const all=ev.target.closest('[data-pick-event]');
@@ -1272,11 +1394,15 @@ $('#admin-years').addEventListener('click',ev=>{
 $('#bar-restore').onclick=()=>confirmMany('restore-many');$('#bar-delete').onclick=()=>confirmMany('delete-many');
 $('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('#admin-years .admin-photo.picked'))setPicked(c,false);picked.clear();showPicked()};
 $('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
-$('#admin-confirm').addEventListener('close',()=>{$('#confirm-image').removeAttribute('src')});
 $('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
 $('#admin-logout').onclick=async()=>{
  try{await api('/api/admin/logout',{});showLogin('You are signed out.')}
  catch{showLogin('Could not confirm sign-out. Reconnect and try signing out again.')}
 };
 (async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'This page will work once the service on the home server is updated.':err.message}})();
-$('#admin-removed-list').addEventListener('click',async ev=>{const b=ev.target.closest('[data-restore-removed]');if(!b)return;const s=b.closest('[data-removed]'),id=s.dataset.removed;if(!confirm('Return the event “'+s.querySelector('h3').textContent+'” to the album?'))return;b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Event returned to the album');await load()}catch(err){toast(err.message);b.disabled=false}});
+$('#admin-removed-list').addEventListener('click',async ev=>{
+ const b=ev.target.closest('[data-restore-removed]');if(!b)return;
+ const s=b.closest('[data-removed]'),id=s.dataset.removed;
+ if(!await askAdmin('removed',`Restore “${s.querySelector('h3').textContent}”?`,'Restore event',
+  'Everyone will see this event again. Hidden photos inside it stay hidden.'))return;
+ b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Event returned to the album');await load()}catch(err){toast(err.message);b.disabled=false}});
