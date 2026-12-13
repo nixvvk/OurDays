@@ -9,7 +9,11 @@ public struct PictureFingerprint: Equatable, Sendable {
     public let ratio: Double
     public let pixels: String
 
-    public init?(width: Int, height: Int, bytes: [UInt8]) {
+    /// The linking contract must specify the server's resizing convention.
+    /// Never pick the order that happens to produce the closest match.
+    public enum ResizeOrder: Sendable { case horizontalFirst, adaptive }
+
+    public init?(width: Int, height: Int, bytes: [UInt8], order: ResizeOrder) {
         guard width > 0, height > 0, width <= 65536, height <= 65536,
               width * height <= 60_000_000, bytes.count == width * height * 3 else { return nil }
         ratio = Double(width) / Double(height)
@@ -17,8 +21,8 @@ public struct PictureFingerprint: Equatable, Sendable {
         digest.update(data: Data("(\(width), \(height))".utf8))
         bytes.withUnsafeBytes { digest.update(bufferPointer: $0) }
         pixels = digest.finalize().map { String(format: "%02x", $0) }.joined()
-        rgb = Self.resize(bytes, width, height, 16, 16)
-        let small = Self.resize(bytes, width, height, 9, 8)
+        rgb = Self.resize(bytes, width, height, 16, 16, order)
+        let small = Self.resize(bytes, width, height, 9, 8, order)
         func gray(_ i: Int) -> Int {
             let start = i * 3
             let red = 19595 * Int(small[start])
@@ -59,28 +63,36 @@ public struct PictureFingerprint: Equatable, Sendable {
         }
     }
 
-    private static func resize(_ input: [UInt8], _ w: Int, _ h: Int, _ dw: Int, _ dh: Int) -> [UInt8] {
+    private static func resize(_ input: [UInt8], _ w: Int, _ h: Int, _ dw: Int, _ dh: Int, _ order: ResizeOrder) -> [UInt8] {
         // For tall reductions the album's image library rounds the vertical
         // samples first. The order matters at low contrast.
-        if h > dh && h - dh > 2 * (w - dw) && w > dw {
+        if order == .adaptive && h > dh && h - dh > 2 * (w - dw) {
             return pass(pass(input, w, h, w, dh), w, dh, dw, dh)
         }
         return pass(input, w, h, dw, dh)
     }
 
     private static func pass(_ input: [UInt8], _ w: Int, _ h: Int, _ dw: Int, _ dh: Int) -> [UInt8] {
-        let xs = taps(w, dw), ys = taps(h, dh)
-        var temp = [UInt8](repeating: 0, count: dw * h * 3)
-        var result = [UInt8](repeating: 0, count: dw * dh * 3)
-        for y in 0..<h {
-            for x in 0..<dw {
-                for c in 0..<3 {
-                    var acc = 1 << 21
-                    for (i, weight) in xs[x] { acc += weight * Int(input[(y*w+i)*3+c]) }
-                    temp[(y*dw+x)*3+c] = UInt8(clamping: acc >> 22)
+        let temp: [UInt8]
+        if w == dw {
+            temp = input
+        } else {
+            let xs = taps(w, dw)
+            var buffer = [UInt8](repeating: 0, count: dw * h * 3)
+            for y in 0..<h {
+                for x in 0..<dw {
+                    for c in 0..<3 {
+                        var acc = 1 << 21
+                        for (i, weight) in xs[x] { acc += weight * Int(input[(y*w+i)*3+c]) }
+                        buffer[(y*dw+x)*3+c] = UInt8(clamping: acc >> 22)
+                    }
                 }
             }
+            temp = buffer
         }
+        if h == dh { return temp }
+        let ys = taps(h, dh)
+        var result = [UInt8](repeating: 0, count: dw * dh * 3)
         for y in 0..<dh {
             for i in 0..<(dw * 3) {
                 var acc = 1 << 21

@@ -358,8 +358,14 @@ class SharedFingerprintTests(unittest.TestCase):
    w,h,seed=(sample[k] for k in ('width','height','seed'))
    rgb=bytes((i*seed+(i//9)*11+i*i//31)%256 for i in range(w*h*3))
    actual=fingerprint(Image.frombytes('RGB',(w,h),rgb))
-   self.assertEqual(hashlib.sha256(bytes(actual.pop('rgb'))).hexdigest(),sample['rgbDigest'])
-   for k,v in actual.items():self.assertEqual(v,sample[k])
+   # Pillow 12 rounds horizontal samples first. Pillow 13 can reverse
+   # the passes on tall pictures. Swift tests both paths on the same RGB.
+   from PIL import __version__
+   horizontal=int(__version__.split('.')[0])<13
+   self.assertEqual(hashlib.sha256(bytes(actual['rgb'])).hexdigest(),
+                    sample['horizontalRGB' if horizontal else 'rgbDigest'])
+   self.assertEqual(actual['hash'],sample['horizontalHash' if horizontal else 'hash'])
+   for key in ('pixels','ratio'):self.assertEqual(actual[key],sample[key])
 
 class SharedOrientationTests(unittest.TestCase):
  def test_markers_after_exif_transpose(self):
