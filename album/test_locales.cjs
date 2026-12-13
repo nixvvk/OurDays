@@ -164,3 +164,25 @@ for(const lang of ['en','uk']){
   assert.equal(field('#people-paging').hidden,false);
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' the five tasks separate imports, group decisions, names, event covers and finding a relative',()=>{
+  const {ctx,links,html}=adminPage(lang);
+  const inbox={review:0,held:{copy:0,frame:0,unsure:2},people:10};
+  const groups={available:true,compact:{rounds:1,newAnswers:7},open:1200};
+  const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',last:{ok:true}});
+  assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['held','series','people','covers','discover']);
+  assert.equal(links.find(a=>a.dataset.tool==='discover').href,'?people=discover');
+  assert.match(html,/id="relative-grid"/);
+  assert.match(html,/id="held-tabs"/);
+  assert.match(html,/id="admin-covers"/);
+  inbox.held.unsure=0;
+  assert.equal(plan().next.amount,3);
+  groups.compact.newAnswers=10;
+  assert.equal(plan().next.key,'series');
+  groups.compact.rounds=3;
+  assert.equal(plan().next.key,'album');
+  delete inbox.people;
+  assert(!plan().rows.some(t=>t.key==='discover'));
+ });
+}

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Organize the admin tools around five family tasks
+
+- **What changed** — Both admin pages now lead with imports, series, people, event covers and finding a relative. The service in `hosting/shared_edits.py` compares unresolved imports against current visible fingerprints, keeps suspected documents out of bulk stacking, counts series rounds, learns cover preferences from explicit votes and keeps individual face rounds separate. See `hosting/README.md`.
+- **Why** — A private upload can resemble a photo already in the album. Families need a comparison before sharing, a clear place to stop reviewing and a way to teach the album about someone new.
+- **Requested by the owner.** Codex built and tested the change on macOS with fictional albums.
+- **Checks** — Service tests cover protected access, hidden photos, stale choices, round boundaries, duplicates, document holds, cover ranking and undo. Browser checks cover both languages, mobile widths, category filters, adding a person and reviewing their matches. Household accuracy and physical device usability remain unmeasured.
+- **Deployment** — Pending five-task checks.
+
 ## 2026-12-13 — Guide People setup in short rounds
 
 - **What changed** — `hosting/shared_edits.py` uses existing decisions and ranks suggestions across people, events and years. Shared progress is separate from the complete review queue. Both `dist/admin*` pages offer up to ten decisions per round, a summary, an early stopping point and at most two optional rounds after the first three. See `recognition/README.md`.

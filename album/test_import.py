@@ -249,7 +249,12 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(stacks,[('upload-'+files['shot']['file'],['upload-'+files['shot']['file'],'upload-'+files['frame']['file']])])
   # Only the paper is left on the parents' list, though it too repeats the photo; and a parent can take the steps back.
   left=self.server.admin.held_sorted(fresh=True);self.assertEqual([(i['id'],i['status'],i['group']) for i in left],[(files['paper']['file'],'document','frame')])
-  self.assertIsNotNone(self.server.admin.held_list()['last'])
+  review=self.server.admin.held_list()
+  self.assertEqual(review['totals'],{'match':0,'unmatched':0,'document':1})
+  self.assertEqual(review['counts']['frame'],0)
+  self.assertEqual(review['unsure'][0]['suggested'],[self.ids[1]])
+  self.assertIn(review['unsure'][0]['twin']['photo'],{'upload-'+files[k]['file'] for k in ('shot','frame')})
+  self.assertIsNotNone(review['last'])
   self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
   with self.server.store.connect() as db:self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action='import-finish'").fetchone()[0],2)
 
