@@ -103,3 +103,7 @@ To turn off review, stop the album and move the file ending in `.people.sqlite3`
 Run `python -B -m recognition.read --faces PATH --list LIST --models DIR --workers 2` in the isolated worker environment. The caller supplies one JSON object per line with a unique string `photo`, absolute image `path` and opaque `stamp` that must change on edits. Use `--only-these` only with a complete current snapshot. It removes omitted records. The private SQLite table `readings(photo,stamp,model,faces)` contains one row per successful image. Each face has normalized top-left-origin center x/y, diameter relative to the longer side, quality flags and a hex-encoded little-endian float32 vector. Keep this file outside the web root and backups of ordinary content. It is an independent draft format. Do not point it at the existing grouped-review index.
 
 Only aggregate progress is printed. Exit 2 indicates a model check failure and 3 an incomplete run. Reuse the same input to retry. The reader never fetches weights or imports the album.
+
+## Reference priority
+
+`recognition.sources` uses the latest unambiguous human answer before a matching position or a single-name single-face observation. Vetoes remove eligibility for inference, including the runner-up. The reader also provides width and height in axis-relative units. A gallery outlier can keep a human label without becoming an example. The optional inside-photo matcher needs explicit calibrated thresholds. It is not enabled for publication.
