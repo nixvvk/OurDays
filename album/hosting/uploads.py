@@ -623,7 +623,7 @@ class PrivacyGate:
      proc.stdin.write(len(data).to_bytes(4,'big'));proc.stdin.write(data);proc.stdin.flush()
      reply=proc.stdout.readline(32)
     finally:timer.cancel()
-    if reply in (b'clear\n',b'hold\n'):return reply.strip().decode('ascii')
+    if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,subprocess.SubprocessError):pass
    self.close()
    return 'unavailable'
@@ -831,6 +831,12 @@ class UploadStore:
     if self.screening and status in ('document','similar','ready'):
      try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
      except Exception:verdict='unavailable'
+     # The local visual reader has already passed the privacy check when
+     # it returns a document type. Its verdict can only add to OCR holds.
+     if verdict in ('document','screenshot'):
+      if verdict=='screenshot':data['document']=screenshot_hold()
+      elif not doc['suspected']:data['document']={'suspected':True,'reason':'Looks like a document or a photo of text'}
+      status='document';verdict='clear'
      data['privacy']=verdict if verdict in ('clear','hold') else 'unavailable'
      data['seriesHint']=bool(candidates);data['similar']=[]
      if status!='document':

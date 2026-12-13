@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 ## 2026-12-13 — Screen captures and more selective document checks
 
-- **What changed** — The upload reader checks screenshot metadata and phone interface cues. The document check uses independent fields, OCR confidence and line layout. Both kinds share one review category in English and Ukrainian. A private hold takes priority.
+- **What changed** — The upload reader checks screenshot metadata and phone interface cues. The optional local worker checks visual document and screen cues separately from private content. The document check uses independent fields, OCR confidence and line layout. Both kinds share one review category in English and Ukrainian. A private hold takes priority.
 - **Why** — A phone wallpaper can contain a family face. Ordinary photos with fragmented text or a repeated keyword should not fill the document queue.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic document fields, OCR noise, native and resized screenshots, an ordinary tall image, explicit release and overlapping holds. Historical keep and set-aside actions are imperfect labels. No precision guarantee.
