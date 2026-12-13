@@ -7,7 +7,7 @@ It takes about ten minutes. This is the quick way: one command, one program. It 
 ## What you need
 
 - A computer that stays at home and stays on while the family uses the album: a Mac, a Linux computer or a Windows PC.
-- Python 3.10 or newer, and git. `python3 --version` shows yours (`py --version` on Windows). The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1.
+- Python 3.10 or newer, and git. `python3 --version` shows yours (`py --version` on Windows). The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1. On Windows, install Python from python.org and Git for Windows from git-scm.com.
 - Your home network. The album answers devices on it and nobody else.
 
 How far this has been tried: the album's tests run on Windows, Mac and Linux, with Python 3.10, 3.13 and 3.15, for every change. The steps of this guide have been walked through by hand on a Mac only. On Windows and Linux, tell us how it goes.
