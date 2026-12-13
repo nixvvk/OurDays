@@ -165,3 +165,4 @@ Looks like a screenshot	Схоже на знімок екрана
 Document check returned no page	Не вдалося прочитати сторінку під час перевірки документів
 A title write needs a transaction	Щоб зберегти назву, потрібна транзакція
 Invalid suggestion	Некоректна пропозиція назви
+Unsupported album database version {}. This album supports up to {}. Use a compatible release or restore a matching backup in a new folder.	Непідтримувана версія бази даних альбому {}. Цей альбом підтримує версії до {}. Скористайтеся сумісним випуском або відновіть відповідну копію в новій теці.
