@@ -1,0 +1,123 @@
+# Importing photos from an app
+
+How an import app on a family member's computer sends photos to the album, and what the album does with them. This is contract **2**, the one the Mac app in this repository (`../Sources`) speaks. The app picks the photos and says who is in them; the album checks each file, decides which event each photo belongs to, and answers with counts. Nobody types titles or places.
+
+The routes live in `hosting/shared_edits.py` and `hosting/uploads.py`; `test_import.py` shows every case below.
+
+## Who may call
+
+The same callers as the site: anything on the home network that reaches the album by one of its own names (`server` in the family settings). A request with another `Host`, or from a page of another site (`Origin`), gets `403`. There is no sign-in for importing, as for the upload page.
+
+Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the request is wrong, or the album cannot do it now), `403` (not allowed from there) or `404` (no such batch). The sentence is English; the app may show it as it is.
+
+## The exchange
+
+### 1. `GET /api/import/info`
+
+```json
+{"contract": 2, "album": "Our Days",
+ "members": [{"id": "anna", "name": "Anna", "aliases": ["Anna", "Hanna"], "kind": "person"},
+             {"id": "rex",  "name": "Rex",  "aliases": ["Rex"],          "kind": "pet"}]}
+```
+
+The album's name and its members, in the album's main language. `aliases` are the names the family's photo libraries use for that member, so the app can match its own people to members. `kind` is `person` or `pet`.
+
+### 2. `GET /api/uploads/status`
+
+`enabled`, `indexReady` and `keepsOriginals` must all be `true` before sending; `error` is a sentence (empty when all is well). `maxFileBytes` and `maxBatch` are the limits for one file and for the number of files in one batch; `formats` lists what the album reads.
+
+### 3. `POST /api/import/known`
+
+```json
+{"source": "apple-photos", "library": "8E1C6A0C-…",
+ "photos": [{"id": "A1B2…/L0/001", "rev": "2026-07-04T18:30:00Z"}]}
+```
+
+At most 2,000 photos a call. `source` names the kind of library (small latin letters, digits, hyphens); `library` is an id the app made up for this one library and keeps (letters, digits, `. _ : -`). `id` is the photo's id in that library (printable ASCII without spaces, up to 200 characters) and `rev` the time it was last edited there.
+
+Answer: `{"known": ["A1B2…/L0/001"]}`: the photos of **that library** the album received before in the same or a newer edit. A photo counts once its batch was finished and its file was read, whatever became of it: placed, waiting for a parent, a copy of a picture the album has, or refused for good by a parent. A photo that failed, or that sits in a batch nobody finished, is not known, so the app sends it again. An edited photo (newer `rev`) is not known either; it arrives as a new picture.
+
+### 4. `POST /api/import/batches`
+
+`{"source": "apple-photos", "library": "8E1C6A0C-…"}` → `201 {"id": "<32 hex digits>"}`. A batch holds up to `maxBatch` files. The upload page does not list these batches.
+
+### 5. `POST /api/uploads/batches/<batch>/files`
+
+The file's bytes as the body, one file a call, answered with `202`.
+
+| Header | Meaning |
+|---|---|
+| `Content-Type: application/octet-stream` | required |
+| `X-Upload-Id` | The app's id for this file within the batch: letters, digits, `-`, `_`, up to 100. Sending the same id again is safe: the first copy stays. |
+| `X-File-Name` | The file's name, percent-encoded. Only its extension matters. |
+| `X-Source-Id`, `X-Source-Rev` | The photo's id and edit time in the library, as in step 3. Sent together, or not at all. Without them the album cannot answer step 3 for this photo later. |
+| `X-Taken-At` | Optional. The capture time the library records, ISO 8601. |
+| `X-Location` | Optional. `lat,lon` in degrees, as the library records it. |
+
+The album reads time and place from the file first. `X-Taken-At` and `X-Location` only fill what the file lacks (the batch state then says `"dateFrom": "sender"` or `"placeFrom": "sender"`). The album keeps the **clock time as written** and ignores the offset, because photos in the album carry local time. So send local time with its offset when the library knows it (`2026-07-04T20:30:00-05:00` is stored as 20:30). A time sent in UTC is stored as that UTC clock time, and an evening photo may land on the next day.
+
+A malformed header is refused with `400` and the file is not taken. A batch that was finished takes no more files (`400`).
+
+### 6. `GET /api/uploads/batches/<batch>`
+
+`{"files": [{"id": "<X-Upload-Id>", "file": "<the album's id>", "name": "…", "status": "…", …}], …}`. In a batch an import app opened, `id` is the id the app gave the file. Poll until no file is `queued` or `processing`.
+
+| Status | Meaning |
+|---|---|
+| `queued`, `processing` | Not checked yet. |
+| `ready` | Passed the checks; will be placed at finish. |
+| `duplicate` | Byte for byte a file the album already has. |
+| `similar` | Looks like a photo the album has. |
+| `document` | Looks like a document or a screenshot. |
+| `removed` | A parent deleted this picture for good; it stays out. |
+| `error` | Could not be read (`reason` says why). |
+| `published` | In the album (after finish). |
+| `dismissed` | Set aside as a copy of a picture the album has (after finish, or by a parent). |
+
+### 7. `POST /api/import/batches/<batch>/finish`
+
+```json
+{"photos": [{"id": "<X-Upload-Id>", "members": ["anna"], "pet": false}]}
+```
+
+`members` are member ids from step 1: the family members in the photo. A photo needs at least one, unless `pet` is `true` (the photo is there for the family's dog or cat; a pet that is itself a member goes into `members`). An id the album does not know is refused with `400`: the member list changed, so the app should read step 1 again. The call is refused while files are still being checked.
+
+```json
+{"added": 7, "alreadyInAlbum": 1, "waiting": 1, "failed": 1,
+ "events": [{"id": "uploaded-event-week-porto-2026-07-06", "title": "Porto · 6–12 July 2026", "new": true, "photos": 5}]}
+```
+
+The four counts are about the photos named in this call and always add up to their number.
+
+- `added`: in the album now, including a frame that went behind the photo it repeats.
+- `alreadyInAlbum`: the album has this picture, or a parent deleted it for good.
+- `waiting`: on the parents' list on the admin page ("Held at upload"), with the people the app named.
+- `failed`: unreadable, never received, or without any capture date (the upload page can take such a photo, because a person can type the date there).
+
+`events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
+
+## What the album does at finish
+
+**Places every `ready` photo into an event** (`UploadStore.auto_groups`), by the rules the family's regrouping follows:
+
+- A photo taken at home (closer than `grouping.awayKm`) joins an event that already holds photos of that day nearby, else the week group of that home, such as "Porto · 6–12 July 2026" (an event of that one day when `grouping.weeklyHomeGroups` is off). It never joins a trip.
+- A photo taken away from home joins the trip covering its day, else an event with photos of that day nearby, else the trip that ended the day before or starts the day after (one empty day is bridged when the places are closer than `grouping.bridgeKm`). Otherwise the new away photos of a run of days start an event; three photos or two days make it a trip. It is named after a place the album already uses within about 20 km, else after the country.
+- A photo without a place joins a trip of its day only when it shows somebody who travelled. Otherwise it joins the only everyday event of that day, else the home's week group.
+- Where no home is known for the day, a photo joins an event with photos of that day nearby, else a new everyday event of its place and day.
+
+Homes and distances come from the family settings, stored in the service with `shared_edits.py homes-set` (see `hosting/README.md`). Parents can rename, move and merge afterwards as with any event.
+
+**Settles plain repeats** (`Admin.import_settle`), the way a parent does with the two group buttons of "Held at upload": a `similar` file that is a copy of a picture the album has is set aside (`dismissed`), and another frame of a moment the album shows, taken within a minute of it, goes behind that photo as a stack (`published`). Each is one step a parent can take back on the admin page. Everything else that is `similar`, and every `document`, waits for a parent.
+
+**Rescues photos of an import nobody finished.** If the same file was sent before in a batch that was never finished, the earlier copy is taken over instead of calling the new one a duplicate of a photo that is in no event.
+
+## What the album keeps about a file
+
+Beside each received file: the photo's id in the sender's library and its edit time, so step 3 can be answered. The time and place sent in headers are used once, when the file is checked, and are then stored only as part of a photo the album keeps; for a file the album does not keep they are dropped. Originals stay on the server and are never served as they are.
+
+## Known limits
+
+- A new trip is named at country level unless the album already knows a place nearby.
+- People travelling to different places on the same days end up in one trip.
+- An edited photo arrives as a second picture; the earlier one stays until a parent removes it.
+- A member's `kind` is set in the family settings file; the admin page keeps it but cannot change it yet.

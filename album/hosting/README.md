@@ -65,7 +65,7 @@ For this the service must know where home is. Homes are deliberately absent from
 
 `/opt/family-album/venv/bin/python /opt/family-album/shared_edits.py homes-set - < config/family.json` (on the server)
 
-Only `homes` and `grouping.awayKm` are read; the command answers with the number of homes and never repeats where they are. It writes two rows of the `settings` table. Run it again when those settings change. A file with an empty `homes` list turns the rule off. `GET /api/uploads/status` tells whether the rule is on (`tripRule`), nothing more.
+Only `homes` and the `grouping` values `awayKm`, `bridgeKm` and `weeklyHomeGroups` are read; the command answers with the number of homes and never repeats where they are. It writes four rows of the `settings` table. The last two are for placing photos that an app imports (`../IMPORT.md`). Run it again when those settings change. A file with an empty `homes` list turns the rule off. `GET /api/uploads/status` tells whether the rule is on (`tripRule`), nothing more.
 
 ## Crops that keep faces
 
@@ -108,6 +108,8 @@ The main and event pages share choices in `event_series_choices`. The wider revi
 ## Languages and uploads
 
 The website defaults to English and provides Ukrainian. The chosen language is remembered on the device. Source IDs, people tags, geography filter values and saved edits remain unchanged. Translate display labels without rewriting existing records.
+
+An import app on a family member's computer sends photos through the routes in `../IMPORT.md`; the album then places them into events by itself and settles plain repeats.
 
 Instructions for a family member's assistant: `/upload-guide.txt`. The helper `/agent_upload.py` runs on that person's device, uploads through HTTP(S), proposes events and publishes reviewed plans. It does not need SSH. It supports `--server https://album.local --ca-file /path/to/family-album-ca.crt`; certificate validation is always enabled.
 

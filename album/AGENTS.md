@@ -48,7 +48,7 @@ From `album/`, with the packages in `hosting/requirements.txt` installed:
 
 ```bash
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-python3 -m unittest test_shared_edits test_admin test_uploads test_https_client test_config
+python3 -m unittest test_shared_edits test_admin test_uploads test_import test_https_client test_config
 ```
 
 ## Skills

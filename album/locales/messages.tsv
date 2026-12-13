@@ -149,3 +149,11 @@ Not enough free space in the backup folder for the album database	У теці р
 The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page	Теку резервної копії не під’єднано. Під’єднайте диск або мережеву теку. Щоб почати нову резервну копію в цій теці, збережіть теку ще раз на сторінці адміністратора
 Too many photos for one download	Забагато фото для одного завантаження
 This download is no longer available. Start it again	Це завантаження вже недоступне. Почніть його знову
+A family member is a person or a pet	Член родини — це людина або домашній улюбленець
+A source id and its edit time are sent together	Ідентифікатор джерела і час редагування надсилаються разом
+Ask about at most 2,000 photos at a time	Запитуйте не більше ніж про 2 000 фотографій за раз
+Check the details sent with the file: its source id, edit time, capture time or location	Перевірте дані, надіслані з файлом: ідентифікатор джерела, час редагування, час зйомки або місце
+Check the name of the photo library	Перевірте назву фототеки
+Each photo needs a family member, or a pet	Для кожного фото потрібен член родини або домашній улюбленець
+Expected a time such as 2026-07-04T18:30:00Z	Очікується час у форматі 2026-07-04T18:30:00Z
+The list of family members has changed. Connect to the album again	Список членів родини змінився. Підключіться до альбому знову
