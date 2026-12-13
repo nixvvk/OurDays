@@ -64,6 +64,8 @@ class Store:
   db.execute('CREATE TABLE IF NOT EXISTS person_exclusion(face INTEGER NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,PRIMARY KEY(face,member))')
   # Shared onboarding budget. No face IDs or copies of the gallery.
   db.execute('CREATE TABLE IF NOT EXISTS person_round_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS event_cover_vote(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT UNIQUE NOT NULL,photo TEXT NOT NULL,delta TEXT NOT NULL,actor TEXT NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS person_focus_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
   # Admin records hold IDs, actions and times only; never photo contents.
   db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
@@ -180,7 +182,12 @@ class Store:
   return {r[0] for r in db.execute('SELECT photo FROM admin_purged')}
  def events(self):
   """All events with saved hiddenPhotos/deleted applied (album and uploaded)."""
-  if getattr(self,'uploads',None):return self.uploads.events()
+  if getattr(self,'uploads',None):
+   events=self.uploads.events()
+   with self.connect() as db:chosen=dict(db.execute('SELECT event,photo FROM event_cover_vote'))
+   for event in events:
+    if event['id'] in chosen:event['cover']=chosen[event['id']]
+   return events
   self.catalog();events={e['id']:copy.deepcopy(e) for e in self.base_events}
   for ident,edit in self.all().items():
    if ident in events:
@@ -624,7 +631,7 @@ class PeopleReview:
  NORMAL_ROUNDS=3
  MAX_ROUNDS=5
 
- def guide(self,steps,quality,touched):
+ def guide(self,steps,quality,touched,focus=''):
   from collections import Counter,defaultdict
   current=steps[-1][1] if steps else 1
   answers=[row for row in steps if row[2]!='advance']
@@ -653,13 +660,14 @@ class PeopleReview:
   # Prefer a reliable first example. Then look for missing tags and
   # distinct years. Rotate across people even if the last answer was No.
   targets={m for m in self.members if by_member[m]<24 or len(events[m])<6}
+  if focus:targets={focus}
   best={}
   unknown=None
   candidates=set()
   for row in self.cards['next']:
    _,m,ids,learned=row
    cluster=self.frames[ids[0]][1]
-   if cluster in touched:continue
+   if cluster in touched and not focus:continue
    if not m:
     # A recurring unnamed face is useful when a library lacks a person.
     occasions={self.context[i][0] for i in ids}
@@ -697,7 +705,7 @@ class PeopleReview:
   if best:
    m=min(best,key=lambda m:(in_round[m],asked[m],len(events[m]),by_member[m],m))
    _,picked,why=best[m]
-  elif targets and unknown and in_round['']<2:
+  elif not focus and targets and unknown and in_round['']<2:
    picked,why=unknown[1],'unknown'
    candidates.add(self.frames[picked[2][0]][1])
   used=len(this)
@@ -711,11 +719,11 @@ class PeopleReview:
             (current<self.NORMAL_ROUNDS or new_names or new_events>=3))
   remaining=min(self.ROUND_SIZE-used,len(candidates)) if picked and not full else 0
   ready=not remaining and (not more or current>=self.NORMAL_ROUNDS)
-  self.guided={'number':current,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
+  info={'number':current,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
                'size':self.ROUND_SIZE,'used':used,'remaining':remaining,
                'ready':ready,'more':more,'newNames':new_names,'events':new_events,
                'why':why if remaining else ''}
-  self.cards['guided']=[picked] if remaining else []
+  return info,[picked] if remaining else []
 
 
  def queue(self):
@@ -802,7 +810,18 @@ class PeopleReview:
   self.counts=counts
   self.choices=choices
   self.confirmed=confirmed
-  self.guide(steps,quality,touched)
+  self.quality=quality
+  self.guided,self.cards['guided']=self.guide(steps,quality,touched)
+  # One representative per recurring group. A single tagged face in a
+  # single-face photo already has a name, even without a match suggestion.
+  recurring=[]
+  for _,m,ids,_ in cards['next']:
+   if m:continue
+   unknown=tuple(i for i in ids if i not in self.anchors)
+   if len(unknown)<2:continue
+   occasions=len({self.context[i][0] for i in unknown})
+   recurring.append(((occasions,len(unknown),-unknown[0]),'',unknown,False))
+  self.cards['discover']=sorted(recurring,reverse=True)
   self.token=hashlib.sha256(repr((base,revision,self.generation)).encode()).hexdigest()[:32]
   self.queue_key=(base,revision)
 
@@ -810,10 +829,18 @@ class PeopleReview:
   if not self.available():return {'available':False}
   with self.lock:
    self.queue()
-   if view not in self.cards or type(offset) is not int or offset<0:raise ValueError('Invalid request')
-   if view=='guided' and (person or offset):raise ValueError('Invalid request')
-   rows=self.cards[view]
-   if person:rows=[row for row in rows if row[1]==person]
+   if type(offset) is not int or offset<0:raise ValueError('Invalid request')
+   guided=self.guided
+   if view=='focus':
+    if person not in self.members or offset:raise ValueError('Invalid request')
+    with self.store.connect() as db:
+     steps=db.execute('SELECT batch,round,action,target FROM person_focus_step WHERE target=? ORDER BY batch',(person,)).fetchall()
+    guided,rows=self.guide(steps,self.quality,set(),person)
+   else:
+    if view not in self.cards:raise ValueError('Invalid request')
+    if (view=='guided' and (person or offset)) or (view=='discover' and person):raise ValueError('Invalid request')
+    rows=self.cards[view]
+    if person:rows=[row for row in rows if row[1]==person]
    offset=min(offset,max(0,len(rows)-1))
    actor=getattr(self.admin.actor,'name','')
    # Undo refers to this administrator's last operation, never an older
@@ -824,12 +851,18 @@ class PeopleReview:
    if batch:
     with self.store.connect() as db:
      step=db.execute('SELECT round FROM person_round_step WHERE batch=?',(batch,)).fetchone()
+     target=db.execute('SELECT round,target FROM person_focus_step WHERE batch=?',(batch,)).fetchone()
     if step and step[0]!=self.guided['number']:batch=0
+    if target and (view!='focus' or target!=(guided['number'],person)):batch=0
    stats={m:0 for m in self.members}
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
-           'counts':self.counts,'examples':stats,'undo':batch,'card':None,'guided':self.guided}
+           'counts':self.counts,'examples':stats,'undo':batch,'card':None,'guided':guided}
+   if view=='discover':
+    start=offset//12*12
+    result['groups']=[{'offset':k,'face':str(row[2][0]),'count':len(row[2]),'events':row[0][0]}
+                      for k,row in enumerate(rows[start:start+12],start)]
    if rows:
     _,suggestion,ids,learned=rows[offset]
     tiles=[]
@@ -852,7 +885,7 @@ class PeopleReview:
    member=req.get('member','')
    actor=getattr(self.admin.actor,'name','')
    if action=='advance':
-    if view!='guided' or not self.guided['more']:raise FileExistsError()
+    if view not in ('guided','focus') or not state['guided']['more']:raise FileExistsError()
     ids=[]
    elif action=='undo':
     if not state['undo'] or req.get('batch')!=state['undo']:raise FileExistsError()
@@ -863,7 +896,8 @@ class PeopleReview:
     if len(selected)!=len(set(selected)):raise ValueError('Invalid request')
     if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
     ids=list(map(int,selected))
-    if action not in {'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if view=='focus' and action=='confirm' and member!=person:raise ValueError('Invalid name')
+    if action not in {'focus':('confirm','dismiss','later','reject'),'discover':('confirm','dismiss','later'),'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
     if action=='reject':
      # A whole-card action is never inferred from an empty or partial selection.
      if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
@@ -891,6 +925,10 @@ class PeopleReview:
                      (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
     if action=='undo':
      db.execute('DELETE FROM person_round_step WHERE batch=?',(state['undo'],))
+     db.execute('DELETE FROM person_focus_step WHERE batch=?',(state['undo'],))
+    elif view=='focus':
+     db.execute('INSERT INTO person_focus_step VALUES(?,?,?,?)',
+                (batch,state['guided']['number']+int(action=='advance'),action,person))
     elif view=='guided':
      advance=action=='advance'
      target='' if advance else state['card']['member']
@@ -1064,7 +1102,20 @@ class Admin:
   live=self.store.site_settings();use=self.name_use()
   return {'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
    'members':[{**m,'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
+ def add_relative(self,req):
+  # Append to the current list on the server. Never overwrite another
+  # administrator's family edit with a list taken from an older browser.
+  with self.people.lock:
+   live=self.store.site_settings()
+   name=req.get('name')
+   if not isinstance(name,str) or not name.strip():raise ValueError('Invalid name')
+   member='person-'+os.urandom(6).hex()
+   new={'id':member,'name':{live['site']['sourceLanguage']:name},'aliases':[]}
+   self.save_members([*live['members'],new])
+   return {'id':member,'name':name.strip()}
  def save_members(self,wanted):
+  with self.people.lock:return self._save_members(wanted)
+ def _save_members(self,wanted):
   live=self.store.site_settings();languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
   if not isinstance(wanted,list) or not 1<=len(wanted)<=40:raise ValueError('At least one family member is needed')
   clean=lambda t,limit:(' '.join(t.split()) if isinstance(t,str) and len(t)<=limit and not re.search(r'[\x00-\x1f\x7f<>,]',t) else None)
@@ -1137,11 +1188,89 @@ class Admin:
    for e in self.store.events():ids.update(e.get('hiddenPhotos',[]))
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
+ def cover_stamp(self,db):
+  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
+          db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
+          db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','event-cover','event-cover-undo')").fetchone(),
+          tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')))
+
+ def cover_review(self,request=None,offset=0):
+  """Offer close calls, with the current cover first. Only the chosen event changes."""
+  with self.store.connect() as db:
+   stamp=self.cover_stamp(db)
+   votes=db.execute('SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id').fetchall()
+   fav={p for p, in stamp[-1]}
+   quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+   stacks=self.active_stacks(db)
+  events=self.store.events()
+  self.store.confirmed_names(events)
+  hidden=self.hidden_ids();edits=self.store.all()
+  # Learn the relative appeal of group shots, landscape framing, favourites
+  # and sharpness from chosen vs unchosen candidates. Keep the prior bounded.
+  def features(p):
+   names=set(p.get('people',[])+p.get('selections',[]))
+   return (min(4,len(names))/4,int((p.get('width') or 0)>(p.get('height') or 0)),
+           int(p['id'] in fav),min(1,(quality.get(p['id']) or 0)/200))
+  done={e:i for _,e,i,_,_ in votes}
+  deltas=[json.loads(d) for _,_,i,d,_ in votes if i not in hidden]
+  weights=[prior+sum(row[k] for row in deltas)/(4+len(deltas)) for k,prior in enumerate((.32,.12,.55,.18))]
+  def score(p):return sum(w*x for w,x in zip(weights,features(p)))
+  pending=[]
+  for e in events:
+   eid=e['id']
+   if e.get('deleted'):continue
+   visible={p['id']:p for p in e['photos'] if p['id'] not in hidden}
+   if len(visible)<2 or done.get(eid) in visible:continue
+   current=e.get('cover') if e.get('cover') in visible else next(iter(visible))
+   omit=set()
+   for top,others in stacks.get(eid,{}).values():
+    if top in visible:
+     omit.update({top,*others}-{current if current in others else top})
+   options=[p for k,p in visible.items() if k!=current and k not in omit]
+   if not options:continue
+   options.sort(key=score,reverse=True)
+   margin=score(visible[current])-score(options[0])
+   if margin>.12:continue
+   pending.append((margin,eid,e,[visible[current],*options[:2]]))
+  pending.sort(key=lambda t:(t[0],t[1]))
+  current=None;off=offset%max(1,len(pending))
+  if pending:
+   margin,eid,e,picks=pending[off]
+   current={'event':eid,'title':edits.get(eid,{}).get('title') or e.get('title',''),'date':e['start'],
+            'photos':[{'id':p['id'],'url':p.get('preview') or p.get('thumb') or p['src']} for p in picks]}
+  actor=getattr(self.actor,'name','')
+  undo=votes[-1][0] if votes and votes[-1][4]==actor else 0
+  revision=hashlib.sha256(repr((stamp,current)).encode()).hexdigest()
+  if request is None:
+   return {'card':current,'answered':len(votes),'offset':off,'more':len(pending)>1,'undo':undo,'revision':revision}
+  if request.get('revision')!=revision:raise FileExistsError()
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   if self.cover_stamp(db)!=stamp:raise FileExistsError()
+   if request.get('action')=='undo':
+    if not undo or request.get('undo')!=undo:raise FileExistsError()
+    db.execute('DELETE FROM event_cover_vote WHERE id=?',(undo,))
+    event=votes[-1][1];action='event-cover-undo'
+   else:
+    if request.get('action')!='pick' or not current or request.get('event')!=eid:raise FileExistsError()
+    photo=request.get('photo')
+    if photo not in [p['id'] for p in picks]:raise ValueError('Invalid request')
+    chosen=next(p for p in picks if p['id']==photo)
+    rest=[features(p) for p in picks if p['id']!=photo]
+    delta=[x-sum(r[k] for r in rest)/len(rest) for k,x in enumerate(features(chosen))]
+    db.execute('DELETE FROM event_cover_vote WHERE event=?',(eid,))
+    db.execute('INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,?)',(eid,photo,json.dumps(delta),actor))
+    event=eid;action='event-cover'
+   db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'',?,'',?)",(now(),action,event,actor))
+  return self.cover_review()
+
  def public_year(self,events):
   hidden=self.hidden_ids();out=[]
   self.store.confirmed_names(events)
   with self.store.connect() as db:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
+   selected=dict(db.execute('SELECT event,photo FROM event_cover_vote'))
   for e in events:
    # `focus`: where a crop of the photo should stay, so that cards and tiles keep the faces.
    e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
@@ -1152,6 +1281,7 @@ class Admin:
     for ident,(shown,others) in stacks[e['id']].items():
      others=[i for i in others if i in visible]
      if shown in visible and others:e['stacks'].append({'id':ident,'cover':shown,'alternate':others[0],'photos':[shown,*others]})
+   if e['id'] in selected:e['cover']=selected[e['id']]
    if e['photos'] and e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
    out.append(e)
   return out
@@ -1238,6 +1368,7 @@ class Admin:
   if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
   with self.people.lock,self.store.connect() as db:
    self.people.erase(db,photo)
+   db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
   # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
@@ -1411,12 +1542,18 @@ class Admin:
     if item['group']=='frame' and item['twin'] in ended:item['group']='unsure'
    self.held_cache=(key,items)
   return self.held_cache[1]
+ def held_for_review(self,fresh=False):
+  # Keep the original similarity result for the comparison, but never let
+  # an upload flagged as a document go through a bulk frame/copy action.
+  rows=self.held_sorted(fresh)
+  if rows is None:return None
+  return [{**i,'group':'unsure'} if i['status']=='document' else i for i in rows]
  def inbox(self):
   """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
   top of the admin page and the mark on its link in the album."""
   with self.store.connect() as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
   held={'copy':0,'frame':0,'unsure':0}
-  for item in self.held_sorted() or []:held[item['group']]+=1
+  for item in self.held_for_review() or []:held[item['group']]+=1
   result={'review':review,'held':held,'total':review+sum(held.values())}
   if self.people.available():
    try:
@@ -1429,20 +1566,78 @@ class Admin:
  @staticmethod
  def held_ticket(unsure):
   return hashlib.sha256(json.dumps([(i['id'],i['status']) for i in unsure]).encode()).hexdigest()
- def held_list(self,offset=0,limit=HELD_PAGE):
+ def current_matches(self,rows,index):
+  """The import retained only three neighbours, which can disappear.
+  Recheck unresolved look-alikes against visible, fingerprinted photos.
+  The result is a comparison only. Never promote it to a bulk action."""
+  missing=[i['id'] for i in rows if i['status']=='similar' and (i['twin'] not in index or index[i['twin']][2])]
+  if not missing:return {},0
+  key=(self.held_key(),tuple(missing))
+  cache=getattr(self,'match_cache',None)
+  if cache and cache[0]==key:return cache[1]
+  try:from .uploads import similarity
+  except ImportError:from uploads import similarity
+  # The import allows eight differing hash bits. With nine disjoint
+  # pieces at least one must match exactly. Only compare those pairs.
+  def bands(bits):
+   for j in range(9):yield (j,(bits>>(7*j))&(255 if j==8 else 127))
+  seen=set();matches={};queries={};buckets={}
+  with self.store.uploads.connect() as db:
+   for ident in missing:
+    row=db.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='similar'",(ident,)).fetchone()
+    if not row or not row[0]:continue
+    fp=json.loads(row[0]);bits=int(fp['hash'],16)
+    queries[ident]=(bits,fp)
+    for part in bands(bits):buckets.setdefault(part,[]).append(ident)
+   rows=db.execute("""SELECT id,json_extract(payload,'$.hash'),payload FROM photo_fingerprints
+    UNION ALL SELECT 'upload-'||id,json_extract(payload,'$.fingerprint.hash'),json_extract(payload,'$.fingerprint')
+    FROM upload_files WHERE status='published'""")
+   for other,h,body in rows:
+    if not h or other not in index or index[other][2]:continue
+    seen.add(other)
+    bits=int(h,16);candidate=None
+    for ident in {i for part in bands(bits) for i in buckets.get(part,())}:
+     code,q=queries[ident]
+     if (bits^code).bit_count()>8:continue
+     if candidate is None:candidate=json.loads(body)
+     score=similarity(q,candidate)
+     if score is not None and (ident not in matches or score<matches[ident][0]):matches[ident]=(score,other)
+  result=({k:p for k,(_,p) in matches.items()},len(seen))
+  self.match_cache=key,result
+  return result
+
+ def held_list(self,offset=0,limit=HELD_PAGE,category='all'):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
-  items=self.held_sorted()
+  items=self.held_for_review()
   if items is None:return {'available':False}
   index=self.album_index();edits=self.store.all();counts={'copy':0,'frame':0,'unsure':0};cards=[]
   for i in items:counts[i['group']]+=1
-  unsure=[i for i in items if i['group']=='unsure'];offset=max(0,min(int(offset),max(len(unsure)-1,0)))
+  def kind(i):
+   if i['status']=='document':return 'document'
+   return 'match' if i['twin'] in index and not index[i['twin']][2] else 'unmatched'
+  waiting=[i for i in items if i['group']=='unsure']
+  found,compared=self.current_matches(waiting,index)
+  waiting=[{**i,'twin':found[i['id']]} if i['id'] in found else i for i in waiting]
+  totals={k:sum(kind(i)==k for i in waiting) for k in ('match','document','unmatched')}
+  if category not in ('all',*totals):raise ValueError('Invalid request')
+  unsure=[i for i in waiting if category=='all' or kind(i)==category]
+  offset=max(0,min(int(offset),max(len(unsure)-1,0)))
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
-  for i in unsure[offset:offset+limit]:
+  page=unsure[offset:offset+limit]
+  names={m['id'] for m in self.store.site_settings()['members']}
+  with self.store.uploads.connect() as con:
+   source={i['id']:con.execute("SELECT json_extract(payload,'$.members') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
+  for i in page:
    card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
-   if i['twin'] in index:
-    e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
+   card['category']=kind(i)
+   raw=source[i['id']]
+   imported=json.loads(raw[0]) if raw and raw[0] else []
+   card['suggested']=[m for m in imported if m in names]
+   card['unmapped']=len(imported)-len(card['suggested'])
+   if i['twin'] in index and not index[i['twin']][2]:
+    e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'full':p.get('preview') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
    cards.append(card)
   with self.store.uploads.connect() as con:
    row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published'),max(json_extract(payload,'$.held.manual')) FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
@@ -1450,7 +1645,7 @@ class Admin:
   if row:
    b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
    if row[3]:last['manual']=True
-  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':limit,'ticket':self.held_ticket(unsure),'unsure':cards,'last':last}
+  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -1458,7 +1653,7 @@ class Admin:
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   if action not in ('dismiss-copies','add-frames','dismiss','dismiss-unsure'):raise ValueError('Invalid choice')
-  items=self.held_sorted(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
+  items=self.held_for_review(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
    with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
    result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
@@ -1475,14 +1670,14 @@ class Admin:
    else:ids=[i['id'] for i in items if i['group']=='copy']
    result['dismissed']=uploads.held_dismiss(ids,batch,strict=True);self.log('held-dismiss',str(result['dismissed']),'','copy' if action=='dismiss-copies' else 'unsure')
    # Uploads set aside were never in the album, so the others stay sorted as they are.
-   gone=set(ids);self.held_cache=(self.held_key(),[i for i in items if i['id'] not in gone]);return result
+   self.held_cache=None;return result
   self.held_cache=None;return result
  def held_add_many(self,payload):
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   selected=payload.get('photos')
   if not isinstance(selected,list) or not 1<=len(selected)<=96:raise ValueError('Invalid photo list')
-  items={i['id']:i for i in self.held_sorted(fresh=True) if i['group']=='unsure'}
+  items={i['id']:i for i in self.held_for_review(fresh=True) if i['group']=='unsure'}
   index=self.album_index();rows=[];seen=set()
   for entry in selected:
    photo=entry.get('photo') if isinstance(entry,dict) else None
@@ -1504,7 +1699,7 @@ class Admin:
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo):raise ValueError('Invalid photo list')
-  item=next((i for i in self.held_sorted() if i['id']==photo),None);prefer=''
+  item=next((i for i in self.held_for_review() if i['id']==photo),None);prefer=''
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
@@ -1644,7 +1839,8 @@ class Admin:
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
-          db.execute("SELECT batch FROM scene_review").fetchone())
+          db.execute("SELECT batch FROM scene_review").fetchone(),
+          tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')))
 
  def scene_start(self):
   with self.scene_lock:
@@ -1667,7 +1863,10 @@ class Admin:
   with self.store.connect() as db:
    version=self.scene_version(db)
    reviewed,keepers=self.series_history(db,True)
-   previous=db.execute('SELECT pending FROM scene_review').fetchone()
+   previous=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
+   completed=json.loads(previous[1]).get('rounds',0) if previous else 0
+   if previous and db.execute("SELECT count(*) FROM event_series_choices WHERE id>? AND source='album'",(previous[2],)).fetchone()[0]>=10:
+    completed+=1
    retained=set(json.loads(previous[0])['retained']) if previous else set()
    keepers.update(retained)
    active=self.active_stacks(db,reviewed)
@@ -1755,7 +1954,7 @@ class Admin:
      after.append((ident,eid,cover,members[1],batch,json.dumps(members),round(chance,4),stamp,cover))
      gain+=len(part)-1
     settled+=1
-  report={'ok':True,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':len(data)}
+  report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':len(data)}
   if not apply:return report
   with self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
@@ -1801,7 +2000,7 @@ class Admin:
    ident=hashlib.sha256('|'.join(sorted(group)).encode()).hexdigest()[:24]
    queue[ident]=(lookup[eid],group)
   report=json.loads(row[1])
-  report['newAnswers']=db.execute('SELECT count(*) FROM event_series_choices WHERE id>?',(row[2],)).fetchone()[0]
+  report['newAnswers']=db.execute("SELECT count(*) FROM event_series_choices WHERE id>? AND source='album'",(row[2],)).fetchone()[0]
   return queue,report
 
  def stack_list(self, offset=0, focus=''):
@@ -2315,6 +2514,11 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method in ('GET','POST') and path=='/api/admin/event-covers':
+    off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
+    if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
+    return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
+   if method=='POST' and path=='/api/admin/people/relative':return self.reply(200,admin.add_relative(payload),robots)
    if method=='GET' and path=='/api/admin/people':
     query=parse_qs(urlsplit(self.path).query)
     offset=query.get('offset',['0'])[0]
@@ -2345,7 +2549,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
-    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE),robots)
+    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
    if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members')),robots)

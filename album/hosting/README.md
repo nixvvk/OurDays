@@ -90,17 +90,29 @@ To queue proposals, on the server as the album user:
 
 `FILE` holds one JSON object per line: `{"kind":"document","photo":"<photo id>","score":0.87}`. `kind` is `document` or `sensitive`; `score` is between 0 and 1. The command writes only to the `review_items` table of the album database (IDs, kinds, scores, times; never images or what a photo shows). If any line is malformed, nothing is added. A proposal for a photo that is not in the album is dropped when the list is next opened.
 
-## "Waiting for you" and "Held at upload"
+## Organize your album
 
-The top of the admin page lists what waits for an administrator: open "Needs review" proposals and uploads that were held back when they were checked ("looks like a photo that is already here" or "looks like a document") and that nobody decided since. `GET /api/admin/session` gives the same total as `waiting` to a signed-in administrator; the album page shows it as a mark on the admin link. Nobody else gets the number.
+The signed-in overview offers five tasks. There is no requirement to finish every possible review. The family list and backup settings remain available under Manage. Face tools require the optional local index described in [People setup](../recognition/README.md).
 
-"Held at upload" sorts the held uploads into three groups, from the look-alikes the upload check stored for each of them:
+1. **Sort imports** compares incoming files with the visible album. See below for the difference between names on imports and face review. The privacy check also covers photos already in the album.
+2. **Similar photos** places repetitive shots in expandable stacks. After ten decisions on uncertain groups, the browser asks the service to recalculate and pauses at a summary. Three full rounds complete guided setup. You may continue in batches of ten. Decisions about an individual event still teach the matcher without spending the guided budget. Unchecking a frame and confirming hides it.
+3. **Confirm people** uses earlier face confirmations. The album suggests up to ten groups per round, with a stopping point after three rounds and up to two optional rounds.
+4. **Event covers** offers alternatives for an event when another photo scores close to or above the current cover. It avoids suggesting multiple frames from one active stack. Pick a photo or keep the current cover. Skip spends no answer. After every five choices the page pauses. After three rounds, further comparisons are optional. Reload the album or TV to see a change. Stack covers control which frame appears inside an event.
+5. **Find a relative** shows recurring faces without a suggested name. Select a group, check every face and use an existing name or add someone to Family. Adding someone and confirming their photos are separate steps. Follow-up rounds for one person can be resumed here at any time.
 
-- **The same picture is already in the album** (shown or hidden): "Set them aside" marks them `dismissed`. Nothing in the album changes and the files stay on the server. The same file uploaded again is skipped as a duplicate.
-- **Another frame of a moment the album shows** (taken within a minute of a visible album photo it resembles): "Add them behind their photos" puts each frame into that photo's event, behind that photo as a stack, with that photo's people, place and country. The album keeps showing the same photo. A frame whose look-alike sits in a group the family already decided is not added this way, and a frame that matches a picture deleted for good is refused.
-- **To decide one by one** (everything else): the administrator ticks who is in the photo and adds it, or sets it aside. The photo goes to the event of its day and place; when there is none, or the trip rule refuses it, it gets a day event of its own.
+The event cover ranker uses the number of people tagged, landscape orientation, favourites and cached sharpness. Each explicit vote stores the event and chosen photo, the difference between its features and those of the alternatives, and the administrator who chose it. Votes adjust the order of future suggestions. The service never changes another event's cover in response. An administrator can undo their choice while it is still the latest vote. Hidden photos, removed events and inactive matches are excluded from suggestions. The workload limits say nothing about accuracy.
 
-Nothing here runs by itself and nothing is erased. "Undo this step" takes back the last group step: added frames leave the album and wait again (a frame somebody hid since stays where it is), and photos set aside wait again. Every step is one line in the activity log. The sorting is remembered until uploads, hidden photos, stacks or series decisions change.
+### Sort imports
+
+Uploads in this list are private. Their names become album tags only when published. Only decisions in the People tools confirm individual faces. Check **Match library names** to add aliases. The upload page can handle missing capture dates.
+
+- **Same picture** indicates a close copy. Setting it aside keeps the file on the server.
+- **Another frame** is a similar shot taken within a minute of a visible photo. Add these behind the matching pictures to keep them in expandable stacks.
+- **Similar photo in album** offers a visible comparison. If the original three candidates disappear, the list checks unresolved uploads against currently visible photo fingerprints. Fresh matches are for comparison only.
+- **No visible match** means the checks could not show a comparison. Unindexed photos, edits and crops can still be duplicates.
+- **Possible documents** require a separate check even when they match an existing photo. They cannot be swept into the bulk frame or copy actions.
+
+Select a few photos, mark who appears in all of them and adjust names on each photo before confirming. The service uses date and place to pick an event or create a day of its own. Set aside leaves files outside the shared album. Undo reverses the most recent batch action. No action runs just by opening the list.
 
 ## "Similar frames" review
 

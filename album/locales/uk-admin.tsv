@@ -249,10 +249,7 @@ added behind their photos: 	додано за їхніми фото:
 set aside: 	відкладено: 
 Last step, 	Останній крок, 
 Undo this step	Скасувати цей крок
-Looks like a photo in 	Схоже на фото з події 
-Held photo, 	Притримане фото, 
 No capture date	Без дати зйомки
- · Looks like a document	 · Схоже на документ
 Who is in the photo	Хто на фото
 Add to the album	Додати до альбому
 Set aside	Відкласти
@@ -325,8 +322,6 @@ Reopened selected faces	Вибрані обличчя повернуто на п
 Undid a people decision	Скасовано рішення щодо облич
 Close picture	Закрити фото
 Held photos added to the album	Притримані фото додано до альбому
-Waiting for review ·	Чекають на перевірку ·
-Select photos below. Mark who appears in all of them, then adjust individual photos if needed. You can also set them aside together.	Виберіть фото нижче. Позначте, хто є на всіх вибраних фото, і за потреби змініть позначки на окремих знімках. Вибрані фото також можна відкласти разом.
 Set aside all waiting photos (	Відкласти всі фото на перевірці (
 added to the album ·	додано до альбому ·
 Select waiting photo	Вибрати фото на перевірці
@@ -365,7 +360,6 @@ Overview	Огляд
 All tools	Усі інструменти
 Album tools	Інструменти альбому
 Organize	Упорядкування
-Waiting uploads	Фото на розгляді
 Privacy check	Перевірка приватності
 Similar photos	Схожі фото
 Stack covers	Обкладинки серій
@@ -376,11 +370,9 @@ Manage	Керування
 Try again	Спробувати ще раз
 Album overview	Огляд альбому
 Add photos	Додати фото
-Album checklist	Справи в альбомі
 Refresh	Оновити
 You can enjoy the album while you work through these suggestions.	Альбом можна переглядати, навіть якщо залишилися справи.
 These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.	На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.
-These photos are still private. Choose which ones to add to the album or set aside. You can undo the last step.	Ці фото ще не видно в альбомі. Виберіть, які додати, а які відкласти. Останню дію можна скасувати.
 Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.	Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.
 Group similar photos	Згрупувати схожі фото
 Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.	Запустіть після додавання фото. Знімайте позначку лише з фото, які хочете приховати. Після десяти рішень або останньої групи альбом врахує ваш вибір і повторить перевірку.
@@ -400,7 +392,6 @@ The album has no backup folder set here. If someone else manages backups, check 
 Check photo privacy	Перевірити приватність фото
 Decide whether flagged photos should be visible in the album.	Вирішіть, чи варто показувати позначені фото в альбомі.
 Check photos	Перевірити фото
-Review waiting uploads	Переглянути нові фото
 These photos are still private. Add the ones you want everyone to see, or set them aside.	Ці фото ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.
 Some photos may be private. Check which ones your family can see.	Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.
 Review uploads	Переглянути фото
@@ -449,7 +440,6 @@ Similar photo review is unavailable.	Перегляд схожих фото не
 Stacks are unavailable.	Серії недоступні.
 Opening…	Відкриваємо…
 Could not confirm sign-out. Reconnect and try signing out again.	Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.
-Check new photos before they appear in the album.	Перевірте нові фото, перш ніж вони з’являться в альбомі.
 Compare the groups that need your help and choose which photos to keep.	Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.
 No groups waiting	Немає груп для перевірки
 Rules out this name for the whole group. You can identify these faces in Later.	Відхиляє це ім’я для всієї групи. Ви зможете вказати, хто це, у розділі «На потім».
@@ -480,3 +470,62 @@ Try optional round	Додатковий раунд
 Start round	Почати раунд
 Teach the album who’s who in short rounds of up to ten groups.	Допоможіть альбому впізнавати рідних у коротких раундах до десяти груп.
 Setup complete	Налаштування завершено
+Sort imports	Розібрати імпорт
+Find a relative	Знайти родича
+These faces recur in different pictures. Pick a group and check each face before naming anyone.	Ці обличчя повторюються на різних фото. Виберіть групу й перевірте кожне обличчя, перш ніж указати ім’я.
+Follow up on one person	Уточнити збіги для однієї людини
+Review matches	Перевірити збіги
+New relative’s name	Ім’я нового родича
+Add to family	Додати до родини
+Adding the name creates a family filter. Only Confirm selected will tag photos.	Нове ім’я з’явиться у фільтрі родини. Щоб позначити його на фото, підтвердьте вибране.
+Event covers	Обкладинки подій
+More tools	Інші інструменти
+Organize your album	Упорядкуйте альбом
+These uploads are private. Compare them with the album before adding them. Set aside keeps the file out of the album.	Ці файли приватні. Порівняйте їх з альбомом, перш ніж додати. Відкладені фото залишаться поза альбомом.
+Match library names	Зіставити імена з фототеки
+Check privacy in the album	Перевірити приватність в альбомі
+Fix missing dates	Додати відсутні дати
+Choose the photo that introduces each event. We show close calls and possible improvements. Your choices guide future suggestions. Only the event you choose changes.	Виберіть обкладинку для кожної події. Тут зібрано неоднозначні випадки й можливі покращення. Ваш вибір впливає на наступні пропозиції. Зміниться лише обрана подія.
+Skip this event	Пропустити подію
+Undo last choice	Скасувати останній вибір
+Chose an event cover	Вибрано обкладинку події
+Undid an event cover choice	Скасовано вибір обкладинки події
+Similar photo in album	Подібне фото в альбомі
+No visible match	Немає видимого збігу
+Before adding a photo	Перш ніж додати фото
+Nothing in this category.	У цій категорії нічого немає.
+Private upload	Приватне фото
+Check the library names	Перевірте імена з фототеки
+Names from import	Імена з імпорту
+Who should be tagged if you add this?	Кого позначити під час додавання?
+Add this photo to the family album with the selected names? Check it is safe to share and you want to keep it even if a similar photo is already there.	Додати фото до сімейного альбому з вибраними іменами? Перевірте, чи можна його показати родині та чи хочете ви його зберегти, навіть якщо подібне фото вже є.
+No recurring unnamed groups yet.	Поки немає груп повторюваних облич без імен.
+Add this name to the family list on all devices? You will check the faces separately.	Додати це ім’я до списку родини на всіх пристроях? Обличчя потрібно буде підтвердити окремо.
+Name added. Check the faces, then confirm.	Ім’я додано. Перевірте обличчя й підтвердьте вибір.
+Family saved. This group changed. Check the new faces before naming them.	Родину збережено. Група змінилася. Перевірте нові обличчя, перш ніж указувати ім’я.
+You’re all set. Keep the current stacks or check another ten groups.	Усе готово. Залиште серії як є або перевірте ще десять груп.
+Round complete. The album checked the remaining groups again.	Раунд завершено. Альбом повторно перевірив решту груп.
+Review ten more	Перевірити ще десять
+Start next round	Почати наступний раунд
+Resolve name matches, compare similar uploads and check for documents.	Зіставте імена, порівняйте подібні фото й перевірте, чи немає документів.
+Choose event covers	Вибрати обкладинки подій
+Compare a few possible covers per event. Your picks improve the next suggestions.	Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.
+5 at a time	По 5 за раз
+Name an unfamiliar group and check more photos of that person.	Назвіть людину в групі без імені й перевірте інші її фото.
+Check uncertain groups in three short rounds. Your choices guide the next pass.	Перевірте сумнівні групи за три короткі раунди. Альбом врахує ваш вибір під час наступної перевірки.
+No more close calls. Your event covers are ready.	Більше немає спірних випадків. Обкладинки подій готові.
+You’re all set. Keep the remaining covers as they are or compare more.	Усе готово. Залиште решту обкладинок як є або порівняйте ще кілька.
+Round complete. Your choices guide the next five events.	Раунд завершено. Альбом врахує ваш вибір для наступних п’яти подій.
+Review five more	Перевірити ще п’ять
+Alternative cover	Інша обкладинка
+Current cover	Поточна обкладинка
+Use this cover	Вибрати цю обкладинку
+Keep current cover	Залишити поточну
+Use this event cover for everyone? You can undo the last choice.	Вибрати цю обкладинку події для всіх? Останній вибір можна скасувати.
+The album changed. Check the current choices again.	Альбом змінився. Перевірте доступні варіанти ще раз.
+Continue	Продовжити
+Names tag the photos you add. Face training is separate. A missing match does not guarantee a unique photo.	Імена позначають людей на доданих фото. Навчання розпізнавання облич відбувається окремо. Відсутність збігу не гарантує, що фото унікальне.
+ checked again	 перевірено повторно
+All waiting	Усі на перевірці
+Round complete. Run grouping again to apply your answers.	Раунд завершено. Запустіть групування ще раз, щоб врахувати ваші відповіді.
+Check again	Перевірити ще раз
