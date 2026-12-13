@@ -150,6 +150,6 @@ def main():
             if j['added_without_place'] or j['ambiguous_left']:L.append(f"- _photos without a place: {j['added_without_place']} added, {j['ambiguous_left']} left where they are_")
             L.append('')
     os.makedirs(os.path.dirname(OUT) or '.',exist_ok=True)
-    open(OUT+'.md','w').write('\n'.join(L));json.dump({'generated':dt.date.today().isoformat(),'journeys':allj},open(OUT+'.json','w'),ensure_ascii=False)
+    open(OUT+'.md','w',encoding='utf-8').write('\n'.join(L));json.dump({'generated':dt.date.today().isoformat(),'journeys':allj},open(OUT+'.json','w',encoding='utf-8'),ensure_ascii=False)
     print('\n'.join(L[6:17]));print('written',OUT+'.md')
 if __name__=='__main__':main()

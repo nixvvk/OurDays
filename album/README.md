@@ -16,7 +16,22 @@ This folder was moved here from the private repository where the album was first
 | Import from an app, such as the Mac app in `../Sources`: the album places the photos into events by itself | routes in `hosting/`, described in `IMPORT.md` |
 | Maintenance scripts that plan and apply regrouping through the service | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
 | Procedures for assistants | `skills/` |
+| A local album to try things on: the real service and pages on your computer, with a made-up family and drawn pictures | `local_album.py` |
+| The album for a family of its own, started with one command, for the home network | `home_album.py`, guide in `SETUP.md` |
 | Rules for anyone changing this code | `AGENTS.md` |
+
+## Set up the album for your family
+
+[`SETUP.md`](SETUP.md) goes from nothing to a running album in about ten minutes: get the code, describe your family in one file, run `home_album.py`. It answers devices on the home network only, over plain HTTP; the guide says where that stops being enough.
+
+## Try the album on your computer
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt
+.venv/bin/python local_album.py
+```
+
+It prints an address on `127.0.0.1`. Open it in a browser: an album of a made-up family with two weeks at home, a trip, a series of three frames and a paper that waits on the admin page (the name and a fresh password for the admin page are printed too). Connect an import app to the same address. Nothing real is involved and nothing leaves the computer; by default the album lives in a temporary folder that is removed when you stop it. `--empty` starts without photos, `--family FILE` uses another made-up family, `--folder DIR` keeps the album between runs. The document check needs `tesseract`; without it nothing is held back as a document.
 
 ## Try the tests
 
@@ -25,15 +40,17 @@ Python 3.10 or newer and Node 18 or newer. From this folder:
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-.venv/bin/python -m unittest test_shared_edits test_admin test_uploads test_import test_https_client test_config
+.venv/bin/python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
-The tests use the made-up family in `config/family.example.json` and pictures they draw themselves.
+The tests use the made-up family in `config/family.example.json` and pictures they draw themselves. They need no text reader (tesseract): the one test that reads real text is skipped without it.
+
+GitHub runs the same tests on Windows, Mac and Linux with Python 3.10, 3.13 and 3.15 for every change under `album/` (`.github/workflows/album.yml`).
 
 ## Not here yet
 
-- **Installing on a home computer.** There is no install script or step-by-step guide yet. `hosting/README.md` lists the layout the service expects.
-- **Starting an empty album.** The page build still expects an album that already has its first photos; a first-run page is planned.
+- **An install script for a lasting installation** (a web server with a certificate in front of the service, started by the system). `SETUP.md` covers the quick way; `hosting/README.md` lists the layout the lasting one expects.
+- **A first-run page.** A new album starts empty and says how to add the first photos; the family itself is still described in a file.
 - **HTTPS set-up scripts** for the web server.
 
 ## Privacy

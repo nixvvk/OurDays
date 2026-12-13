@@ -115,6 +115,12 @@ Homes and distances come from the family settings, stored in the service with `s
 
 Beside each received file: the photo's id in the sender's library and its edit time, so step 3 can be answered. The time and place sent in headers are used once, when the file is checked, and are then stored only as part of a photo the album keeps; for a file the album does not keep they are dropped. Originals stay on the server and are never served as they are.
 
+## Trying an app against a real album
+
+`python3 local_album.py` starts this service with its pages on `127.0.0.1`, with a made-up family and drawn pictures, and prints the address to connect to. `--empty` starts without photos.
+
+For the drawn weekend in `../demo`, start it with that weekend's family: `python3 local_album.py --family fixtures/lantern-bay-family.json --empty`. Ivy, Kit and the pet Pip live at Acorn Quay; home days are single events there, so the two home days of the weekend stay apart from the trip. The real album holds one of the nine drawings back: the two pictures taken at home on different days look alike to it, and a look-alike that is not another frame of the same minute waits for a parent. A check that expects every picture to be added at once has to allow for that.
+
 ## Known limits
 
 - A new trip is named at country level unless the album already knows a place nearby.

@@ -48,29 +48,29 @@ def frontend(album_url):
  # The service reads who is in the family from this file; a bad settings file stops the build before anything changes.
  import album_config
  family=album_config.load();festive=family.festive
- (OUT/'family-settings.json').write_text(json.dumps(family.service(),ensure_ascii=False,indent=1)+'\n')
+ (OUT/'family-settings.json').write_text(json.dumps(family.service(),ensure_ascii=False,indent=1)+'\n',encoding='utf-8')
  for source,name in [('index.html','index.html'),('uk.html','uk.html'),('upload.html','upload.html'),('upload-uk.html','upload-uk.html'),('tv.html','tv.html')]:
-  html=(ROOT/'dist'/source).read_text()
+  html=(ROOT/'dist'/source).read_text(encoding='utf-8')
   if name in ('index.html','uk.html'):html=re.sub(r'<html lang="(en|uk)">',lambda m:f'<html lang="{m[1]}" data-read-only="true" data-album-url="{album_url}">',html)
   if festive:html=html.replace('<html ','<html data-festive="christmas" ',1)
   html=site_texts(html,family,re.search(r'<html[^>]*\blang="(\w+)"',html)[1])
   for original,url in assets.items():html=html.replace('/'+original,url)
-  (OUT/name).write_text(html)
+  (OUT/name).write_text(html,encoding='utf-8')
  # Admin page, English and Ukrainian; its data comes from the password-protected /api/admin/ endpoints.
  for name,lang in (('admin.html','en'),('admin-uk.html','uk')):
-  html=site_texts((ROOT/'dist'/name).read_text(),family,lang)
+  html=site_texts((ROOT/'dist'/name).read_text(encoding='utf-8'),family,lang)
   for original,url in assets.items():html=html.replace('/'+original,url)
-  (OUT/name).write_text(html)
- (OUT/'upload-guide.txt').write_text(guide_for(family,(ROOT/'dist/upload-guide.txt').read_text()))
+  (OUT/name).write_text(html,encoding='utf-8')
+ (OUT/'upload-guide.txt').write_text(guide_for(family,(ROOT/'dist/upload-guide.txt').read_text(encoding='utf-8')),encoding='utf-8')
  # The map of countries: the upload service names a photo's country from it, so it must travel with every site build.
  shutil.copy2(ROOT/'dist/world.json',OUT/'world.json')
- (OUT/'https-guide.txt').write_text(guide_for(family,(ROOT/'dist/https-guide.txt').read_text()))
- (OUT/'agent_upload.py').write_text(agent_upload_for(family,(ROOT/'hosting/agent_upload.py').read_text()))
+ (OUT/'https-guide.txt').write_text(guide_for(family,(ROOT/'dist/https-guide.txt').read_text(encoding='utf-8')),encoding='utf-8')
+ (OUT/'agent_upload.py').write_text(agent_upload_for(family,(ROOT/'hosting/agent_upload.py').read_text(encoding='utf-8')),encoding='utf-8')
  used=set(assets.values())
  for path in (OUT/'assets').iterdir():
   if path.suffix in ('.js','.css') and '/assets/'+path.name not in used:path.unlink()
 
 if __name__=='__main__':
- html=(OUT/'index.html').read_text();album_url=re.search(r'data-album-url="([^"]+)"',html)[1];frontend(album_url)
- report=ROOT/'data/static-build-report.json';data=json.loads(report.read_text());data.update(files=sum(p.is_file() for p in OUT.rglob('*')),bytes=sum(p.stat().st_size for p in OUT.rglob('*') if p.is_file()));report.write_text(json.dumps(data,indent=2)+'\n')
+ html=(OUT/'index.html').read_text(encoding='utf-8');album_url=re.search(r'data-album-url="([^"]+)"',html)[1];frontend(album_url)
+ report=ROOT/'data/static-build-report.json';data=json.loads(report.read_text(encoding='utf-8'));data.update(files=sum(p.is_file() for p in OUT.rglob('*')),bytes=sum(p.stat().st_size for p in OUT.rglob('*') if p.is_file()));report.write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8')
  print('Refreshed app, upload UI, assistant guide and server update package')

@@ -1,0 +1,183 @@
+"""The album for your own family, on a computer at home: the real service and its pages, started with one command.
+SETUP.md walks through it.
+
+Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the packages the album needs:
+
+    .venv/bin/python home_album.py                       start the album; the first start makes it and asks for an administrator
+    .venv/bin/python home_album.py --family FILE         your family settings (default: config/family.json)
+    .venv/bin/python home_album.py --folder DIR          where the album is kept (default: OurDaysAlbum in your home folder)
+    .venv/bin/python home_album.py --port 8770
+    .venv/bin/python home_album.py --this-computer-only  answer this computer only, not the home network
+    .venv/bin/python home_album.py --address URL         the address the family types, once this computer has a name of its own
+    .venv/bin/python home_album.py add-admin NAME        add an administrator, or set a new password for one
+                                                         (asked in the terminal; without one, give it twice on standard input)
+
+It answers devices on the home network and nobody else. The connection is plain HTTP: fine for a first trial at home,
+and hosting/README.md describes the web server and HTTPS set-up a lasting installation should have.
+Stop with Ctrl+C; start it again with the same command. Everything is kept in the album folder.
+"""
+import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
+from pathlib import Path
+
+if sys.version_info < (3, 10):
+    sys.exit(f'Our Days needs Python 3.10 or newer; this one is {sys.version_info[0]}.{sys.version_info[1]}. Install a current Python and make the environment of SETUP.md, step 1, with it.')
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+import local_album as local
+
+PORT = 8770
+FOLDER = Path.home() / 'OurDaysAlbum'
+HOME_NETWORKS = [ipaddress.ip_network(n) for n in ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10')]
+
+
+def home_address(text):
+    """True for this computer and for the address ranges home networks use. Anything else is the internet."""
+    try: address = ipaddress.ip_address(str(text).split('%')[0])
+    except ValueError: return False
+    if address.version == 6 and address.ipv4_mapped: address = address.ipv4_mapped
+    return any(address in network for network in HOME_NETWORKS if network.version == address.version)
+
+
+def network_address():
+    """This computer's address on the home network, or 127.0.0.1 when it has none."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: probe.connect(('192.0.2.1', 9)); address = probe.getsockname()[0]      # sends nothing: it asks which address would be used
+    except OSError: address = '127.0.0.1'
+    finally: probe.close()
+    return address if home_address(address) else '127.0.0.1'
+
+
+def own_names():
+    """Names this computer goes by on a home network, as people may type them into a browser."""
+    name = socket.gethostname().lower(); short = name.split('.')[0]
+    return {n for n in (name, short, short + '.local') if n and all(c.isalnum() or c in '.-' for c in n)}
+
+
+def home_handler(base, client_check=home_address):
+    class Home(base):
+        """The album as local_album.py serves it, for callers on the home network only."""
+        def allowed(self):
+            if not client_check(self.client_address[0]): self.reply(403, {'error': 'The album answers on the home network only'}); return False
+            return super().allowed()
+    return Home
+
+
+def family_for_home(source, folder, address):
+    """The family's settings as this album uses them: the same file with this computer's address as the album's
+    address. Kept in the album folder, outside anything a browser can download, and readable by its owner only."""
+    try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
+    except UnicodeDecodeError: raise SystemExit(f'{source}: save it as UTF-8 text (in Notepad: Save as, Encoding: UTF-8)')
+    except FileNotFoundError: raise SystemExit(f'{source}: not found.\nCopy config/family.example.json to config/family.json, put your family in it (SETUP.md, step 2) and start again.')
+    except json.JSONDecodeError as e: raise SystemExit(f'{source}: not valid JSON ({e})')
+    if not isinstance(raw, dict): raise SystemExit(f'{source}: expected a family settings file (config/README.md)')
+    server = raw.get('server') if isinstance(raw.get('server'), dict) else {}
+    raw['server'] = {'url': address, 'host': address.split('//')[-1], 'otherHosts': sorted({server.get('host', '').split(':')[0], *server.get('otherHosts', [])} - {''})}
+    import album_config
+    target = Path(folder) / 'family.json'; draft = Path(folder) / 'family.json.new'
+    draft.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.chmod(draft, 0o600)
+    try: settings = album_config.load(draft)
+    except album_config.ConfigError as e: draft.unlink(); raise SystemExit(str(e).replace(str(draft), str(source)))
+    os.replace(draft, target)
+    return target, raw, settings
+
+
+def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None):
+    """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
+    not yet serving: call serve_forever()."""
+    from hosting import shared_edits, uploads
+    folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
+    if folder.exists() and not db.exists() and any(folder.iterdir()):
+        raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
+    network = '127.0.0.1' if this_computer_only else network_address()
+    bind = '127.0.0.1' if network == '127.0.0.1' else '0.0.0.0'
+    with socket.socket() as probe:                  # before anything is written: is the port free? (0: any free port, for tests)
+        # Windows lets a second program take a port that is in use unless asked not to; elsewhere this option only allows a quick restart.
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == 'nt' else socket.SO_REUSEADDR, 1)
+        probe.bind((bind, port)); port = probe.getsockname()[1]
+    folder.mkdir(parents=True, exist_ok=True); os.chmod(folder, 0o700)      # family photos: for the owner of the folder only
+    settings_file, raw, settings = family_for_home(family, folder, address or f'http://{network}:{port}')
+    (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
+    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
+    local.build_pages(folder / 'pages-build', web, settings_file)
+    hosts = shared_edits.family_hosts(web) | own_names() | {network}
+    server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
+    server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
+    store = server.uploads; uploads.save_homes(db, raw)
+    checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
+    if document_check or not store.available:       # without text recognition, photos still go in; none is held back as a document
+        store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()
+    local.wait(lambda: store.index_ready, 'the album index')
+    totals = store.catalog(); port = server.server_address[1]
+    # The album's name and members as they are now: what was changed on the admin page replaces what the file says.
+    live = server.store.site_settings(); source = settings.source_language; name = lambda labels: labels.get(source) or next(iter(labels.values()), '')
+    facts = {'address': address or f'http://{network}:{port}', 'numbers': f'http://{network}:{port}', 'here': f'http://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
+             'album': ' · '.join(filter(None, (name(live['site']['title']), name(live['site']['caption'])))),
+             'members': [name(m['name']) for m in live['members']], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
+             'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks,
+             'admins': [a['name'] for a in server.admin.accounts()], 'folder': str(folder), 'db': str(db)}
+    return server, facts
+
+
+def add_admin(db, name):
+    """Create an administrator or set a new password for one. The password is asked for in the terminal by the service's
+    own command and goes nowhere else. Returns True when it was stored."""
+    return subprocess.run([sys.executable, '-B', str(ROOT / 'hosting/shared_edits.py'), 'add-admin', name, '--db', str(db)]).returncode == 0
+
+
+def main():
+    local.plain_output()
+    p = argparse.ArgumentParser(description='The album for your own family, on a computer at home. See SETUP.md.')
+    p.add_argument('command', nargs='?', choices=['add-admin'], help='add-admin NAME: add an administrator or set a new password')
+    p.add_argument('name', nargs='?')
+    p.add_argument('--family', default=str(ROOT / 'config/family.json'), help='your family settings file (default: config/family.json)')
+    p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
+    p.add_argument('--port', type=int, default=PORT)
+    p.add_argument('--this-computer-only', action='store_true', help='answer this computer only, not the home network')
+    p.add_argument('--address', help='the address the family types, such as http://album.local:8770')
+    a = p.parse_args()
+    folder = Path(a.folder).expanduser().resolve(); db = folder / 'album.sqlite3'
+    # Commands as the person has to type them: the same Python, the same script, the same folder.
+    python = os.path.relpath(sys.executable) if Path(sys.executable).is_relative_to(Path.cwd()) else sys.executable
+    me = f'{python} {sys.argv[0]}'; where = '' if a.folder == str(FOLDER) else f' --folder {a.folder}'; add = f'{me} add-admin NAME{where}'
+    if a.command == 'add-admin':
+        if not a.name: p.error(f'add-admin needs a name: {add}')
+        if not db.is_file(): sys.exit(f'No album in {folder} yet. Start it once first: {me}{where}')
+        sys.exit(0 if add_admin(db, a.name) else 1)
+    if a.address: a.address = a.address.rstrip('/')
+    if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
+    def stop(*_): raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only)
+    except OSError as e:
+        if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
+        raise
+    try:
+        if not facts['admins'] and sys.stdin.isatty():
+            print('The album needs an administrator: the person who signs in to the admin page to look at held photos, hide or return photos and change settings.')
+            name = input('Administrator name (for example your first name): ').strip()
+            for attempt in range(3):                # a mistyped password gets another try
+                if not name or add_admin(db, name): break
+                if attempt < 2: print('Once more.')
+            facts['admins'] = [account['name'] for account in server.admin.accounts()]
+            if not facts['admins']: print(f'No administrator was made. Add one later: {add}')
+        address = facts['address']
+        print(f"\n{facts['album']} is running.")
+        if facts['homeNetwork']: print(f"  Open it on any device at home:   {address}/\n  On this computer:                {facts['here']}/")
+        else: print(f"  Open it on this computer:        {facts['here']}/\n  It answers this computer only" + ('.' if a.this_computer_only else ': no home network was found.'))
+        print(f"  Family:                          {', '.join(facts['members'])}")
+        print(f"  Photos:                          {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page")
+        print(f"  Add photos with the app:         connect the Our Days app to {facts['numbers'] if address.startswith('http://') else address}")
+        print(f"  Add photos in a browser:         {address}/upload.html")
+        print(f"  Admin page:                      {address}/admin.html   " + (f"(administrators: {', '.join(facts['admins'])})" if facts['admins'] else f'(closed until you add an administrator: {add})'))
+        print(f"  TV view:                         {address}/tv.html")
+        print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'off: tesseract is not installed, so photos of documents are not held back (SETUP.md, step 1)'))
+        print(f"  Kept in:                         {facts['folder']}   (set a backup folder on the admin page)")
+        print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
+        try: server.serve_forever()
+        except KeyboardInterrupt: print()
+    finally: server.server_close(); server.uploads.close()
+
+
+if __name__ == '__main__':
+    main()

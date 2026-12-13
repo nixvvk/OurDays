@@ -1,0 +1,94 @@
+"""The album for a family of its own (home_album.py): the first start from nothing, who it answers, and that it keeps
+what it has when it is started again."""
+import http.client,io,json,os,re,stat,tempfile,threading,unittest
+from pathlib import Path
+import hosting.uploads as u
+import home_album,local_album
+
+FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
+
+class HomeAlbumTests(unittest.TestCase):
+ def setUp(self):
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.tmp.name)/'album';self.servers=[]
+  members,aliases=u.MEMBERS,u.ALIASES;self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
+ def tearDown(self):
+  for server,thread in self.servers:self.stop(server,thread)
+  self.tmp.cleanup()
+ def start(self,family=FAMILY,**options):
+  options={'this_computer_only':True,'document_check':lambda path:{'suspected':False,'reason':''},**options}
+  server,facts=home_album.build(self.folder,family,port=0,**options);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  self.servers.append((server,thread));return server,facts
+ def stop(self,server,thread):
+  server.shutdown();server.server_close();server.uploads.close();thread.join()
+ def get(self,server,path,host=None):
+  con=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=20)
+  try:
+   con.request('GET',path,headers={'Host':host} if host else {});r=con.getresponse();return r.status,r.read()
+  finally:con.close()
+
+ def test_home_addresses_are_this_computer_and_private_networks(self):
+  for address in ('127.0.0.1','10.0.0.7','172.16.4.4','172.31.255.1','192.168.0.20','169.254.10.1','::1','fe80::1%en0','fd12:3456::1','::ffff:192.168.0.20'):self.assertTrue(home_album.home_address(address),address)
+  for address in ('8.8.8.8','172.32.0.1','192.169.1.1','100.64.0.1','203.0.113.5','2001:db8::1','::ffff:8.8.8.8','','album.local'):self.assertFalse(home_album.home_address(address),address)
+
+ def test_first_start_makes_an_empty_album_for_the_family_and_a_restart_keeps_it(self):
+  sources={n:(home_album.ROOT/'dist'/n).read_bytes() for n in ('family-filter.js','locale.js','locale-data.js')}
+  server,facts=self.start()
+  self.assertEqual((facts['album'],facts['members'],facts['photos'],facts['events'],facts['admins'],facts['homeNetwork']),('Lantern Bay · a made-up family for import checks',['Ivy','Kit','Pip'],0,0,[],False))
+  self.assertRegex(facts['address'],r'^http://127\.0\.0\.1:\d+$')
+  # The family's settings are kept with the album, for its owner only, with this computer's address in place of the file's.
+  kept=self.folder/'family.json';self.assertEqual(json.loads(kept.read_text(encoding='utf-8'))['server']['url'],facts['address'])
+  if os.name=='posix':self.assertEqual((stat.S_IMODE(kept.stat().st_mode),stat.S_IMODE(self.folder.stat().st_mode)),(0o600,0o700))
+  self.assertEqual(json.loads(FAMILY.read_text(encoding='utf-8'))['server']['url'],'http://album.local')
+  self.assertEqual({n:(home_album.ROOT/'dist'/n).read_bytes() for n in sources},sources)
+  # The pages are this family's; an empty album says so; the settings file and the database are not downloadable.
+  status,page=self.get(server,'/');self.assertEqual(status,200);self.assertIn(b'Lantern Bay',page)
+  scripts=[self.get(server,name.decode())[1] for name in re.findall(rb'src="(/assets/[^"]+\.js)"',page)];self.assertTrue(any(b'The album is empty' in script for script in scripts))
+  for path in ('/upload.html','/admin.html','/tv.html','/uk.html','/api/health','/api/import/info'):self.assertEqual(self.get(server,path)[0],200,path)
+  for path in ('/family.json','/../family.json','/album.sqlite3','/../album.sqlite3','/uploads/'):self.assertEqual(self.get(server,path)[0],404,path)
+  self.assertEqual(json.loads(self.get(server,'/api/library')[1])['totalPhotos'],0)
+  self.assertFalse(json.loads(self.get(server,'/api/admin/session')[1])['configured'])
+  # It answers to its address, to the names in the family file and to this computer's own names; to no other site's.
+  for host in ('album.local',next(iter(home_album.own_names())),'localhost'):self.assertEqual(self.get(server,'/',host)[0],200,host)
+  self.assertEqual(self.get(server,'/','album.example')[0],403)
+  # A photo an app sends goes into an event; an administrator is made; a restart keeps both.
+  batch=server.uploads.create_import({'source':'test','library':'made-up'})['id'];content=local_album.picture(7,'2026-05-03T10:00:00',(38.1,-29.8))
+  server.uploads.receive(batch,'one','one.jpg',io.BytesIO(content),len(content),u.clean_hints('one/made-up','2026-05-04T00:00:00Z'))
+  local_album.wait(lambda:not any(f['status'] in ('queued','processing') for f in server.uploads.batch(batch)['files']),'the photo')
+  server.admin.import_finish(batch,{'photos':[{'id':'one','members':['ivy'],'pet':False}]})
+  from hosting import shared_edits
+  with server.store.connect() as db:db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('ivy','Ivy',shared_edits.hash_password('made-up password 1'),shared_edits.now(),shared_edits.now()))
+  # What the admin page changed is what the album goes by, also in what it prints at the start.
+  with server.store.connect() as db:db.execute('INSERT INTO settings VALUES(?,?,?)',('site.title',json.dumps({'en':'Renamed Bay'}),shared_edits.now()))
+  # A second album on the same port is refused before it touches the first one's folder.
+  kept=(self.folder/'family.json').read_bytes(),(self.folder/'web/index.html').stat().st_mtime_ns
+  with self.assertRaises(OSError):home_album.build(self.folder,FAMILY,port=server.server_address[1],this_computer_only=True)
+  self.assertEqual(((self.folder/'family.json').read_bytes(),(self.folder/'web/index.html').stat().st_mtime_ns),kept)
+  self.stop(*self.servers.pop());server,facts=self.start()
+  self.assertEqual((facts['photos'],facts['events'],facts['admins'],facts['album']),(1,1,['Ivy'],'Renamed Bay · a made-up family for import checks'))
+  self.assertTrue(json.loads(self.get(server,'/api/admin/session')[1])['configured'])
+
+ def test_callers_from_outside_the_home_network_get_nothing(self):
+  server,_=self.start(client_check=lambda address:False)
+  for path in ('/','/api/library','/api/import/info','/tv.html'):
+   status,body=self.get(server,path);self.assertEqual(status,403,path);self.assertIn(b'home network only',body)
+
+ def test_a_missing_or_wrong_family_file_says_what_to_do(self):
+  with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,self.folder/'nobody.json',port=0,this_computer_only=True)
+  self.assertIn('family.example.json',str(stop.exception))
+  wrong=Path(self.tmp.name)/'wrong.json';wrong.write_text('{"site": {"title": {"en": "X"}}, "members": []}',encoding='utf-8')
+  with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,wrong,port=0,this_computer_only=True)
+  self.assertIn(str(wrong),str(stop.exception));self.assertNotIn('album/family.json',str(stop.exception))
+  # a file as some Windows editors save it, with an invisible mark at the start, is read like any other
+  marked=Path(self.tmp.name)/'marked.json';marked.write_text(FAMILY.read_text(encoding='utf-8'),encoding='utf-8-sig')
+  home=Path(self.tmp.name)/'marked-album';home.mkdir();home_album.family_for_home(marked,home,'http://127.0.0.1:1');self.assertTrue((home/'family.json').is_file())
+  # a file saved in another encoding says how to save it
+  other=Path(self.tmp.name)/'utf16.json';other.write_text('{}',encoding='utf-16')
+  with self.assertRaises(SystemExit) as stop:home_album.family_for_home(other,home,'http://127.0.0.1:1')
+  self.assertIn('UTF-8',str(stop.exception))
+  self.assertEqual(list(self.folder.iterdir()),[],'a refused family file leaves nothing in the album folder')
+  # A folder that holds something else is not turned into an album.
+  other=Path(self.tmp.name)/'documents';other.mkdir();(other/'letter.txt').write_text('x',encoding='utf-8');mode=other.stat().st_mode
+  with self.assertRaises(SystemExit) as stop:home_album.build(other,FAMILY,port=0,this_computer_only=True)
+  self.assertIn('already holds other files',str(stop.exception));self.assertEqual(([p.name for p in other.iterdir()],other.stat().st_mode),(['letter.txt'],mode))
+
+if __name__=='__main__':unittest.main()

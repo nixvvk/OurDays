@@ -16,7 +16,7 @@ def post(p,d):
     try:return json.load(urllib.request.urlopen(urllib.request.Request(BASE+p,data=json.dumps(d).encode(),headers=H,method='POST'),timeout=120))
     except urllib.error.HTTPError as e:raise RuntimeError('%s %s: %s'%(e.code,p,e.read().decode('utf-8','replace')[:200]))
 def main():
-    plan=json.load(open(sys.argv[1]))['journeys'];apply='--apply' in sys.argv;live={};total=collections.Counter()
+    plan=json.load(open(sys.argv[1],encoding='utf-8'))['journeys'];apply='--apply' in sys.argv;live={};total=collections.Counter()
     for y in sorted({j['year'] for j in plan}):
         for e in get('/api/library/year/'+y)['events']:
             if not e.get('deleted'):live[e['id']]={p['id'] for p in e['photos']}

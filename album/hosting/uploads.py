@@ -414,7 +414,7 @@ class UploadStore:
  def read(self,url):
   p=(self.webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
-  return json.loads(p.read_text())
+  return json.loads(p.read_text(encoding='utf-8'))
  def load_base(self):
   archive_key,archive_load=archive_readers()
   with self.lock:
@@ -513,7 +513,8 @@ class UploadStore:
   with self.connect() as con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
    if not row:return False
-   con.execute("UPDATE upload_files SET status='processing' WHERE id=?",(row['id'],))
+   # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
+   if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
   try:
    with self.connect() as con:
@@ -883,7 +884,7 @@ class UploadStore:
   """The map of countries from the site folder; read again when a deploy replaces the file."""
   path=self.webroot/'world.json';stamp=path.stat().st_mtime_ns if path.exists() else 0
   if getattr(self,'world_stamp',None)!=stamp:
-   self.world=json.loads(path.read_text()).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
+   self.world=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
   return self.world
  def country(self,photo):
   if 'lat' not in photo:return ''
