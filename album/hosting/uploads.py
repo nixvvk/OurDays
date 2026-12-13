@@ -1,6 +1,7 @@
 """Private, persistent upload staging and album overlay; no cloud image services."""
 import copy, datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
+from contextlib import closing, nullcontext
 from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
@@ -553,12 +554,12 @@ class UploadStore:
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
    'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True}
- def trip_settings(self):
+ def trip_settings(self,con=None):
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
   the family settings file; on the server that file has no homes, so the database is the only source there."""
-  try:
-   with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.homes','grouping.awayKm')")}
-  except sqlite3.OperationalError:rows={}  # a database the album service has not opened yet has no settings table
+  with closing(self.connect()) if con is None else nullcontext(con) as db:
+   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():return HOMES,AWAY_KM
+   rows={r[0]:json.loads(r[1]) for r in db.execute("SELECT key,value FROM settings WHERE key IN ('grouping.homes','grouping.awayKm')")}
   return rows.get('grouping.homes',HOMES),float(rows.get('grouping.awayKm',AWAY_KM))
  def rebuild_index(self):
   base=self.load_base();key=self.base_key
@@ -726,7 +727,9 @@ class UploadStore:
    if not wanted or not set(wanted)<=open_ids:return {'ok':True,'alreadyPublished':True,**json.loads(b['payload']).get('publication',{})}
    round_no=len(json.loads(b['payload']).get('publications',[]))+1
   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
-  spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings()
+  # A previous placement in this batch may already hold SQLite's exclusive
+  # lock. A second connection would wait on the very transaction running here.
+  spec=json.loads(b['payload']);photos=[];seen=set();on_trip=set();homes,away_km=self.trip_settings(con)
   for item in payload['photos']:
    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
@@ -734,7 +737,7 @@ class UploadStore:
    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
    d=json.loads(r['payload']);seen.add(r['id'])
    # A copy checked before an admin deleted the same picture for good must not slip through.
-   if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'])):raise ValueError(REMOVED_REASON)
+   if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'],con)):raise ValueError(REMOVED_REASON)
    if d['document']['suspected'] and item.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
    if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
@@ -1003,9 +1006,10 @@ class UploadStore:
   """Permanent record of a photo deleted for good: its file hash and pixel fingerprint (no image data)."""
   fp={k:fp[k] for k in ('hash','rgb','ratio','pixels') if k in fp} if fp else None
   con.execute('INSERT OR REPLACE INTO removed_photos VALUES(?,?,?,?)',(photo_id,sha,json.dumps(fp) if fp else None,dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')))
- def removed_match(self,fp):
+ def removed_match(self,fp,con=None):
   """ID of a removed photo with the same pixels, or one that looks the same (re-saved or re-exported copy)."""
-  with self.connect() as con:rows=con.execute('SELECT id,fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL').fetchall()
+  with closing(self.connect()) if con is None else nullcontext(con) as db:
+   rows=db.execute('SELECT id,fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL').fetchall()
   for r in rows:
    other=json.loads(r['fingerprint'])
    if other.get('pixels')==fp['pixels']:return r['id']
