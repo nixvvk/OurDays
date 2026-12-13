@@ -88,7 +88,8 @@ class Config:
                 key = normalize(_text(a, f'{where}.aliases'))
                 _need(aliases.get(key, m['id']) == m['id'], f'{where}.aliases: "{a}" already belongs to "{aliases.get(key)}"')
                 aliases[key] = m['id']
-            self.members.append({'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born')})
+            kind = m.get('kind', 'person'); _need(kind in ('person', 'pet'), f'{where}.kind: expected "person" or "pet"')
+            self.members.append({'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born'), 'kind': kind})
         self._aliases = aliases
 
         homes = data.get('homes', []); _need(isinstance(homes, list), 'homes: expected a list')
@@ -129,7 +130,7 @@ class Config:
     def public(self):
         """What the pages need. No homes and no server address: those stay out of anything a browser downloads."""
         return {'site': {'title': self.title, 'caption': self.caption, 'uploadNote': self.upload_note, 'sourceLanguage': self.source_language, 'languages': self.languages, 'festive': self.festive},
-                'members': [{'id': m['id'], 'name': m['name'], 'aliases': m['aliases']} for m in self.members]}
+                'members': [{'id': m['id'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {})} for m in self.members]}
     def service(self):
         """What the album service on the server needs. The site build writes it into the web root as family-settings.json,
         so it is downloadable on the home network: no homes. `hosts` are the names the server answers to, which

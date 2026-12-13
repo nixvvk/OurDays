@@ -1,0 +1,274 @@
+"""The album's side of the import contract (IMPORT.md): what an import app is told, what it may send with a file,
+which photos the album already knows, and how the album places new photos into events by itself."""
+import io,json,tempfile,threading,time,unittest
+from pathlib import Path
+from PIL import Image,ImageDraw
+import hosting.uploads as u
+from hosting.uploads import UploadStore,clean_hints,span
+from hosting.shared_edits import serve
+import album_config
+import test_uploads as base
+
+COUNTS=('added','alreadyInAlbum','waiting','failed')
+NOT_A_DOCUMENT=lambda p:{'suspected':False,'reason':''}
+LOOKS_LIKE_A_DOCUMENT=lambda p:{'suspected':True,'reason':'Text'}
+
+def frame(content,size=20):
+ """Another frame of the same moment: the same picture with a small change, taken in the same second."""
+ im=Image.open(io.BytesIO(content));exif=im.getexif();im=im.convert('RGB');ImageDraw.Draw(im).rectangle((400,260,400+size,260+size),fill=(250,250,20))
+ out=io.BytesIO();im.save(out,'JPEG',quality=95,exif=exif);return out.getvalue()
+def resaved(content):
+ """The same picture saved again: other bytes and slightly other pixels."""
+ im=Image.open(io.BytesIO(content));out=io.BytesIO();im.save(out,'JPEG',quality=100,exif=im.getexif());return out.getvalue()
+
+class ImportTests(unittest.TestCase):
+ """An album with a home, a trip in its archive and one everyday event at home."""
+ HOME=(10.0,10.0);AWAY=(40.0,40.0);FAR=(44.5,44.0)
+ SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60,'bridgeKm':300,'weeklyHomeGroups':True}}
+ def setUp(self):
+  self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]   # one who travels, two who stay at home
+  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  (self.web/'media/base.jpg').write_bytes(base.photo(1))
+  shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
+  trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
+  week={'id':'archive-week','title':'Hometown week','place':'Hometown, Homeland','kind':'day','start':'2015-09-14','end':'2015-09-20','cover':'home-0','photos':[{**shot(0),'id':'home-0','date':'2015-09-14T09:00:00','lat':self.HOME[0],'lon':self.HOME[1],'people':[self.names[1]]}]}
+  square=lambda x,y,s:[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]]
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}))
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}))
+  self.db=self.root/'db.sqlite3';self.store=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False);self.store.rebuild_index()
+  u.save_homes(self.db,self.SETTINGS)
+ def tearDown(self):self.store.close();self.tmp.cleanup()
+ def open(self,library='LIB-1'):return self.store.create_import({'source':'apple-photos','library':library})['id']
+ def send(self,batch,upload,content,**said):
+  """One file as an import app sends it; returns the file as the batch then shows it to its sender."""
+  hints=clean_hints(said.get('asset',upload+'/L0/001'),said.get('rev','2021-05-05T10:00:00Z'),said.get('taken'),said.get('location'))
+  self.store.receive(batch,upload,upload+'.jpg',io.BytesIO(content),len(content),hints);self.store.process_one()
+  return next(f for f in self.store.sender_view(batch)['files'] if f['id']==upload)
+ def finish(self,batch,photos):return self.store.import_finish(batch,{'photos':[{'id':k,'members':v,'pet':False} for k,v in photos.items()]})
+ def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
+ def counts(self,answer):return tuple(answer[k] for k in COUNTS)
+
+ def test_photos_taken_at_home_gather_in_the_week_of_that_home(self):
+  b=self.open();me=[self.ids[1]];week='uploaded-event-week-hometown-2016-03-07'
+  for n,day in enumerate(('2016-03-08','2016-03-10')):self.assertEqual(self.send(b,f'h{n}',base.photo_at(11+6*n,day+'T10:00:00',self.HOME))['status'],'ready')
+  answer=self.finish(b,{'h0':me,'h1':me});self.assertEqual(self.counts(answer),(2,0,0,0))
+  self.assertEqual(answer['events'],[{'id':week,'title':'Hometown · 7–13 March 2016','new':True,'photos':2}])
+  made=self.event(week);self.assertEqual((made['kind'],made['place'],made['start'],made['end']),('day','Hometown, Homeland','2016-03-08','2016-03-10'))
+  self.assertEqual({tuple(p['people']) for p in made['photos']},{(self.names[1],)})
+  # A later import finds the same week, and so does a photo of that week that carries no place.
+  later=self.open();self.send(later,'h2',base.photo_at(23,'2016-03-12T09:00:00',self.HOME));self.send(later,'h3',base.photo_at(31,'2016-03-09T09:00:00'))
+  answer=self.finish(later,{'h2':me,'h3':[self.ids[2]]})
+  self.assertEqual(answer['events'],[{'id':week,'title':'Hometown · 7–13 March 2016','new':False,'photos':2}]);self.assertEqual(len(self.event(week)['photos']),4)
+  # A photo of a day that an everyday event at home already covers joins that event.
+  third=self.open();self.send(third,'h4',base.photo_at(37,'2015-09-16T09:00:00',self.HOME))
+  self.assertEqual(self.finish(third,{'h4':me})['events'],[{'id':'archive-week','title':'Hometown week','new':False,'photos':1}])
+
+ def test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home(self):
+  b=self.open();traveller,stays=[self.ids[0]],[self.ids[1]];trip='uploaded-event-trip-2017-05-01-'+b[:8];week='uploaded-event-week-hometown-2017-05-01'
+  for n in range(3):self.send(b,f't{n}',base.photo_at(11+6*n,f'2017-05-0{n+1}T12:00:00',self.AWAY))
+  self.send(b,'home',base.photo_at(37,'2017-05-02T18:00:00',self.HOME))
+  self.send(b,'with',base.photo_at(43,'2017-05-02T20:00:00'));self.send(b,'without',base.photo_at(53,'2017-05-03T20:00:00'))   # no place in either
+  answer=self.finish(b,{'t0':traveller,'t1':traveller,'t2':traveller,'home':stays,'with':traveller+[self.ids[2]],'without':stays})
+  self.assertEqual(self.counts(answer),(6,0,0,0))
+  self.assertEqual(answer['events'],[{'id':trip,'title':'Far city, Farland · 1–3 May 2017','new':True,'photos':4},{'id':week,'title':'Hometown · 1–7 May 2017','new':True,'photos':2}])
+  self.assertEqual((self.event(trip)['kind'],self.event(week)['kind']),('trip','day'))
+  # Nobody in the trip was photographed at home, and the photo without a place that shows only someone who stayed is at home.
+  self.assertEqual({u.whereabouts(p,*self.store.trip_settings()) for p in self.event(trip)['photos']},{'away',''})
+  self.assertEqual(sorted(tuple(p['people']) for p in self.event(week)['photos']),[(self.names[1],),(self.names[1],)])
+
+ def test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it(self):
+  b=self.open();who=[self.ids[0]]
+  self.send(b,'during',base.photo_at(11,'2015-09-12T12:00:00',self.AWAY));self.send(b,'dayafter',base.photo_at(17,'2015-09-16T12:00:00',self.AWAY))
+  self.send(b,'bridged',base.photo_at(23,'2015-09-18T12:00:00',(41.0,40.0)))   # one empty day, about 110 km on
+  self.send(b,'elsewhere',base.photo_at(31,'2015-09-20T12:00:00',self.FAR))    # one empty day, about 400 km on
+  answer=self.finish(b,{k:who for k in ('during','dayafter','bridged','elsewhere')});events={e['id']:e for e in answer['events']}
+  self.assertEqual(events.pop('archive-trip'),{'id':'archive-trip','title':'Far city','new':False,'photos':3});self.assertEqual(self.event('archive-trip')['end'],'2015-09-18')
+  (ident,other),=events.items();self.assertEqual((other['title'],other['new'],other['photos']),('Farland · 20 September 2015',True,1))
+  self.assertEqual(self.event(ident)['kind'],'day')    # one photo on one day is not a trip yet
+
+ def test_what_needs_a_look_waits_and_the_counts_always_add_up(self):
+  b=self.open();me=[self.ids[1]];a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME)
+  self.send(b,'good',a);self.send(b,'twice',a);self.send(b,'alike',frame(a))
+  self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT;self.send(b,'paper',base.photo_at(23,'2018-06-02T10:00:00',self.HOME));self.store.ocr_function=NOT_A_DOCUMENT
+  self.send(b,'broken',b'not a picture');self.send(b,'undated',base.photo(7,False))
+  self.assertEqual({f['id']:f['status'] for f in self.store.sender_view(b)['files']},{'good':'ready','twice':'duplicate','alike':'similar','paper':'document','broken':'error','undated':'ready'})
+  asked={k:me for k in ('good','twice','alike','paper','broken','undated','never-sent')};total=self.store.catalog()['totalPhotos']
+  answer=self.finish(b,asked);self.assertEqual(self.counts(answer),(1,1,2,3));self.assertEqual(sum(self.counts(answer)),len(asked))
+  state={f['id']:f for f in self.store.sender_view(b)['files']}
+  # The two that wait are on the parents' list, with the people the app named. The undated one left nothing behind.
+  self.assertEqual(sorted(i['id'] for i in self.store.held({})),sorted([state['alike']['file'],state['paper']['file']]))
+  self.assertEqual((state['alike']['members'],state['paper']['members'],state['undated']['status']),(me,me,'error'))
+  self.assertEqual([p.name for p in (self.store.root/'originals').iterdir() if p.name.startswith(state['undated']['file'])],[])
+  self.assertFalse((self.store.root/'images'/(state['undated']['file']+'-full.jpg')).exists())
+  self.assertEqual(self.store.catalog()['totalPhotos'],total+1)
+  # Asking again changes nothing and answers the same.
+  self.assertEqual(self.finish(b,asked),answer);self.assertEqual(self.store.catalog()['totalPhotos'],total+1)
+  # The app may ask about some of them only: the counts are about what it asked.
+  self.assertEqual(self.counts(self.finish(b,{'good':me,'never-sent':me})),(1,0,0,1))
+
+ def test_what_the_library_says_about_a_photo_fills_gaps_only(self):
+  b=self.open()
+  bare=self.send(b,'bare',base.photo(7,False),taken='2020-02-04T10:00:00Z',location='10.0,10.0')
+  self.assertEqual((bare['status'],bare['date'],bare['lat'],bare['lon'],bare['dateFrom'],bare['placeFrom']),('ready','2020-02-04T10:00:00',10.0,10.0,'sender','sender'))
+  own=self.send(b,'own',base.photo_at(17,'2020-02-05T09:00:00',self.HOME),taken='1999-01-01T00:00:00+02:00',location='40.0,40.0')
+  self.assertEqual((own['date'],own['lat'],own.get('dateFrom'),own.get('placeFrom')),('2020-02-05T09:00:00',10.0,None,None))
+  # Time and place then live with the photo only: the note beside the file keeps the source id and edit time.
+  with self.store.connect() as con:self.assertEqual({tuple(r) for r in con.execute('SELECT asset,taken,lat,lon FROM upload_hints')},{('bare/L0/001',None,None,None),('own/L0/001',None,None,None)})
+  answer=self.finish(b,{'bare':[self.ids[1]],'own':[self.ids[1]]})
+  self.assertEqual(answer['events'],[{'id':'uploaded-event-week-hometown-2020-02-03','title':'Hometown · 3–9 February 2020','new':True,'photos':2}])
+
+ def test_details_sent_with_a_file_are_checked(self):
+  self.assertEqual(clean_hints(None,None,None,None),{})
+  self.assertEqual(clean_hints('AB-1/L0/001','2021-05-05T13:00:00.5+03:00','2021-05-04T23:30:00+03:00','-12.5,130.25'),{'asset':'AB-1/L0/001','rev':'2021-05-05T10:00:00.500000Z','taken':'2021-05-04T23:30:00','lat':-12.5,'lon':130.25})
+  self.assertEqual(clean_hints('a','2021-05-05T10:00:00Z')['rev'],clean_hints('a','2021-05-05T10:00:00.000Z')['rev'])
+  for bad in (('a',None),(None,'2021-05-05T10:00:00Z'),('a b','2021-05-05T10:00:00Z'),('a','5 May 2021'),('a','2021-05-05T10:00:00Z','noon'),('a','2021-05-05T10:00:00Z',None,'91,0'),('a','2021-05-05T10:00:00Z',None,'10'),('a','2021-05-05T10:00:00Z',None,'nan,nan'),('x'*201,'2021-05-05T10:00:00Z')):
+   with self.assertRaises(ValueError,msg=bad):clean_hints(*bad)
+  self.assertEqual((span(u.dt.date(2026,12,7),u.dt.date(2026,12,13)),span(u.dt.date(2026,6,29),u.dt.date(2026,7,5)),span(u.dt.date(2026,12,28),u.dt.date(2027,1,3)),span(u.dt.date(2026,3,1),u.dt.date(2026,3,1))),
+   ('7–13 December 2026','29 June — 5 July 2026','28 December 2026 — 3 January 2027','1 March 2026'))
+
+ def test_the_album_knows_what_a_library_sent_once_its_batch_is_finished(self):
+  b=self.open();me=[self.ids[1]];sent='2021-05-05T10:00:00Z'
+  self.send(b,'one',base.photo_at(11,'2018-06-01T10:00:00',self.HOME),asset='ONE/L0/001',rev=sent);self.send(b,'bad',b'not a picture',asset='BAD/L0/001',rev=sent)
+  def ask(rev=sent,library='LIB-1',source='apple-photos'):return self.store.known({'source':source,'library':library,'photos':[{'id':i+'/L0/001','rev':rev} for i in ('ONE','BAD','NEVER')]})['known']
+  self.assertEqual(ask(),[])      # received but not finished: the app sends it again
+  self.finish(b,{'one':me,'bad':me})
+  self.assertEqual(ask(),['ONE/L0/001']);self.assertEqual(ask('2021-05-05T10:00:00.000Z'),['ONE/L0/001']);self.assertEqual(ask('2021-05-05T13:00:00+03:00'),['ONE/L0/001'])
+  self.assertEqual(ask('2020-01-01T00:00:00Z'),['ONE/L0/001'])     # the album has a newer edit than the one asked about
+  self.assertEqual(ask('2021-05-05T10:00:01Z'),[])                 # edited since: not known, so it is sent again
+  self.assertEqual(ask(library='LIB-2'),[]);self.assertEqual(ask(source='google-photos'),[])
+  for bad in ({'source':'apple-photos','library':'LIB-1','photos':[{'id':'x','rev':'yesterday'}]},{'source':'apple-photos','library':'LIB-1','photos':[{'id':'x','rev':sent}]*2001},{'source':'apple-photos','photos':[]},{'source':'apple-photos','library':'LIB-1','photos':[{'id':'','rev':sent}]}):
+   with self.assertRaises(ValueError):self.store.known(bad)
+
+ def test_an_import_that_was_never_finished_does_not_swallow_its_photos(self):
+  a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME);first=self.open();self.send(first,'x',a)    # read by the album; then the app was removed
+  b=self.open();self.assertEqual(self.send(b,'again',a)['status'],'duplicate')
+  answer=self.finish(b,{'again':[self.ids[1]]});self.assertEqual(self.counts(answer),(1,0,0,0))
+  self.assertEqual(self.store.sender_view(first)['files'],[]);self.assertEqual([f['status'] for f in self.store.sender_view(b)['files']],['published'])
+  self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'again/L0/001','rev':'2021-05-05T10:00:00Z'}]})['known'],['again/L0/001'])
+
+ def test_a_pet_photo_needs_no_person_and_everything_else_is_checked(self):
+  b=self.open();self.send(b,'cat',base.photo_at(11,'2018-06-01T10:00:00',self.HOME));who=self.ids[0]
+  for bad in ([{'id':'cat','members':[],'pet':False}],[{'id':'cat','members':['nobody'],'pet':False}],[{'id':'cat','members':[who,who],'pet':False}],[{'id':'cat/','members':[who],'pet':False}],[{'id':'cat','members':[who],'pet':'yes'}],[{'id':'cat','members':[who],'pet':False}]*2,'cat'):
+   with self.assertRaises(ValueError,msg=bad):self.store.import_finish(b,{'photos':bad})
+  with self.assertRaises(LookupError):self.store.import_finish('0'*32,{'photos':[]})
+  page=self.store.create({'title':'From the upload page'})['id']
+  with self.assertRaises(LookupError):self.store.import_finish(page,{'photos':[]})      # that batch is published on the upload page
+  self.assertEqual([x['id'] for x in self.store.list_batches()],[page])                 # and the upload page lists only its own
+  waiting=self.open();content=base.photo_at(17,'2018-06-02T10:00:00',self.HOME);self.store.receive(waiting,'q','q.jpg',io.BytesIO(content),len(content))
+  with self.assertRaises(ValueError):self.store.import_finish(waiting,{'photos':[{'id':'q','members':[who],'pet':False}]})      # not checked yet
+  self.assertEqual(self.counts(self.store.import_finish(b,{'photos':[{'id':'cat','members':[],'pet':True}]})),(1,0,0,0))
+  shown=[p for e in self.store.events() for p in e['photos'] if p.get('pet')];self.assertEqual([p['people'] for p in shown],[[]])
+
+ def test_where_no_home_is_known_photos_go_by_day_and_place(self):
+  u.save_homes(self.db,{'homes':[{**self.SETTINGS['homes'][0],'from':'2000-01-01','until':'2009-12-31'}],'grouping':{'awayKm':60}})
+  b=self.open();me=[self.ids[0]]
+  self.send(b,'near',base.photo_at(11,'2015-09-12T12:00:00',self.AWAY))                      # the archive trip has photos of that day right there
+  self.send(b,'d1',base.photo_at(17,'2015-10-01T12:00:00',self.FAR));self.send(b,'d2',base.photo_at(23,'2015-10-02T12:00:00',self.FAR))
+  self.send(b,'nowhere',base.photo_at(31,'2015-11-11T12:00:00'))
+  answer=self.finish(b,{k:me for k in ('near','d1','d2','nowhere')});self.assertEqual(self.counts(answer),(4,0,0,0))
+  self.assertEqual(sorted((e['title'],e['new'],e['photos']) for e in answer['events']),[('Family day · 11 November 2015',True,1),('Far city',False,1),('Farland · 1–2 October 2015',True,2)])
+
+ def test_without_weekly_groups_a_day_at_home_is_its_own_event(self):
+  u.save_homes(self.db,{**self.SETTINGS,'grouping':{'awayKm':60,'weeklyHomeGroups':False}});self.assertEqual(self.store.group_settings(),(300.0,False))
+  b=self.open();me=[self.ids[1]];self.send(b,'a',base.photo_at(11,'2016-03-08T10:00:00',self.HOME));self.send(b,'b',base.photo_at(17,'2016-03-10T10:00:00',self.HOME))
+  self.assertEqual(sorted((e['title'],e['photos']) for e in self.finish(b,{'a':me,'b':me})['events']),[('Hometown · 10 March 2016',1),('Hometown · 8 March 2016',1)])
+  for bad in ({'bridgeKm':'far'},{'weeklyHomeGroups':'yes'}):
+   with self.assertRaises(ValueError):u.save_homes(self.db,{**self.SETTINGS,'grouping':{'awayKm':60,**bad}})
+
+class ImportHTTPTests(unittest.TestCase):
+ """The same album behind its web service, as an import app reaches it."""
+ HOME=ImportTests.HOME;AWAY=ImportTests.AWAY;SETTINGS=ImportTests.SETTINGS
+ def setUp(self):
+  ImportTests.setUp(self);self.store.close()
+  self.server=serve(self.web,self.db,0,uploads=True);self.store=self.server.uploads;self.store.available=True;self.store.ocr_function=NOT_A_DOCUMENT
+  self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  for _ in range(200):
+   if self.store.index_ready:break
+   time.sleep(.05)
+  self.assertTrue(self.store.index_ready)
+ def tearDown(self):self.server.shutdown();self.server.server_close();self.store.close();self.thread.join();self.tmp.cleanup()
+ req=base.HTTPUploadTests.req
+ def get(self,path,payload=None,**kw):
+  status,body=self.req(path,payload,**kw);return status,json.loads(body)
+ def checked(self,batch):
+  """The batch as its sender sees it, once the album has checked every file."""
+  for _ in range(300):
+   files=self.get('/api/uploads/batches/'+batch)[1]['files']
+   if not any(f['status'] in ('queued','processing') for f in files):return files
+   time.sleep(.05)
+  self.fail('files were not checked in time')
+ def put(self,batch,upload,content,**headers):
+  sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
+  status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
+
+ def test_the_exchange_an_import_app_has_with_the_album(self):
+  status,info=self.get('/api/import/info');self.assertEqual((status,info['contract'],info['album']),(200,2,album_config.load().title['en']))
+  self.assertEqual([sorted(m) for m in info['members']],[['aliases','id','kind','name']]*len(info['members']))
+  self.assertEqual(({m['kind'] for m in info['members']},len({m['id'] for m in info['members']})),({'person'},len(info['members'])))
+  limits=self.get('/api/uploads/status')[1];self.assertEqual((limits['enabled'],limits['indexReady'],limits['keepsOriginals'],limits['error'],type(limits['maxBatch']),type(limits['maxFileBytes'])),(True,True,True,'',int,int))
+  ask={'source':'apple-photos','library':'8E1C6A0C-0000-4000-8000-000000000001','photos':[{'id':f'PHOTO-{n}/L0/001','rev':'2021-05-05T10:00:00Z'} for n in range(3)]}
+  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[]}))
+  status,made=self.get('/api/import/batches',{'source':ask['source'],'library':ask['library']});b=made['id'];self.assertEqual(status,201);self.assertRegex(b,'^[0-9a-f]{32}$')
+  days=('2016-03-08','2016-03-09','2016-03-10');pictures=[base.photo_at(11,days[0]+'T10:00:00',self.HOME),base.photo_at(17,days[1]+'T10:00:00',self.HOME),base.photo(7,False)]
+  for n in range(3):self.assertEqual(self.put(b,f'PHOTO-{n}',pictures[n],**{'X-Taken-At':days[n]+'T08:00:00Z','X-Location':'10.0,10.0'})[0],202)
+  self.assertEqual(self.put(b,'PHOTO-0',pictures[0])[0],202)      # a lost answer: sending the same file again is safe
+  files=self.checked(b);self.assertEqual({f['id']:f['status'] for f in files},{f'PHOTO-{n}':'ready' for n in range(3)})      # files go by the ids the app gave
+  self.assertEqual((files[0]['date'],files[2]['date'],files[2]['lat'],files[2]['dateFrom']),('2016-03-08T10:00:00','2016-03-10T08:00:00',10.0,'sender'))
+  finish={'photos':[{'id':f'PHOTO-{n}','members':[info['members'][0]['id']],'pet':False} for n in range(3)]}
+  status,answer=self.get(f'/api/import/batches/{b}/finish',finish);self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(3,0,0,0)))
+  self.assertEqual(answer['events'],[{'id':'uploaded-event-week-hometown-2016-03-07','title':'Hometown · 7–13 March 2016','new':True,'photos':3}])
+  self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
+  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[p['id'] for p in ask['photos']]}))
+  self.assertEqual([len(e['photos']) for e in self.get('/api/library/year/2016')[1]['events']],[3])
+  self.assertEqual(self.get('/api/uploads/batches')[1]['batches'],[])        # the upload page does not list an app's batches
+  # Refusals are plain sentences with 400, 403 or 404.
+  self.assertEqual(self.get('/api/import/batches/'+'0'*32+'/finish',finish)[0],404)
+  status,answer=self.put(b,'LATE',base.photo_at(23,'2016-03-11T10:00:00',self.HOME));self.assertEqual((status,sorted(answer)),(400,['error']))      # the batch is finished
+  other=self.get('/api/import/batches',{'source':'apple-photos','library':'LIB-2'})[1]['id']
+  for bad in ({'X-Location':'somewhere'},{'X-Taken-At':'noon'},{'X-Source-Rev':''}):
+   status,answer=self.put(other,'P',pictures[0],**bad);self.assertEqual((status,sorted(answer)),(400,['error']),bad)
+  self.assertEqual(self.checked(other),[])
+  for bad in ({'source':'Apple Photos','library':'x'},{'source':'apple-photos','library':''},{'source':'apple-photos','library':'x','title':'no'}):self.assertEqual(self.get('/api/import/batches',bad)[0],400,bad)
+  self.assertEqual(self.get(f'/api/import/batches/{other}/finish',{'photos':[{'id':'P','members':[],'pet':False}]})[0],400)
+  self.assertEqual(self.req('/api/import/info',headers={'Origin':'http://evil.example'})[0],403)
+  self.assertEqual(self.req('/api/import/known',ask,headers={'Origin':'http://evil.example'})[0],403)
+
+ def test_plain_repeats_settle_themselves_and_documents_never_do(self):
+  shot=base.photo_at(11,'2018-06-01T10:00:00',self.HOME);b=self.get('/api/import/batches',{'source':'apple-photos','library':'LIB-1'})[1]['id'];week='uploaded-event-week-hometown-2018-05-28'
+  self.put(b,'shot',shot);self.put(b,'frame',frame(shot));self.put(b,'copy',resaved(shot))
+  self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT;self.put(b,'paper',frame(shot,30));self.store.ocr_function=NOT_A_DOCUMENT
+  self.assertEqual({f['id']:f['status'] for f in self.checked(b)},{'shot':'ready','frame':'similar','copy':'similar','paper':'document'})
+  finish={'photos':[{'id':'shot','members':[self.ids[1]],'pet':False},{'id':'frame','members':[self.ids[2]],'pet':False},{'id':'copy','members':[self.ids[1]],'pet':False},{'id':'paper','members':[self.ids[1]],'pet':False}]}
+  status,answer=self.get(f'/api/import/batches/{b}/finish',finish)
+  # The photo is in the album, its other frame sits behind it, the re-saved copy is not added twice, the paper waits.
+  self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(2,1,1,0)));self.assertEqual(answer['events'],[{'id':week,'title':'Hometown · 28 May — 3 June 2018','new':True,'photos':2}])
+  files={f['id']:f for f in self.checked(b)};self.assertEqual({k:f['status'] for k,f in files.items()},{'shot':'published','frame':'published','copy':'dismissed','paper':'document'})
+  event=next(e for e in self.store.events() if e['id']==week);people={p['id']:p['people'] for p in event['photos']}
+  self.assertEqual(people,{'upload-'+files['shot']['file']:[self.names[1]],'upload-'+files['frame']['file']:[self.names[2]]})      # the frame shows whom the app named
+  with self.server.store.connect() as db:stacks=[(cover,json.loads(members)) for cover,members in db.execute('SELECT cover,members FROM photo_stacks')]
+  self.assertEqual(stacks,[('upload-'+files['shot']['file'],['upload-'+files['shot']['file'],'upload-'+files['frame']['file']])])
+  # Only the paper is left on the parents' list, though it too repeats the photo; and a parent can take the steps back.
+  left=self.server.admin.held_sorted(fresh=True);self.assertEqual([(i['id'],i['status'],i['group']) for i in left],[(files['paper']['file'],'document','frame')])
+  self.assertIsNotNone(self.server.admin.held_list()['last'])
+  self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
+  with self.server.store.connect() as db:self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action='import-finish'").fetchone()[0],2)
+
+ def test_a_pet_can_be_a_member_and_the_app_is_told(self):
+  live=self.server.store.site_settings();self.assertNotIn('kind',live['members'][0])
+  self.server.store.set_setting('members',live['members']+[{'id':'rex','name':{'en':'Rex'},'aliases':['Rex'],'kind':'pet'}])
+  members=self.get('/api/import/info')[1]['members'];self.assertEqual((members[-1],{m['kind'] for m in members[:-1]}),({'id':'rex','name':'Rex','aliases':['Rex'],'kind':'pet'},{'person'}))
+  # Saving the members on the admin page, which does not know about pets yet, keeps the mark.
+  self.server.admin.save_members([{k:m[k] for k in ('id','name','aliases')} for m in self.server.store.site_settings()['members']][::-1])
+  self.assertEqual([m.get('kind') for m in self.server.store.site_settings()['members']][0],'pet')
+  with self.assertRaises(ValueError):self.server.admin.save_members([{**m,'kind':'robot'} for m in self.server.store.site_settings()['members']])
+
+class SettingsTests(unittest.TestCase):
+ def test_a_member_of_the_family_settings_may_be_a_pet(self):
+  data=json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'));data['members'].append({'id':'rex','name':{'en':'Rex','uk':'Рекс'},'aliases':['Rex'],'kind':'pet'})
+  with tempfile.TemporaryDirectory() as tmp:
+   path=Path(tmp)/'family.json';path.write_text(json.dumps(data),encoding='utf-8');family=album_config.load(path)
+   self.assertEqual([m.get('kind') for m in family.public()['members']],[None]*(len(data['members'])-1)+['pet'])
+   data['members'][-1]['kind']='robot';path.write_text(json.dumps(data),encoding='utf-8')
+   with self.assertRaises(Exception):album_config.load(path)
+
+if __name__=='__main__':unittest.main()
