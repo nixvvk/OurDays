@@ -34,10 +34,9 @@ extension Transfer {
         guard counts.allSatisfy({ (0...accepted.count).contains($0) }), counts.reduce(0, +) == accepted.count
         else { throw TransferError.contract }
 
-        // The album can settle a tentative match into a stack or dismiss a copy
-        // during finish. Only mixed outcomes require another per-file lookup.
-        let tentative = states.values.filter { $0 == "similar" || $0 == "document" }.count
-        if totals.waiting > 0 && totals.waiting < tentative {
+        // A tentative match may settle, and a duplicate from an unfinished
+        // import may take its place in review, even with no change in count.
+        if totals.waiting > 0 {
             states = try await poll(batch)
         }
 

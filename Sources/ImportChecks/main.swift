@@ -361,10 +361,16 @@ precondition(remaining.receipts["test-3/L0/001"] == nil)
 print("Queued and processing states drained before finish. Unknown status flagged for review.")
 print("Raw files, headers, batch limit, interrupted acknowledgement, resume and cloud-only skip passed")
 
-// Two tentative matches, only one of which still needs a parent after finish.
+// Finishing may promote a stack frame or adopt a held file from an earlier import.
 actor MixedReview {
+    let before: [String]
+    let held: String
     var finished = false
-    func reply(_ request: URLRequest, info: Data, limits: Data) -> (Data, Int) {
+    init(before: [String], held: String) {
+        self.before = before
+        self.held = held
+    }
+    func reply(_ request: URLRequest, info: Data, limits: Data) throws -> (Data, Int) {
         switch request.url!.path {
         case "/api/import/info": return (info, 200)
         case "/api/uploads/status": return (limits, 200)
@@ -376,26 +382,28 @@ actor MixedReview {
             return (Data(#"{"added":1,"alreadyInAlbum":0,"waiting":1,"failed":0}"#.utf8), 200)
         default:
             precondition(request.httpMethod == "GET")
-            let first = finished ? "published" : "similar"
-            let response = """
-            {"files":[{"id":"test-0","status":"\(first)"},{"id":"test-1","status":"similar"}]}
-            """
-            return (Data(response.utf8), 200)
+            let statuses = finished ? ["published", held] : before
+            let files = statuses.enumerated().map { ["id": "test-\($0.offset)", "status": $0.element] }
+            return (try JSONEncoder().encode(["files": files]), 200)
         }
     }
 }
-let mixedWire = MixedReview()
-let mixedClient = try AlbumClient(sendHistory.address) { request in
-    await mixedWire.reply(request, info: infoPayload, limits: statusPayload)
+for (before, held) in [(["similar", "similar"], "similar"),
+                       (["similar", "duplicate"], "document"),
+                       (["duplicate", "duplicate"], "similar")] {
+    let mixedWire = MixedReview(before: before, held: held)
+    let mixedClient = try AlbumClient(sendHistory.address) { request in
+        try await mixedWire.reply(request, info: infoPayload, limits: statusPayload)
+    }
+    var mixed = Transfer(client: mixedClient, store: storage, history: sendHistory,
+                         read: { _ in received }, update: { _ in })
+    let mixedResult = try await mixed.run(Array(selected.prefix(2)), expected: album)
+    let mixedHistory = try storage.load()
+    precondition(mixedResult.added == 1 && mixedResult.waiting == 1)
+    precondition(mixedHistory.receipts[selected[0].id]?.result == .confirmed)
+    precondition(mixedHistory.receipts[selected[1].id]?.result == .waiting)
 }
-var mixed = Transfer(client: mixedClient, store: storage, history: sendHistory,
-                     read: { _ in received }, update: { _ in })
-let mixedResult = try await mixed.run(Array(selected.prefix(2)), expected: album)
-let mixedHistory = try storage.load()
-precondition(mixedResult.added == 1 && mixedResult.waiting == 1)
-precondition(mixedHistory.receipts[selected[0].id]?.result == .confirmed)
-precondition(mixedHistory.receipts[selected[1].id]?.result == .waiting)
-print("Mixed review records only the photo still held after finish as waiting")
+print("Mixed review and adopted files record the correct photo as waiting")
 
 actor KnownProbe {
     var sizes = [Int]()
