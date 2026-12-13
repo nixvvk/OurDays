@@ -42,7 +42,15 @@ public struct PeopleIndex {
     public var membership = [String: Set<String>]()
     public var unnamed = Set<String>()
 
-    public static func read(database: URL) throws -> PeopleIndex {
+    // Keep named positions separate from unnamed preview crops. A second,
+    // conflicting observation must never win just because SQLite returned it last.
+    private enum Observation: Equatable {
+        case single(Region), ambiguous
+    }
+    private var named = [String: [String: Observation]]()
+
+    /// Only keep a named observation for a requested asset UUID and card ID.
+    public static func read(database: URL, namedCards: [String: Set<String>] = [:]) throws -> PeopleIndex {
         var handle: OpaquePointer?
         let status = sqlite3_open_v2(database.path, &handle, SQLITE_OPEN_READONLY, nil)
         defer { if let handle { sqlite3_close(handle) } }
@@ -67,6 +75,16 @@ public struct PeopleIndex {
         func value(_ stmt: OpaquePointer, _ column: Int32) -> String {
             guard let ptr = sqlite3_column_text(stmt, column) else { return "" }
             return String(cString: ptr).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func position(_ row: OpaquePointer) -> Region? {
+            for column in Int32(7)...9 {
+                let type = sqlite3_column_type(row, column)
+                guard type == SQLITE_FLOAT || type == SQLITE_INTEGER else { return nil }
+            }
+            let x = sqlite3_column_double(row, 7), y = sqlite3_column_double(row, 8)
+            let size = sqlite3_column_double(row, 9)
+            guard (0...1).contains(x), (0...1).contains(y), size > 0, size <= 1 else { return nil }
+            return Region(x: x, y: y, size: size)
         }
         var columns = Set<String>()
         try rows("PRAGMA table_info(ZDETECTEDFACE)") { columns.insert(value($0, 1)) }
@@ -99,11 +117,8 @@ public struct PeopleIndex {
                 result.groups.insert(personID)
                 result.membership[key, default: []].insert(personID)
                 if [3, 4].contains(sqlite3_column_int(row, 6)) { result.pets.insert(personID) }
-                let x = sqlite3_column_double(row, 7), y = sqlite3_column_double(row, 8)
-                let size = sqlite3_column_double(row, 9)
-                if (0...1).contains(x), (0...1).contains(y), size > 0, size <= 1,
-                   sqlite3_column_type(row, 7) != SQLITE_NULL, sqlite3_column_type(row, 8) != SQLITE_NULL {
-                    result.regions[key, default: [:]][personID] = Region(x: x, y: y, size: size)
+                if let region = position(row) {
+                    result.regions[key, default: [:]][personID] = region
                 }
             } else {
                 guard !personID.isEmpty, result.names[personID].map({ $0 == name }) ?? true
@@ -111,9 +126,41 @@ public struct PeopleIndex {
                 if [3, 4].contains(sqlite3_column_int(row, 6)) { result.pets.insert(personID) }
                 result.names[personID] = name
                 result.membership[key, default: []].insert(personID)
+                if namedCards[key]?.contains(personID) == true, !result.pets.contains(personID) {
+                    let observation = position(row).map(Observation.single) ?? .ambiguous
+                    let previous = result.named[key]?[personID]
+                    result.named[key, default: [:]][personID] =
+                        previous == nil || previous == observation ? observation : .ambiguous
+                }
             }
         }
         guard result.groups.isDisjoint(with: result.names.keys) else { throw ImportProblem.unsupported }
+        return result
+    }
+
+    /// Original Photos coordinates, keyed by approved album member ID. No
+    /// thumbnail padding, orientation conversion, encoding or persistence here.
+    public func memberPositions(for shot: Shot, policy: Policy, album: AlbumInfo) -> [String: Region] {
+        let key = shot.id.prefix(while: { $0 != "/" }).uppercased()
+        guard let observations = named[key], membership[key] == shot.cards,
+              shot.revision != nil, policy.evaluate(shot) == .ready else { return [:] }
+        let cards = shot.cards.intersection(policy.included)
+        let mapped = cards.compactMap { policy.aliases[$0] }
+        guard mapped.count == cards.count else { return [:] }
+        let memberCounts = Dictionary(grouping: mapped, by: { $0 })
+        let regionCounts = Dictionary(grouping: observations.values.compactMap { observation -> Region? in
+            guard case let .single(region) = observation else { return nil }
+            return region
+        }, by: { $0 })
+        var result = [String: Region]()
+        for card in cards {
+            guard !pets.contains(card), !shot.petCards.contains(card),
+                  case let .single(region)? = observations[card],
+                  let member = policy.aliases[card],
+                  album.members.contains(where: { $0.id == member && $0.kind == "person" }),
+                  memberCounts[member]?.count == 1, regionCounts[region]?.count == 1 else { continue }
+            result[member] = region
+        }
         return result
     }
 }
