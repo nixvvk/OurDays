@@ -82,6 +82,8 @@ class Store:
    action TEXT NOT NULL, admin TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL)""")
   db.execute('CREATE TABLE IF NOT EXISTS photo_quality(photo TEXT PRIMARY KEY,sharp REAL NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS photo_stacks(id TEXT PRIMARY KEY,event TEXT NOT NULL,cover TEXT NOT NULL,alternate TEXT NOT NULL,batch TEXT NOT NULL)')
+  db.execute('CREATE TABLE IF NOT EXISTS scene_review(batch TEXT PRIMARY KEY,pending TEXT,report TEXT,choice INTEGER)')
+  db.execute('CREATE TABLE IF NOT EXISTS scene_restore(batch TEXT PRIMARY KEY,at TEXT,prior TEXT,installed TEXT)')
   if not self.migrated:
    if 'admin' not in {r[1] for r in db.execute('PRAGMA table_info(admin_log)')}:db.execute("ALTER TABLE admin_log ADD COLUMN admin TEXT NOT NULL DEFAULT ''")
    # A stack may hold more than two photos: members lists them all, the shown one first. score is the chance that more
@@ -796,6 +798,7 @@ class Admin:
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
+  self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
  def hashes(self):
@@ -1481,6 +1484,172 @@ class Admin:
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
   return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions'))}
 
+ def scene_version(self,db):
+  # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
+  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
+          tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
+          tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
+          db.execute("SELECT batch FROM scene_review").fetchone())
+
+ def scene_start(self):
+  with self.scene_lock:
+   if not self.scene_progress.get('busy'):
+    self.scene_progress={'busy':True,'events':0}
+    threading.Thread(target=self.scene_worker,args=(getattr(self.actor,'name',''),),daemon=True).start()
+   return self.scene_progress
+
+ def scene_worker(self,actor):
+  self.actor.name=actor
+  try:self.scene_progress={'busy':False,**self.scene_run()}
+  except FileExistsError:self.scene_progress={'busy':False,'stale':True}
+  except Exception:self.scene_progress={'busy':False,'failed':True}
+
+ def scene_run(self,apply=True,progress=None):
+  """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
+  try:from . import uploads as engine
+  except ImportError:import uploads as engine
+  self.store.uploads.load_base()
+  with self.store.connect() as db:
+   version=self.scene_version(db)
+   reviewed,keepers=self.series_history(db,True)
+   previous=db.execute('SELECT pending FROM scene_review').fetchone()
+   retained=set(json.loads(previous[0])['retained']) if previous else set()
+   keepers.update(retained)
+   active=self.active_stacks(db,reviewed)
+   for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
+   keepers.update(r[0] for r in version[4])
+   rows={r[0]:r for r in version[3]}
+   choices=db.execute("SELECT photos,kept FROM event_series_choices WHERE kept!='' ORDER BY id").fetchall()
+   quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+   changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
+  events=self.review_events();hidden=self.hidden_ids()
+  index={p['id']:p for e in events for p in e['photos']}
+  data=[]
+  for group,answer in choices:
+   keys=json.loads(group);kept=json.loads(answer)
+   if kept and all(i in index for i in keys):
+    photos=[index[i] for i in keys]
+    features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
+    if features:data.append((features,len(kept)>1))
+  model=engine.scene_model(data)
+  # Use only framing from an existing, opted-in index. Never read vectors or write crops.
+  boxes={}
+  if self.people.available():
+   with opened(self.people.path) as faces:
+    for key,x,y,w,h in faces.execute('SELECT photo,x,y,w,h FROM face ORDER BY w*h DESC'):
+     if key in index and key not in hidden:boxes.setdefault(key,(x,y,w,h))
+  batch='scene-'+secrets.token_hex(12);stamp=now()
+  frozen=set(reviewed);replaceable={}
+  for ident,row in rows.items():
+   event,shown,other,members,origin=row[1],row[2],row[3],row[5],row[4]
+   keys=json.loads(members) if members else [shown,other]
+   if (ident not in active.get(event,{}) or shown in changed_by_hand
+       or (row[8] and row[8]!=shown) or set(keys)&(hidden|frozen) or not all(i in index for i in keys)):
+    frozen.update(keys)
+   else:replaceable.setdefault(event,{})[shown]=(ident,keys)
+  before=[];after=[];pending=[];gain=0;settled=0;separate=0;measured={}
+  for pos,event in enumerate(events,1):
+   if progress:progress(pos,len(events))
+   elif self.scene_progress.get('busy'):self.scene_progress={'busy':True,'events':pos,'total':len(events)}
+   if event.get('deleted'):continue
+   eid=event['id'];existing=replaceable.get(eid,{})
+   tucked={k for shown,(_,keys) in existing.items() for k in keys if k!=shown}
+   visible={p['id']:p for p in event['photos'] if p['id'] not in hidden}
+   candidates=[p for k,p in visible.items() if k not in frozen and k not in tucked]
+   if len(candidates)<2:continue
+   fp=self.store.uploads.event_fingerprints(candidates)
+   event_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
+   for group in engine.scene_candidates(candidates,fp):
+    photos=[visible[k] for k in group]
+    features=engine.group_features(photos,fp)
+    if not features:continue
+    chance=engine.several_probability(model,features)
+    protected={k for k in group if k==event_cover or k in keepers or any(visible[k].get(t) for t in ('favorite','favourite','caption','notes'))}
+    # A previous cover stands for its entire stack. Never consume a protected alternate.
+    if any(k in existing and any(i in keepers or i==event_cover or i not in visible or any(visible[i].get(t) for t in ('favorite','favourite','caption','notes')) for i in existing[k][1] if i!=k) for k in group):continue
+    details={}
+    for k in group:
+     if k not in quality:
+      quality[k]=self.sharp(k,visible[k],remember=False);measured[k]=quality[k]
+     if k in boxes:
+      try:details[k]=engine.scene_detail(self.file_of(visible[k],'preview'),boxes[k])
+      except (OSError,LookupError):pass
+    bins=engine.scene_partition(group,fp,details,quality,protected,chance)
+    spread=max(engine.scene_change(group[0],k,fp,details) for k in group[1:])
+    # Two strongly different frames can both stand. An intermediate pair is a
+    # question, not an instruction to hide anything. Multi-cover bursts can
+    # still be compacted when keeping several frames is likely.
+    doubt=False
+    if len(group)==2:
+     if spread>=1.32 or chance>=.75 or len(protected)>1:separate+=1;continue
+     doubt=spread>1.0 or chance>.25
+    elif bins and len(bins)==1 and chance>.38:doubt=True
+    if not bins:separate+=1;continue
+    if doubt:
+     pending.append((eid,group));continue
+    retained.update(part[0] for part in bins)
+    for part in bins:
+     if len(part)<2:continue
+     members=[]
+     for k in part:
+      if k in existing:
+       ident,old=existing[k];before.append(rows[ident]);members.extend(old)
+      else:members.append(k)
+     cover=part[0];members=[cover]+[k for k in members if k!=cover]
+     ident=hashlib.sha256('|'.join(sorted(members)).encode()).hexdigest()[:24]
+     after.append((ident,eid,cover,members[1],batch,json.dumps(members),round(chance,4),stamp,cover))
+     gain+=len(part)-1
+    settled+=1
+  report={'ok':True,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':len(data)}
+  if not apply:return report
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   if version!=self.scene_version(db):raise FileExistsError()
+   db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
+   db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
+   db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
+   if after:
+    db.execute('DELETE FROM scene_restore')
+    db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
+   db.execute('DELETE FROM scene_review')
+   db.execute('INSERT INTO scene_review VALUES(?,?,?,?)',(batch,json.dumps({'pending':pending,'retained':sorted(retained-hidden)}),json.dumps(report),version[1][1] or 0))
+   db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'scene-auto',str(gain),'','series',getattr(self.actor,'name','')))
+  return report
+
+ def scene_undo(self,batch):
+  with self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   saved=db.execute('SELECT prior,installed FROM scene_restore WHERE batch=?',(batch,)).fetchone()
+   if not saved:raise FileExistsError()
+   prior,installed=map(json.loads,saved)
+   live={r[0]:list(r) for r in db.execute('SELECT * FROM photo_stacks WHERE batch=?',(batch,))}
+   expected={r[0]:r for r in installed}
+   # Later changes always win. Do not overwrite another person's cover, re-link
+   # a moved stack, or bring a deleted image back through the undo path.
+   if live!=expected:raise FileExistsError()
+   reviewed,_=self.series_history(db,True)
+   if any(k in reviewed for row in installed for k in json.loads(row[5])):raise FileExistsError()
+   db.execute('DELETE FROM photo_stacks WHERE batch=?',(batch,))
+   db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',prior)
+   db.execute('DELETE FROM scene_restore');db.execute('DELETE FROM scene_review')
+   db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'scene-undo',str(len(installed)),'','series',getattr(self.actor,'name','')))
+  return {'ok':True,'removed':len(installed),'restored':len(prior)}
+
+ def scene_pending(self,db,events,hidden,reviewed):
+  row=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
+  if not row:return None,None
+  lookup={e['id']:e for e in events if not e.get('deleted')};available={};queue={}
+  for eid,group in json.loads(row[0])['pending']:
+   if eid not in lookup:continue
+   if eid not in available:available[eid]={p['id'] for p in lookup[eid]['photos']}-hidden
+   if not set(group)<=available[eid] or any(k in reviewed for k in group):continue
+   ident=hashlib.sha256('|'.join(sorted(group)).encode()).hexdigest()[:24]
+   queue[ident]=(lookup[eid],group)
+  report=json.loads(row[1])
+  report['newAnswers']=db.execute('SELECT count(*) FROM event_series_choices WHERE id>?',(row[2],)).fetchone()[0]
+  return queue,report
+
  def stack_list(self, offset=0, focus=''):
   """Stacks that stand now, for a quick look: the least certain automatic choices first. Any frame can be made the shown one."""
   events={e['id']:e for e in self.store.events() if not e.get('deleted')};hidden=self.hidden_ids();edits=self.store.all()
@@ -1488,6 +1657,8 @@ class Admin:
    active=self.active_stacks(db)
    rows=db.execute('SELECT id,event,score,picked FROM photo_stacks ORDER BY score DESC,id').fetchall()
    last=db.execute("SELECT batch,max(at),count(*) FROM photo_stacks WHERE batch LIKE 'auto-%' GROUP BY batch ORDER BY max(at) DESC LIMIT 1").fetchone()
+   recent=db.execute('SELECT batch,at,json_array_length(installed) FROM scene_restore').fetchone()
+   if recent and (not last or recent[1]>=last[1]):last=recent
   live=[]
   for ident,event_id,score,picked in rows:
    stack=active.get(event_id,{}).get(ident);event=events.get(event_id)
@@ -1567,6 +1738,7 @@ class Admin:
 
  def stack_undo(self, batch):
   """Take back one automatic run: its stacks open up again and every photo shows separately, as before the run."""
+  if isinstance(batch,str) and re.fullmatch('scene-[a-f0-9]{24}',batch):return self.scene_undo(batch)
   if not isinstance(batch,str) or not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',batch):raise ValueError('Invalid batch')
   with self.store.connect() as db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(batch,)).rowcount
   self.log('stack-undo',str(removed),'','series')
@@ -1667,8 +1839,11 @@ class Admin:
     (self.actor.name,)).fetchone()
   if refresh:
    self.wider_cache.clear()
-  queue = {}
-  for event in events:
+  with self.store.connect() as db:
+   queue,report=self.scene_pending(db,events,hidden,reviewed)
+  legacy=queue is None
+  if legacy:queue={}
+  for event in (events if legacy else []):
    if not event.get('deleted'):
     for ident, group in self.group_event(event, hidden, reviewed, True, cached=True).items():
      if ident not in stacks.get(event['id'],{}):queue.setdefault(ident, (event,group))
@@ -1682,7 +1857,7 @@ class Admin:
    title = edits.get(event['id'],{}).get('title') or event.get('title','')
    cards.append(self.event_series_card(event,chosen,group,title,True,set()))
   following = ids[(ids.index(chosen)+1) % len(ids)] if len(ids)>1 else None
-  return {'available':True,'series':cards,'open':len(ids),'next':following,'undo':undo}
+  return {'available':True,'compact':report,'progress':self.scene_progress,'series':cards,'open':len(ids),'next':following,'undo':undo}
 
  def event_series_list(self, event_id, focus, *, wider=False):
   with self.store.connect() as db:
@@ -1716,6 +1891,10 @@ class Admin:
   with self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    event, groups, _ = self.event_candidates(db, event_id, wider=wider)
+   if album and not undo:
+    reviewed,_=self.series_history(db,True)
+    queue,_=self.scene_pending(db,[event],self.hidden_ids(),reviewed)
+    if queue is not None:groups={i:g for i,(_,g) in queue.items()}
    row = db.execute('SELECT payload,revision FROM edits WHERE id=?', (event_id,)).fetchone()
    edit, revision = (json.loads(row[0]), row[1]) if row else ({},0)
    hidden = set(event.get('hiddenPhotos', []))
@@ -2033,6 +2212,8 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,admin.album_series_list(query.get('focus',[''])[0],refresh=query.get('refresh')==['1']),robots)
    if method=='POST' and path in ('/api/admin/series/wider/decide','/api/admin/series/wider/undo'):
     return self.reply(200,admin.event_series_change(payload.get('event'),payload,undo=path.endswith('/undo'),wider=True,album=True),robots)
+   if method=='POST' and path=='/api/admin/stacks/compact':return self.reply(200,admin.scene_start(),robots)
+   if method=='GET' and path=='/api/admin/stacks/compact':return self.reply(200,admin.scene_progress,robots)
    if method=='GET' and path=='/api/admin/stacks':
     query=parse_qs(urlsplit(self.path).query);offset=query.get('offset',['0'])[0]
     return self.reply(200,admin.stack_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,query.get('focus',[''])[0]),robots)
@@ -2119,7 +2300,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
 if __name__=='__main__':
  for stream in (sys.stdout,sys.stderr):  # a letter the console cannot show is printed as \\uXXXX instead of stopping the command
   if hasattr(stream,'reconfigure'):stream.reconfigure(errors='backslashreplace')
- if sys.argv[1:2]==['stacks-auto']:
+ if sys.argv[1:2] in (['stacks-auto'],['scenes-auto']):
   p=argparse.ArgumentParser(description='Stack groups of near-identical photos automatically. Without --apply it only counts and changes nothing.')
   p.add_argument('command');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');p.add_argument('--webroot',default='/srv/family-photos/current')
   p.add_argument('--apply',action='store_true');a=p.parse_args()
@@ -2127,6 +2308,9 @@ if __name__=='__main__':
   from uploads import UploadStore
   store=Store(a.webroot,a.db);store.uploads=UploadStore(a.webroot,a.db,start_worker=False);store.uploads.edits_store=store
   live=store.site_settings();store.uploads.set_members(live['members'],live['site']['sourceLanguage'])
+  if a.command=='scenes-auto':
+   store.uploads.load_base();store.uploads.index_ready=True
+   print(json.dumps(Admin(store).scene_run(apply=a.apply)));sys.exit(0)
   print(json.dumps(Admin(store).stack_run(seconds=3600,apply=a.apply)));sys.exit(0)
  if sys.argv[1:2]==['archive-fold']:
   p=argparse.ArgumentParser(description='Fold the first archive (the album files) into the album database, every ID kept. Without --apply it only checks that the album would come out identical and changes nothing. --undo takes it back while the album files are still there.')

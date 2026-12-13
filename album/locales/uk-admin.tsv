@@ -159,7 +159,6 @@ Series: frame returned	Серія: кадр повернено
 Settings changed	Налаштування змінено
 Settings reset to the original	Налаштування повернуто до початкових
 Settings saved	Налаштування збережено
-Review similar photos from all years, one group at a time. Every frame starts selected to stay. Unselect the frames to hide, then confirm. Press A to keep the whole group or S to review it later.	Переглядайте схожі фото за всі роки, по одній групі. Спочатку вибрано всі кадри. Зніміть позначки з тих, які хочете приховати, і підтвердьте вибір. Натисніть A, щоб залишити всю групу, або S, щоб повернутися до неї пізніше.
 Shown: the	Показано найімовірніші:
 Sign in	Увійти
 Sign out	Вийти
@@ -243,9 +242,6 @@ Hide the others	Приховати решту
 Stacks now: 	Стосів зараз: 
 . Photos behind a shown one: 	. Фото за показаним: 
 No stacks yet.	Стосів ще немає.
-Stacking similar photos… New stacks so far: 	Складаю схожі фото… Нових стосів: 
-New stacks: 	Нових стосів: 
-Nothing new to stack.	Нічого нового для складання.
 Undo the last automatic run? Its stacks (	Скасувати останній автоматичний запуск? Його стоси (
 ) open up and every photo shows separately again. Nothing is hidden or deleted.	) розкриються, і кожне фото знову показуватиметься окремо. Нічого не приховується і не видаляється.
 Stacks opened: 	Розкрито стосів: 
@@ -377,3 +373,18 @@ Add selected photos to the family album (	Додати вибрані фото �
 ) with the people marked on each?	) з позначеними на кожному фото людьми?
 Possible documents ·	Можливі документи ·
 Confirm you checked every photo for documents and duplicates. You can undo this step.	Підтвердьте, що перевірили кожне фото на наявність документів і дублікатів. Цей крок можна скасувати.
+Automatic scene grouping	Автоматичне групування сцен
+Undid scene grouping	Групування сцен скасовано
+Compact similar photos	Згрупувати схожі фото
+Group similar photos across all years? Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.	Згрупувати схожі фото за всі роки? Оригінали залишаться в стосах, які можна розгорнути. Після десяти відповідей або останньої групи альбом врахує ваш вибір і повторить перевірку.
+Comparing scenes ·	Порівнюємо сцени ·
+The album changed. Run again to include the latest edits.	Альбом змінився. Запустіть перевірку ще раз, щоб врахувати останні зміни.
+Could not finish comparing scenes. Try again.	Не вдалося завершити порівняння сцен. Спробуйте ще раз.
+Fewer covers ·	Менше обкладинок ·
+Start with automatic grouping. The album keeps distinct poses and expressions visible where it can. You can expand a stack to see every original. Review only the uncertain groups below.	Почніть з автоматичного групування. Альбом намагатиметься залишити на видноті різні пози й вирази обличчя. Розгорніть стос, щоб побачити всі оригінали. Нижче перевірте лише сумнівні групи.
+Run automatic grouping first to find the uncertain scenes.	Спочатку запустіть автоматичне групування, щоб знайти сумнівні сцени.
+Groups to check ·	Груп до перевірки ·
+No uncertain groups left in this pass.	У цій перевірці не залишилося сумнівних груп.
+Answers used ·	Враховано відповідей ·
+New answers ·	Нових відповідей ·
+Run again after an import. Uncheck a frame only if you want to hide it. Press A to keep the group or S to skip it.	Повторіть перевірку після імпорту. Знімайте позначку з кадру лише тоді, коли хочете його приховати. Натисніть A, щоб залишити групу, або S, щоб пропустити її.
