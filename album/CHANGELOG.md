@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Compare upright RGB fingerprints across Mac and album
+
+- **What changed** — Add the same size, pixel digest, luminance hash and colour grid in Swift as the album uses for match candidates. The shared table covers tiny, portrait and landscape pixel buffers.
+- **Why** — The Mac and album need the same geometry and picture matching conventions before enabling a new import contract.
+- **Requested by the owner.** Codex tested on macOS with fictional inputs.
+- **Checks** — ImportChecks and the Python fixture test passed on eight artificial samples. Real decoder differences and the link API still need integration checks.
+- **Deployment** — None. No change to network payloads.
+
 ## 2026-12-13 — Browse trips and filter people on TV
 
 - **What changed** — The TV page in `dist/tv.html`, `tv.js` and `tv.css` has a Trips view, an All years option and photo filters using the album's family labels. Choose any selected person or only the selected people together. The same selection controls covers, stacks, counts, slideshows and Surprise me.

@@ -442,3 +442,5 @@ let sizes = await probe.sizes
 let confirmed = try storage.load()
 precondition(sizes == [2000, 2000, 1] && knownProgress.already == 4001 && confirmed.receipts.count == 4001)
 print("Known preflight split 4001 photos into three requests without reading image data")
+
+try checkFingerprints()
