@@ -14,8 +14,10 @@
   <meta property="og:description" content="Виберіть рідних за іменами, а Our Days збере фото в альбом за подіями й подорожами. Переглядайте його разом на телевізорі. Спробуйте на прикладі однієї родини.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Мама, тато й донька сміються на березі моря">
+  <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
+  <script defer src="assistant.js"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=language1">
+  <link rel="stylesheet" href="style.css?v=assistant2">
   <link rel="canonical" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -52,6 +54,7 @@
           <a class="primary" href="#how">Спробувати демо <span aria-hidden="true">↓</span></a>
           <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>На телевізорі</a>
         </div>
+        <a class="assistant-jump" href="#assistant">Налаштувати з ШІ-помічником <span aria-hidden="true">↓</span></a>
       </div>
       <div class="prints">
         <a class="poster" id="watch" href="cascais.mp4" aria-label="Переглянути відео «Фото, яке ми ледь не проґавили», 43 секунди">
@@ -203,9 +206,17 @@
       <div class="wrap halves">
         <div>
           <p class="kicker">Перші кроки</p>
-          <h2 id="start">Почніть із будь-якого року.</h2>
-          <p>Хтось один із родини налаштовує альбом на комп’ютері з macOS, Windows або Linux. Для цього потрібні Git, Python і термінал. Залиште комп’ютер увімкненим, поки рідні переглядають альбом через домашній Wi-Fi.</p>
-          <a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md" class="primary">Як налаштувати альбом <span aria-hidden="true">↗</span></a>
+          <h2 id="start">Спробуйте вдома.</h2>
+          <p>Виберіть один комп’ютер з macOS, Windows або Linux для альбому. Залишайте його ввімкненим, поки рідні переглядають фото через домашній Wi-Fi.</p>
+          <div class="assistant" id="assistant">
+            <h3>Маєте ШІ-помічника?</h3>
+            <p>Дайте йому посилання на цей сайт і попросіть допомогти з налаштуванням. Він проведе вас від пробного альбому до першого імпорту й показу фото на телевізорі.</p>
+            <blockquote id="setup-prompt">Допоможи мені налаштувати https://ourdays.dev вдома за інструкцією для ШІ-помічників. Почни з пробного альбому. Став запитання по одному й залиш вибір фото за мною.</blockquote>
+            <div class="actions"><button type="button" class="primary" id="copy-setup" hidden>Скопіювати запит</button>
+            <a class="textlink" href="/llms.txt">Інструкція для помічників</a></div>
+            <span id="copy-status" role="status"></span>
+          </div>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Налаштувати самостійно <span aria-hidden="true">↗</span></a>
         </div>
         <div>
           <h3>Тепер додайте свої фото</h3>

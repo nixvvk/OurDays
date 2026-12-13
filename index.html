@@ -14,8 +14,10 @@
   <meta property="og:description" content="Choose whose photos to include. Our Days groups them into trips and days at home, ready to watch together on TV. Explore a sample family album.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
+  <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
+  <script defer src="assistant.js"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=language1">
+  <link rel="stylesheet" href="style.css?v=assistant2">
   <link rel="canonical" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -52,6 +54,7 @@
           <a class="primary" href="#how">Try a sample trip <span aria-hidden="true">↓</span></a>
           <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>See it on TV</a>
         </div>
+        <a class="assistant-jump" href="#assistant">Set up with your AI assistant <span aria-hidden="true">↓</span></a>
       </div>
       <div class="prints">
         <a class="poster" id="watch" href="cascais.mp4" aria-label="Watch The photo we almost missed, 43 seconds">
@@ -203,9 +206,17 @@
       <div class="wrap halves">
         <div>
           <p class="kicker">Getting started</p>
-          <h2 id="start">Start with any year.</h2>
-          <p>One person sets up the album on a Mac, Windows PC or Linux computer using Git, Python and a terminal. Keep it running while the family browses on your home Wi-Fi.</p>
-          <a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md" class="primary">Open the setup guide <span aria-hidden="true">↗</span></a>
+          <h2 id="start">Try it at home.</h2>
+          <p>Choose one Mac, Windows PC or Linux computer for the album. Keep it on while your family browses over home Wi-Fi.</p>
+          <div class="assistant" id="assistant">
+            <h3>Have an AI assistant?</h3>
+            <p>Send it the link to this site and ask for setup. It can guide you from a sample album to your first import and TV slideshow.</p>
+            <blockquote id="setup-prompt">Help me set up https://ourdays.dev at home. Follow the setup guide for agents. Start with the demo, ask one question at a time and let me choose which photos to share.</blockquote>
+            <div class="actions"><button type="button" class="primary" id="copy-setup" hidden>Copy prompt</button>
+            <a class="textlink" href="/llms.txt">Guide for agents</a></div>
+            <span id="copy-status" role="status"></span>
+          </div>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Set it up yourself <span aria-hidden="true">↗</span></a>
         </div>
         <div>
           <h3>Then add your photos</h3>
