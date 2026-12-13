@@ -2,7 +2,7 @@
 
 **Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies or sending to an album.
 
-Our Days is an early macOS app built with SwiftUI. The first milestone is selective import from Apple Photos. The Mac can connect to an album that supports import contract v2. There is no telemetry.
+Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for Google Photos Takeout and ordinary folders. Both importers work with the [self-hosted family album](album/README.md) using import contract v2. There is no telemetry.
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
