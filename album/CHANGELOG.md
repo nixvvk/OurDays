@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Prevent bulk import review from blocking the album
+
+- **What changed** — In `hosting/uploads.py`, publication reads trip rules and checks for previously deleted photos on the same connection as the batch write. A missing settings table still uses the configured defaults. A database error now stops publication.
+- **Why** — While adding many photos, SQLite can take an exclusive lock before the last item. Opening a separate reader then made the batch wait for itself and stalled unrelated requests.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Reproduced the lock on fictional data. Tested a small SQLite cache, invalid selections, rollback, undo and uncommitted settings and removal records. A separate local exercise added and undid 96 items twice while polling favourites. No live photos submitted.
+- **Deployment** — Pending platform checks.
+
 ## 2026-12-13 — Optional birthdays for private face review
 
 - **What changed** — Admin → Family accepts a birth year or full date. The service and optional review worker exclude suggestions on earlier photos using their capture dates. Dates stay in a private table, outside public settings. No retroactive tag changes or automatic naming.
