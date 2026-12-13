@@ -136,7 +136,7 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Possible documents'};
+ const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots'};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -156,7 +156,7 @@ function renderHeld(){
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
-   ${p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small>Review individually before sharing.</small>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small>Review individually before sharing.</small>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Check the library names</strong>':''}
    ${p.suggested?.length?`<small>Names from import · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
@@ -253,7 +253,7 @@ async function addHeldSelection(){
  if(!chosen.length||chosen.some(p=>p.private||!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length;
  if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
-  `Everyone will see the photos with the names you marked. You can undo this step.\n\nPossible documents · ${papers}\nConfirm you checked every photo for documents and duplicates.`))return;
+  `Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots · ${papers}\nConfirm you checked every photo for documents and screenshots.`))return;
  const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
@@ -1036,7 +1036,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure : null;
  const review={key:'review',title:'Check photo privacy',description:'Decide whether flagged photos should be visible in the album.',amount:privacy,action:'Check photos'};
- const heldTask={key:'held',title:'Sort imports',description:'Check names, dates, documents and private photos.',amount:uploads,action:'Review uploads'};
+ const heldTask={key:'held',title:'Sort imports',description:'Check names, dates, documents, screenshots and private photos.',amount:uploads,action:'Review uploads'};
  const add={key:'upload',title:'Add your first photos',description:'Start with a few photos from one day or trip.',action:'Add photos'};
  const setup={key:'members',title:'Check your family list',description:'Add the people you want to find in photos. Then try a small upload.',action:'Check names'};
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};

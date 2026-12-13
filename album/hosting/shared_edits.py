@@ -1884,7 +1884,7 @@ class Admin:
   names={m['id'] for m in self.store.site_settings()['members']}
   with self.store.uploads.connect() as con:
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
-   source={i['id']:con.execute("SELECT json_extract(payload,'$.members') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
+   source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
    card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
    if gated:
@@ -1892,6 +1892,7 @@ class Admin:
     for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    raw=source[i['id']]
+   if raw and raw[1] and not card.get('private'):card['screenshot']=True
    imported=json.loads(raw[0]) if raw and raw[0] else []
    card['suggested']=[m for m in imported if m in names]
    card['unmapped']=len(imported)-len(card['suggested'])

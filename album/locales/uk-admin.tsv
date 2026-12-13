@@ -517,8 +517,8 @@ Each photo will go behind its match. The same covers will stay visible. You can 
 This applies to all pages. Copies and other frames stay where they are. You can undo this step.	Це стосується всіх сторінок. Копії та інші кадри залишаться на місці. Цей крок можна скасувати.
 These photos will stay on the server. You can undo this step.	Фото залишаться на сервері. Цей крок можна скасувати.
 Add selected photos (	Додати вибрані фото (
-Everyone will see the photos with the names you marked. You can undo this step.\n\nPossible documents ·	Усі бачитимуть фото з вибраними іменами. Цей крок можна скасувати.\n\nМожливі документи ·
-\nConfirm you checked every photo for documents and duplicates.	\nПідтвердьте, що перевірили кожне фото на наявність документів і дублікатів.
+Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots ·	Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана ·
+\nConfirm you checked every photo for documents and screenshots.	\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.
 Add this photo to the album?	Додати це фото до альбому?
 Show hidden photos (	Показати приховані фото (
 Everyone who opens the album will see these photos again.	Усі, хто відкриє альбом, знову побачать ці фото.
@@ -562,10 +562,12 @@ Capture date	Дата знімання
 Exact duplicates skipped ·	Пропущено точних дублікатів ·
 Across all imports. Nothing to decide.	За весь час імпорту. Нічого робити не потрібно.
 Check the people, date and privacy of each photo. Similar photos are grouped after import.	Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.
-Check names, dates, documents and private photos.	Перевірте імена, дати, документи й приватні фото.
+Check names, dates, documents, screenshots and private photos.	Перевірте імена, дати, документи, знімки екрана й приватні фото.
 This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.	Фото відкладено для перевірки приватності. Підтвердьте, що перевірили його й воно безпечне для всіх, хто має доступ до альбому.
 Everyone will see this photo with the selected names. Check that it is safe to share.	Усі побачать це фото з вибраними іменами. Перевірте, чи можна ним ділитися.
 Shown:	Показано:
 . More will appear as you review these.	. Після перевірки з’являться інші.
 These uploads are private. Set aside keeps a photo out of the album. Only an administrator can release a photo held for privacy, one at a time.	Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.
 Show private photos on this page	Показати приватні фото на цій сторінці
+Documents and screenshots	Документи й знімки екрана
+Looks like a screenshot	Схоже на знімок екрана
