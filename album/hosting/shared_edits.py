@@ -838,7 +838,7 @@ class PeopleReview:
 
  def check_state(self):
   """A fixed, blinded sample. Changes elsewhere never earn verification credit."""
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    run=db.execute('SELECT generation,round FROM person_check_run WHERE id=1').fetchone()
    if not run or run[0]!=self.generation:return None,[]
    rows=db.execute('SELECT position,face,photo,member,verify,batch,result,stamp FROM person_check ORDER BY position').fetchall()
