@@ -11,12 +11,15 @@ byId('watch').addEventListener('click', event => {
 film.addEventListener('close', () => { video.pause() })
 film.addEventListener('click', event => { if (event.target === film) film.close() })
 byId('try-next').addEventListener('click', () => { video.pause(); film.close() })
-function showInstall() {
-  if (location.hash === '#install') byId('install').open = true
+function revealAnswer() {
+  const answer = byId(location.hash.slice(1))
+  if (answer?.matches('details')) answer.open = true
 }
-document.querySelector('a[href="#install"]').onclick = () => { byId('install').open = true }
-addEventListener('hashchange', showInstall)
-showInstall()
+for (const link of document.querySelectorAll('a[href="#install"],a[href="#tv-setup"]')) {
+  link.onclick = () => { byId(link.hash.slice(1)).open = true }
+}
+addEventListener('hashchange', revealAnswer)
+revealAnswer()
 
 // A self-contained, illustrated walkthrough. No file picker, account or backend.
 const sources = [
@@ -31,6 +34,11 @@ const labels = {
 const matches = ['ice', 'shell', 'ride', 'spin']
 const board = byId('board'), next = byId('next'), back = byId('back'), hint = byId('hint')
 let step = 0, selected = new Set(matches)
+const watchPicks = byId('watch-picks')
+function previewOnTV(ids) {
+  byId('tv').dispatchEvent(new CustomEvent('sample-trip', {detail:[...ids, 'family']}))
+}
+watchPicks.onclick = () => previewOnTV(selected)
 const photo = id => '<img src="trip/'+id+'.jpg" alt="'+labels[id]+'" decoding="async">'
 const countText = count => count + (count === 1 ? ' photo' : ' photos')
 const steps = [
@@ -55,6 +63,7 @@ function render(moveFocus=false) {
   byId('step-title').textContent = title
   byId('step-copy').textContent = copy
   back.hidden = step === 0
+  watchPicks.hidden = step !== 3 || byId('remote').hidden
   back.textContent = step === 3 ? 'Start over' : 'Back'
   updateButtons()
   if (step < 2) {
@@ -81,6 +90,7 @@ function render(moveFocus=false) {
   }
 }
 back.onclick = () => {
+  if (step === 3) previewOnTV(matches)
   if (step===3 || step===1) { selected = new Set(matches); step = 0 }
   else step--
   render(true)
