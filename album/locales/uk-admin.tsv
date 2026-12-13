@@ -559,3 +559,6 @@ Archive photos (	Фото з архіву (
 Restore “	Повернути «
 ”?	»?
 Everyone will see this event again. Hidden photos inside it stay hidden.	Усі знову побачать цю подію. Приховані фото в ній залишаться прихованими.
+A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.	Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.
+Birthday · optional	Дата народження · необов’язково
+YYYY or YYYY-MM-DD	РРРР або РРРР-ММ-ДД
