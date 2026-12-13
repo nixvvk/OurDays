@@ -36,9 +36,9 @@ class HomeAlbumTests(unittest.TestCase):
   self.assertEqual((facts['album'],facts['members'],facts['photos'],facts['events'],facts['admins'],facts['homeNetwork']),('Lantern Bay · a made-up family for import checks',['Ivy','Kit','Pip'],0,0,[],False))
   self.assertRegex(facts['address'],r'^http://127\.0\.0\.1:\d+$')
   # The family's settings are kept with the album, for its owner only, with this computer's address in place of the file's.
-  kept=self.folder/'family.json';self.assertEqual(json.loads(kept.read_text())['server']['url'],facts['address'])
+  kept=self.folder/'family.json';self.assertEqual(json.loads(kept.read_text(encoding='utf-8'))['server']['url'],facts['address'])
   if os.name=='posix':self.assertEqual((stat.S_IMODE(kept.stat().st_mode),stat.S_IMODE(self.folder.stat().st_mode)),(0o600,0o700))
-  self.assertEqual(json.loads(FAMILY.read_text())['server']['url'],'http://album.local')
+  self.assertEqual(json.loads(FAMILY.read_text(encoding='utf-8'))['server']['url'],'http://album.local')
   self.assertEqual({n:(home_album.ROOT/'dist'/n).read_bytes() for n in sources},sources)
   # The pages are this family's; an empty album says so; the settings file and the database are not downloadable.
   status,page=self.get(server,'/');self.assertEqual(status,200);self.assertIn(b'Lantern Bay',page)
@@ -75,12 +75,12 @@ class HomeAlbumTests(unittest.TestCase):
  def test_a_missing_or_wrong_family_file_says_what_to_do(self):
   with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,self.folder/'nobody.json',port=0,this_computer_only=True)
   self.assertIn('family.example.json',str(stop.exception))
-  wrong=Path(self.tmp.name)/'wrong.json';wrong.write_text('{"site": {"title": {"en": "X"}}, "members": []}')
+  wrong=Path(self.tmp.name)/'wrong.json';wrong.write_text('{"site": {"title": {"en": "X"}}, "members": []}',encoding='utf-8')
   with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,wrong,port=0,this_computer_only=True)
   self.assertIn(str(wrong),str(stop.exception));self.assertNotIn('album/family.json',str(stop.exception))
   self.assertEqual(list(self.folder.iterdir()),[],'a refused family file leaves nothing in the album folder')
   # A folder that holds something else is not turned into an album.
-  other=Path(self.tmp.name)/'documents';other.mkdir();(other/'letter.txt').write_text('x');mode=other.stat().st_mode
+  other=Path(self.tmp.name)/'documents';other.mkdir();(other/'letter.txt').write_text('x',encoding='utf-8');mode=other.stat().st_mode
   with self.assertRaises(SystemExit) as stop:home_album.build(other,FAMILY,port=0,this_computer_only=True)
   self.assertIn('already holds other files',str(stop.exception));self.assertEqual(([p.name for p in other.iterdir()],other.stat().st_mode),(['letter.txt'],mode))
 

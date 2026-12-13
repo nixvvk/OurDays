@@ -21,10 +21,10 @@ class AdminBase(unittest.TestCase):
   self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'media').mkdir()
   for name in ('a','b','c'):(self.root/f'media/{name}.jpg').write_bytes(album_jpeg(name))
   photos=[{'id':f'photo-{n}','src':f'/media/{n}.jpg','preview':f'/media/{n}.jpg','thumb':f'/media/{n}.jpg','date':f'2020-05-0{i+1}T10:00:00'} for i,n in enumerate('abc')]
-  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year.json'}]}))
+  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year.json'}]}),encoding='utf-8')
   events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
-  (self.root/'assets/year.json').write_text(json.dumps({'events':events}))
-  self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n')
+  (self.root/'assets/year.json').write_text(json.dumps({'events':events}),encoding='utf-8')
+  self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n',encoding='utf-8')
   self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
  def tearDown(self):
   if getattr(self.server,'uploads',None):self.server.uploads.close()
@@ -86,7 +86,7 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(self.request('/api/admin/accounts')[1]['accounts'],[])
  def test_setup_commands_create_and_remove_administrators(self):
   import subprocess,sys
-  run=lambda *args,text='':subprocess.run([sys.executable,'-c',"import getpass,sys;answers=iter(sys.stdin.read().splitlines());getpass.getpass=lambda prompt='':next(answers);sys.argv=['shared_edits.py',*sys.argv[1:]];import runpy;runpy.run_module('hosting.shared_edits',run_name='__main__')",*args,'--db',str(self.root/'edits.sqlite3')],input=text,capture_output=True,text=True,cwd=Path(__file__).parent)
+  run=lambda *args,text='':subprocess.run([sys.executable,'-X','utf8','-c',"import getpass,sys;answers=iter(sys.stdin.read().splitlines());getpass.getpass=lambda prompt='':next(answers);sys.argv=['shared_edits.py',*sys.argv[1:]];import runpy;runpy.run_module('hosting.shared_edits',run_name='__main__')",*args,'--db',str(self.root/'edits.sqlite3')],input=text,capture_output=True,text=True,encoding='utf-8',errors='replace',cwd=Path(__file__).parent)
   self.assertNotEqual(run('add-admin','Бабуся',text='short\nshort\n').returncode,0);self.assertNotEqual(run('add-admin','Бабуся',text='long enough 1\nlong enough 2\n').returncode,0)
   done=run('add-admin','Бабуся',text='long enough 1\nlong enough 1\n');self.assertEqual(done.returncode,0,done.stderr);self.assertNotIn('long enough',done.stdout+done.stderr)
   self.assertEqual(run('list-admins').stdout.strip(),'Бабуся')
@@ -239,8 +239,8 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(sorted(Store(self.root,self.root/'edits.sqlite3').all()['event']['hiddenPhotos']),['photo-a','photo-b'])
  def test_saves_survive_rebuild_that_excluded_a_hidden_photo(self):
   self.hide(['photo-a','photo-b'])
-  year=json.loads((self.root/'assets/year.json').read_text());year['events'][0]['photos']=year['events'][0]['photos'][1:]
-  (self.root/'assets/year2.json').write_text(json.dumps(year));(self.root/'assets/index2.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year2.json'}]}));(self.root/'index.html').write_text('<html data-album-url="/assets/index2.json">')
+  year=json.loads((self.root/'assets/year.json').read_text(encoding='utf-8'));year['events'][0]['photos']=year['events'][0]['photos'][1:]
+  (self.root/'assets/year2.json').write_text(json.dumps(year),encoding='utf-8');(self.root/'assets/index2.json').write_text(json.dumps({'years':[{'year':'2020','url':'/assets/year2.json'}]}),encoding='utf-8');(self.root/'index.html').write_text('<html data-album-url="/assets/index2.json">',encoding='utf-8')
   self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':['photo-a','photo-b','photo-c'],'revision':1})[0],200)
   self.assertEqual(self.request('/api/events/event',{'hiddenPhotos':['photo-a','photo-b','photo-c','unknown'],'revision':2})[0],400)
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
@@ -307,10 +307,10 @@ class ReviewListTests(AdminBase):
   self.assertEqual(self.request('/api/admin/restore-many',{'photos':ids})[0],404);self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':ids,'action':'hide'})[0],404)
  def test_queue_command_adds_proposals(self):
   import subprocess,sys
-  listing=self.root/'list.jsonl';listing.write_text('{"kind":"document","photo":"photo-a","score":0.75}\n\n{"kind":"sensitive","photo":"photo-b","score":0.5}\n')
-  run=lambda *a:subprocess.run([sys.executable,'hosting/shared_edits.py','review-add',*a,'--db',str(self.root/'edits.sqlite3')],capture_output=True,text=True)
+  listing=self.root/'list.jsonl';listing.write_text('{"kind":"document","photo":"photo-a","score":0.75}\n\n{"kind":"sensitive","photo":"photo-b","score":0.5}\n',encoding='utf-8')
+  run=lambda *a:subprocess.run([sys.executable,'-X','utf8','hosting/shared_edits.py','review-add',*a,'--db',str(self.root/'edits.sqlite3')],capture_output=True,text=True,encoding='utf-8',errors='replace')
   done=run(str(listing),'--source','trial');self.assertEqual((done.returncode,done.stdout.strip()),(0,'Added for review: 2; already known: 0'),done.stderr)
-  listing.write_text('{"kind":"document","photo":"photo-c","score":0.75}\n{"kind":"document","photo":"photo-c","score":7}\n')
+  listing.write_text('{"kind":"document","photo":"photo-c","score":0.75}\n{"kind":"document","photo":"photo-c","score":7}\n',encoding='utf-8')
   bad=run(str(listing),'--source','trial');self.assertNotEqual(bad.returncode,0);self.assertIn('Nothing was added',bad.stderr)
   self.login();self.assertEqual(self.request('/api/admin/review')[1]['kinds']['document']['total'],1);self.assertEqual(self.visible(),{'photo-a','photo-b','photo-c'})
 def series_jpeg(seed,shift=0,blur=False):
@@ -837,7 +837,7 @@ class StackFollowsPhotoTests(AdminBase):
   import subprocess,sys
   event,(a,b)=self.event_of((3,5));self.stack(event,[a,b])
   with self.server.store.connect() as db:db.execute("UPDATE photo_stacks SET event='uploaded-event-gone'")
-  run=lambda *args:subprocess.run([sys.executable,'hosting/shared_edits.py','stacks-relink',*args,'--db',str(self.root/'edits.sqlite3'),'--webroot',str(self.root)],capture_output=True,text=True,cwd=Path(__file__).parent)
+  run=lambda *args:subprocess.run([sys.executable,'-X','utf8','hosting/shared_edits.py','stacks-relink',*args,'--db',str(self.root/'edits.sqlite3'),'--webroot',str(self.root)],capture_output=True,text=True,encoding='utf-8',errors='replace',cwd=Path(__file__).parent)
   first=run();self.assertEqual(first.returncode,0,first.stderr);self.assertEqual(json.loads(first.stdout),{'ok':True,'stacks':1,'moved':1,'trimmed':0,'ended':0,'applied':False})
   self.assertEqual(self.shown()[0],{})
   self.assertEqual(json.loads(run('--apply').stdout)['moved'],1);self.assertEqual(self.shown()[0],{event:[[a,b]]})
@@ -965,10 +965,10 @@ class BackupTests(AdminBase):
   for path,payload in (('/api/admin/backup',None),('/api/admin/backup',{'folder':str(self.folder)}),('/api/admin/backup/run',{})):self.assertEqual(self.request(path,payload)[0],401)
   self.login();status,d=self.request('/api/admin/backup');self.assertEqual((status,d['folder'],d['last'],d['running']),(200,'',None,False))
   self.assertEqual(self.request('/api/admin/backup/run',{})[1]['error'],'No backup folder is set')
-  foreign=self.folder/'other';(foreign/'album-backup').mkdir(parents=True);(foreign/'album-backup/holiday.txt').write_text('not ours')
+  foreign=self.folder/'other';(foreign/'album-backup').mkdir(parents=True);(foreign/'album-backup/holiday.txt').write_text('not ours',encoding='utf-8')
   for folder,error in (('backups','Give the full path'),(str(self.folder/'missing'),'does not exist'),(str(self.root),'inside the album'),(str(self.root/'uploads/images'),'inside the album'),(str(foreign),'did not make'),(5,'Invalid backup folder')):
    status,d=self.request('/api/admin/backup',{'folder':folder});self.assertEqual(status,400,folder);self.assertIn(error,d['error'])
-  self.assertEqual((foreign/'album-backup/holiday.txt').read_text(),'not ours')
+  self.assertEqual((foreign/'album-backup/holiday.txt').read_text(encoding='utf-8'),'not ours')
   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)});self.assertEqual((status,d['folder']),(200,str(self.folder)))
   self.assertIs(d['sameDisk'],True)   # the test folders share one disk, as a folder next to the album would
   # Nothing public tells where the backup is, and the log records the change without the folder.
@@ -984,7 +984,7 @@ class BackupTests(AdminBase):
   self.assertEqual(self.files('uploads/originals'),sorted(i.removeprefix('upload-')+'.jpg' for i in (first,hidden)))
   self.assertEqual(self.files('site/media'),['a.jpg','b.jpg','c.jpg']);self.assertEqual(self.files('site/assets'),['index.json','year.json'])
   self.assertEqual(len(self.files('uploads/images')),6);self.assertIn(hidden.removeprefix('upload-')+'-full.jpg',self.files('uploads/images'))
-  self.assertTrue((self.copy()/'README.txt').is_file());self.assertEqual(json.loads((self.copy()/'ALBUM-BACKUP.json').read_text())['files'],13)
+  self.assertTrue((self.copy()/'README.txt').is_file());self.assertEqual(json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))['files'],13)
   # Nothing to copy the second time; a new photo is copied the third time; the database is copied every time.
   self.assertEqual(self.keeper.run()['copied'],0)
   _,third=self.new_event(7,'Third');again=self.keeper.run();self.assertEqual((again['ok'],again['copied'],again['files']),(True,4,17))
@@ -1053,7 +1053,7 @@ class BackupTests(AdminBase):
   original=album(self.url)
   # Follow the README of the backup on an empty computer: database, uploaded photos, first archive.
   with tempfile.TemporaryDirectory() as fresh:
-   fresh=Path(fresh);(fresh/'index.html').write_text((self.root/'index.html').read_text())
+   fresh=Path(fresh);(fresh/'index.html').write_text((self.root/'index.html').read_text(encoding='utf-8'),encoding='utf-8')
    shutil.copy(sorted((self.copy()/'database').iterdir())[-1],fresh/'edits.sqlite3')
    shutil.copytree(self.copy()/'uploads/images',fresh/'uploads/images');shutil.copytree(self.copy()/'uploads/originals',fresh/'uploads/originals');shutil.copytree(self.copy()/'site/media',fresh/'media');shutil.copytree(self.copy()/'site/assets',fresh/'assets')
    server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True,admin_password_file=self.password_file);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -1267,7 +1267,7 @@ class ArchiveFoldTests(AdminBase):
   return [{'id':'trip','title':'Trip','place':'Hills','kind':'trip','start':'2020-06-01','end':'2020-06-02','cover':'photo-t','photos':[{'id':'photo-t','src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':'2020-06-01T09:00:00'}]}]
  def setUp(self):
   super().setUp();self.db=self.root/'edits.sqlite3'
-  (self.root/'assets/index.json').write_text(json.dumps({'schema':2,'title':'Album','eventRedirects':{'old-trip':{'id':'trip','year':'2020'}},'years':[{'year':'2020','url':'/assets/year.json'}]}))
+  (self.root/'assets/index.json').write_text(json.dumps({'schema':2,'title':'Album','eventRedirects':{'old-trip':{'id':'trip','year':'2020'}},'years':[{'year':'2020','url':'/assets/year.json'}]}),encoding='utf-8')
   self.server.store.catalog_key=None   # the manifest was rewritten: read it again
   if self.uploads:self.server.uploads.base_key=None
  def served(self):
@@ -1285,7 +1285,7 @@ class ArchiveFoldTests(AdminBase):
   self.assertEqual(self.settings(),({'archive.folded','archive.manifest'},2));self.assertEqual(self.served(),before)
   # The album files can go: the running service and a fresh one read the database.
   for name in ('index.json','year.json'):(self.root/'assets'/name).unlink()
-  (self.root/'index.html').write_text('<html>');self.assertEqual(self.served(),before)
+  (self.root/'index.html').write_text('<html>',encoding='utf-8');self.assertEqual(self.served(),before)
   fresh=Store(self.root,self.db);ids,redirects=fresh.catalog();self.assertEqual((ids,redirects),({'event','trip'},{'old-trip':{'id':'trip','year':'2020'}}))
   # Edits of an archive event work as before, and an old address of an event still leads to it.
   status,d=self.request('/api/events/old-trip',{'title':'Renamed','revision':0});self.assertEqual(status,200,d)
@@ -1308,7 +1308,7 @@ class ArchiveFoldTests(AdminBase):
    with self.assertRaisesRegex(ValueError,'nothing was changed'):archive_fold(self.root,self.db,apply=True)
   self.assertEqual(self.settings(),(set(),0));self.assertEqual(self.served(),before)
  def test_album_files_with_a_repeated_id_are_refused(self):
-  year=json.loads((self.root/'assets/year.json').read_text());year['events'].append(year['events'][0]);(self.root/'assets/year.json').write_text(json.dumps(year))
+  year=json.loads((self.root/'assets/year.json').read_text(encoding='utf-8'));year['events'].append(year['events'][0]);(self.root/'assets/year.json').write_text(json.dumps(year),encoding='utf-8')
   with self.assertRaisesRegex(ValueError,'twice'):archive_fold(self.root,self.db,apply=True)
   self.assertEqual(self.settings(),(set(),0))
 if __name__=='__main__':unittest.main()

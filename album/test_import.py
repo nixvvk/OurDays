@@ -33,8 +33,8 @@ class ImportTests(unittest.TestCase):
   trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
   week={'id':'archive-week','title':'Hometown week','place':'Hometown, Homeland','kind':'day','start':'2015-09-14','end':'2015-09-20','cover':'home-0','photos':[{**shot(0),'id':'home-0','date':'2015-09-14T09:00:00','lat':self.HOME[0],'lon':self.HOME[1],'people':[self.names[1]]}]}
   square=lambda x,y,s:[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]]
-  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}))
-  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}))
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}),encoding='utf-8');(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}),encoding='utf-8')
   self.db=self.root/'db.sqlite3';self.store=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False);self.store.rebuild_index()
   u.save_homes(self.db,self.SETTINGS)
  def tearDown(self):self.store.close();self.tmp.cleanup()

@@ -91,11 +91,13 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     network = '127.0.0.1' if this_computer_only else network_address()
     bind = '127.0.0.1' if network == '127.0.0.1' else '0.0.0.0'
     with socket.socket() as probe:                  # before anything is written: is the port free? (0: any free port, for tests)
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); probe.bind((bind, port)); port = probe.getsockname()[1]
+        # Windows lets a second program take a port that is in use unless asked not to; elsewhere this option only allows a quick restart.
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == 'nt' else socket.SO_REUSEADDR, 1)
+        probe.bind((bind, port)); port = probe.getsockname()[1]
     folder.mkdir(parents=True, exist_ok=True); os.chmod(folder, 0o700)      # family photos: for the owner of the folder only
     settings_file, raw, settings = family_for_home(family, folder, address or f'http://{network}:{port}')
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
-    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}))
+    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
     local.build_pages(folder / 'pages-build', web, settings_file)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
@@ -123,6 +125,7 @@ def add_admin(db, name):
 
 
 def main():
+    local.plain_output()
     p = argparse.ArgumentParser(description='The album for your own family, on a computer at home. See SETUP.md.')
     p.add_argument('command', nargs='?', choices=['add-admin'], help='add-admin NAME: add an administrator or set a new password')
     p.add_argument('name', nargs='?')
@@ -146,7 +149,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only)
     except OSError as e:
-        if e.errno in (48, 98, 10048): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
+        if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise
     try:
         if not facts['admins'] and sys.stdin.isatty():
