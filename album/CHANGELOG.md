@@ -21,6 +21,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Make a family timeline readable while avoiding unsupported claims or changes to a title someone wrote.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fictional home weeks, routes, returns, full and partial dates, holidays, both hemispheres, name thresholds, deterministic neighbouring titles and the TV length limit. No live title generation yet.
+## 2026-12-13 — Keep a family title when an event changes
+
+- **What changed** — Persist the recipe and prepared labels as part of a versioned event edit. Mark explicit renames as personal. Use the prepared wording in album cards and the editor. Regrouping respects personal titles.
+- **Why** — A change of language, a saved note or a moved picture should not rename a memory.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic revision, literal title, restart, move, regroup and localization checks. Combined with the separate suggestion engine on a disposable album in Chrome. No scheduling or existing album rewrite.
 - **Deployment** — Review only. No installation or album changes.
 
 ## 2026-12-13 — Keep upright image dimensions in private readings

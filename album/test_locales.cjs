@@ -13,6 +13,18 @@ test('Stored English album text is shown as is in English and translated on Ukra
  assert.equal(uk.content('Kraków · 29 September — 7 October 2025'),'Краків · 29 вересня — 7 жовтня 2025');assert.equal(uk.content('Italy and France · 4–8 August 2025'),'Італія і Франція · 4–8 серпня 2025');
  assert.equal(uk.content('April in Horley'),'Квітень in Horley');assert.equal(uk.content('Steventon'),'Steventon');assert.equal(uk.content('No location'),'Без геопозначки');assert.equal(uk.content('Zimbabwe'),'Зімбабве');});
 
+test('event naming keeps literal family titles and uses prepared translations',()=>{
+ const en=load('en').L,uk=load('uk').L;
+ const event={title:'April in Porto',titleSource:'auto',titleUk:'Квітень · Порту'};
+ assert.equal(uk.eventTitle(event),event.titleUk);
+ assert.equal(en.eventTitle(event),event.title);
+ assert.equal(uk.eventTitle({...event,titleSource:'person'}),event.title);
+ assert.equal(uk.eventTitle({title:'April'}),'Квітень');
+ const app=fs.readFileSync('dist/app.uk.js','utf8');
+ assert.match(app,/Locale\.eventTitle\(e\)/);
+ assert.match(app,/payload\[key\]===editValue\(state.current,key\)/);
+});
+
 // Exercise the same recommendations and links in both generated pages.
 // An unconfigured session keeps this unit test offline and signed out.
 function adminPage(lang,search=''){
