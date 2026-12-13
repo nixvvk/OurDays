@@ -444,3 +444,4 @@ precondition(sizes == [2000, 2000, 1] && knownProgress.already == 4001 && confir
 print("Known preflight split 4001 photos into three requests without reading image data")
 
 try checkFingerprints()
+try checkOrientations()
