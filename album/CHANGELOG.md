@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Ask which face belongs to a library name
+
+- **What changed** — The named-card scheduler uses provisional singles and photo tags without needing position hints. It prioritizes missing periods, sparse people, older years and independent events. Match cards cannot repeat a face used in a named question.
+- **Why** — A household importing folders or an export with names alone needs a short way to seed examples in each period.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Five scheduler and planner tests passed on main. In an isolated integration with #41 and #42 the planner covered all twenty fictional person-period combinations in two rounds of ten. The new card type requires interface 2. Household performance is unmeasured.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
