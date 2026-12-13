@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Refresh TV people and years after album edits
+
+- **What changed** — The TV view reloads settings, aliases, years, edits and the selected year on Refresh and on resume. It drops stale requests and preserves valid filters. Updated the setup, agent and Samsung guides and the browser exercise.
+- **Why** — A TV can stay open while someone adds a person or reviews photos. Old controls and cached years could hide those changes.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — The synthetic headless browser exercise covers a new person, refreshed tags, a renamed event, resuming with a filter, Trips, exact pairs and playback. Album JavaScript, launcher and staging tests passed. Physical playback was not tested.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — Organize the admin tools around five family tasks
 
 - **What changed** — Both admin pages now lead with imports, series, people, event covers and finding a relative. The service in `hosting/shared_edits.py` compares unresolved imports against current visible fingerprints, keeps suspected documents out of bulk stacking, counts series rounds, learns cover preferences from explicit votes and keeps individual face rounds separate. See `hosting/README.md`.

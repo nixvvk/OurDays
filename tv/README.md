@@ -14,6 +14,8 @@ On the top row move right to a name and press **OK** to select it. Press **OK** 
 
 Press **Down** twice from the top row to reach the pictures. Press **OK** to open or pause and **Back** to return. The people and trip filters apply to covers, slideshows and **Surprise me**. Reloading the TV page starts fresh.
 
+For recent changes, go to the far left of the top row and choose **Refresh**. Returning from another app also refreshes the list. Your selected year and people stay selected if still available. After a server update, fully exit and reopen the app once if the button is missing. No new signed package is needed when your album address stays the same.
+
 ## Before you begin
 
 - Open your album's `/tv.html` in the TV browser. Check that the TV can resolve the hostname and trusts the HTTPS certificate. Trust settings on the Mac do not carry over to the TV.
