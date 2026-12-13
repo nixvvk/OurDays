@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Keep essential controls visible on small screens
+
+- **What changed** — Restore mobile admin access. Explain uploads, mark unencrypted sign-in, enlarge TV focus cues and improve the desktop preview and keyboard controls.
+- **Why** — Families should know when pictures leave their device and find the next step from any screen.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional browser flow, localized pages, TV controls and importer builds. No TV access or real Windows desktop confirmation.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.
