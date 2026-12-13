@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Keep preview limits next to the album
+
+- **What changed** — Add one bilingual limits sheet to the admin menu, served locally and linked from the repository.
+- **Why** — Give testers the actual scope of the preview and the checks to do before sending real pictures.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Localized admin pages, local hosting and setup tests. No new platform claims.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.

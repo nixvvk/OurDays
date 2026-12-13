@@ -4,6 +4,8 @@
 
 Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for Google Photos Takeout and ordinary folders. Both importers work with the [self-hosted family album](album/README.md) using import contract v2. There is no telemetry.
 
+**Before using real photos** — Read the [known limits and tested devices](album/dist/known-limits.txt). The downloadable importers are previews. Keep your originals and test a backup first.
+
 **Setting up with an AI assistant?** [Copy the setup prompt and follow the playbook](docs/Agent-setup.md) for a demo, the home server, importers, checks and your own Samsung TV launcher. For a manual installation, start with [home setup](album/SETUP.md).
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
