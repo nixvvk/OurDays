@@ -5,7 +5,7 @@
 
  // ---- Pure logic (tested in test_tv.cjs) ----
  const node=typeof module==='object'&&module.exports;
- const family=node?require('./family-filter.js'):root.FamilyFilter;
+ let family=node?require('./family-filter.js'):root.FamilyFilter;
  const album=node?require('./album-core.js'):root.AlbumCore;
  function visibleEvents(events,edits,{people=[],mode='any',trips=false}={}){
   const out=[];
@@ -70,8 +70,15 @@
  const player={open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
 
  async function getJSON(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error(url+' '+r.status);return r.json()}
- async function loadYears(){
-  const library=await getJSON('/api/library');
+ async function loadYears(token){
+  const [library,settings]=await Promise.all([getJSON('/api/library'),getJSON('/api/settings')]);
+  if(token!==state.loadToken)return;
+  family=root.FamilyFilter.fromSettings(settings);
+  root.SiteSettings.apply(document,settings);
+  const ids=new Set(family.all());
+  state.people=state.people.filter(id=>ids.has(id));
+  if(!state.people.length)state.mode='any';
+  state.tool=Math.min(state.tool,family.members.length+3);
   state.years=(library.years||[]).filter(y=>y.photos>0);state.loadedAt=Date.now();state.cache.clear();
  }
  // Cache raw year data so changing a person can bring other photos back.
@@ -96,11 +103,12 @@
    ['reset','Everyone',!state.people.length],
    ...family.members.map(m=>['person',m.label,state.people.includes(m.id)]),
    ['mode',state.mode==='all'?'Only together':'Any selected',state.mode==='all']];
-  $('filters').innerHTML=buttons.map(([kind,label,on],i)=>
+  $('filters').innerHTML='<button class="filter refresh" data-tool="-1">↻ Refresh</button>'+buttons.map(([kind,label,on],i)=>
    `<button class="filter ${kind}" data-tool="${i}" aria-pressed="${on}">${esc(label)}</button>`).join('');
  }
  function changeFilter(index){
   state.tool=index;state.zone='filters';
+  if(index===-1){start();return}
   let year=state.year;
   if(index<2){
    const trips=index===1;
@@ -164,11 +172,11 @@
    if(b.hasAttribute('role'))b.setAttribute('aria-selected',String(on));
   }
   const tool=state.zone==='filters';
-  $('guide').textContent=tool?(state.tool<2?'OK to change view · ▼ Years':
+  $('guide').textContent=tool?(state.tool===-1?'OK to refresh people and photos':state.tool<2?'OK to change view · ▼ Years':
     state.mode==='all'?'Only these people together, no other tagged family members':'Match any selected person · Everyone clears the filter'):
-    state.zone==='years'?'▲ Trips & people':'▲ Years';
+    state.zone==='years'?`▲ Trips & people (${family.members.length})`:'▲ Years';
   const i=tool?state.tool:state.zone==='years'?state.strip:state.eventIndex;
-  const active=$(state.zone).children[i];
+  const active=$(state.zone).children[tool?i+1:i];
   if(active){active.classList.add('focus');active.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})}
  }
  async function selectYear(year,immediate=false){
@@ -196,8 +204,8 @@
  function browseKey(key){
   if(!state.years.length){if(key==='ok')start();else if(key==='back')exitApp();return}
   if(state.zone==='filters'){
-   if(key==='left'&&state.tool>0)state.tool--;
-   else if(key==='right'&&state.tool+1<$('filters').children.length)state.tool++;
+   if(key==='left'&&state.tool>-1)state.tool--;
+   else if(key==='right'&&state.tool+2<$('filters').children.length)state.tool++;
    else if(key==='ok'){changeFilter(state.tool);return}
    else if(key==='back'||key==='down')state.zone='years';
   }else if(state.zone==='years'){
@@ -329,14 +337,30 @@
  $('events').addEventListener('wheel',event=>{$('events').scrollTop+=event.deltaY},{passive:true});
  $('player').addEventListener('click',event=>{const x=event.clientX/root.innerWidth;playerKey(x<.25?'left':x>.75?'right':'ok')});
 
+ // Reload the public snapshot after the TV wakes or a viewer chooses Refresh.
+ // Invalidate in-flight year requests before clearing anything on screen.
  async function start(){
+  const token=++state.loadToken;
+  state.loading=true;state.years=[];state.events=[];state.cache.clear();
+  for(const id of ['events','years','filters'])$(id).replaceChildren();
   try{
    $('status').textContent='Loading the album…';
-   await loadYears();renderYears();
-   if(!state.years.length){$('status').textContent='The album is empty.';return}
-   renderFilters();state.strip=2;state.zone='years';state.events=[];state.year=null;
-   await selectYear(state.years[0].year,true);paintFocus();
-  }catch(err){$('status').textContent='Could not reach the album. Check that the home server is on, then press OK.'}
+   await loadYears(token);
+   if(token!==state.loadToken)return;
+   renderYears();renderFilters();
+   if(!state.years.length){state.loading=false;$('status').textContent='The album is empty.';return}
+   const valid=y=>y===ALL||state.years.some(row=>row.year===y);
+   const year=valid(state.year)?state.year:state.years[0].year;
+   if(!valid(state.previousYear))state.previousYear=state.years[0].year;
+   state.strip=stripFor(year);state.zone='years';
+   await selectYear(year,true);paintFocus();
+  }catch(err){if(token===state.loadToken)$('status').textContent='Could not reach the album. Check that the home server is on, then press OK.'}
  }
+ function resume(){
+  if(player.open)stop();
+  start();
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
+ root.addEventListener('pageshow',event=>{if(event.persisted)resume()});
  registerKeys();start();
 })(typeof window==='undefined'?this:window);
