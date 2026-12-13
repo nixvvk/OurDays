@@ -26,7 +26,12 @@
   <div id="people-grid"></div>
   <div id="people-actions">
    <div class="people-confirm"><select id="people-name" aria-label="Name for selected faces"></select><button class="primary" data-people-action="confirm">Confirm selected</button></div>
+   <div id="people-ruleout" hidden>
+    <button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button>
+    <small id="people-ruleout-help">Rules out this name for the whole group. You can identify these faces in Later.</small>
+   </div>
    <div class="people-secondary"><span id="people-picked" role="status"></span>
+    <button type="button" class="text-button" id="people-all" hidden>Select all faces</button>
     <button class="text-button" data-people-action="later">Review later</button>
     <button class="text-button" data-people-action="dismiss">Not a family member</button>
     <button class="text-button" data-people-action="reopen">Return to review</button>

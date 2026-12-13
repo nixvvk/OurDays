@@ -77,6 +77,7 @@ The worker indexes visible pictures only, in a temporary private folder. It chec
 
 Restart the album. In **Just for us → People to confirm**, open a full photo to check the highlighted face. Uncheck any exceptions. Choose or correct the person and press **Confirm selected**. The next group can now use these examples. The matching model stays fixed. The service uses current answers and local similarity links to update suggestions without another model download or training run.
 
+- If the suggested name is wrong for every face, choose **None of these are …**. You can press it immediately or after unchecking every face. For one face the button reads **This isn’t …**. It rules out that name for the whole group, without assigning another name or changing any photo tags. Find the faces under **Later → All suggestions** to identify them. **Undo last decision** reverses the correction. A partial selection still applies only to the checked faces.
 - **Review later** postpones the selection. **Not a family member** is a negative example. Neither action removes a photo.
 - **Undo last decision** reverses your last supported batch. **Reviewed → Return to review** lets you change individual answers later.
 - The queue prioritizes groups. A group has up to twelve mutually similar faces with at most one face per picture. Strong matches already covered by photo tags and isolated unidentified faces can be omitted. New people must first exist under **Family**. A sparse gallery can leave a group without a proposed name.
