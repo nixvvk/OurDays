@@ -7,6 +7,8 @@ import json
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -41,7 +43,6 @@ def totals(db, port):
 
 
 def rehearse(source, scratch):
-    import home_album
     root = source.resolve(strict=True)
     if scratch.resolve().is_relative_to(root):
         raise ValueError('Use another disk')
@@ -87,16 +88,33 @@ def rehearse(source, scratch):
                 count += 1
         if (count, size) != (record['files'], record['bytes']) or mark.read_bytes() != raw:
             raise ValueError('Incomplete or changing backup')
-        server, _ = home_album.build(folder, family, port=0, this_computer_only=True)
-        worker = threading.Thread(target=server.serve_forever, daemon=True)
-        worker.start()
-        try:
-            return totals(db, server.server_port)
-        finally:
-            server.shutdown()
-            worker.join()
-            server.server_close()
-            server.uploads.close()
+        # The worker must exit before deleting its data. Windows locks live SQLite handles.
+        command = ('import sys; sys.path.insert(0,sys.argv[1]); '
+                   'from restore_check import inspect_copy, Path, json; '
+                   'print(json.dumps(inspect_copy(Path(sys.argv[2]))))')
+        child = subprocess.run([sys.executable, '-I', '-B', '-c', command,
+                                str(Path(__file__).resolve().parent), str(folder)],
+                               capture_output=True, timeout=600)
+        if child.returncode:
+            raise ValueError('Restored service did not start')
+        result = json.loads(child.stdout)
+        if not isinstance(result, dict) or len(result) != 6 or not all(type(v) is int for v in result.values()):
+            raise ValueError('Unexpected restore response')
+        return result
+
+
+def inspect_copy(folder):
+    import home_album
+    server, _ = home_album.build(folder, folder / 'family.json', port=0, this_computer_only=True)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        return totals(folder / 'album.sqlite3', server.server_port)
+    finally:
+        server.shutdown()
+        worker.join()
+        server.server_close()
+        server.uploads.close()
 
 
 if __name__ == '__main__':

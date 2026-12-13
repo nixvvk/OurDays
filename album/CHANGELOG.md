@@ -7,7 +7,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What changed** — Include private settings with a completed backup and run a loopback restore from a scratch copy.
 - **Why** — The public settings omit homes and a database copy alone cannot recover the album.
 - **Requested by the owner.** Codex on macOS.
-- **Checks** — Fictional imports, admin records, answers, birthdays, stacks, modified settings and missing media. A household drill still requires an off-host backup.
+- **Checks** — Fictional imports, admin records, answers, birthdays, stacks, modified settings and missing media. The scratch service exits before cleanup so Windows releases SQLite handles. A household drill still requires an off-host backup.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers
