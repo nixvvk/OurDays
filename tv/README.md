@@ -4,6 +4,14 @@ The app opens the read-only `/tv.html` view on your home server. The TV needs a 
 
 We tested version 1.0.3 on a Samsung TV running Tizen 10.0. The album and covers loaded over HTTPS and simulated remote keys worked. The physical remote was checked on 1.0.2. The Mac can disconnect after installation.
 
+## Browse with the remote
+
+From the year row press **Up** to reach **Trips**. Press **OK** to see trips from all years. Use **Down** to return to the year row and choose a year, or **All events** to bring back days at home.
+
+On the top row move right to a name and press **OK** to select it. Press **OK** on other names to add them. **Any selected** shows photos with at least one of those people. Switch it to **Only together** for pictures with all selected people and no other tagged family members. Choosing **Only together** before choosing names looks for the whole family. **Everyone** clears the people filter. Matches use the tags already in your album.
+
+Press **Down** twice from the top row to reach the pictures. Press **OK** to open or pause and **Back** to return. The people and trip filters apply to covers, slideshows and **Surprise me**. Reloading the TV page starts fresh.
+
 ## Before you begin
 
 - Open your album's `/tv.html` in the TV browser. Check that the TV can resolve the hostname and trusts the HTTPS certificate. Trust settings on the Mac do not carry over to the TV.

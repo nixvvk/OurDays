@@ -50,3 +50,43 @@ test('remote and keyboard keys map to the same actions',()=>{
  assert.strictEqual(keyName({keyCode:10252}),'playpause');
  assert.strictEqual(keyName({key:'a',keyCode:65}),'');
 });
+
+test('trips and people filter photos, counts and covers without changing the source',()=>{
+ const pair={...photo('pair'),people:['Anna'],selections:['Ben']};
+ const group={...photo('group'),people:['Ben','Anna','Mia']};
+ const single={...photo('solo'),people:['Mimi']};
+ const trips={id:'trip',kind:'trip',start:'2025-01-02',cover:'solo',photos:[single,group,pair]};
+ const home={id:'day',kind:'day',start:'2026-03-04',photos:[pair]};
+ const people=['anna','ben'], events=[home,trips];
+ assert.deepStrictEqual(visibleEvents(events,{}, {trips:true}).map(e=>e.id),['trip']);
+ assert.deepStrictEqual(visibleEvents(events,{}, {people}).map(e=>e.id),['day','trip']);
+ const any=visibleEvents(events,{}, {trips:true,people});
+ assert.deepStrictEqual(any[0].photos.map(p=>p.id),['group','pair']);
+ assert.strictEqual(any[0].coverPhoto.id,'group');
+ const only={trips:true,people,mode:'all'};
+ assert.deepStrictEqual(visibleEvents(events,{},only)[0].photos,[pair]);
+ assert.strictEqual(visibleEvents(events,{},only)[0].coverPhoto.id,'pair');
+ assert.deepStrictEqual(visibleEvents(events,{trip:{hiddenPhotos:['pair']}},only),[]);
+ assert.deepStrictEqual(visibleEvents(events,{trip:{deleted:true}},only),[]);
+ assert.deepStrictEqual(visibleEvents(events,{trip:{kind:'day'}},only),[]);
+ assert.strictEqual(trips.photos.length,3);
+ assert.strictEqual(trips.cover,'solo');
+});
+
+test('filter before stacking so a matching alternate can replace an excluded cover',()=>{
+ const a={...photo('a'),people:['Ben']},b={...photo('b'),selections:['Anna']};
+ const event={id:'stack',cover:'a',photos:[a,b],stacks:[{id:'one',cover:'a',photos:['a','b']}]};
+ assert.deepStrictEqual(visibleEvents([event],{})[0].photos,[a]);
+ const options={people:['anna']};
+ assert.deepStrictEqual(visibleEvents([event],{},options)[0].photos,[b]);
+ assert.strictEqual(visibleEvents([event],{},options)[0].coverPhoto.id,'b');
+ assert.deepStrictEqual(visibleEvents([event],{stack:{hiddenPhotos:['b']}},options),[]);
+});
+
+test('unfiltered albums keep untagged pictures and one member can be selected alone',()=>{
+ const label={...photo('one'),people:['Anna']},untagged=photo('two');
+ const events=[{id:'old',photos:[label,untagged]}];
+ assert.deepStrictEqual(visibleEvents(events,{})[0].photos,[label,untagged]);
+ assert.deepStrictEqual(visibleEvents(events,{}, {people:['anna'],mode:'all'})[0].photos,[label]);
+ assert.deepStrictEqual(visibleEvents(events,{}, {people:['ben']}),[]);
+});

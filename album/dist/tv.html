@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101614"><title data-site-title="{name} · TV">Our Days · TV</title><link rel="stylesheet" href="/tv.css"><script defer src="/api/settings.js"></script><script defer src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/tv.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101614"><title data-site-title="{name} · TV">Our Days · TV</title><link rel="stylesheet" href="/tv.css"><script defer src="/api/settings.js"></script><script defer src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/family-filter.js"></script><script defer src="/album-core.js"></script><script defer src="/tv.js"></script></head>
 <body>
 <main id="browse" aria-label="Family album">
  <header class="bar">
   <div class="brand"><span class="brand-icon" data-site="icon">o.</span><span data-site="name">our days</span></div>
-  <div id="years" class="years" role="tablist" aria-label="Years"></div>
+  <div id="filters" class="filters" role="group" aria-label="View and people"></div>
  </header>
+ <div id="years" class="years" role="tablist" aria-label="Years"></div>
  <p id="status" class="status" role="status">Loading the album…</p>
  <div id="events" class="events" aria-label="Events"></div>
- <footer class="hints"><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> open</span><span><b>Back</b> go back</span></footer>
+ <footer class="hints"><span id="guide"><b>▲</b> trips &amp; people</span><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> select</span><span><b>Back</b> go back</span></footer>
 </main>
 <section id="player" class="player" hidden aria-label="Slideshow">
  <img id="frame-a" class="frame" alt=""><img id="frame-b" class="frame" alt="">

@@ -12,7 +12,7 @@ From the project root, substitute your home origin in this command.
 python3 scripts/stage-tv.py https://album.local --unsigned
 ```
 
-This produces a fresh folder under the ignored `build/samsung/` directory and, with the flag above, a separate unsigned archive for inspection. The script accepts a single .local hostname or a private IPv4 address. It copies only the widget resources, restricts network access and navigation to the selected destination, and writes the private TV URL into the staging folder. Keep the entire folder and any packages private. Sign the staging folder using a Samsung TV certificate profile that includes the target device. The unsigned archive cannot be installed directly.
+This produces a fresh folder under the ignored `build/samsung/` directory and, with the flag above, a separate unsigned archive for inspection. Use HTTPS for a fully qualified DNS name. Private IPv4 addresses and single-label `.local` names also support explicit HTTP. The script copies only the widget resources, restricts network access and navigation to the selected destination, and writes the private TV URL into the staging folder. Keep the entire folder and any packages private. Sign the staging folder using a Samsung TV certificate profile that includes the target device. The unsigned archive cannot be installed directly.
 
 The launcher sends a credential-free HEAD request and navigates to the album’s own TV page. An opaque response only establishes reachability. Verify the page exists before packaging. The launcher can recover from a timeout with OK. Once the page loads, it handles the remote keys. Check Back at the year strip and playback keys on the real device because hosted pages have limited Tizen API access.
 
@@ -24,7 +24,7 @@ node --test scripts/test-tv-launch.cjs album/test_tv.cjs
 python3 scripts/check-tv-browser.py
 ```
 
-The browser check uses an isolated Chrome profile and two temporary loopback ports. Set `CHROME` to an existing Chrome executable if it is outside the standard macOS location. The fixture contains one imaginary event and uses the app icon as its only picture. No TV, real library, network share or Samsung account is needed for these checks.
+The browser check uses an isolated Chrome profile and two temporary loopback ports. Set `CHROME` to an existing Chrome executable if it is outside the standard macOS location. The fixture has two fictional trips and a home day across two years, with the app icon as the only picture. Check that changing years, the person selection, exact matching and Surprise me all respect the same filters. No TV, real library, network share or Samsung account is needed for these checks.
 
 The offline case drops the first network probe and checks the rendered foreground, background and retry instructions. Keep the launcher CSS and JavaScript in separate files. The Tizen 10 widget blocked inline styles, leaving black text on a black screen. With the server available the second case checks navigation, playback, pause and Back.
 
