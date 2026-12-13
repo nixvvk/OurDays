@@ -44,6 +44,33 @@ def check_password(password,stored):
  except (ValueError,TypeError):return False
 SITE_TEXTS=('title','caption','uploadNote')
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
+def birth_date(value):
+ """Keep the supplied precision. An empty field removes the constraint."""
+ if isinstance(value,str):
+  value=value.strip()
+  if not value:return ''
+  if re.fullmatch(r'[0-9]{4}(?:-[0-9]{2}-[0-9]{2})?',value):
+   try:
+    if datetime.date.fromisoformat(value+'-01-01' if len(value)==4 else value)<=datetime.date.today():return value
+   except ValueError:pass
+ raise ValueError('Enter a valid birth year or date in YYYY-MM-DD format, no later than today.')
+
+def before_birth(photo,birthdays):
+ """Exclude only on the capture date, at the precision both dates share."""
+ if not birthdays or photo.get('dateFrom') in ('event','estimated','unknown'):return ()
+ stamp=photo.get('date')
+ if not isinstance(stamp,str):return ()
+ try:
+  if re.fullmatch(r'[0-9]{4}(?:-[0-9]{2})?',stamp):
+   datetime.date.fromisoformat(stamp+('-01-01' if len(stamp)==4 else '-01'))
+  elif re.match(r'[0-9]{4}-[0-9]{2}-[0-9]{2}(?:$|[T ])',stamp):
+   # Use the local day recorded by the camera, including around midnight.
+   datetime.datetime.fromisoformat(stamp.removesuffix('Z'))
+   stamp=stamp[:10]
+  else:return ()
+ except ValueError:return ()
+ return tuple(m for m,born in birthdays.items() if stamp[:len(born)]<born[:len(stamp)])
+
 SETTING_KEYS=('site.title','site.caption','site.uploadNote','site.festive','members')
 def family_file(webroot):
  """The family settings the site was built from: `<webroot>/family-settings.json` on the server (written by the site
@@ -58,6 +85,8 @@ class Store:
  def connect(self):
   db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
   # Decisions are backed up with edits. Vectors stay in the optional private sidecar.
+  # Birthdays never enter the settings served to album viewers or importers.
+  db.execute('CREATE TABLE IF NOT EXISTS person_birthday(member TEXT PRIMARY KEY, born TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS person_choice(face INTEGER PRIMARY KEY,photo TEXT NOT NULL,action TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,prior TEXT NOT NULL)')
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
   # Rejecting one suggestion is independent of confirming a relative or dismissing a visitor.
@@ -104,6 +133,8 @@ class Store:
     db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
    self.migrated=True
   return db
+ def birthdays(self):
+  with opened(self.db) as db:return dict(db.execute('SELECT member,born FROM person_birthday'))
  def site_settings(self):
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
@@ -579,7 +610,8 @@ class PeopleReview:
   self.base_key=self.queue_key=None
 
  def db_stamp(self,db):
-  tables=[db.execute("SELECT max(id) FROM admin_log WHERE action LIKE 'person-%'").fetchone(),
+  tables=[tuple(db.execute("SELECT member,born FROM person_birthday ORDER BY member")),
+          db.execute("SELECT max(id) FROM admin_log WHERE action LIKE 'person-%'").fetchone(),
           db.execute("SELECT token,round FROM person_check_run WHERE id=1").fetchone(),
           db.execute("SELECT count(*),sum(revision),max(updated_at) FROM edits").fetchone(),
           db.execute("SELECT count(*),max(at) FROM admin_purged").fetchone(),
@@ -593,7 +625,7 @@ class PeopleReview:
    revision=self.db_stamp(db)
   st=self.path.stat()
   return (self.admin.fingerprint(),st.st_ino,st.st_size,st.st_mtime_ns,
-          json.dumps(self.store.site_settings()['members'],sort_keys=True)),revision
+          json.dumps(self.store.site_settings()['members'],sort_keys=True),revision[0]),revision
 
  def refresh(self,key):
   if self.base_key==key:return
@@ -603,12 +635,14 @@ class PeopleReview:
   aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
   visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden}
   self.visible=visible
+  birthdays=dict(key[-1])
+  self.ineligible={k:before_birth(p,birthdays) for k,(_,p) in visible.items()}
   self.tagged={}
   sole={}
   for k,(e,p) in visible.items():
    tags={person_key(a) for a in p.get('people',[])+p.get('selections',[]) if a}
    owners={aliases.get(a) for a in tags}
-   if len(owners)==1 and None not in owners:sole[k]=next(iter(owners))
+   if len(owners)==1 and None not in owners and owners.isdisjoint(self.ineligible[k]):sole[k]=next(iter(owners))
    self.tagged[k]=owners-{None}
   with opened(self.path) as db:
    row=db.execute('SELECT generation FROM meta WHERE version=?',('sface-2021dec-yunet-2023mar-v1',)).fetchone()
@@ -652,7 +686,7 @@ class PeopleReview:
   new_names=0
   fresh=set()
   for i,(act,m,batch,*_) in self.choices.items():
-   if act!='confirm':continue
+   if act!='confirm' or m in self.ineligible[self.frames[i][0]]:continue
    by_member[m]+=1
    event,era=self.context[i]
    eras[m].add(era)
@@ -751,7 +785,7 @@ class PeopleReview:
     AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
    votes={}
    for ref,(action,m,_,_,_) in choices.items():
-    if ref in held or action not in ('confirm','dismiss'):continue
+    if ref in held or action not in ('confirm','dismiss') or m in self.ineligible[self.frames[ref][0]]:continue
     for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.5',(ref,)):
      if target not in self.frames:continue
      # Re-score the local links from explicit examples on every decision.
@@ -800,7 +834,7 @@ class PeopleReview:
     quality[i]=best
     sure=sure and previous==suggestion
    # Veto only the rejected name, after ranking. Never promote a runner-up.
-   if (i,suggestion) in excluded or suggestion not in self.members or suggestion in confirmed.get(photo,()):
+   if (i,suggestion) in excluded or suggestion not in self.members or suggestion in confirmed.get(photo,()) or suggestion in self.ineligible[photo]:
     suggestion='';reason='unknown'
    if not selected and sure and suggestion and suggestion in self.tagged[photo]:continue
    view='later' if selected and selected[0]=='later' else 'next'
@@ -861,6 +895,7 @@ class PeopleReview:
      if number==current:answered+=1
      continue
     if (number<current or decision or (i,m) in self.excluded or m in self.tagged.get(p,()) or m in self.confirmed.get(p,())
+        or m in self.ineligible[p]
         or index.execute('SELECT stamp FROM image WHERE photo=?',(p,)).fetchone()!=(stamp,)):
      skipped+=1
      continue
@@ -1176,9 +1211,9 @@ class Admin:
   return use
  def members(self):
   """Family members as the album uses them now, with how many photos carry each of their names."""
-  live=self.store.site_settings();use=self.name_use()
+  live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays()
   return {'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
-   'members':[{**m,'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
+   'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
  def add_relative(self,req):
   # Append to the current list on the server. Never overwrite another
   # administrator's family edit with a list taken from an older browser.
@@ -1197,6 +1232,7 @@ class Admin:
   if not isinstance(wanted,list) or not 1<=len(wanted)<=40:raise ValueError('At least one family member is needed')
   clean=lambda t,limit:(' '.join(t.split()) if isinstance(t,str) and len(t)<=limit and not re.search(r'[\x00-\x1f\x7f<>,]',t) else None)
   members=[];owner={}
+  prior=self.store.birthdays();birthdays={}
   for m in wanted:
    if not isinstance(m,dict) or not isinstance(m.get('id'),str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',m['id']):raise ValueError('Family member code: lowercase Latin letters, digits and hyphen, for example anna')
    if any(x['id']==m['id'] for x in members):raise ValueError(f'The code “{m["id"]}” is listed twice')
@@ -1217,6 +1253,11 @@ class Admin:
    # A member is a person unless marked as a pet. The admin page does not edit this yet, so the stored mark stays.
    kind=m.get('kind',old.get(m['id'],{}).get('kind','person'))
    if kind not in ('person','pet'):raise ValueError('A family member is a person or a pet')
+   if kind=='person':
+    # Older editors and the add-relative flow omit the field. Only a
+    # deliberately blank value should clear a date.
+    born=birth_date(m.get('birthday',prior.get(m['id'],'')))
+    if born:birthdays[m['id']]=born
    members.append({'id':m['id'],'name':name,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {})})
   # A name that photos carry cannot be dropped: those photos would silently lose the person.
   use=self.name_use()
@@ -1227,11 +1268,17 @@ class Admin:
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
-  if members==live['members']:return {'ok':True,'changed':[],**self.members()}
-  new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and new[i]!=old[i]]
+  if members==live['members'] and prior==birthdays:return {'ok':True,'changed':[],**self.members()}
+  new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and (new[i]!=old[i] or prior.get(i)!=birthdays.get(i))]
   if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
-  self.store.set_setting('members',members)
-  if getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
+  with self.store.lock,opened(self.store.db,timeout=10) as db:
+   db.execute('BEGIN IMMEDIATE')
+   if prior!=dict(db.execute('SELECT member,born FROM person_birthday')):raise FileExistsError()
+   if members!=live['members']:
+    db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
+   for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))
+   db.executemany('INSERT OR REPLACE INTO person_birthday VALUES(?,?)',[(i,b) for i,b in birthdays.items() if prior.get(i)!=b])
+  if members!=live['members'] and getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
   # The log records member codes only, never names.
   self.log('members','; '.join(changed));return {'ok':True,'changed':changed,**self.members()}
  def log(self,action,photo='',event='',kind=''):

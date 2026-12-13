@@ -99,6 +99,14 @@ Restart the album. In **People to confirm**, open a full photo to check the high
 
 To turn off review, stop the album and move the file ending in `.people.sqlite3` out of the data directory into a private offline location. Restart the album. The confirmations stay with the album. Reopen any decisions you want to remove before disabling review.
 
+### Optional birth dates
+
+In **Admin → Family**, enter a four-digit year or a full date in `YYYY-MM-DD` format. Clear the field and save to remove the restriction. Only the authenticated Family editor receives these dates. They live in a separate table in the private edits database, so protect its backups as you would the album.
+
+The review uses the photo's own capture date. A year excludes only earlier years. A full date also excludes earlier days in the birth year when known. A photo taken on the birthday remains eligible. Unknown dates, dates marked as estimates and the event start date never exclude a person. Check camera dates on scans and old imports if a real match goes missing.
+
+The filter suppresses impossible suggestions, including pending Face checks. It leaves existing tags, manual corrections and completed checks intact. Conflicting examples no longer teach the review. An excluded suggestion does not promote the next name by default. Saving the date refreshes the suggestion rules without a new face scan.
+
 ## Face checks in short rounds
 
 This optional step uses an existing local index and saved decisions. The album never creates the sample by itself. With the owner's agreement, start the updated service to create its empty tables. Back up the private edits database and its matching index. In the separate NumPy worker environment, run from `album/` with the actual web root and edits database.

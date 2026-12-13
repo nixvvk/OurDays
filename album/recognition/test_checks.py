@@ -36,12 +36,13 @@ class Checks(unittest.TestCase):
 
     def test_independent_support(self):
         def run(*, repeat=False, weak=False, duplicate=False, veto=False,
-                conflict=False, unsure=False, tagged=False, already=False):
+                conflict=False, unsure=False, tagged=False, already=False, earlier=False):
             photos, blocks, readings, feedback, rows = {}, {}, {}, {}, []
 
             def add(i, member=None, proposal=False):
                 p = 'test' if proposal else str(i)
-                photos[p] = dict(year=2021, names=['a'] if proposal and tagged else [])
+                photos[p] = dict(year=2021, names=['a'] if proposal and tagged else [],
+                                 ineligible=['a'] if proposal and earlier else [])
                 blocks[p] = 1 if repeat and member == 'a' else i + 1
                 j = len(readings.setdefault(p, []))
                 readings[p].append(dict(strong=not (proposal and weak),
@@ -74,6 +75,7 @@ class Checks(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertEqual(run(**{flag: True}), ({('test', 0): 'a'}, set()))
         self.assertEqual(run(tagged=True), ({}, set()))
+        self.assertEqual(run(earlier=True), ({}, set()))
         self.assertEqual(run(unsure=True), ({}, set()))
         with self.assertRaises(ValueError):
             run(already=True)

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Optional birthdays for private face review
+
+- **What changed** — Admin → Family accepts a birth year or full date. The service and optional review worker exclude suggestions on earlier photos using their capture dates. Dates stay in a private table, outside public settings. No retroactive tag changes or automatic naming.
+- **Why** — Children in a family can look alike at the same age. A known birth date rules out some impossible guesses without asking the family to sort them out.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic service and worker tests for partial dates, the day itself, stale suggestions, privacy and existing decisions. Tested save, reload, invalid dates and clearing the field in English and Ukrainian in Chrome. No real birthdays entered or recognition accuracy measured.
+- **Deployment** — Pending platform checks.
+
 ## 2026-12-13 — Confirmation dialogs for album administration
 
 - **What changed** — Both admin pages now share one confirmation dialog in `dist/admin.html`, `admin.js` and `admin.css`. It uses the current section's icon, a named action and a separate treatment for destructive choices. Photo previews and the administrator password check stay inside the dialog.

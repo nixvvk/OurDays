@@ -15,7 +15,7 @@ import sqlite3
 
 import numpy as np
 
-from hosting.shared_edits import archive_key, archive_load, family_file, person_key
+from hosting.shared_edits import archive_key, archive_load, before_birth, family_file, person_key
 from .checks import draw, screen
 from .evaluation import Case, split
 from .nearcopy import nearcopy_links
@@ -32,6 +32,7 @@ def metadata(db, webroot):
     _, base = archive_load(webroot, db, archive_key(webroot, db))
     events = {e['id']: e for e in base}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    birthdays = dict(db.execute('SELECT member,born FROM person_birthday')) if 'person_birthday' in tables else {}
     if 'upload_events' in tables:
         for payload, in db.execute('SELECT payload FROM upload_events'):
             e = json.loads(payload)
@@ -62,7 +63,13 @@ def metadata(db, webroot):
                 continue
             names = {aliases.get(person_key(a)) for a in p.get('people', [])+p.get('selections', []) if a}
             names.discard(None)
-            photos[k] = dict(photo=k, event=e['id'], year=int((p.get('date') or e['start'])[:4]),
+            blocked = before_birth(p, birthdays)
+            # Never turn a group tag into a new single-person reference.
+            if len(names) == 1 and not names.isdisjoint(blocked):
+                names.clear()
+            year = str(p.get('date') or '')[:4]
+            year = int(year) if year.isascii() and year.isdigit() else int(e['start'][:4])
+            photos[k] = dict(photo=k, event=e['id'], year=year, ineligible=blocked,
                              names=sorted(names), named=bool(names))
     return people, photos, tables
 
@@ -119,7 +126,9 @@ def build(db, webroot):
             raise ValueError('Stale decision')
         answered.add(i)
         if action in ('confirm', 'later', 'dismiss'):
-            saved[i] = {'is': m if action=='confirm' else None, 'nobody': action=='dismiss', 'is_not': []}
+            # Preserve the decision and its position, without training on a conflicting date.
+            positive = action == 'confirm' and m not in photos[p]['ineligible']
+            saved[i] = {'is': m if positive else None, 'nobody': action=='dismiss', 'is_not': []}
     for i, p, m in db.execute('SELECT face,photo,member FROM person_exclusion'):
         if p not in photos or m not in people:
             continue
