@@ -1,6 +1,7 @@
 'use strict'
 
 const byId = id => document.getElementById(id)
+const ukrainian = document.documentElement.lang === 'uk'
 const film = byId('film'), video = film.querySelector('video')
 byId('watch').addEventListener('click', event => {
   if (!film.showModal || event.metaKey || event.ctrlKey || event.shiftKey) return
@@ -24,13 +25,14 @@ revealAnswer()
 // Two views of the same fictional collection. No files are read from the visitor.
 const archiveSwitch = byId('archive-switch')
 const timelineNote = byId('archive-note').textContent
+const sourceNote = ukrainian
+  ? 'Фото з пляжу на двох телефонах, а з походу досі на диску. Виберіть «Після», щоб побачити, як альбом їх упорядкує.'
+  : 'The beach photos are on two phones. The camping trip is still on a drive. Choose After to see where they go.'
 function showArchive() {
   const before = archiveSwitch.querySelector('input:checked').value === 'sources'
   byId('sources').hidden = !before
   byId('years').hidden = before
-  byId('archive-note').textContent = before
-    ? 'The beach photos are on two phones. The camping trip is still on a drive. Choose After to see where they go.'
-    : timelineNote
+  byId('archive-note').textContent = before ? sourceNote : timelineNote
 }
 archiveSwitch.onchange = showArchive
 archiveSwitch.hidden = false
@@ -38,10 +40,14 @@ showArchive()
 
 // A self-contained, illustrated walkthrough. No file picker, account or backend.
 const sources = [
-  ['Mum', 'Apple Photos', ['coffee', 'ice', 'ride']],
-  ['Dad', 'Google Takeout', ['shell', 'tiles', 'spin']]
+  [ukrainian ? 'Мама' : 'Mum', 'Apple Photos', ['coffee', 'ice', 'ride']],
+  [ukrainian ? 'Тато' : 'Dad', 'Google Takeout', ['shell', 'tiles', 'spin']]
 ]
-const labels = {
+const labels = ukrainian ? {
+  coffee:'Кава в кав’ярні', ice:'Лія їсть морозиво', ride:'Тато катає Лію на спині',
+  shell:'Лія показує мушлю', tiles:'Біло-блакитні кахлі', spin:'Мама й Лія танцюють',
+  family:'Лія з мамою й татом'
+} : {
   coffee:'Coffee at the café', ice:'Lia eating ice cream', ride:'Lia riding on Dad’s back',
   shell:'Lia showing a seashell', tiles:'Blue and white tiles', spin:'Mum and Lia dancing',
   family:'Lia with both parents'
@@ -55,8 +61,13 @@ function previewOnTV(ids) {
 }
 watchPicks.onclick = () => previewOnTV(selected)
 const photo = id => '<img src="trip/'+id+'.jpg" alt="'+labels[id]+'" decoding="async">'
-const countText = count => count + (count === 1 ? ' photo' : ' photos')
-const steps = [
+const countText = count => count + (ukrainian ? ' фото' : count === 1 ? ' photo' : ' photos')
+const steps = ukrainian ? [
+  ['Виберіть людину.', 'Бабуся хоче побачити, як Лія провела день на пляжі. Мама й тато вибирають Лію кожен у своїй медіатеці. Our Days знаходить фото за наявними позначками.', 'Знайти фото Лії', 'Усі фото вигадані. Встановлювати застосунок чи входити в обліковий запис не потрібно.'],
+  ['Перевірте добірку.', 'Фото кави й кахлів не потрапили до добірки. Кожен із батьків сам вибирає, чим поділитися. Натисніть на позначений знімок, щоб прибрати його, і ще раз, щоб повернути.', '', 'До альбому потраплять лише позначені фото.'],
+  ['Усі фото з поїздки разом.', 'Our Days об’єднує фото за датою й місцем. І тут подруга Мая надсилає в родинний чат той єдиний кадр, де всі троє разом. Збережіть його й додайте до подорожі.', 'Додати фото від Маї', 'Коли отримаєте ще знімки, натисніть «Додати фото» у своєму альбомі.'],
+  ['Можна надсилати бабусі.', 'Завантажте фото з подорожі одним ZIP-архівом і надішліть його у звичному чаті. Бабуся отримає знімки без реєстрації й доступу до решти альбому.', '', 'Спробуйте завантажити архів із цими вигаданими фото.']
+] : [
   ['Start with a person.', 'Grandma wants to see Lia’s day at the beach. Mum and Dad each choose Lia in their own library. Our Days uses the names already on their photos.', 'Find photos of Lia', 'Sample photos only. No installation or sign-in.'],
   ['Check the matches.', 'The coffee and tiles stay behind. Each parent decides what to send. Tap a checked picture to leave it out, or tap again to put it back.', '', 'Only the checked pictures go into this trip.'],
   ['One trip, already sorted.', 'Our Days groups the picks by date and place. Then Maya sends the one photo with all three of them in the family chat. Save it and add it to the trip.', 'Add Maya’s photo', 'In your album, use Add photos for late arrivals.'],
@@ -69,8 +80,12 @@ function tile(id) {
 }
 function updateButtons() {
   next.disabled = step === 1 && selected.size === 0
-  next.textContent = step === 1 ? 'Add '+countText(selected.size) : step === 3 ? 'Download '+countText(selected.size+1)+' (.zip)' : steps[step][2]
-  hint.textContent = next.disabled ? 'Choose at least one photo to continue.' : steps[step][3]
+  next.textContent = steps[step][2]
+  if (step === 1) next.textContent = (ukrainian ? 'Додати ' : 'Add ') + countText(selected.size)
+  if (step === 3) next.textContent = (ukrainian ? 'Завантажити ' : 'Download ') + countText(selected.size+1)+' (.zip)'
+  hint.textContent = next.disabled
+    ? (ukrainian ? 'Щоб продовжити, виберіть хоча б одне фото.' : 'Choose at least one photo to continue.')
+    : steps[step][3]
 }
 function render(moveFocus=false) {
   const [title,copy] = steps[step]
@@ -79,7 +94,7 @@ function render(moveFocus=false) {
   byId('step-copy').textContent = copy
   back.hidden = step === 0
   watchPicks.hidden = step !== 3 || byId('remote').hidden
-  back.textContent = step === 3 ? 'Start over' : 'Back'
+  back.textContent = step === 3 ? (ukrainian ? 'Спочатку' : 'Start over') : (ukrainian ? 'Назад' : 'Back')
   updateButtons()
   if (step < 2) {
     board.innerHTML = sources.map(([person,library,ids]) =>
@@ -94,9 +109,13 @@ function render(moveFocus=false) {
   } else {
     const picks = matches.filter(id => selected.has(id))
     const total = picks.length + (step===3 ? 1 : 0)
-    board.innerHTML = '<div class="event"><h3>Cascais, Portugal <span>14 June · '+countText(total)+'</span></h3>'+
+    const place = ukrainian ? 'Кашкайш, Португалія' : 'Cascais, Portugal'
+    const date = ukrainian ? '14 червня' : '14 June'
+    const sender = ukrainian ? 'Мая · Родинний чат' : 'Maya · Family chat'
+    const message = ukrainian ? 'А в мене є фото, де ви всі троє!' : 'Got one of all three of you!'
+    board.innerHTML = '<div class="event"><h3>'+place+' <span>'+date+' · '+countText(total)+'</span></h3>'+
       '<div class="gallery stage'+step+' n'+picks.length+'">'+(step===3?photo('family'):'')+picks.map(photo).join('')+'</div>'+
-      (step === 2 ? '<div class="message"><img alt="" src="trip/maya.jpg"><div><strong>Maya · Family chat</strong><br>Got one of all three of you!</div>'+photo('family')+'</div>' : '')+'</div>'
+      (step === 2 ? '<div class="message"><img alt="" src="trip/maya.jpg"><div><strong>'+sender+'</strong><br>'+message+'</div>'+photo('family')+'</div>' : '')+'</div>'
   }
   if (moveFocus) {
     byId('step-title').focus({preventScroll:true})
@@ -113,20 +132,24 @@ back.onclick = () => {
 next.onclick = async () => {
   if (step < 3) { step++; render(true); return }
   next.disabled = back.disabled = true
-  hint.textContent = 'Preparing the sample ZIP…'
+  hint.textContent = ukrainian ? 'Готуємо ZIP-архів…' : 'Preparing the sample ZIP…'
   try {
     const file = await archive([...matches.filter(id=>selected.has(id)), 'family'])
     const url = URL.createObjectURL(file)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'Cascais-sample.zip'
+    a.download = ukrainian ? 'Кашкайш-приклад.zip' : 'Cascais-sample.zip'
     document.body.append(a)
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
-    hint.innerHTML = 'Sample ZIP prepared. <a href="#downloads">Try your own weekend →</a>'
+    hint.innerHTML = ukrainian
+      ? 'Архів готовий. <a href="#downloads">Спробуйте зі своїми фото →</a>'
+      : 'Sample ZIP prepared. <a href="#downloads">Try your own weekend →</a>'
   } catch {
-    hint.textContent = 'Couldn’t load the sample images. Check your connection and try again.'
+    hint.textContent = ukrainian
+      ? 'Не вдалося завантажити фото. Перевірте з’єднання та спробуйте ще раз.'
+      : 'Couldn’t load the sample images. Check your connection and try again.'
   } finally { next.disabled = back.disabled = false }
 }
 render()
