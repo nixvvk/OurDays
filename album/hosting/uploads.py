@@ -554,6 +554,29 @@ def span(a,b):
  if a.year!=b.year:return f'{a.day} {MONTHS[a.month-1]} {a.year} — {b.day} {MONTHS[b.month-1]} {b.year}'
  if a.month==b.month:return f'{a.day}–{b.day} {MONTHS[a.month-1]} {a.year}'
  return f'{a.day} {MONTHS[a.month-1]} — {b.day} {MONTHS[b.month-1]} {b.year}'
+def title_source(event):
+ """Keep every explicit or ambiguous title. Compare legacy text byte for byte."""
+ if 'titleSource' in event:
+  return 'auto' if event['titleSource']=='auto' else 'person'
+ try:
+  start,end=(dt.date.fromisoformat(event[k]) for k in ('start','end'))
+ except (TypeError,KeyError,ValueError):
+  return 'person'
+ if end<start:return 'person'
+ place=event.get('place','')
+ if place in ('',PLACE_UNSET,NO_LOCATION):place='Family day' if start==end else 'Family days'
+ return 'auto' if event.get('title')==f'{place} · {span(start,end)}' else 'person'
+
+def regroup_fields(event,title,place,kind):
+ # Never use a regrouping request to rename a manual destination. An
+ # explicit rename goes through the versioned event editor.
+ origin=title_source(event)
+ event['titleSource']=origin
+ if origin=='auto':event['title']=title.strip()[:200]
+ event['place']=(place or event.get('place',''))[:200]
+ if kind in ('day','trip'):event['kind']=kind
+ return origin=='auto'
+
 class TripDoubt(ValueError):
  """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
  message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
@@ -997,6 +1020,9 @@ class UploadStore:
     p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
    existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+   if not existing and not target:
+    # Browser-supplied names are protected even if they look generated.
+    e['titleSource']='auto' if 'import' in spec or events is not None else 'person'
    # A trip holds only trip photos: one taken at home, or one without coordinates that shows nobody who travelled,
    # is refused unless the uploader confirmed it for this photo (onTrip).
    whole=existing_events.get(event_id,e)
@@ -1089,7 +1115,7 @@ class UploadStore:
    dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
    if dst_row:
     dst=json.loads(dst_row[0])
-    if re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]+',into) and isinstance(title,str) and title.strip():dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+    if re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]+',into) and isinstance(title,str) and title.strip():regroup_fields(dst,title,place,kind)
    else:
     if into in existing:t=existing[into];dst={'id':into,'title':t['title'],'place':t.get('place',''),'notes':'','kind':t.get('kind','day'),'photos':[],'hiddenPhotos':[]}
     elif ok(into) and isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
@@ -1128,9 +1154,9 @@ class UploadStore:
    with self.lock,self.connect() as con:
     con.execute('BEGIN IMMEDIATE');row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
     if not row:raise LookupError('Event not found')
-    dst=json.loads(row[0]);dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+    dst=json.loads(row[0]);changed=regroup_fields(dst,title,place,kind)
     con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
-   return {'ok':True,'id':into,'moved':0,'retitled':True}
+   return {'ok':True,'id':into,'moved':0,'retitled':changed}
   store=getattr(self,'edits_store',None)
   existing={e['id']:e for e in self.events()}
   if source not in existing or existing[source].get('deleted'):raise LookupError('Event not found')
@@ -1142,7 +1168,7 @@ class UploadStore:
     dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
     if dst_row:
      dst=json.loads(dst_row[0])
-     if isinstance(title,str) and title.strip():dst.update(title=title.strip()[:200],place=(place or dst.get('place',''))[:200],kind=kind if kind in ('day','trip') else dst.get('kind','day'))
+     if isinstance(title,str) and title.strip():regroup_fields(dst,title,place,kind)
     elif isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
     else:raise LookupError('Event not found')
     srow=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
@@ -1748,6 +1774,7 @@ class UploadStore:
   if getattr(self,'edits_store',None):
    for ident,edit in self.edits_store.all().items():
     if ident in events:
+     self.edits_store.apply_title(events[ident],edit)
      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
      # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
      # only the admin page takes a photo out of both.
