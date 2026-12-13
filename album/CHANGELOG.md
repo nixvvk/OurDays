@@ -7,8 +7,16 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What changed** — The TV view reloads settings, aliases, years, edits and the selected year on Refresh and on resume. It drops stale requests and preserves valid filters. Updated the setup, agent and Samsung guides and the browser exercise.
 - **Why** — A TV can stay open while someone adds a person or reviews photos. Old controls and cached years could hide those changes.
 - **Requested by the owner.** Codex on macOS.
-- **Checks** — The synthetic headless browser exercise covers a new person, refreshed tags, a renamed event, resuming with a filter, Trips, exact pairs and playback. Album JavaScript, launcher and staging tests passed. Physical playback was not tested.
+- **Checks** — The synthetic headless browser exercise covers a new person, refreshed tags, a renamed event, resuming with a filter, Trips, exact pairs and playback. Album JavaScript, launcher, staging and all 220 service tests passed. Physical playback was not tested.
 - **Deployment** — Pending review.
+
+## 2026-12-13 — GitHub runs the recognition tests
+
+- **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
+- **Why** — These tests skip themselves when NumPy or OpenCV is missing, and the album's own job installs neither on purpose. Until now they ran only where someone had the extra packages, and a plain run anywhere else reported success with nothing tested.
+- **Requested by the owner.** Claude built it.
+- **Checks** — The new step was run as written in two places. Without NumPy it fails and lists the nine skipped test files. With NumPy 2.5 and OpenCV 5.1 on Linux (Python 3.12) all 36 tests pass under the strict text-encoding settings. Not checked before the pull request: Windows, Mac and Python 3.13. The job's first run on GitHub is that check.
+- **Deployment** — Nothing to deploy. No album code changed.
 
 ## 2026-12-13 — Organize the admin tools around five family tasks
 
