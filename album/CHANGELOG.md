@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Separate live People setup from experimental worker instructions
+
+- **What changed** — The recognition guide identifies the current review tool first, moves model verification ahead of indexing on both platforms and explains what hiding a picture does to its index row.
+- **Why** — An agent installing an album needs to know which command updates review and which files must stay separate.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Checked guide order, both offline commands and the model verification unit tests. No downloads or indexing.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
