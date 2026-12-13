@@ -17,3 +17,11 @@ Read the repository instructions and setup guide on main before starting. Check 
 Ask the household what they want to do. A link alone is not consent to install software, share photos or change network settings. Check for an existing installation. Use the household’s language and ask one question at a time. Start with the fictional demo on loopback. Keep the real album private on a trusted network, with no port forwarding. Leave library permissions, passwords, signing credentials and the decision to publish a first small batch to the owner.
 
 Verify the album, import, TV remote if available, backup and restart. Report what actually worked and what still needs the owner. Never request private keys, face data or sample family photos in chat.
+
+## Shortest route to a working example
+
+From a clean checkout, inspect scripts/try-demo.py. With the owner's agreement to download the two image packages, run python3 scripts/try-demo.py --install (Windows uses py). Add --check to verify a temporary example on a spare port without printing a login. If the script is missing, use the matching checkout's docs/Agent-setup.md. A demo is temporary. Do not send personal photos there.
+
+For a real installation follow album/SETUP.md. Have the owner sign in using loopback on the album computer or a trusted HTTPS address. Confirm a restorable copy on a separate private disk and test from a second device. Importers are optional. Ask before sending any batch. Start the TV in its browser at the household origin plus /tv.html.
+
+- [Tested platforms and preview limits](https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt)
