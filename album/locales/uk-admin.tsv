@@ -3,7 +3,6 @@
  · Event cover	 · Обкладинка події
  · Hidden now	 · Зараз приховано
  · Sharpest	 · Найчіткіший
-(Latin letters, for example anna)	(латинські літери, наприклад anna)
 (this is you)	(це ви)
 ) for good?	) назавжди?
 ) from the album? They can be returned from the hidden photos.	) з альбому? Їх можна повернути з прихованих фото.
@@ -31,7 +30,6 @@ Administrators only	Лише для адміністраторів
 Album name	Назва альбому
 Album settings	Налаштування альбому
 All frames kept	Усі кадри залишено
-All hidden photos are collected here by year and event. Only someone signed in as an administrator can see them. Any photo can be returned to the album, one at a time or all hidden photos of an event at once. To return or delete several, tick them or click the photos themselves: a bar with actions appears at the bottom. An uploaded photo can be deleted for good; an original-archive photo can be hidden for good, and its file stays on the server for now. Every action is written to the log.	Тут зібрано всі приховані фото за роками та подіями. Їх бачить лише той, хто увійшов як адміністратор. Будь-яке фото можна повернути до альбому: по одному або всі приховані фото події одразу. Щоб повернути чи видалити кілька, позначте їх галочкою або натисніть на самі фото: внизу з’явиться панель із діями. Завантажене фото можна видалити назавжди, а фото з основного архіву — приховати назавжди: його файл поки що залишається на сервері. Кожна дія записується в журнал.
 and everyone who opens the album will see it. You can hide it again in the event editor.	і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.
 and everyone who opens the album will see them. The picture shows the first of them. You can hide photos again in the event editor.	і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.
 Archive photo	архів
@@ -50,11 +48,9 @@ Delete the photo for good?	Видалити фото назавжди?
 Delete the selected photos (	Видалити вибрані фото (
 Deleted for good	Видалено назавжди
 Each administrator signs in with their own name and password. A forgotten password can only be set again with a command on the server (see hosting/README.md).	Кожен адміністратор входить під своїм іменем і паролем. Забутий пароль можна задати знову лише командою на сервері (див. hosting/README.md).
-Enter the administrator password.	Введіть пароль адміністратора.
 Event restored	Подію повернуто
 Event returned to the album	Подію повернуто до альбому
 Event title	Подія
-Events that someone removed entirely. Events folded into weeks and trips by grouping are not shown here: their photos are still in the album. Photos hidden inside an event stay hidden after it is restored.	Події, які хтось видалив повністю. Події, що увійшли до тижнів і подорожей під час групування, тут не показано: їхні фото залишилися в альбомі. Фото, приховані всередині події, після повернення залишаться прихованими.
 Family	Родина
 Family changed	Склад родини змінено
 Family saved	Склад родини збережено
@@ -68,7 +64,6 @@ Hidden for good from the original archive:	Приховано назавжди �
 Hidden now	Зараз приховано
 Hidden now:	Зараз приховано:
 Hidden photo,	Приховане фото,
-HIDDEN PHOTOS	ПРИХОВАНІ ФОТО
 Hide all 	Приховати всі кадри: 
 Hide for good	Приховати назавжди
 Hide from the album	Приховати з альбому
@@ -76,7 +71,6 @@ Hide selected	Приховати вибрані
 Hide the archive photo for good?	Приховати фото з архіву назавжди?
 Hide the selected photos (	Приховати вибрані фото (
 In the album now	Зараз в альбомі
-It is better to enter the password on the site’s protected address (https) once it is set up: on the ordinary address the password travels over the home network unencrypted. After five wrong passwords within 15 minutes, sign-in is closed for all devices until 15 minutes have passed since the first of those attempts.	Пароль краще вводити на захищеній адресі сайту (https), коли її буде налаштовано: за звичайною адресою пароль передається домашньою мережею без шифрування. Після п’яти неправильних паролів за 15 хвилин вхід закривається для всіх пристроїв, доки не мине 15 хвилин від першої з цих спроб.
 Keep 	Залишити 
 Keep all frames	Залишити всі кадри
 Keep in the album	Залишити в альбомі
@@ -92,7 +86,6 @@ Mark none to keep	Не залишати жодного
 May be intimate	Можливо інтимне
 Name (for example, Mum)	Ім’я (наприклад, Мама)
 Names in the photo library, separated by commas	Імена у фототеці, через кому
-Needs review	Потребує перегляду
 New password (at least 10 characters)	Новий пароль (не коротший за 10 знаків)
 New password again	Новий пароль ще раз
 New person	Нова людина
@@ -106,7 +99,6 @@ Open full size	Відкрити в повному розмірі
 Open larger	Відкрити більшим
 Order of people	Порядок
 Original-archive photos (	Фото з основного архіву (
-out of the album.	з альбому.
 Password	Пароль
 Password again	Пароль ще раз
 Password changed	Пароль змінено
@@ -122,7 +114,6 @@ Photos deleted:	Видалено фото:
 Photos hidden:	Приховано фото:
 Photos kept in the album:	Залишено в альбомі фото:
 Photos returned:	Повернуто фото:
-Photos that an automatic check on the home server marked as possible documents or possibly intimate. The check only suggests: nothing here is hidden until you decide. “Hide” takes a photo out of the album; it then appears in the hidden photos below and can be returned. “Keep” leaves it in the album. Either way the photo is not suggested again. The check makes mistakes in both directions.	Фото, які автоматична перевірка на домашньому сервері позначила як можливі документи або можливо інтимні. Перевірка лише пропонує: нічого тут не приховується, доки ви не вирішите. «Приховати» прибирає фото з альбому; воно з’являється серед прихованих фото нижче, і його можна повернути. «Залишити» лишає його в альбомі. У будь-якому разі це фото більше не пропонується. Перевірка помиляється в обидва боки.
 Photos that are hidden now (	Фото, які зараз приховані (
 Possible documents	Можливі документи
 Possibly intimate photos	Можливо інтимні фото
@@ -167,10 +158,8 @@ Signed in	Вхід
 Signed in as	Ви увійшли як
 Signed in as an administrator.	Ви увійшли як адміністратор.
 Signed out	Вихід
-Similar frames	Схожі кадри
 Stays in the album	Залишається в альбомі
 Tagged on:	Позначено на:
-The album’s name, the caption under it and the note on the upload page, for each language of the site. Changes are visible to everyone as soon as they are saved; the site does not need updating. An empty translation means “same as the main language”.	Назва альбому, підпис під нею та пояснення на сторінці завантаження — для кожної мови сайту. Зміни всі бачать одразу після збереження, оновлювати сайт не потрібно. Порожнє поле перекладу означає «як основною мовою».
 The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.	Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.
 The photo will appear again in the event	Фото знову з’явиться в події
 The photo will stay hidden for good: it cannot be returned from here, and it cannot be uploaded again. The file itself is still on the server: deleting original-archive files is not set up yet.	Фото залишиться прихованим назавжди: повернути його звідси буде не можна, і завантажити його знову теж не вдасться. Сам файл поки що залишається на сервері: видалення файлів основного архіву ще не налаштовано.
@@ -193,9 +182,6 @@ Upload page note	Пояснення до завантаження
 Uploaded photo	завантажено
 Uploaded photos (	Завантажені фото (
 What happened	Дія
-What is kept	Що прибрано
-Who is in the family: the “Who is in the photo” filter and the tags at upload work with these people. “Names in the photo library” are what this person is called in Apple Photos or Google Photos by those who upload; separate them with commas. A name that is already on photos cannot be removed. The code is used by upload helpers and does not change after creation.	Хто входить до родини: з цими людьми працюють фільтр «Хто на фото» та позначки під час завантаження. «Імена у фототеці» — як цю людину названо в Apple Фото чи Google Фото у тих, хто завантажує знімки; через кому. Ім’я, яке вже стоїть на фото, прибрати не можна. Код потрібен помічникам під час завантаження й після створення не змінюється.
-Who signed in, what was returned and deleted, which settings were changed. Only photo and event IDs, setting names and administrator names are recorded. Passwords are never recorded.	Хто увійшов, що повернули й що видалили, які налаштування змінювали. Записуються лише номери фото й подій, назви налаштувань та імена адміністраторів. Паролі не записуються.
 will appear again in the event	знову з’являться в події
 will appear again in their events, and everyone who opens the album will see them. The picture shows the first of them.	знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.
 will be deleted from the home server. This cannot be undone, and they cannot be uploaded again.	буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться.
@@ -231,9 +217,6 @@ Wider review. All frames start selected. Unselect any you want to hide, then con
 Groups to review across all years:	Груп до перегляду за всі роки:
 All years reviewed.	Перегляд усіх років завершено.
 This pair has already changed.	Ця пара вже змінилася.
-Stacks of similar photos	Стоси схожих фото
-Near-identical photos are stacked: the album shows one photo of the group and keeps the others one tap away. Nothing is hidden. The least certain choices come first. Click a photo to show it in the album instead.	Майже однакові фото складено в стоси: альбом показує одне фото з групи, а решта — за один дотик. Нічого не приховано. Спершу йдуть найменш певні вибори. Натисніть на фото, щоб показувати в альбомі саме його.
-Stack similar photos now	Скласти схожі фото зараз
 Undo the last automatic run	Скасувати останній автоматичний запуск
 Show more stacks	Показати ще стоси
 Shown in the album	Показано в альбомі
@@ -252,16 +235,10 @@ Stacked similar photos automatically	Схожі фото складено авт
 Chose the photo a stack shows	Вибрано фото, яке показує стос
 Undid an automatic stacking run	Скасовано автоматичне складання
 Put stacks back with their moved photos	Стоси повернуто до переміщених фото
-Waiting for you	Чекає на вас
-Held at upload	Притримано під час завантаження
-Photos that were held back when they were uploaded, because they look like a photo that is already here or like a document, and nobody decided about them then. They are not in the album. The steps below erase nothing, and the last step can be undone.	Фото, які притримано під час завантаження, бо вони схожі на фото, яке вже є тут, або на документ, і тоді щодо них ніхто не вирішив. Їх немає в альбомі. Кроки нижче нічого не стирають, а останній крок можна скасувати.
 Held uploads set aside	Притримані фото відкладено
 Held frames added behind their photos	Притримані кадри додано за їхніми фото
 Held photo added to the album	Притримане фото додано до альбому
 Undid a step on held uploads	Скасовано крок щодо притриманих фото
-Photos the checks marked for review: 	Фото, які перевірки позначили для перегляду: 
-Held at upload, settled in two clicks: 	Притримано під час завантаження, вирішується двома кліками: 
-Nothing is waiting for you.	На вас нічого не чекає.
 The same picture is already in the album: 	Те саме зображення вже є в альбомі: 
 Saved or sent twice. Setting them aside changes nothing in the album.	Збережено або надіслано двічі. Якщо їх відкласти, в альбомі нічого не зміниться.
 Set them aside	Відкласти їх
@@ -288,8 +265,6 @@ Set aside: 	Відкладено:
 Step undone. Photos waiting again: 	Крок скасовано. Знову чекають фото: 
 Added to the album: 	Додано до альбому: 
 Backup	Резервна копія
-A second copy of the whole album, made once a day in a folder you choose: another disk in the computer that runs the album, a disk plugged into it, or a network folder it has connected. Only what changed is copied. The copy holds every photo, hidden ones too, and the album database, so choose a folder that only the family can open. Nothing is sent outside your home.	Друга копія всього альбому, яка робиться раз на день у теці, яку ви виберете: інший диск у комп’ютері, де працює альбом, під’єднаний до нього диск або мережева тека, яку він під’єднав. Копіюється лише те, що змінилося. У копії є всі фото, зокрема приховані, і база даних альбому, тож виберіть теку, яку може відкрити лише родина. Нічого не надсилається за межі вашого дому.
-Backup folder: its full path on the computer that runs the album	Тека резервної копії: повний шлях на комп’ютері, де працює альбом
 Save folder	Зберегти теку
 Back up now	Зробити копію зараз
 Remove them from the backup too	Вилучити їх і з резервної копії
@@ -298,7 +273,6 @@ Backup started by hand	Резервне копіювання запущено в
 Copying files: 	Копіюю файли: 
  of 	 з 
 Backing up…	Роблю резервну копію…
-No backup folder is set. The album and its photos exist only once.	Теку резервної копії не вказано. Альбом і його фото існують лише в одному примірнику.
 No backup has been made yet. The first one starts by itself within a few minutes.	Резервної копії ще не було. Перша почнеться сама за кілька хвилин.
 Last backup: 	Остання резервна копія: 
 . Files in the backup: 	. Файлів у копії: 
@@ -352,7 +326,6 @@ Reopened selected faces	Вибрані обличчя повернуто на п
 Undid a people decision	Скасовано рішення щодо облич
 Close picture	Закрити фото
 Held photos added to the album	Притримані фото додано до альбому
-Held at upload, waiting for review ·	Притримано під час завантаження, чекають на перевірку ·
 Waiting for review ·	Чекають на перевірку ·
 Select photos below. Mark who appears in all of them, then adjust individual photos if needed. You can also set them aside together.	Виберіть фото нижче. Позначте, хто є на всіх вибраних фото, і за потреби змініть позначки на окремих знімках. Вибрані фото також можна відкласти разом.
 Set aside all waiting photos (	Відкласти всі фото на перевірці (
@@ -375,16 +348,109 @@ Possible documents ·	Можливі документи ·
 Confirm you checked every photo for documents and duplicates. You can undo this step.	Підтвердьте, що перевірили кожне фото на наявність документів і дублікатів. Цей крок можна скасувати.
 Automatic scene grouping	Автоматичне групування сцен
 Undid scene grouping	Групування сцен скасовано
-Compact similar photos	Згрупувати схожі фото
 Group similar photos across all years? Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.	Згрупувати схожі фото за всі роки? Оригінали залишаться в стосах, які можна розгорнути. Після десяти відповідей або останньої групи альбом врахує ваш вибір і повторить перевірку.
 Comparing scenes ·	Порівнюємо сцени ·
 The album changed. Run again to include the latest edits.	Альбом змінився. Запустіть перевірку ще раз, щоб врахувати останні зміни.
 Could not finish comparing scenes. Try again.	Не вдалося завершити порівняння сцен. Спробуйте ще раз.
 Fewer covers ·	Менше обкладинок ·
-Start with automatic grouping. The album keeps distinct poses and expressions visible where it can. You can expand a stack to see every original. Review only the uncertain groups below.	Почніть з автоматичного групування. Альбом намагатиметься залишити на видноті різні пози й вирази обличчя. Розгорніть стос, щоб побачити всі оригінали. Нижче перевірте лише сумнівні групи.
 Run automatic grouping first to find the uncertain scenes.	Спочатку запустіть автоматичне групування, щоб знайти сумнівні сцени.
 Groups to check ·	Груп до перевірки ·
 No uncertain groups left in this pass.	У цій перевірці не залишилося сумнівних груп.
 Answers used ·	Враховано відповідей ·
 New answers ·	Нових відповідей ·
-Run again after an import. Uncheck a frame only if you want to hide it. Press A to keep the group or S to skip it.	Повторіть перевірку після імпорту. Знімайте позначку з кадру лише тоді, коли хочете його приховати. Натисніть A, щоб залишити групу, або S, щоб пропустити її.
+Manage your album	Керуйте альбомом
+About signing in	Про вхід
+Use the secure HTTPS address to keep your password private. Five failed attempts in 15 minutes pause sign-in on all devices for up to 15 minutes.	Щоб захистити пароль, користуйтеся адресою з HTTPS. Після п’яти невдалих спроб за 15 хвилин вхід на всіх пристроях буде призупинено на час до 15 хвилин.
+Sign in to organize photos and manage your family album.	Увійдіть, щоб упорядкувати фото й керувати сімейним альбомом.
+Overview	Огляд
+All tools	Усі інструменти
+Album tools	Інструменти альбому
+Organize	Упорядкування
+Waiting uploads	Фото на розгляді
+Privacy check	Перевірка приватності
+Similar photos	Схожі фото
+Stack covers	Обкладинки серій
+Confirm people	Підтвердити людей
+Restore	Відновлення
+Hidden photos	Приховані фото
+Manage	Керування
+Try again	Спробувати ще раз
+Album overview	Огляд альбому
+Add photos	Додати фото
+Album checklist	Справи в альбомі
+Refresh	Оновити
+You can enjoy the album while you work through these suggestions.	Альбом можна переглядати, навіть якщо залишилися справи.
+These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.	На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.
+These photos are still private. Choose which ones to add to the album or set aside. You can undo the last step.	Ці фото ще не видно в альбомі. Виберіть, які додати, а які відкласти. Останню дію можна скасувати.
+Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.	Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.
+Group similar photos	Згрупувати схожі фото
+Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.	Запустіть після додавання фото. Знімайте позначку лише з фото, які хочете приховати. Після десяти рішень або останньої групи альбом врахує ваш вибір і повторить перевірку.
+Only administrators can see these photos. Select photos to return them to the album or remove them permanently.	Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.
+Select the photo you want everyone to see first. Other shots stay in the stack. The least certain choices appear first.	Виберіть фото, яке всі побачать першим. Інші кадри залишаться в серії. Спочатку показано серії, де вибір обкладинки найменш певний.
+Restore an event to show it in the album again. Any hidden photos inside it stay hidden.	Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.
+Your changes appear for everyone when you save. Leave a translation blank to use the main language.	Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.
+Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.	Додайте тих, кого хочете знаходити в альбомі. Вкажіть імена з Apple Photos або Google Фото. Людину, яка вже позначена на фото, не можна вилучити.
+Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.	Виберіть приватну папку на іншому диску для щоденної копії альбому разом із прихованими фото. Вкажіть шлях до папки на комп’ютері, де працює альбом.
+Backup folder	Папка для резервних копій
+See who signed in and what changed. Passwords are never recorded.	Подивіться, хто входив і що змінилося. Паролі не записуються.
+Back to overview	До огляду
+Family list saved.	Список родини збережено.
+Advanced options	Додаткові параметри
+This code links imports to the right person. It stays the same after saving.	За цим кодом альбом визначає людину під час імпорту. Після збереження код не змінюється.
+The album has no backup folder set here. If someone else manages backups, check with them first.	Тут ще не вказано папку для резервних копій. Якщо копіями опікується хтось інший, спершу уточніть у цієї людини.
+Check photo privacy	Перевірити приватність фото
+Decide whether flagged photos should be visible in the album.	Вирішіть, чи варто показувати позначені фото в альбомі.
+Check photos	Перевірити фото
+Review waiting uploads	Переглянути нові фото
+These photos are still private. Add the ones you want everyone to see, or set them aside.	Ці фото ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.
+Some photos may be private. Check which ones your family can see.	Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.
+Review uploads	Переглянути фото
+Add your first photos	Додати перші фото
+Start with a few photos from one day or trip.	Почніть із кількох фото за один день чи з однієї подорожі.
+Check your family list	Перевірити список родини
+Add the people you want to find in photos. Then try a small upload.	Додайте тих, кого хочете знаходити на фото. Потім завантажте кілька знімків.
+Check names	Перевірити імена
+Stack repeated shots together. You can always open a stack to see every photo.	Об’єднайте схожі кадри в серії. Ви завжди можете відкрити серію й побачити всі фото.
+See how it works	Як це працює
+Review groups	Переглянути групи
+Grouping photos	Групування фото
+You can leave this page while the album compares your photos.	Поки альбом порівнює фото, можна закрити цю сторінку.
+View progress	Переглянути перебіг
+In progress	Триває
+Help the album recognize your family, a few faces at a time.	Допоможіть альбому впізнавати рідних. Підтверджуйте по кілька облич за раз.
+View suggestions	Переглянути пропозиції
+Optional	За бажанням
+Back up the album	Зберегти резервну копію
+Keep a second copy of the album on a separate drive.	Зберігайте другу копію альбому на окремому диску.
+Check backup	Перевірити копію
+Not available	Недоступно
+Set up	Налаштувати
+Backup failed	Не вдалося створити копію
+Same drive	Той самий диск
+Check files	Перевірити файли
+Waiting	Очікування
+Checked	Перевірено
+Start	Почати
+Last copy saved	Копію збережено
+Enjoy your album	Час переглянути альбом
+There are no waiting uploads or privacy checks. You can come back to organizing whenever you like.	Нових фото й перевірок приватності немає. До впорядкування можна повернутися будь-коли.
+Open album	Відкрити альбом
+Some counts are missing	Не всі дані доступні
+Check the connection to your album and try again.	Перевірте з’єднання з альбомом і спробуйте ще раз.
+Album totals unavailable	Дані про кількість фото недоступні
+All caught up	Усе готово
+Getting started	Перші кроки
+Next step	Наступний крок
+Groups ·	Групи ·
+Up to date	Готово
+Open	Відкрити
+No photos are waiting for a privacy check.	Немає фото для перевірки приватності.
+No uploads are waiting for review.	Немає нових фото на розгляді.
+There are no removed events.	Вилучених подій немає.
+Similar photo review is unavailable.	Перегляд схожих фото недоступний.
+Stacks are unavailable.	Серії недоступні.
+Opening…	Відкриваємо…
+Could not confirm sign-out. Reconnect and try signing out again.	Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.
+Check new photos before they appear in the album.	Перевірте нові фото, перш ніж вони з’являться в альбомі.
+Compare the groups that need your help and choose which photos to keep.	Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.
+No groups waiting	Немає груп для перевірки

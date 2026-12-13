@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Guide families through album administration
+
+- **What changed** — The English and Ukrainian pages in `dist/admin*` now open with album totals, a recommended next step and a checklist. Each tool has its own view. New family members start with a name and get a suggested import code. See `locales/uk-admin.tsv` and `test_locales.cjs` for translations and checks.
+- **Why** — Families need to know what to do first and what can wait. Privacy and waiting uploads take priority. Confirming faces is optional. Opening the overview never loads review images.
+- **Requested by the owner.** Codex built and tested the interface on macOS with a fictional album.
+- **Checks** — Service and JavaScript tests passed. Browser checks included both languages, narrow and wide layouts, setup, navigation, sign-out, grouped review and undo. Physical phones and tablets were not tested.
+- **Deployment** — Pending review build checks.
+
 ## 2026-12-13 — Compact scenes before asking for review
 
 - **What changed** — The service can compare existing stacks and new frames in the same scene, choose distinct covers and queue doubtful groups. Admin pages in both languages run the next pass after a round of answers. See [Series.md](Series.md) for what the model learns and what undo restores.
