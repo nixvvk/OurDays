@@ -42,7 +42,7 @@ const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 // A close, a navigation or an expired session always cancels the question.
 // Only an explicit submit can run an action. Keep sensitive errors in the dialog.
 function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
- const dialog=$('#admin-confirm'),section=tools.get(tool);
+ const dialog=$('#admin-confirm'),section=tools.get(tool==='stacks'?'series':tool);
  if(dialog.open||dialog.onclose)return Promise.resolve(false);
  const epoch=navigation,form=dialog.querySelector('form'),input=form.elements.current;
  const ok=$('#confirm-ok'),cancel=$('#confirm-cancel'),close=$('#confirm-close');
@@ -339,12 +339,13 @@ function resetPeople(){
  peopleWork.inert=false;
  peopleWork.removeAttribute('aria-busy');
  relativeNames.clear();
+ $('#people-index').textContent='';$('#people-index').hidden=true;
  $('#check-name').replaceChildren();
  $('#check-report').replaceChildren();
  $('#check-choices').hidden=true;
  $('#round-title').textContent=$('#people-question').textContent=$('#round-facts').textContent='';
  $('#relative-grid').replaceChildren();$('#relative-pick').replaceChildren();$('#relative-add').reset();
- $('#people-name').replaceChildren();$('#people-filter').replaceChildren();
+ $('#people-name').replaceChildren();$('#people-filter').replaceChildren();$('#guided-person').replaceChildren();
  peoplePicture.close();
  peopleWork.hidden=true;
  $('#people-grid').replaceChildren();
@@ -517,8 +518,9 @@ function drawRound(state){
  if(state.view==='checks')return drawChecks(state);
  if(!guided)return;
  const active=!!state.card;
- const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
- $('#round-number').textContent=(g.number>g.normal?'Додатковий раунд ':'Раунд ')+g.number+(g.number>g.normal?'':' / '+g.normal);
+ const count=state.view==='focus'?state.examples[state.person]||0:Object.values(state.examples).reduce((a,b)=>a+b,0);
+ const number=Math.min(g.max||5,g.number+(g.prior||0));
+ $('#round-number').textContent=(number>g.normal?'Додатковий раунд ':'Раунд ')+number+(number>g.normal?'':' / '+g.normal);
  $('#round-title').textContent=active?'Перевірено груп · '+g.used+' / '+g.size:g.ready?'Усе готово':'Раунд завершено';
  if(state.view==='focus')$('#round-title').textContent=displayRelative(state.person)+' · '+$('#round-title').textContent;
  const progress=$('#round-meter');
@@ -539,7 +541,7 @@ function drawRound(state){
  }));
  const advance=$('#round-advance');
  advance.hidden=!g.more;
- advance.textContent=(g.ready?'Додатковий раунд ':'Почати раунд ')+(g.number+1);
+ advance.textContent=(g.ready?'Додатковий раунд ':'Почати раунд ')+(number+1);
  $('#round-open').hidden=active;
  $('#round-open').className=g.ready?'primary':'text-button';
 }
@@ -556,6 +558,13 @@ function drawPeople(state){
   const badge=btn.querySelector('b');
   if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue];
  }
+ const indexNote=$('#people-index');
+ indexNote.hidden=!state.waitingIndex;
+ indexNote.textContent=state.waitingIndex?'Імпортовані фото, що очікують на локальний пошук облич · '+state.waitingIndex+'. Попросіть адміністратора сервера оновити індекс облич.':'';
+ const quick=$('#guided-person');
+ $('#guided-person-field').hidden=!['guided','focus'].includes(view);
+ quick.innerHTML=personOptions(Object.keys(examples),'Усієї родини');
+ quick.value=view==='focus'?state.person:'';
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'Усі пропозиції');
  filter.value=state.person;
@@ -657,6 +666,7 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
 }
 peoplePicture.onclose=()=>peoplePicture.querySelector('img').removeAttribute('src');
 $('#people-name').onchange=updatePeopleSelection;
+$('#guided-person').onchange=ev=>loadPeople(ev.target.value?'focus':'guided',ev.target.value);
 $('#people-filter').onchange=ev=>loadPeople(peopleState.view,ev.target.value);
 peopleWork.onclick=ev=>{
  const btn=ev.target.closest('button');
@@ -1040,9 +1050,9 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const add={key:'upload',title:'Додати перші фото',description:'Почніть із кількох фото за один день чи з однієї подорожі.',action:'Додати фото'};
  const setup={key:'members',title:'Перевірити список родини',description:'Додайте тих, кого хочете знаходити на фото. Потім завантажте кілька знімків.',action:'Перевірити імена'};
  const grouping={key:'series',label:'Почати',title:'Згрупувати схожі фото',description:'Об’єднайте схожі кадри в серії. Ви завжди можете відкрити серію й побачити всі фото.',action:'Як це працює'};
- const questions={key:'series',title:'Переглянути схожі фото',description:'Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.',action:'Переглянути групи',amount:groups?.open};
+ const questions={key:'series',title:'Переглянути схожі фото',description:'Перевірте сумнівні групи й виберіть головне фото для кожної серії.',action:'Переглянути групи',amount:groups?.open};
  const busy={key:'series',title:'Групування фото',description:'Поки альбом порівнює фото, можна закрити цю сторінку.',action:'Переглянути перебіг',label:'Триває'};
- const people={key:'people',title:'Підтвердити людей',description:'Допоможіть альбому впізнавати рідних у коротких раундах до десяти груп.',action:'Переглянути пропозиції',label:inbox?.peopleReady?'Налаштування завершено':'За бажанням'};
+ const people={key:'people',title:'Підтвердити людей',description:'Почніть з імен із фототеки. Для кожної людини можна пройти до п’яти коротких раундів.',action:'Переглянути пропозиції',label:inbox?.peopleReady?'Налаштування завершено':'За бажанням'};
  if(inbox?.peopleChecks)Object.assign(people,{title:'Перевірка облич',description:'Перевіряйте по десять облич за раз. Лише ви можете додати ім’я.',action:'Почати перевірку',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Вибрати обкладинки подій',description:'Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.',label:'По 5 за раз'};
  const discover={key:'discover',title:'Знайти родича',description:'Назвіть людину в групі без імені й перевірте інші її фото.',label:'За бажанням'};
@@ -1068,20 +1078,21 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!groups?.available)stack.label='Недоступно';
  const rows=[];
  if(empty){if(checked){setup.done=true;setup.label='Перевірено'}rows.push(setup,add)}
- if(privacy||!inbox)rows.push(review);
  if(uploads||!empty||!inbox)rows.push(heldTask);
- if(!empty && groups?.available!==false)rows.push(stack);
+ if(privacy||!inbox)rows.push(review);
  if(!empty && inbox?.people!=null)rows.push(people);
+ if(!empty && groups?.available!==false)rows.push(stack);
  if(!empty)rows.push(covers);
  if(!empty&&inbox?.people!=null)rows.push(discover);
  rows.push(backupTask);
  const viewAlbum={key:'album',title:'Час переглянути альбом',description:'Нових фото й перевірок приватності немає. До впорядкування можна повернутися будь-коли.',action:'Відкрити альбом'};
  const missing={key:'refresh',title:'Не всі дані доступні',description:'Перевірте з’єднання з альбомом і спробуйте ще раз.',action:'Спробувати ще раз'};
  let next=viewAlbum;
- if(privacy>0)next=review;
- else if(uploads>0)next=heldTask;
+ if(uploads>0)next=heldTask;
+ else if(privacy>0)next=review;
  else if(!inbox||!library)next=missing;
  else if(empty)next=checked?add:setup;
+ else if(inbox.people>0&&inbox.peopleReady!==true)next=people;
  else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Перевірити ще раз'))next=stack;
  else if(!groups||!copy)next=missing;
  else if(!backupTask.done&&!copy.running)next=backupTask;
@@ -1220,7 +1231,7 @@ async function openTool(move=false){
  activeTool=key;
  toggleTools(false);
  for(const [id,link] of tools){
-  if(id===key)link.setAttribute('aria-current','page');
+  if(id===key||(id==='series'&&key==='stacks'))link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
  for(const item of view.querySelectorAll(':scope > section'))item.classList.toggle('current',item===panel);
