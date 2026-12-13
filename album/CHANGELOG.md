@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A long burst can leave many near-identical covers in an album. Families should spend their time on close calls.
 - **Requested by the owner.** Codex built and tested the change on macOS.
 - **Checks** — Fictional multi-year cases cover feedback, protected choices, stale plans, old stack restoration and pose differences. Both admin languages were exercised in a browser. Long-term agreement across households is unmeasured.
-- **Deployment** — Pending.
+- **Deployment** — Deployed for testing from `5e3f129` on 13 December 2026. A full pass preserved photo and event totals and past decisions. The rollback snapshot was verified without rolling back.
 
 ## 2026-12-13 — Review waiting uploads in groups
 
