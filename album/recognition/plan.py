@@ -1,0 +1,182 @@
+"""Standalone, deterministic planning. No network, service import, or writes to readings."""
+import argparse
+from collections import Counter, defaultdict
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+
+import numpy as np
+
+from .matcher import Gallery, Rule, decide, resolve_photo
+from .read import VERSION
+from .sources import attribute, anchors, assign_inside
+
+
+def groups(keys, faces, photos, threshold):
+    """Bounded anchor comparisons. A face belongs to one group at most."""
+    clusters, centers, used = [], [], []
+    for key in keys:
+        v = faces[key]['vector']
+        found = False
+        if centers:
+            score = np.asarray(centers[-32:]) @ v
+            for i in np.argsort(-score, kind='stable'):
+                if score[i] < threshold:
+                    break
+                j = int(i) - len(score)
+                if key[0] not in used[j] and len(clusters[j]) < 24:
+                    clusters[j].append(key)
+                    used[j].add(key[0])
+                    found = True
+                    break
+            if found:
+                continue
+        centers.append(v)
+        clusters.append([key])
+        used.append({key[0]})
+    for cluster in clusters:
+        occasions = len({photos[p]['event'] for p, _ in cluster})
+        yield dict(faces=cluster, occasions=occasions)
+
+
+def unique(items, field):
+    result = {v[field]: v for v in items if isinstance(v[field], str) and v[field]}
+    if len(result) != len(items):
+        raise ValueError
+    return result
+
+
+def plan(data, readings):
+    if data['interface'] != 1:
+        raise ValueError
+    photos = unique(data['photos'], 'photo')
+    people = {k: v['kind'] for k, v in unique(data['people'], 'id').items()}
+    # A missing read must not be reported as a picture with no faces.
+    if not set(photos) <= readings.keys():
+        raise ValueError
+    known = sorted(k for k in people if people[k] in ('known', 'member'))
+    members = [k for k in known if people[k] == 'member']
+    code = {k: i+1 for i, k in enumerate(known)}
+    events = {e: i+1 for i, e in enumerate(sorted({p['event'] for p in photos.values()}))}
+    faces = {(p, i): face for p in photos for i, face in enumerate(readings[p])}
+    labels, veto = attribute(photos, readings, people, data['hints'], data['answers'])
+    examples = anchors(labels, faces)
+    rule = data['rule']
+    limits = Rule(rule['score'], rule['margin'], rule['line'])
+    # Bound one person's gallery and keep examples from different events.
+    selected, counts = [], Counter()
+    seen = set()
+    for key, m in sorted(examples.items(), key=lambda item: (labels[item[0]][1] != 'parent', item[0])):
+        pair = m, photos[key[0]]['event']
+        if pair not in seen and counts[m] < 64:
+            selected.append(key)
+            counts[m] += 1
+            seen.add(pair)
+    queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
+    ranks = {}
+    if selected and queries:
+        def features(keys):
+            return [faces[k]['vector'] for k in keys]
+        def meta(keys):
+            return dict(years=[photos[p]['year'] for p, _ in keys],
+                        blocks=[events[photos[p]['event']] for p, _ in keys])
+        gallery = Gallery(features(selected), members=[code[examples[k]] for k in selected],
+                          cases=list(range(1, len(selected)+1)), **meta(selected))
+        ranks = dict(zip(queries, gallery.rank(features(queries), **meta(queries))))
+
+    cards, unknown, classification, rows = defaultdict(list), [], {}, []
+    for p, photo in photos.items():
+        keys = [(p, i) for i in range(len(readings[p]))]
+        taken = {labels[k][0] for k in keys if k in labels}
+        if photo['named'] and rule.get('inside'):
+            params = rule['inside']
+            choices = {k: {known[r.member-1]: r.score for r in ranks.get(k, []) if len(r.examples) == 3}
+                       for k in keys if k not in veto and k not in labels}
+            labels.update(assign_inside(set(photo['names']) - taken, choices, params['score'], params['margin']))
+        decisions = resolve_photo([decide(ranks.get(k, []), limits, good=True) for k in keys])
+        state = 0
+        for key, result in zip(keys, decisions):
+            face = faces[key]
+            who, source = labels.get(key, (None, None))
+            suggestion = None
+            if who in members:
+                state = 2
+            if key not in veto and not who and face['usable']:
+                ranking = ranks.get(key, [])
+                if result and ranking:
+                    top = known[ranking[0].member-1]
+                    if top not in taken:
+                        strength = 'sure' if result > 0 else 'ask'
+                        suggestion = dict(person=top, strength=strength)
+                        if top in members:
+                            state = max(state, 2 if result > 0 else 1)
+                        if not photo['named']:
+                            cards[top].append(key)
+                elif not photo['named']:
+                    unknown.append(key)
+            rows.append(dict(photo=p, x=face['x'], y=face['y'], size=face['size'],
+                             person=who, source=source, suggestion=suggestion))
+        if not photo['named']:
+            classification[p] = ('sure' if state == 2 else 'confirm' if state else
+                                 'no_family' if keys else 'no_people')
+    questions = []
+    for name in sorted(cards):
+        for g in groups(cards[name], faces, photos, .53):
+            questions.append(dict(person=name, faces=g['faces'], why='possible_match'))
+    questions.sort(key=lambda c: (-len(c['faces']), c['person'], c['faces'][0]))
+    recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
+    summary = {}
+    for member in known:
+        years = Counter(photos[p]['year']//5*5 for (p, _), v in examples.items() if v == member)
+        summary[member] = dict(examples=sum(years.values()), thin=[y for y in sorted(years) if years[y] < 5],
+                               automatic='off', record=None)
+    # No automatic publication until the household has chosen the audit rule.
+    return dict(interface=1, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
+                names=[], groups=classification, people=summary)
+
+
+def execute(faces, source, output):
+    if output.resolve() in (faces.resolve(), source.resolve()):
+        raise ValueError
+    data = json.loads(source.read_text(encoding="utf-8"))
+    readings = {}
+    with closing(sqlite3.connect(faces.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        for key, raw in db.execute('SELECT photo,faces FROM readings WHERE model=?', (VERSION,)):
+            items = json.loads(raw)
+            for item in items:
+                v = np.frombuffer(bytes.fromhex(item['vector']), dtype='<f4')
+                if v.shape != (128,) or not np.isfinite(v).all() or abs(np.linalg.norm(v)-1) > .001:
+                    raise ValueError
+                item['vector'] = v
+            readings[key] = items
+    result = plan(data, readings)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=output.parent, delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(result, f, allow_nan=False, sort_keys=True, separators=(',', ':'))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, output)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for option in ('faces', 'input', 'output'):
+        parser.add_argument('--' + option, type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        execute(args.faces, args.input, args.output)
+    except (Exception, KeyboardInterrupt):
+        return 3
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
