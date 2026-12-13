@@ -12,7 +12,7 @@ import numpy as np
 
 from .matcher import Gallery, Rule, decide, resolve_photo
 from .read import VERSION
-from .sources import attribute, anchors, assign_inside
+from .sources import attribute, anchors, assign_inside, place
 
 
 def groups(keys, faces, photos, threshold):
@@ -27,7 +27,7 @@ def groups(keys, faces, photos, threshold):
                 if score[i] < threshold:
                     break
                 j = int(i) - len(score)
-                if key[0] not in used[j] and len(clusters[j]) < 24:
+                if key[0] not in used[j] and len(clusters[j]) < 12:
                     clusters[j].append(key)
                     used[j].add(key[0])
                     found = True
@@ -49,8 +49,9 @@ def unique(items, field):
     return result
 
 
-def plan(data, readings):
-    if data['interface'] != 1:
+def plan(data, readings, dimensions=None):
+    version = data['interface']
+    if type(version) is not int or version not in (1, 2):
         raise ValueError
     photos = unique(data['photos'], 'photo')
     people = {k: v['kind'] for k, v in unique(data['people'], 'id').items()}
@@ -62,7 +63,17 @@ def plan(data, readings):
     code = {k: i+1 for i, k in enumerate(known)}
     events = {e: i+1 for i, e in enumerate(sorted({p['event'] for p in photos.values()}))}
     faces = {(p, i): face for p in photos for i, face in enumerate(readings[p])}
-    labels, veto = attribute(photos, readings, people, data['hints'], data['answers'])
+    present = defaultdict(set)
+    if version == 2:
+        if 'answers' in data:
+            raise ValueError
+        labels, veto, linked, placements = place(
+            photos, readings, dimensions, people, data['hints'], data['saved'])
+        for answer in data['saved']:
+            if answer['is'] is not None:
+                present[answer['photo']].add(answer['is'])
+    else:
+        labels, veto = attribute(photos, readings, people, data['hints'], data['answers'])
     examples = anchors(labels, faces)
     rule = data['rule']
     limits = Rule(rule['score'], rule['margin'], rule['line'])
@@ -90,14 +101,15 @@ def plan(data, readings):
     cards, unknown, classification, rows = defaultdict(list), [], {}, []
     for p, photo in photos.items():
         keys = [(p, i) for i in range(len(readings[p]))]
-        taken = {labels[k][0] for k in keys if k in labels}
+        taken = present[p] | {labels[k][0] for k in keys if k in labels}
         if photo['named'] and rule.get('inside'):
             params = rule['inside']
             choices = {k: {known[r.member-1]: r.score for r in ranks.get(k, []) if len(r.examples) == 3}
                        for k in keys if k not in veto and k not in labels}
             labels.update(assign_inside(set(photo['names']) - taken, choices, params['score'], params['margin']))
+            taken.update(labels[k][0] for k in keys if k in labels)
         decisions = resolve_photo([decide(ranks.get(k, []), limits, good=True) for k in keys])
-        state = 0
+        state = 2 if present[p].intersection(members) else 0
         for key, result in zip(keys, decisions):
             face = faces[key]
             who, source = labels.get(key, (None, None))
@@ -113,12 +125,14 @@ def plan(data, readings):
                         suggestion = dict(person=top, strength=strength)
                         if top in members:
                             state = max(state, 2 if result > 0 else 1)
-                        if not photo['named']:
+                        if not photo['named'] or (version == 2 and top not in photo['names']):
                             cards[top].append(key)
                 elif not photo['named']:
                     unknown.append(key)
             rows.append(dict(photo=p, x=face['x'], y=face['y'], size=face['size'],
                              person=who, source=source, suggestion=suggestion))
+            if version == 2:
+                rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key))
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
                                  'no_family' if keys else 'no_people')
@@ -126,6 +140,8 @@ def plan(data, readings):
     for name in sorted(cards):
         for g in groups(cards[name], faces, photos, .53):
             questions.append(dict(person=name, faces=g['faces'], why='possible_match'))
+            if version == 2:
+                questions[-1]['kind'] = 'match'
     questions.sort(key=lambda c: (-len(c['faces']), c['person'], c['faces'][0]))
     recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
     summary = {}
@@ -134,17 +150,23 @@ def plan(data, readings):
         summary[member] = dict(examples=sum(years.values()), thin=[y for y in sorted(years) if years[y] < 5],
                                automatic='off', record=None)
     # No automatic publication until the household has chosen the audit rule.
-    return dict(interface=1, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
+    result = dict(interface=version, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
                 names=[], groups=classification, people=summary)
+    if version == 2:
+        result['placements'] = placements
+    return result
 
 
 def execute(faces, source, output):
     if output.resolve() in (faces.resolve(), source.resolve()):
         raise ValueError
     data = json.loads(source.read_text(encoding="utf-8"))
-    readings = {}
+    readings, dimensions = {}, {}
     with closing(sqlite3.connect(faces.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        for key, raw in db.execute('SELECT photo,faces FROM readings WHERE model=?', (VERSION,)):
+        columns = 'photo,faces,width,height' if data['interface'] == 2 else 'photo,faces'
+        for key, raw, *shape in db.execute(f'SELECT {columns} FROM readings WHERE model=?', (VERSION,)):
+            if shape:
+                dimensions[key] = shape
             items = json.loads(raw)
             for item in items:
                 v = np.frombuffer(bytes.fromhex(item['vector']), dtype='<f4')
@@ -152,7 +174,7 @@ def execute(faces, source, output):
                     raise ValueError
                 item['vector'] = v
             readings[key] = items
-    result = plan(data, readings)
+    result = plan(data, readings, dimensions)
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=output.parent, delete=False) as f:

@@ -4,11 +4,11 @@ from math import isfinite
 import numpy as np
 
 
-def locate(items, hint):
-    """Require one plausible box. Reject ambiguous overlaps rather than guessing."""
+def candidates(items, hint):
+    """Return all plausible overlaps for a normalized hint."""
     x, y, d = (hint[k] for k in ("x", "y", "size"))
     if not all(isfinite(v) and 0 <= v <= 1 for v in (x, y, d)) or not d:
-        return None
+        return []
     fits = []
     for i, face in enumerate(items):
         if not .38 <= d / face["size"] <= 2.4:
@@ -17,6 +17,11 @@ def locate(items, hint):
         dy = (face["y"] - y) / face.get("height", face["size"])
         if dx*dx + dy*dy <= .55**2:
             fits.append(i)
+    return fits
+
+
+def locate(items, hint):
+    fits = candidates(items, hint)
     return fits[0] if len(fits) == 1 else None
 
 
@@ -40,6 +45,10 @@ def attribute(photos, readings, people, hints, answers):
         if a["kind"] == "is" and a.get("person") in family:
             assigned[key] = (a["person"], "parent")
 
+    return library(photos, readings, family, hints, assigned, blocked)
+
+
+def library(photos, readings, family, hints, assigned, blocked):
     claims = defaultdict(set)
     for hint in hints:
         photo, member = hint["photo"], hint["person"]
@@ -105,3 +114,84 @@ def anchors(assigned, faces):
                 if len(keys) < 4 or sims[i].max() >= .35:
                     trusted[key] = member
     return trusted
+
+
+def saved_states(saved, family):
+    """The service supplies final states. Reject inconsistent input as a unit."""
+    if type(saved) is not list:
+        raise ValueError
+    ids, positives = set(), set()
+    for entry in saved:
+        key, photo = entry['id'], entry['photo']
+        person, excluded, nobody = entry['is'], entry['is_not'], entry['nobody']
+        if (not all(isinstance(s, str) and s.strip() for s in (key, photo)) or key in ids
+                or type(nobody) is not bool or type(excluded) is not list
+                or not all(isinstance(m, str) and m in family for m in excluded)
+                or len(excluded) != len(set(excluded))
+                or (person is not None and (not isinstance(person, str) or person not in family
+                    or nobody or person in excluded or (photo, person) in positives))
+                or any(type(entry[k]) is not int or entry[k] <= 0 for k in ('width', 'height'))
+                or any(type(entry[k]) not in (int, float) or not 0 <= entry[k] <= 1
+                       for k in ('x', 'y', 'size')) or not entry['size']):
+            raise ValueError
+        ids.add(key)
+        if person is not None:
+            positives.add((photo, person))
+    return saved
+
+
+def place(photos, readings, dimensions, people, hints, saved):
+    """Keep immutable IDs outside the detector. A card reference lasts one plan."""
+    family = {k for k, kind in people.items() if kind in ('member', 'known')}
+    assigned, blocked, linked, placements = {}, set(), {}, []
+    claims = defaultdict(list)
+    disputed = set()
+    for entry in saved_states(saved, family):
+        p = entry['photo']
+        result = dict(id=entry['id'])
+        placements.append(result)
+        if p not in photos:
+            result['unplaced'] = 'not_in_plan'
+            continue
+        w, h = dimensions[p]
+        if any(type(n) is not int or n <= 0 for n in (w, h)):
+            raise ValueError
+        if abs(w*entry['height'] - h*entry['width'])*100 > h*entry['width']:
+            result['unplaced'] = 'geometry'
+            continue
+        hits = candidates(readings[p], entry)
+        if len(hits) != 1:
+            disputed.update((p, i) for i in hits)
+            result['unplaced'] = 'ambiguous' if hits else 'missing'
+            continue
+        claims[p, hits[0]].append((entry, result))
+
+    for key, entries in claims.items():
+        p, i = key
+        for entry, result in entries:
+            if len(entries) != 1 or key in disputed:
+                result['unplaced'] = 'collision'
+                continue
+            # A surviving neighbour can fall inside the broad hint radius.
+            # Saved answers need a closer fit than library hints.
+            w, h = dimensions[p]
+            f = readings[p][i]
+            distance2 = ((f['x']-entry['x'])*w)**2 + ((f['y']-entry['y'])*h)**2
+            if (distance2 > (.25*entry['size']*max(w, h))**2 or
+                    not .67 <= f['size']/entry['size'] <= 1.5):
+                result['unplaced'] = 'missing'
+                continue
+            result['ref'] = [p, i]
+            linked[key] = entry['id']
+            blocked.add(key)
+            if entry['is'] is not None:
+                assigned[key] = (entry['is'], 'parent')
+
+    # Unplaced vetoes cannot safely be associated with any particular face.
+    # Preserve other parents' fixed labels, suppress inference on this photo.
+    for entry, result in zip(saved, placements):
+        p = entry['photo']
+        if 'unplaced' in result and p in photos:
+            blocked.update((p, i) for i in range(len(readings[p])))
+    library(photos, readings, family, hints, assigned, blocked)
+    return assigned, blocked, linked, placements
