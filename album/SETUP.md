@@ -111,6 +111,8 @@ The "Just for us" link in the album's header, signed in as the administrator fro
 
 Administrators sign in again after every restart of the album.
 
+For optional face suggestions and grouped private confirmation, follow [People review setup](recognition/README.md#enable-grouped-review-on-a-home-album).
+
 ## 7. The TV
 
 Open the album's address followed by `/tv.html` in the TV's browser: a view driven by the remote's arrows, OK and Back. `../tv/` holds a small Samsung app that opens it from the TV's home screen.

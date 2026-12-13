@@ -7,6 +7,34 @@
 <p id="admin-status" role="status">Checking access…</p>
 <form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Administrator name<input name="name" autocomplete="username" maxlength="30"></label><label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Sign in</button><p id="login-error" role="alert"></p></form>
 <section id="admin-workspace" hidden>
+<section id="people-work" hidden aria-labelledby="people-question">
+ <nav class="people-controls" aria-label="People review">
+  <div class="people-tabs"><button data-queue="next">To review <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
+  <select id="people-filter" aria-label="Filter by person"></select>
+ </nav>
+ <p class="muted" id="people-progress" role="status"></p>
+ <div class="people-panel">
+  <p id="people-source" class="eyebrow"></p>
+  <h2 id="people-question" tabindex="-1"></h2>
+  <p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p>
+  <div id="people-grid"></div>
+  <div id="people-actions">
+   <div class="people-confirm"><select id="people-name" aria-label="Name for selected faces"></select><button class="primary" data-people-action="confirm">Confirm selected</button></div>
+   <div class="people-secondary"><span id="people-picked" role="status"></span>
+    <button class="text-button" data-people-action="later">Review later</button>
+    <button class="text-button" data-people-action="dismiss">Not a family member</button>
+    <button class="text-button" data-people-action="reopen">Return to review</button>
+   </div>
+  </div>
+ </div>
+ <div class="people-footer">
+  <button class="text-button" id="people-refresh">Refresh groups</button>
+  <button class="text-button" data-people-action="undo" hidden>Undo last decision</button>
+  <div><button id="people-prev" class="text-button">Previous group</button><button id="people-next" class="text-button">Next group</button></div>
+ </div>
+ <p id="people-note" role="alert"></p>
+ <p class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
+</section>
 <section class="admin-inbox" id="admin-inbox" hidden><h2>Waiting for you</h2><ul id="admin-inbox-list"></ul></section>
 <div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <section class="admin-review" id="admin-review" hidden><h2>Needs review</h2><p class="muted">Photos that an automatic check on the home server marked as possible documents or possibly intimate. The check only suggests: nothing here is hidden until you decide. “Hide” takes a photo out of the album; it then appears in the hidden photos below and can be returned. “Keep” leaves it in the album. Either way the photo is not suggested again. The check makes mistakes in both directions.</p><div id="admin-review-list"></div></section>
@@ -30,6 +58,7 @@
 <form id="account-form" class="account-form"><h3 id="account-form-title">Add an administrator</h3><label>Name (for example, Mum)<input name="name" autocomplete="off" required maxlength="30"></label><label>Password for them (at least 10 characters)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Password again<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Your current password<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Add administrator</button></form></section>
 <section class="admin-log"><h2>Activity log</h2><p class="muted">Who signed in, what was returned and deleted, which settings were changed. Only photo and event IDs, setting names and administrator names are recorded. Passwords are never recorded.</p><table><thead><tr><th>Date and time</th><th>Administrator</th><th>What happened</th><th>Event title</th><th>Photo ID</th></tr></thead><tbody id="admin-log"></tbody></table></section>
 </section></main>
+<dialog id="people-picture"><img alt=""><form method="dialog"><p></p><button class="text-button">Close picture</button></form></dialog>
 <dialog id="admin-confirm"><form method="dialog" class="admin-confirm"><img id="confirm-image" alt=""><h2 id="confirm-title"></h2><p id="confirm-text"></p><p id="confirm-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Cancel</button><button id="confirm-ok" value="ok" class="primary"></button></div></form></dialog>
 <dialog id="account-remove"><form method="dialog" class="admin-confirm account-form"><h2 id="account-remove-title"></h2><p>This person will no longer be able to sign in to the admin page. To confirm, enter your current password.</p><label>Your current password<input type="password" name="current" autocomplete="current-password" maxlength="1000"></label><p class="account-error" role="alert"></p><div class="admin-confirm-actions"><button value="cancel" class="text-button">Cancel</button><button id="account-remove-ok" value="ok" class="primary danger">Remove administrator</button></div></form></dialog>
 <div id="admin-bar" class="admin-bar" hidden><span id="admin-bar-count" role="status"></span><button type="button" id="bar-restore" class="admin-restore">Return selected</button><button type="button" id="bar-delete" class="admin-delete">Delete for good</button><button type="button" id="bar-clear" class="text-button">Clear selection</button></div>
