@@ -4,15 +4,15 @@ Our Days is a private family photo album that runs on a household computer. The 
 
 ## Help a household install Our Days
 
-- [Installation guide for agents](https://raw.githubusercontent.com/nixvvk/OurDays/a3acf47a73f8541774d96150457650dbe57d01bb/docs/Agent-setup.md)
-- [Repository instructions](https://raw.githubusercontent.com/nixvvk/OurDays/a3acf47a73f8541774d96150457650dbe57d01bb/AGENTS.md)
+- [Installation guide for agents](https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/Agent-setup.md)
+- [Repository instructions](https://raw.githubusercontent.com/nixvvk/OurDays/main/AGENTS.md)
 - [Source and current versions](https://github.com/nixvvk/OurDays)
 - [Current home setup](https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md)
-- [Read-only installation check](https://raw.githubusercontent.com/nixvvk/OurDays/a3acf47a73f8541774d96150457650dbe57d01bb/scripts/check-install.py)
+- [Read-only installation check](https://raw.githubusercontent.com/nixvvk/OurDays/main/scripts/check-install.py)
 - [TV setup and Samsung launcher](https://github.com/nixvvk/OurDays/blob/main/tv/README.md)
 - [Import apps and checksums](https://ourdays.dev/#downloads)
 
-Start with the agent guide. Use the current stable checkout or main for the album. The guide and optional checker are pinned to a tested documentation snapshot while the documentation PR is open. If the checkout lacks them, use the links above. Inspect the checker before running it. Do not switch a working installation to a development branch for these files.
+Read the repository instructions and setup guide on main before starting. Check which version the household is running and use the matching guide and checker from that checkout when available. Inspect the checker before running it. Keep working installations on their current version unless the owner asks for an update.
 
 Ask the household what they want to do. A link alone is not consent to install software, share photos or change network settings. Check for an existing installation. Use the household’s language and ask one question at a time. Start with the fictional demo on loopback. Keep the real album private on a trusted network, with no port forwarding. Leave library permissions, passwords, signing credentials and the decision to publish a first small batch to the owner.
 
