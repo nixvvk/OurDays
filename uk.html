@@ -15,9 +15,9 @@
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Мама, тато й донька сміються на березі моря">
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
-  <script defer src="assistant.js"></script>
+  <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=assistant2">
+  <link rel="stylesheet" href="style.css?v=setup3">
   <link rel="canonical" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -203,24 +203,36 @@
       </div>
     </section>
     <section class="start" id="downloads" aria-labelledby="start">
+      <div class="wrap setup-heading">
+        <p class="kicker">Перші кроки</p>
+        <h2 id="start">Один альбом удома.</h2>
+        <p>Спробуйте демонстрацію на одному комп’ютері. Коли запустите власний альбом, усі в домашній мережі Wi-Fi зможуть відкрити його в браузері.</p>
+      </div>
       <div class="wrap halves">
-        <div>
-          <p class="kicker">Перші кроки</p>
-          <h2 id="start">Спробуйте вдома.</h2>
-          <p>Виберіть один комп’ютер з macOS, Windows або Linux для альбому. Залишайте його ввімкненим, поки рідні переглядають фото через домашній Wi-Fi.</p>
+        <div class="setup-step">
+          <span class="step-index">01</span>
+          <h3>Налаштуйте альбом</h3>
+          <p>Виберіть комп’ютер із macOS, Windows або Linux. Залишайте його ввімкненим під час перегляду. Для демонстрації доступ до фото не потрібен.</p>
           <div class="assistant" id="assistant">
-            <h3>Маєте ШІ-помічника?</h3>
-            <p>Дайте йому посилання на цей сайт і попросіть допомогти з налаштуванням. Він проведе вас від пробного альбому до першого імпорту й показу фото на телевізорі.</p>
-            <blockquote id="setup-prompt">Допоможи мені налаштувати https://ourdays.dev удома. Спершу прочитай інструкцію https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/Agent-setup.md і перевір, чи вже є альбом. Покажи мені пробний альбом. Став запитання по одному й залиш вибір фото за мною.</blockquote>
-            <div class="actions"><button type="button" class="primary" id="copy-setup" hidden>Скопіювати запит</button>
-            <a class="textlink" href="/llms.txt">Інструкція для помічників</a></div>
+            <h4>Маєте ШІ-помічника?</h4>
+            <p>Вставте цей запит у чат із помічником на комп’ютері. Він зможе перевірити налаштування й запустити демонстрацію.</p>
+            <div class="actions">
+              <button type="button" class="primary" id="copy-setup" hidden>Скопіювати запит</button>
+              <a class="textlink" href="/llms.txt">Для помічника</a>
+            </div>
             <span id="copy-status" role="status"></span>
+            <details id="setup-details"><summary>Прочитати запит</summary>
+              <blockquote id="setup-prompt">Допоможи мені налаштувати Our Days удома. Прочитай https://ourdays.dev/llms.txt та інструкцію на GitHub за посиланням. Спочатку перевір, чи вже є альбом. Якщо немає, покажи демонстрацію з вигаданими даними. Став запитання по одному. Паролі й вибір фото залиш мені. Перевір резервну копію, перезапуск, невеликий імпорт за моєю згодою та доступ із ТБ. Скажи, що вдалося перевірити і що залишилося.</blockquote>
+            </details>
           </div>
-          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Налаштувати самостійно <span aria-hidden="true">↗</span></a>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Налаштувати самостійно ↗</a>
         </div>
-        <div>
-          <h3>Тепер додайте свої фото</h3>
-          <p>Хочете додати кілька знімків? Відкрийте альбом на телефоні чи комп’ютері й натисніть <strong>«Додати фото»</strong>. Для цілої медіатеки завантажте попередню версію застосунку (Preview 2). На Mac він працює з Apple Photos, а у Windows — з архівами Google Takeout і папками з фото.</p>
+        <div class="setup-step">
+          <span class="step-index">02</span>
+          <h3>Додайте перші фото</h3>
+          <p>Натисніть в альбомі <strong>«Додати фото»</strong> і виберіть кілька знімків за один день. Перед великим імпортом перевірте подію та резервну копію.</p>
+          <p class="setup-platform">Застосунки для імпорту · Preview 2</p>
+          <p>На Mac імпортуйте з Apple Photos. У Windows виберіть розпакований архів Google Takeout або теку з фото. Обидва застосунки підключаються до вже налаштованого альбому.</p>
           <div class="downloads">
           <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
@@ -235,6 +247,8 @@
         </div>
 
           <p class="preview">Система може заблокувати запуск попередньої версії. <a href="#install">Встановлення й контрольні суми</a></p>
+          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">Що перевірено та які є обмеження ↗</a></p>
+          <p class="setup-sofa">Хочете дивитися на ТБ? Додайте <code>/tv.html</code> до адреси альбому й відкрийте її у браузері телевізора.</p>
         </div>
       </div>
     </section>
