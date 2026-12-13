@@ -20,7 +20,7 @@ PORT = 8770
 ADMIN = 'test'
 
 
-def picture(seed, when, place=None, people=2, shift=0):
+def picture(seed, when, place=None, people=2, shift=0, positions=None):
     """A drawn picture with a capture time and, when `place` is given, coordinates: sky, sun, ground, a few shapes
     and `people` figures. `shift` moves one figure a little, which makes another frame of the same moment."""
     from PIL import Image, ImageDraw
@@ -41,6 +41,7 @@ def picture(seed, when, place=None, people=2, shift=0):
     for n in range(people):
         px = r.randrange(150, w - 150) + (shift if n == 0 else 0); tall = r.randrange(220, 320)
         d.rectangle((px - 45, h - tall, px + 45, h - 20), fill=tuple(r.randrange(40, 240) for _ in range(3)))
+        if positions is not None: positions.append(dict(x=px/w, y=(h-tall-45)/h, size=80/w, width=80/w, height=80/h))
         d.ellipse((px - 40, h - tall - 85, px + 40, h - tall - 5), fill=(235, 200, 170))
     return jpeg(im, when, place)
 
@@ -61,7 +62,7 @@ def jpeg(im, when, place):
     out = io.BytesIO(); im.save(out, 'JPEG', quality=90, exif=exif); return out.getvalue()
 
 
-def starting_photos(family):
+def starting_photos(family, geometry=None):
     """What a local album starts with: a week at home, a trip with one photo taken at home meanwhile, another week
     at home with three frames of one moment, and a paper. Returns [(name, bytes, member ids)]."""
     home = family.homes[-1] if family.homes else {'lat': 41.15, 'lon': -8.61}
@@ -75,10 +76,17 @@ def starting_photos(family):
             ('trip-5', 25, '2026-07-12T13:15:00', away, who(0, 3)),
             ('stayed-home', 26, '2026-07-11T12:00:00', here, who(1, 4)),              # taken at home during the trip
             ('garden', 32, '2026-08-16T11:20:00', here, who(0))]
-    out = [(name, picture(seed, when, place, len(people)), people) for name, seed, when, place, people in plan]
+    def render(name, seed, when, place, people, shift=0):
+        points = []
+        content = picture(seed, when, place, len(people), shift, points)
+        if geometry is not None:
+            geometry.append(dict(photo=name, event=when[:10], faces=[dict(pt, person=m) for pt,m in zip(points,people)]))
+        return name, content, people
+    out = [render(*row) for row in plan]
     for n, shift in enumerate((0, 14, 30)):                                           # three frames, seconds apart
-        out.append((f'jump-{n + 1}', picture(31, f'2026-08-15T15:00:0{n * 4}', here, 2, shift), who(2, 4)))
+        out.append(render(f'jump-{n + 1}', 31, f'2026-08-15T15:00:0{n * 4}', here, who(2, 4), shift))
     out.append(('paper', paper('2026-08-17T09:00:00', here), who(1)))
+    if geometry is not None: geometry.append(dict(photo='paper', event='2026-08-17', faces=[]))
     return out
 
 
@@ -171,7 +179,16 @@ def main():
     p.add_argument('--folder', help='keep the album here between runs; default: a temporary folder, removed at the end')
     p.add_argument('--empty', action='store_true', help='start without photos')
     p.add_argument('--port', type=int, default=PORT)
+    p.add_argument('--demo-positions', type=Path, help='write the fictional geometry only, without starting a server')
     a = p.parse_args()
+    if a.demo_positions:
+        import album_config
+        if a.family or a.folder or a.empty: p.error('Choose the built-in demo only')
+        geometry = []
+        starting_photos(album_config.load(ROOT/'config/family.example.json'), geometry)
+        with a.demo_positions.open('x', encoding='utf-8') as out:
+            json.dump(geometry, out)
+        return
     folder = Path(a.folder).resolve() if a.folder else Path(tempfile.mkdtemp(prefix='ourdays-local-album-'))
     folder.mkdir(parents=True, exist_ok=True)
     def stop(*_): raise KeyboardInterrupt      # a plain stop request ends it as Ctrl+C does, so the folder is removed
