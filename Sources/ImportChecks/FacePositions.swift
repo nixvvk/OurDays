@@ -51,6 +51,8 @@ func checkFacePositions(in folder: URL, album: AlbumInfo, suffix: String) throws
     precondition(plain.memberPositions(for: pair, policy: policy, album: album).isEmpty)
     let two = positions(pair)
     precondition(two.count == 2 && two["a"]?.x == 0.2 && two["a"]?.y == 0.7)
+    let upright = UprightPosition(photos: two["a"]!)
+    precondition(upright.x == 0.2 && abs(upright.y - 0.3) < 1e-10 && upright.size == 0.1)
     precondition(two["a"]?.size == 0.1 && two["b"]?.x == 0.8)
     precondition(Set(positions(image("mixed")).keys) == ["a"])
     for id in ["conflict", "collision", "missing", "text", "outside", "zero", "unselected"] {
