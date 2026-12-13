@@ -130,3 +130,9 @@
 @media(max-height:500px){.held-tools{position:static}}
 
 .admin-log{overflow-x:auto}
+
+#series-intro{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:white}
+#series-intro .primary{width:auto;max-width:100%;white-space:normal}
+#series-intro small{display:block;color:var(--muted);margin-top:8px}
+#series-summary:empty{display:none}
+#series-current[inert]{opacity:.55}

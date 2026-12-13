@@ -2,13 +2,21 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Compact scenes before asking for review
+
+- **What changed** — The service can compare existing stacks and new frames in the same scene, choose distinct covers and queue doubtful groups. Admin pages in both languages run the next pass after a round of answers. See [Series.md](Series.md) for what the model learns and what undo restores.
+- **Why** — A long burst can leave many near-identical covers in an album. Families should spend their time on close calls.
+- **Requested by the owner.** Codex built and tested the change on macOS.
+- **Checks** — Fictional multi-year cases cover feedback, protected choices, stale plans, old stack restoration and pose differences. Both admin languages were exercised in a browser. Long-term agreement across households is unmeasured.
+- **Deployment** — Deployed for testing from `5e3f129` on 13 December 2026. A full pass preserved photo and event totals and past decisions. The rollback snapshot was verified without rolling back.
+
 ## 2026-12-13 — Review waiting uploads in groups
 
 - **What changed** — The English and Ukrainian admin pages let a parent select photos, mark people across the selection, change individual labels and add or set aside a batch. A separate confirmation can set aside the waiting list across pages. Both paths support undo.
 - **Why** — Sorting large imports one photo at a time repeats the same work. The service rechecks the selection and commits the step together so an error cannot publish half of it.
 - **Requested by the owner.** Codex built and tested the change on macOS with fictional examples.
 - **Checks** — Service and JavaScript tests passed. Browser checks covered both languages, mobile and desktop widths, individual exceptions, cancelling, adding, setting aside and undo. No household selections were tested.
-- **Deployment** — Pending.
+- **Deployment** — Deployed for testing on 13 December 2026.
 
 ## 2026-12-13 — Confirm people in groups on the admin page
 
@@ -16,7 +24,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A parent should be able to teach the album from several similar shots in one step. The service uses confirmations and rejections on subsequent suggestions and never publishes an inferred name.
 - **Requested by the owner.** Codex built and tested the change on macOS with fictional examples.
 - **Checks** — The service, JavaScript and optional recognition tests passed. Browser checks covered both languages, mobile and desktop layouts, the full picture, partial decisions, learning and undo. Windows indexing and a household's own decisions still need verification.
-- **Deployment** — Pending. Indexing is opt-in. No images, weights or private data ship with the code.
+- **Deployment** — Deployed for testing on 13 December 2026. Indexing is opt-in. No images, weights or private data ship with the code.
 
 ## 2026-12-13 — Report independent occasions in recognition checks
 
