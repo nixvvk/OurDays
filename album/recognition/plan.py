@@ -128,6 +128,10 @@ def plan(data, readings):
             questions.append(dict(person=name, faces=g['faces'], why='possible_match'))
     questions.sort(key=lambda c: (-len(c['faces']), c['person'], c['faces'][0]))
     recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
+    if data['interface'] == 2:
+        from .named import named_cards, combine
+        named = named_cards(photos, faces, labels, veto, ranks, known)
+        questions = combine(named, questions, rows)
     summary = {}
     for member in known:
         years = Counter(photos[p]['year']//5*5 for (p, _), v in examples.items() if v == member)
