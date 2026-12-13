@@ -10,7 +10,7 @@ from threading import local
 
 from .opencv import Extractor, SFACE, YUNET, _checked
 
-VERSION = "boxes-2:" + YUNET + SFACE
+VERSION = "boxes-3:" + YUNET + SFACE
 WORKER = local()
 
 
@@ -32,7 +32,7 @@ def picture(path, weights):
     image = model.cv.imdecode(np.frombuffer(path.read_bytes(), np.uint8), model.cv.IMREAD_COLOR)
     h, w = image.shape[:2]
     _, readings = model.extract(image)
-    return [dict(x=(x + dx / 2) / w, y=(y + dy / 2) / h, size=max(dx, dy) / max(w, h),
+    return w, h, [dict(x=(x + dx / 2) / w, y=(y + dy / 2) / h, size=max(dx, dy) / max(w, h),
                  width=dx / w, height=dy / h, usable=bool(f.usable()), strong=bool(f.usable(reference=True)),
                  vector=f.vector.astype("<f4").tobytes().hex())
             for f in readings for x, y, dx, dy in (f.box,)
@@ -56,43 +56,55 @@ def run(target, source, weights, workers=2, only=False, reader=picture):
     with contextlib.closing(sqlite3.connect(target)) as db:
         target.chmod(0o600)
         db.execute("PRAGMA secure_delete=ON")
+        # Commit schema changes, deletions and replacements as one generation.
+        # Readers must never see a partially upgraded snapshot.
+        db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,faces TEXT)")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(readings)")}
+        for column in ("width", "height"):
+            if column not in columns:
+                db.execute(f"ALTER TABLE readings ADD COLUMN {column} INTEGER")
         known = {k: (s, v) for k, s, v in db.execute("SELECT photo,stamp,model FROM readings")}
         dirty = [k for k, (_, s) in jobs.items() if known.get(k) != (s, VERSION)]
         remove = set(dirty)
         if only:
             remove.update(known.keys() - jobs.keys())
-        with db:
-            db.executemany("DELETE FROM readings WHERE photo=?", ((k,) for k in remove))
+        db.executemany("DELETE FROM readings WHERE photo=?", ((k,) for k in remove))
         counts = {"read": 0, "of": len(dirty), "faces": 0, "failed": 0}
 
         def one(k):
             path, stamp = jobs[k]
             try:
                 before = path.stat()
-                values = reader(path, weights)
+                width, height, values = reader(path, weights)
+                if any(type(n) is not int or n <= 0 for n in (width, height)):
+                    raise ValueError
                 after = path.stat()
                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                     raise ValueError
-                return k, stamp, len(values), json.dumps(values, allow_nan=False)
+                return k, stamp, width, height, len(values), json.dumps(values, allow_nan=False)
             except Exception:
                 return None
 
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
             for start in range(0, len(dirty), 128):
-                with db:
-                    for result in pool.map(one, dirty[start:start + 128]):
-                        counts["read"] += 1
-                        if result is None:
-                            counts["failed"] += 1
-                            continue
-                        k, stamp, n, data = result
-                        db.execute("INSERT INTO readings VALUES(?,?,?,?)", (k, stamp, VERSION, data))
-                        counts["faces"] += n
+                for result in pool.map(one, dirty[start:start + 128]):
+                    counts["read"] += 1
+                    if result is None:
+                        counts["failed"] += 1
+                        continue
+                    k, stamp, width, height, n, data = result
+                    db.execute("INSERT INTO readings(photo,stamp,model,faces,width,height) VALUES(?,?,?,?,?,?)",
+                               (k, stamp, VERSION, data, width, height))
+                    counts["faces"] += n
                 print(json.dumps(counts), flush=True)
         if not dirty:
             print(json.dumps(counts), flush=True)
-        return 3 if counts["failed"] else 0
+        if counts["failed"]:
+            db.rollback()
+            return 3
+        db.commit()
+        return 0
 
 
 def main():
