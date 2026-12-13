@@ -529,3 +529,24 @@ Names tag the photos you add. Face training is separate. A missing match does no
 All waiting	Усі на перевірці
 Round complete. Run grouping again to apply your answers.	Раунд завершено. Запустіть групування ще раз, щоб врахувати ваші відповіді.
 Check again	Перевірити ще раз
+Face checks	Перевірка облич
+Yes, confirm	Так, підтвердити
+No	Ні
+Not sure	Не знаю
+Choose a different person	Вибрати іншу людину
+Correct name	Правильне ім’я
+Save correct name	Зберегти правильне ім’я
+Choose No to rule out the proposed name. Choose Not sure to come back later.	Виберіть «Ні», щоб відхилити запропоноване ім’я. Виберіть «Не знаю», щоб повернутися пізніше.
+Face	Обличчя
+Face checks complete	Перевірку облич завершено
+A mix of uncertain suggestions and random checks. Automatic naming is off.	Тут є сумнівні пропозиції та випадкові перевірки. Автоматичне додавання імен вимкнено.
+Only random checks count toward the 1% error target for each person. Automatic naming stays off.	Для оцінки помилок враховуємо лише випадкові перевірки. Мета для кожної людини — не більш як 1% помилок. Автоматичне додавання імен вимкнено.
+Answers saved ·	Збережено відповідей ·
+Verification by person	Перевірки за кожною людиною
+Correct ·	Правильно ·
+Wrong ·	Помилок ·
+Uncertain ·	Невпевнених відповідей ·
+These results are preliminary. An uncertain answer cannot count as a correct match.	Це попередні результати. Невпевнену відповідь не зараховуємо як правильну.
+This face is unavailable. Refresh groups to check again.	Обличчя недоступне. Оновіть групи й повторіть спробу.
+Check ten faces at a time. Only you can add a name.	Перевіряйте по десять облич за раз. Лише ви можете додати ім’я.
+Start checking	Почати перевірку
