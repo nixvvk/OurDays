@@ -18,10 +18,10 @@ Album view	Вигляд альбому
 Album year	Рік альбому
 All moments	Усі моменти
 All places	Усі місця
-All selected people together, with no other tagged family members. Based on Apple Photos tags.	Усі вибрані разом, без інших позначених членів родини. За позначками Apple Photos.
+All selected people together, with no other tagged family members. Based on photo library tags.	Усі вибрані разом, без інших позначених членів родини. За позначками з медіатеки.
 All selected together	Усі вибрані разом
 All together	Усі разом
-All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the Hidden photos page. Originals stay in Apple Photos.	Тут усі видимі фото події, незалежно від фільтрів. Видалені знімки зникнуть з альбому на всіх пристроях; повернути їх може лише адміністратор на сторінці «Приховані фото». Оригінали залишаються в Apple Photos.
+All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the Hidden photos page. Originals stay in your photo library.	Тут усі видимі фото події, незалежно від фільтрів. Видалені знімки зникнуть з альбому на всіх пристроях; повернути їх може лише адміністратор на сторінці «Приховані фото». Оригінали залишаються у вашій медіатеці.
 Another moment	Ще одна мить
 Any selected person	Будь-хто з вибраних
 Apply date	Застосувати дату
@@ -216,7 +216,7 @@ Trip	Подорож
 Trips	Подорожі
 Try again	Спробувати ще раз
 Try another year, place or family selection.	Змініть рік, місце або вибір членів родини.
-Up to 300 photos per batch, up to 40 MB each. Add more batches for larger libraries. Originals stay in Apple Photos.	До 300 фотографій за раз, до 40 МБ кожна. Велику бібліотеку додавайте кількома добірками. Оригінали залишаються в Apple Photos.
+Up to 300 photos per batch, up to 40 MB each. Add more batches for larger libraries. Originals stay in your photo library.	До 300 фотографій за раз, до 40 МБ кожна. Велику бібліотеку додавайте кількома добірками. Оригінали залишаються у вашій медіатеці.
 Upload and check	Завантажити й перевірити
 Upload helper	Помічник завантаження
 Upload with ChatGPT	Завантаження за допомогою ChatGPT
