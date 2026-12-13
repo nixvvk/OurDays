@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Children in a family can look alike at the same age. A known birth date rules out some impossible guesses without asking the family to sort them out.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic service and worker tests for partial dates, the day itself, stale suggestions, privacy and existing decisions. Tested save, reload, invalid dates and clearing the field in English and Ukrainian in Chrome. No real birthdays entered or recognition accuracy measured.
-- **Deployment** — Pending platform checks.
+- **Deployment** — Deployed for testing from `d182176` on 13 December 2026 after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49159615168). Verified the backups, service health, protected access, empty date fields, unchanged review totals and absence of birthdays from viewer settings.
 
 ## 2026-12-13 — Confirmation dialogs for album administration
 
@@ -16,7 +16,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Browser prompts looked different on each device. The new dialogs show the consequences and keep Cancel and the action visible on short screens.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Service and JavaScript tests, and synthetic browser checks in both languages for keyboard cancellation, previews, restoring a photo and narrow or landscape viewports. No live decisions made.
-- **Deployment** — Pending platform checks.
+- **Deployment** — Deployed for testing with the birthday fields in `d182176` on 13 December 2026. [All twelve dialog checks passed](https://github.com/nixvvk/OurDays/actions/runs/49159026399). Verified the dialog markup, styles and scripts over HTTPS in both languages.
 
 ## 2026-12-13 — Mix questions and random face checks
 
