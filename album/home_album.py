@@ -102,6 +102,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     local.build_pages(folder / 'pages-build', web, settings_file)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
+    server.backup.family_path = settings_file.resolve()
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
     store = server.uploads; uploads.save_homes(db, raw)
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'

@@ -144,9 +144,9 @@ The folder is readable by your account only. A backup is the backup folder set o
 
 1. Stop the album.
 2. Make a new, empty album folder.
-3. Copy the newest file from the backup's `database/` into it and name it `album.sqlite3`.
+3. First [rehearse a restore](hosting/README.md#rehearse-a-restore-on-another-computer). Copy the completed database named in `ALBUM-BACKUP.json` from `database/` into the new folder as `album.sqlite3`.
 4. Copy the backup's `uploads/images/` and `uploads/originals/` into it as `uploads/images/` and `uploads/originals/`.
-5. Start the album with `--folder` pointing at the new folder.
+5. Copy `private/family.json` to a separate private configuration path. Disconnect the backup destination. Start with `--folder` pointing at the new folder and `--family` pointing at that configuration. Check the restored album and backup settings before reconnecting.
 
 ## What this set-up does not do
 

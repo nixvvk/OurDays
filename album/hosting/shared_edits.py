@@ -466,6 +466,7 @@ BACKUP_EVERY=24*3600           # a backup is due this long after the last good o
 BACKUP_RETRY=3600              # ... and this long after a failed one (a network folder may be offline for a while)
 BACKUP_README="""This folder is a backup of a family photo album, written by the album itself.
 
+private/         private family settings when configured. Keep these out of the web folder.
 database/        dated copies of the album database (events, edits, uploads, settings, administrators)
 uploads/images/  every uploaded photo, in the sizes the album shows
 uploads/originals/  uploaded photos as they were received; prints are made from them (they may hold location data)
@@ -474,7 +475,8 @@ site/assets/     the album files of the first archive
 
 To restore on the computer that runs the album:
 1. Stop the album service.
-2. Copy the newest file from database/ to the album's data folder and name it edits.sqlite3.
+2. Follow the restore drill in hosting/README.md. Use the database named in ALBUM-BACKUP.json.
+   Restore private/family.json to the private config location. For managed service use edits.sqlite3.
 3. Copy uploads/images/ and uploads/originals/ into the album's data folder under the same names.
 4. Copy site/media/ and site/assets/ into the album's site folder.
 5. Start the album service and open the album.
@@ -493,6 +495,11 @@ def tree(folder,keep=None):
    except OSError:continue
    found[path.relative_to(folder).as_posix()]=(info.st_size,int(info.st_mtime))
  return found
+def file_sha256(path):
+ value=hashlib.sha256()
+ with path.open('rb') as f:
+  for part in iter(lambda:f.read(1024*1024),b''):value.update(part)
+ return value.hexdigest()
 def same_file(name,here,there):
  """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
  it; an album file can change, so its time must match too, within the two seconds some disks round to."""
@@ -513,6 +520,17 @@ class Backup:
    if value is None:db.execute('DELETE FROM settings WHERE key=?',(key,))
    else:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
  def folder(self):return self.read('backup.folder','')
+ def private_config(self):
+  """The build's browser copy omits homes. Only use the explicitly selected private file."""
+  source=getattr(self,'family_path',None) or os.environ.get('OURDAYS_BACKUP_FAMILY')
+  if not source:return None
+  path=Path(source)
+  if not path.is_absolute():raise ValueError('The private settings path must be absolute')
+  try:
+   data=path.read_bytes();raw=json.loads(data.decode('utf-8-sig'))
+   if not isinstance(raw,dict) or not raw.get('members') or not raw.get('site') or not raw.get('server'):raise ValueError
+  except (OSError,ValueError):raise ValueError('Cannot back up the private family settings. Check the configured file')
+  return data
  def sources(self):
   """What is copied: (name in the backup, folder, which file names). The pages themselves come from the project and are not copied."""
   uploads=getattr(self.store,'uploads',None);web=Path(self.store.webroot);parts=[]
@@ -565,13 +583,13 @@ class Backup:
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   started=time.time();result={'at':now(),'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
   try:
-   root=self.connected()
+   root=self.connected();config=self.private_config()
    # The database first: it is small, and with it the newest edits are safe even if copying photos is interrupted.
    # The photos are listed after it, so every photo the copied database knows is in the listing.
    self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
    for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
-   target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S')+'.sqlite3');part=target.with_name(target.name+'.part')
+   target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3');part=target.with_name(target.name+'.part')
    with opened(self.store.db,timeout=30) as src,opened(part) as dst:src.backup(dst)
    with opened(part) as copy:sound=copy.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
    if not sound:part.unlink();raise ValueError('The copy of the database did not pass its check; the backup was stopped')
@@ -603,7 +621,14 @@ class Backup:
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
-   (root/BACKUP_MARK).write_text(json.dumps({'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes']}),encoding='utf-8')
+   record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':file_sha256(target)}
+   if config is not None:
+    private=root/'private';private.mkdir(mode=0o700,exist_ok=True)
+    if private.is_symlink():raise ValueError('Use a private backup folder without symbolic links')
+    with tempfile.NamedTemporaryFile(dir=private,delete=False) as out:out.write(config)
+    os.replace(out.name,private/'family.json')
+    record['familySHA256']=hashlib.sha256(config).hexdigest()
+   mark=root/(BACKUP_MARK+'.part');mark.write_text(json.dumps(record),encoding='utf-8');os.replace(mark,root/BACKUP_MARK)
    result['ok']=True
   except (OSError,sqlite3.Error,ValueError) as e:
    result.update({'error':str(e)} if isinstance(e,ValueError) else {'error':'The backup folder could not be read or written. Check that the disk or the network folder is connected'})
