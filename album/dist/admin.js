@@ -42,7 +42,7 @@ const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 // A close, a navigation or an expired session always cancels the question.
 // Only an explicit submit can run an action. Keep sensitive errors in the dialog.
 function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
- const dialog=$('#admin-confirm'),section=tools.get(tool);
+ const dialog=$('#admin-confirm'),section=tools.get(tool==='stacks'?'series':tool);
  if(dialog.open||dialog.onclose)return Promise.resolve(false);
  const epoch=navigation,form=dialog.querySelector('form'),input=form.elements.current;
  const ok=$('#confirm-ok'),cancel=$('#confirm-cancel'),close=$('#confirm-close');
@@ -339,12 +339,13 @@ function resetPeople(){
  peopleWork.inert=false;
  peopleWork.removeAttribute('aria-busy');
  relativeNames.clear();
+ $('#people-index').textContent='';$('#people-index').hidden=true;
  $('#check-name').replaceChildren();
  $('#check-report').replaceChildren();
  $('#check-choices').hidden=true;
  $('#round-title').textContent=$('#people-question').textContent=$('#round-facts').textContent='';
  $('#relative-grid').replaceChildren();$('#relative-pick').replaceChildren();$('#relative-add').reset();
- $('#people-name').replaceChildren();$('#people-filter').replaceChildren();
+ $('#people-name').replaceChildren();$('#people-filter').replaceChildren();$('#guided-person').replaceChildren();
  peoplePicture.close();
  peopleWork.hidden=true;
  $('#people-grid').replaceChildren();
@@ -517,8 +518,9 @@ function drawRound(state){
  if(state.view==='checks')return drawChecks(state);
  if(!guided)return;
  const active=!!state.card;
- const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
- $('#round-number').textContent=(g.number>g.normal?'Optional round ':'Round ')+g.number+(g.number>g.normal?'':' / '+g.normal);
+ const count=state.view==='focus'?state.examples[state.person]||0:Object.values(state.examples).reduce((a,b)=>a+b,0);
+ const number=Math.min(g.max||5,g.number+(g.prior||0));
+ $('#round-number').textContent=(number>g.normal?'Optional round ':'Round ')+number+(number>g.normal?'':' / '+g.normal);
  $('#round-title').textContent=active?'Groups answered · '+g.used+' / '+g.size:g.ready?'You’re all set':'Round complete';
  if(state.view==='focus')$('#round-title').textContent=displayRelative(state.person)+' · '+$('#round-title').textContent;
  const progress=$('#round-meter');
@@ -539,7 +541,7 @@ function drawRound(state){
  }));
  const advance=$('#round-advance');
  advance.hidden=!g.more;
- advance.textContent=(g.ready?'Try optional round ':'Start round ')+(g.number+1);
+ advance.textContent=(g.ready?'Try optional round ':'Start round ')+(number+1);
  $('#round-open').hidden=active;
  $('#round-open').className=g.ready?'primary':'text-button';
 }
@@ -556,6 +558,13 @@ function drawPeople(state){
   const badge=btn.querySelector('b');
   if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue];
  }
+ const indexNote=$('#people-index');
+ indexNote.hidden=!state.waitingIndex;
+ indexNote.textContent=state.waitingIndex?'Imported photos awaiting a local face scan · '+state.waitingIndex+'. Ask your album host to refresh the People index.':'';
+ const quick=$('#guided-person');
+ $('#guided-person-field').hidden=!['guided','focus'].includes(view);
+ quick.innerHTML=personOptions(Object.keys(examples),'Whole family');
+ quick.value=view==='focus'?state.person:'';
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'All suggestions');
  filter.value=state.person;
@@ -657,6 +666,7 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
 }
 peoplePicture.onclose=()=>peoplePicture.querySelector('img').removeAttribute('src');
 $('#people-name').onchange=updatePeopleSelection;
+$('#guided-person').onchange=ev=>loadPeople(ev.target.value?'focus':'guided',ev.target.value);
 $('#people-filter').onchange=ev=>loadPeople(peopleState.view,ev.target.value);
 peopleWork.onclick=ev=>{
  const btn=ev.target.closest('button');
@@ -1040,9 +1050,9 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const add={key:'upload',title:'Add your first photos',description:'Start with a few photos from one day or trip.',action:'Add photos'};
  const setup={key:'members',title:'Check your family list',description:'Add the people you want to find in photos. Then try a small upload.',action:'Check names'};
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};
- const questions={key:'series',title:'Review similar photos',description:'Compare the groups that need your help and choose which photos to keep.',action:'Review groups',amount:groups?.open};
+ const questions={key:'series',title:'Review similar photos',description:'Review uncertain groups and choose the photo shown for each stack.',action:'Review groups',amount:groups?.open};
  const busy={key:'series',title:'Grouping photos',description:'You can leave this page while the album compares your photos.',action:'View progress',label:'In progress'};
- const people={key:'people',title:'Confirm people',description:'Teach the album who’s who in short rounds of up to ten groups.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
+ const people={key:'people',title:'Confirm people',description:'Start with names from your library. Review a person in up to five short rounds.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
  if(inbox?.peopleChecks)Object.assign(people,{title:'Face checks',description:'Check ten faces at a time. Only you can add a name.',action:'Start checking',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Choose event covers',description:'Compare a few possible covers per event. Your picks improve the next suggestions.',label:'5 at a time'};
  const discover={key:'discover',title:'Find a relative',description:'Name an unfamiliar group and check more photos of that person.',label:'Optional'};
@@ -1068,20 +1078,21 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!groups?.available)stack.label='Not available';
  const rows=[];
  if(empty){if(checked){setup.done=true;setup.label='Checked'}rows.push(setup,add)}
- if(privacy||!inbox)rows.push(review);
  if(uploads||!empty||!inbox)rows.push(heldTask);
- if(!empty && groups?.available!==false)rows.push(stack);
+ if(privacy||!inbox)rows.push(review);
  if(!empty && inbox?.people!=null)rows.push(people);
+ if(!empty && groups?.available!==false)rows.push(stack);
  if(!empty)rows.push(covers);
  if(!empty&&inbox?.people!=null)rows.push(discover);
  rows.push(backupTask);
  const viewAlbum={key:'album',title:'Enjoy your album',description:'There are no waiting uploads or privacy checks. You can come back to organizing whenever you like.',action:'Open album'};
  const missing={key:'refresh',title:'Some counts are missing',description:'Check the connection to your album and try again.',action:'Try again'};
  let next=viewAlbum;
- if(privacy>0)next=review;
- else if(uploads>0)next=heldTask;
+ if(uploads>0)next=heldTask;
+ else if(privacy>0)next=review;
  else if(!inbox||!library)next=missing;
  else if(empty)next=checked?add:setup;
+ else if(inbox.people>0&&inbox.peopleReady!==true)next=people;
  else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Check again'))next=stack;
  else if(!groups||!copy)next=missing;
  else if(!backupTask.done&&!copy.running)next=backupTask;
@@ -1220,7 +1231,7 @@ async function openTool(move=false){
  activeTool=key;
  toggleTools(false);
  for(const [id,link] of tools){
-  if(id===key)link.setAttribute('aria-current','page');
+  if(id===key||(id==='series'&&key==='stacks'))link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
  for(const item of view.querySelectorAll(':scope > section'))item.classList.toggle('current',item===panel);

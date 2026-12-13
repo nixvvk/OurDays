@@ -49,6 +49,15 @@ The worker receives only the album-sized JPEG through a pipe. The service stores
 
 With the gate enabled, only identical bytes or identical decoded pixel fingerprints count as duplicates. A near match with a valid date, confirmed mapping and clear privacy and document checks can join an event at app finish. A web upload still requires its sender to choose to publish. The Similar photos view checks affected events even after a saved grouping pass. It preserves stacks and previous answers. Unscreened installations retain the earlier import settlement rules.
 
+### What the family sees after import
+
+1. **Sort imports** shows private holds, document and screenshot checks, missing names and dates. Exact copies are skipped. A normal second shot goes to Similar photos once it clears the checks. The separate **Privacy check** is for pictures already visible. A flag there never hides a picture by itself.
+2. **Confirm people** uses existing library tags and approved examples. Choose the whole family or one person in Quick setup. A family round with a question answered for someone counts toward that person's limit of five short rounds, including their individual rounds. All groups remains optional. Face checks are separate measurements. Neither setup nor checks turn on automatic naming. If the private index is enabled, the page counts imported photos still waiting for a scan. The host must [refresh the local index](recognition/README.md) after import. A scan that found zero faces still counts as complete.
+3. **Similar photos** has two views. Review groups is for uncertain sets. Groups and covers lets you change the visible frame or show every shot separately. With local screening enabled, the importer can put a verified resize or re-encode behind its matching frame during publication. It keeps both files. This is separate from the later pass for bursts.
+4. **Event covers** changes the picture on an event card. Events and trips still follow the placement rules below.
+
+The copy check is deliberately conservative. It compares up to four close candidates outside the database write. The pictures must share an event, mapped people, a capture time down to the second other than midnight, and nearly the same proportions. It checks normalized RGB differences after resampling. A mean difference of at most 1.5% is necessary but insufficient. A concentrated local change can veto a match even when the average error is tiny. These are image comparisons, not expression recognition or a calibrated probability. Crops, compression artifacts or missing data can leave copies apart. Inspect a stack and show its photos separately if a real difference was missed. The check leaves earlier stacks and manual decisions alone.
+
 ### 3. `POST /api/import/known`
 
 ```json
