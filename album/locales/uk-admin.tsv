@@ -574,3 +574,14 @@ Groups and covers	Групи й обкладинки
 Choose the photo that represents each group. Everyone can open it to see the other shots. Event covers are chosen separately.	Виберіть головне фото для кожної групи. Решту кадрів можна побачити, відкривши групу. Обкладинки подій вибираються окремо.
 Start with names from your library. Review a person in up to five short rounds.	Почніть з імен із фототеки. Для кожної людини можна пройти до п’яти коротких раундів.
 Review uncertain groups and choose the photo shown for each stack.	Перевірте сумнівні групи й виберіть головне фото для кожної серії.
+Experimental tools	Експериментальні інструменти
+People suggestions	Підказки щодо людей
+Needs a private face index on this computer. Rebuild it after adding photos. You confirm every name.	Потрібен приватний індекс облич на цьому комп’ютері. Оновлюйте його після додавання фото. Кожне ім’я підтверджуєте ви.
+Sensitive photo screening	Перевірка приватних знімків
+Needs a local screening worker and models. Check private photos yourself before sending.	Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.
+Index installed	Індекс установлено
+Off	Вимкнено
+No faces indexed	В індексі немає облич
+Status unavailable	Стан невідомий
+Configured	Налаштовано
+Setup incomplete. Uploads stay in private review.	Налаштування не завершено. Завантажені фото чекають приватної перевірки.

@@ -1858,6 +1858,20 @@ class Admin:
   rows=self.held_sorted(fresh)
   if rows is None:return None
   return [{**i,'group':'unsure'} if i['status']=='document' else i for i in rows]
+ def optional_tools(self):
+  """Configuration only. Do not start a helper, read images, or report a quality estimate."""
+  people='off'
+  if self.people.available():
+   try:
+    with opened(self.people.path.resolve().as_uri()+'?mode=ro',uri=True) as db:
+     people='indexed' if db.execute('SELECT 1 FROM face LIMIT 1').fetchone() else 'empty'
+   except (sqlite3.Error,OSError):people='unavailable'
+  gate=getattr(getattr(self.store,'uploads',None),'screening',None)
+  screening='off'
+  if gate:
+   files=('venv/bin/python','privacy_worker.py','clip/text_model.onnx','clip/vision_model.onnx','clip/tokenizer.json')
+   screening='configured' if all((gate.root/item).is_file() for item in files) else 'incomplete'
+  return {'people':people,'screening':screening}
  def inbox(self):
   """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
   top of the admin page and the mark on its link in the album."""
@@ -2911,6 +2925,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members')),robots)
    if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
+   if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
