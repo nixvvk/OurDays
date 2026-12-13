@@ -3,21 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Our Days — A family photo album you host at home</title>
-  <meta name="description" content="Choose family photos on Mac or Windows and gather them in one shared timeline on your own server. Our Days is free and open source.">
+  <title>Our Days — One family photo album from separate libraries</title>
+  <meta name="description" content="Bring everyone’s photos of a trip together without sharing entire libraries. Choose people, preview the matches and browse one family timeline at home. Try a sample trip.">
   <meta name="theme-color" content="#fcfaf4">
-  <meta property="og:title" content="Our Days — Your family, one album.">
-  <meta property="og:description" content="Share the photos you choose, across Apple Photos, Google Takeout and Windows folders.">
-  <meta property="og:image" content="https://ourdays.dev/summer.jpg">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ourdays.dev/">
+  <meta property="og:title" content="Our Days — One trip. Three cameras. One album.">
+  <meta property="og:description" content="Everyone took photos. Now bring them together. Try a family weekend with sample photos from two libraries and a friend.">
+  <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
+  <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=cascais1">
   <link rel="canonical" href="https://ourdays.dev/">
+  <script src="trip.js?v=1" defer></script>
 </head>
 <body>
   <header class="wrap">
     <a class="brand" href="./"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Main">
       <a href="#how">How it works</a>
+      <a href="#downloads">Downloads</a>
       <a href="#questions">FAQ</a>
       <a class="git" href="https://github.com/nixvvk/OurDays">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
@@ -25,12 +30,85 @@
     </nav>
   </header>
   <main>
-    <section class="hero wrap" id="downloads" aria-labelledby="headline">
-      <div class="intro">
-        <p class="kicker">Open source <span>·</span> Self-hosted</p>
-        <h1 id="headline">Your family,<br><em>one album.</em></h1>
-        <p class="lead">Bring the photos you choose from Apple Photos, Google Takeout and Windows folders into one family timeline on your home server.</p>
-        <div class="downloads">
+    <section class="hero wrap" aria-labelledby="headline">
+      <div>
+        <p class="kicker">Open-source family photo album</p>
+        <h1 id="headline">One trip.<br>Three cameras.<br><em>One album.</em></h1>
+        <p class="lead">The best photo of you is on someone else’s phone. Each of you chooses who to include. Our Days turns everyone’s picks into one family timeline while your libraries stay separate.</p>
+        <div class="actions">
+          <a class="primary" href="#how">Try a sample trip <span aria-hidden="true">↓</span></a>
+          <a class="textlink" href="#downloads">Set up at home <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <div class="prints">
+        <a class="poster" id="watch" href="cascais.mp4" aria-label="Watch The photo we almost missed, 43 seconds">
+          <img src="trip/family.jpg" alt="Maya’s photo of Lia laughing with both her parents on the beach" width="1250" height="833" fetchpriority="high">
+          <span class="watch"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 2Q4 0 6 1L19 9Q20 10 19 11L6 19Q4 20 4 18Z"/></svg>Watch the story <small>0:43</small></span>
+          <span class="caption">Cascais, Portugal &nbsp;·&nbsp; 14 June</span>
+        </a>
+        <svg class="heart" viewBox="0 0 90 84" fill="none" aria-hidden="true">
+          <path d="M38 73C32 51 3 35 6 16 9 -3 34 9 43 32 51 14 74 5 80 20 89 41 45 64 37 78" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <svg class="rays" viewBox="0 0 68 67" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true">
+          <path d="M7 32 4 9m18 27L35 4M34 48l25-13"/>
+        </svg>
+      </div>
+    </section>
+    <dialog aria-labelledby="film-title" id="film">
+      <div class="player-top"><h2 id="film-title">The photo we almost missed</h2>
+      <form method="dialog"><button class="dismiss" aria-label="Close film" autofocus>×</button></form></div>
+      <video playsinline controls preload="none" poster="trip/family.jpg" src="cascais.mp4">
+        <track kind="captions" srclang="en" label="English" src="cascais.vtt">
+        <a href="cascais.mp4">Open video</a>
+      </video>
+      <div class="player-bottom"><a href="cascais.mp4" download>Save film (MP4)</a><a href="#how" id="try-next">Try the sample trip →</a></div>
+    </dialog>
+    <section class="example" aria-label="Try a sample trip" id="how">
+      <div class="wrap">
+        <div class="demo" id="demo" hidden>
+          <div class="lesson">
+            <p class="kicker">Interactive example <span id="counter"></span></p>
+            <div aria-live="polite" aria-atomic="true">
+              <h2 id="step-title" tabindex="-1"></h2>
+              <p id="step-copy"></p>
+            </div>
+          </div>
+          <div id="board" class="board"></div>
+          <div class="demo-controls">
+            <div class="actions"><button class="primary" id="next"></button><button class="quiet" id="back" hidden>Back</button></div>
+            <p class="hint" id="hint" role="status"></p>
+          </div>
+        </div>
+        <noscript><h2>Try a weekend in Cascais</h2><p>Enable JavaScript for the interactive example, or <a href="cascais.mp4">watch the film</a>.</p></noscript>
+        <details class="transcript"><summary>Read the film story</summary>
+          <p>Grandma asks for pictures of the beach. Mum photographed Dad giving Lia a piggyback ride. Dad caught Lia dancing with Mum. Back home, they each choose Lia in their own library, check the results and add four photos. Our Days groups them into one trip to Cascais.</p>
+          <p>Their friend Maya sends the missing picture in the family chat. All three of them are laughing together. They save it, add it to the trip and download the five photos as a ZIP. They send the file in their usual chat. Grandma and Grandpa open it together. “There you all are!”</p>
+        </details>
+      </div>
+    </section>
+    <section class="benefits wrap" aria-labelledby="beyond">
+      <h2 id="beyond">Find that beach day <em>years later.</em></h2>
+      <div class="columns">
+        <article><h3>Choose people, skip the scrolling</h3>
+        <p>Start with names already in Apple Photos or a Google Photos export. Mark someone “Keep out” to skip pictures they’re tagged in, even group shots. Check the matches before sending.</p></article>
+        <article><h3>One cover, every take</h3>
+        <p>Ten takes of the same laugh? Stack similar shots behind one cover. Open the stack whenever you want the other takes. Possible duplicates and documents can wait for review.</p></article>
+        <article><h3>Find it again together</h3>
+        <p>Remember the beach but forget the year? Browse by place or filter by who was there. Open the trip on a phone or play it on the TV over your home network.</p></article>
+      </div>
+    </section>
+    <section class="start" id="downloads" aria-labelledby="start">
+      <div class="wrap halves">
+        <div>
+          <p class="kicker">Getting started</p>
+          <h2 id="start">Try one weekend.</h2>
+          <p>One person sets up the album on a Mac, Windows PC or Linux computer using Git, Python and a terminal. Keep it running while the family browses on your home Wi-Fi.</p>
+          <a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md" class="primary">Open the setup guide <span aria-hidden="true">↗</span></a>
+        </div>
+        <div>
+          <h3>Then add your photos</h3>
+          <p>For a few shots, open <strong>Add photos</strong> in the album from a phone or computer. For a whole library, get the Preview 2 importer for Apple Photos on Mac or Google Takeout and folders on Windows.</p>
+          <div class="downloads">
           <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
             Download for Mac
@@ -42,81 +120,47 @@
           <small class="apple-note">Apple Silicon · macOS 14+</small>
           <small class="win-note">Windows x64 · Standalone</small>
         </div>
-        <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Set up your album</a> <span>·</span> <a href="#install">Install Preview 2</a></p>
+
+          <p class="preview">Preview builds may be blocked by your system. <a href="#install">Installation &amp; checksums</a></p>
+        </div>
       </div>
-      <div class="prints">
-        <figure class="family">
-          <img alt="An illustrated example of a family laughing by the sea" src="summer.jpg" width="1536" height="1024" fetchpriority="high">
-          <figcaption>Summer by the sea</figcaption>
-        </figure>
-        <figure class="village">
-          <img alt="A fictional seaside village and sailboat" src="coast.jpg" width="1254" height="1254">
-        </figure>
-        <svg class="heart" viewBox="0 0 90 84" fill="none" aria-hidden="true">
-          <path d="M38 73C32 51 3 35 6 16 9 -3 34 9 43 32 51 14 74 5 80 20 89 41 45 64 37 78" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <svg class="rays" viewBox="0 0 68 67" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true">
-          <path d="M7 32 4 9m18 27L35 4M34 48l25-13"/>
-        </svg>
-      </div>
-    </section>
-    <section id="how" class="steps wrap" aria-label="How it works">
-      <article>
-        <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="13" cy="12" r="5.7"/><path d="M3 30v-2c0-5 3.8-8 10-8s10 3 10 8v2M24 7c5 1 6 9 0 11m3 4c4 1 6 4 6 8"/></svg>
-        <h2>Choose who’s in</h2>
-        <p>Use existing people labels or tag photos by hand. Keep someone out even if they’re in a group shot.</p>
-      </article>
-      <article>
-        <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="7" y="13" width="22" height="18" rx="4"/><path d="M12 13V9a6 6 0 0 1 12 0v4M18 21v4"/><circle cx="18" cy="20" r="1"/></svg>
-        <h2>Share on your terms</h2>
-        <p>Review privately on each computer. Only the photos you send go to the server your family runs.</p>
-      </article>
-      <article>
-        <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="5" y="7" width="26" height="24" rx="4"/><path d="M5 14h26M12 4v6M24 4v6M14 23l3 3 6-7"/></svg>
-        <h2>Revisit the trip</h2>
-        <p>The album groups photos by date and place. Browse by year and open a stack to see another take.</p>
-      </article>
     </section>
     <section class="faq wrap" id="questions">
-      <div>
-        <p class="kicker">Getting started</p>
-        <h2>Before you <br>download</h2>
-      </div>
+      <div><p class="kicker">Good to know</p><h2>Questions</h2></div>
       <div>
         <details open>
-          <summary>Do we need our own server?</summary>
-          <p>Yes. One person follows the <a href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">home album setup guide</a> on a Mac, Windows PC or Linux computer. Keep that computer on while your family uses the album. You can try the Mac demo or scan a folder on Windows before setting it up.</p>
+          <summary>Can I send a trip to relatives who live elsewhere?</summary>
+          <p>Yes. Open the trip and choose <strong>Download photos</strong>. You’ll get a ZIP of the pictures you see, including one cover per stack. Send it through your usual chat or email. You can also download a single photo. The album itself stays on your home network.</p>
+        </details>
+        <details>
+          <summary>Who can see our photos?</summary>
+          <p>Anyone who can reach the album on your home network can browse the shared pictures. Each person chooses what to contribute. The importer sends copies and related details such as capture dates, location and approved names. Your originals stay in place.</p>
+          <p>The starter setup uses unencrypted HTTP. Use a trusted home network and keep the album off the public internet. This site uses fictional sample photos and never accesses your library.</p>
+        </details>
+        <details>
+          <summary>What if my pictures don’t have names?</summary>
+          <p>Our Days uses existing labels. On Mac, check People in Apple Photos. On Windows, extract all parts of Google Takeout and keep the JSON files next to your photos. For folders or missing labels, tag people yourself on Windows or when adding photos in the browser.</p>
+          <p>Labels can be wrong or missing. Check them before relying on “Keep out”. The sample above illustrates both parents’ choices together. With your own photos, each person works on their own device.</p>
         </details>
         <details id="install">
           <summary>How do I install the preview?</summary>
           <p>Choose your ZIP above, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/SHA256SUMS.txt">verify its checksum</a> and extract it. Open Our Days on Mac or OurDays.exe on Windows. The Mac build has an ad hoc signature and lacks notarization. The Windows build is unsigned. Your system may block either preview.</p>
           <p>Keep system protections enabled. You can also <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.2">build from source</a>. See the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.2">preview notes</a> for test coverage and limitations.</p>
         </details>
+
         <details>
-          <summary>What if my photos don’t have people labels?</summary>
-          <p>On Windows, choose pictures and tag family members or pets manually. If you have a Google Takeout archive, extract all parts and keep the JSON files next to your photos. Google sometimes leaves out labels. On Mac, check the People section in Apple Photos first.</p>
-          <p>A missing or incorrect label can let someone through. Always review your selection before sending.</p>
-        </details>
-        <details>
-          <summary>What leaves my computer?</summary>
-          <p>Connecting reads your album’s settings. When you choose Send, the app checks selected photo IDs and edit times, then sends new photos with their metadata, including any locations and approved family tags, directly to your server. This product page never receives your photos.</p>
+          <summary>Can I try it before setting up the album?</summary>
+          <p><a href="#how">Try the sample trip</a> in this browser. You can also choose <strong>Try the demo</strong> in the Mac app without giving it Photos access, or scan a folder locally on Windows. Start with a small test set and keep your originals backed up.</p>
         </details>
       </div>
     </section>
   </main>
   <footer class="wrap">
     <a class="brand" href="./"><img width="42" height="42" src="icon.png" alt="">Our Days</a>
-    <span>Fictional photos created for this page</span>
+    <span>Fictional family · AI-generated photos</span>
     <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/nixvvk/OurDays">GitHub</a>
   </footer>
-  <script>
-    function revealInstall() {
-      if (location.hash === '#install') document.querySelector('#install').open = true
-    }
-    document.querySelector('a[href="#install"]').addEventListener('click', () => document.querySelector('#install').open = true)
-    addEventListener('hashchange', revealInstall)
-    revealInstall()
-  </script>
+
 </body>
 </html>
