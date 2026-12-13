@@ -19,6 +19,8 @@ Use a non-sensitive test folder and a test album. Try a tagged pair with one per
 
 ## Limits
 
+- A pet can appear on its own if you tag it as a named album member. The Windows importer cannot send a pet-only picture without a matching member.
+- Each original has up to 15 minutes to upload. Other requests time out after three minutes. Keep the app open and the selection unchanged to resume the same batch. Closing the app or changing the selection can start a new batch, so check the results before retrying. Only completed imports are guaranteed to be recognised.
 - Google may omit people labels. The reader matches nearby sidecars by filename and title, including numbered, shortened and edited variants. Ambiguous, missing or invalid matches supply no labels or hints. Real-export compatibility is still under test. This app does not sign in to Google or detect faces. Keep out relies on the labels actually present.
 - JPEG, PNG, HEIC, HEIF and WebP are supported within server limits. Local previews depend on Windows codecs. Videos, links, offline placeholders and hidden files are skipped. Common screenshot names are skipped heuristically. Documents and other sensitive photos can still be selected. Review before sending.
 - The album uses a date embedded in the photo first. A Takeout timestamp gives an instant without the camera’s time zone. The app starts with this PC’s zone, applying the offset for the date of the photo, including daylight saving. The card shows the fallback that will be sent. Check the zone for travel or after moving home. Reimporting does not redetermine the dates of photos already in the album. A photo with no usable capture date can fail. The server checks duplicates, documents and similar photos after receiving the original.
