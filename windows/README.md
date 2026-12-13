@@ -1,0 +1,35 @@
+# Our Days on Windows
+
+A Windows x64 preview for extracted Google Photos Takeout exports and local photo folders. The importer is a native WPF app with a .NET 10 engine and no third-party packages. You can scan offline. Sending requires a family server with [import contract v2](../album/IMPORT.md).
+
+## Try a small folder first
+
+1. Extract the Windows ZIP into its own folder and open **OurDays.exe**. The build is unsigned. Only use a build you trust. If Windows blocks it, leave protections in place and use a local build from reviewed source.
+2. Choose **Google Photos Takeout** or **Photo folder on this PC**. Extract all Takeout parts first, keeping the JSON files next to the photos. Use a local copy outside cloud sync. Files are read in place. The scan includes subfolders.
+3. Check the counts and local previews on your screen. **Copy counts only** puts totals on your clipboard. For a Takeout trial, you can stop here without a server. Please report only counts and whether your own spot check looked right. Never post photos, labels, paths, exports or screenshots of a real library.
+4. To import, enter the HTTPS address of your own album. **Connect** reads its name, members and limits. Check the destination. Only private IPv4 literals and loopback can use plain HTTP, which is unencrypted. Redirects are refused.
+5. For Takeout, match each desired label to an album member or choose **Keep out**. Unassigned labels do nothing. Keep out blocks the entire photo even when another person qualifies. Nothing starts selected. Changing rules resets manual edits.
+6. Review **Selected only**, then **All available** to add missing pictures. For ordinary folders, check photos on one page, choose everyone shown and use **Apply to checked**. This replaces the tags on those pictures. An optional date at noon fills a missing capture date when neither the file nor the Takeout sidecar supplies one. **Remove checked** only changes this selection. Repeat for other groups. Inspect photos carefully, especially when labels are missing.
+7. **Review import** shows totals. **Send to album** checks selected opaque IDs and edit times, then sends new originals, including embedded metadata, approved member IDs, dates and locations. Completed batches may be visible to the family right away. Stop and resume with the same selection in the open app. After closing, reselect the same folder and choices. Finished imports are recognized and some unfinished files may transfer again.
+
+## What to check on a Windows PC
+
+Use a non-sensitive test folder and a test album. Try a tagged pair with one person kept out, an unlabelled photo and one named pet. Confirm the exclusion, thumbnail previews, assigned tags and final counts. Repeat the same selection. Previously handled photos should skip the transfer. Check a disconnected run, then reconnect and resume. Test the folder picker, larger previews and keyboard navigation at normal and high display scaling.
+
+## Limits
+
+- Google may omit people labels. The reader matches nearby sidecars by filename and title, including numbered, shortened and edited variants. Ambiguous, missing or invalid matches supply no labels or hints. Real-export compatibility is still under test. This app does not sign in to Google or detect faces. Keep out relies on the labels actually present.
+- JPEG, PNG, HEIC, HEIF and WebP are supported within server limits. Local previews depend on Windows codecs. Videos, links, offline placeholders and hidden files are skipped. Common screenshot names are skipped heuristically. Documents and other sensitive photos can still be selected. Review before sending.
+- Takeout timestamps are UTC. The album prefers embedded capture details. If it uses UTC as a fallback, the album date can differ from the local day. A photo with no usable capture date can fail. The server checks duplicates, documents and similar photos after receiving the original.
+- Only a random key in %LOCALAPPDATA%\OurDays\import.key persists between sessions. Changing the folder path or losing that key can require another transfer. The app does not send local paths, filenames, original Google label lists or exclusion settings as separate fields. Original bytes may themselves contain personal information.
+
+## Build and test
+
+From the repository root with the Microsoft .NET 10 SDK, run the following. First restore uses Microsoft targeting and runtime packs from NuGet. The standalone executable includes its runtime.
+
+```sh
+dotnet run --project windows/Checks
+dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o build/windows-x64
+```
+
+On macOS, set TMPDIR=/private/tmp for tests so the temporary folder avoids the system symlink. To exercise the public album service after the first command, install the album test prerequisites (Python 3.12 with album/hosting/requirements.txt, Node and Tesseract with English data). Run `python3 windows/check_service.py`. The test generates the fictional weekend, uses a disposable loopback server and compares the originals, dates and tags. Running these checks on a Mac verifies the engine. A Windows PC is required to exercise the WPF interface.
