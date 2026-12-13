@@ -45,6 +45,8 @@ For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
 6. Check counts and recent local thumbnails. **Send to album** sends selected IDs and revisions for a duplicate check, then transfers remaining files in batches. The album gets capture dates, location, embedded metadata and approved member IDs. Finishing the import can publish to the family. **Stop** pauses the transfer. Reconnect with the same choices to resume. Keep out rules and face crops are never sent as separate fields.
 7. For private local copies instead, choose **Local copies** and an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
 
+The album uses the date in the image first. For files without one, the app sends the Photos capture time in the Mac’s current time zone, using the offset on the date of the photo. Check dates near midnight if you travelled or moved. This does not change photos already in the album.
+
 The app reads the index again before writing or sending. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
 
 ### Privacy and limits
