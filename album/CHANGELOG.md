@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A private upload can resemble a photo already in the album. Families need a comparison before sharing, a clear place to stop reviewing and a way to teach the album about someone new.
 - **Requested by the owner.** Codex built and tested the change on macOS with fictional albums.
 - **Checks** — Service tests cover protected access, hidden photos, stale choices, round boundaries, duplicates, document holds, cover ranking and undo. Browser checks cover both languages, mobile widths, category filters, adding a person and reviewing their matches. Household accuracy and physical device usability remain unmeasured.
-- **Deployment** — Pending five-task checks.
+- **Deployment** — Deployed for testing from `181db1d` on 13 December 2026 after all nine platform checks passed. Verified rollback and database backups, HTTPS pages in both languages and administrator access controls. Verified import comparisons, recurring groups, cover options and preserved decisions with read-only checks.
 
 ## 2026-12-13 — Guide People setup in short rounds
 
