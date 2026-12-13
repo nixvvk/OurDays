@@ -1,5 +1,7 @@
 """Run the Swift importer against the public service, temporary data and real OCR."""
+from datetime import datetime
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,8 +9,10 @@ import tempfile
 import threading
 import time
 from urllib.request import build_opener, ProxyHandler
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+CAMERA_ZONE = 'America/Los_Angeles'
 sys.path.insert(0, str(ROOT / 'album'))
 from hosting.shared_edits import serve
 
@@ -41,7 +45,8 @@ def check(server, exe, folder, weekend):
             return json.load(response)
 
     def send(phase):
-        subprocess.run([exe, str(port), folder, phase], check=True, timeout=180)
+        subprocess.run([exe, str(port), folder, phase], check=True, timeout=180,
+                       env={**os.environ, 'TZ': CAMERA_ZONE})
 
     for _ in range(200):
         limits = get('uploads/status')
@@ -107,7 +112,11 @@ def check(server, exe, folder, weekend):
             assert not matches
             continue
         (event, photo), = matches
-        assert photo['date'] == frame['takenAt'].removesuffix('Z')
+        instant = datetime.fromisoformat(frame['takenAt'].replace('Z', '+00:00'))
+        local = instant.astimezone(ZoneInfo(CAMERA_ZONE)).replace(tzinfo=None)
+        assert photo['date'] == local.isoformat(), (key, photo['date'], local)
+        if key == 'frame-0':
+            assert photo['date'] == '2026-09-04T23:55:00'
         assert set(photo['people']) == {names[m] for m in frame['members']}
         if frame['event'] == 'trip':
             assert event['id'] in {trip_id, split_id}
@@ -128,7 +137,12 @@ def main():
         root = Path(tmp)
         folder = root / 'weekend'
         subprocess.run(['node', ROOT / 'demo/weekend.mjs', folder], check=True)
-        weekend = json.loads((folder / 'weekend.json').read_text())
+        manifest = folder / 'weekend.json'
+        weekend = json.loads(manifest.read_text(encoding='utf-8'))
+        # This PNG has no embedded date. The first shot was late on Friday
+        # in California, though its absolute timestamp is already Saturday.
+        weekend['photos'][0]['takenAt'] = '2026-09-05T06:55:00Z'
+        manifest.write_text(json.dumps(weekend), encoding='utf-8')
         server = create_album(root, weekend)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
