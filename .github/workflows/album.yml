@@ -1,5 +1,7 @@
 # Runs the album's tests on Windows, Mac and Linux, with the oldest and the newest Python the album supports,
 # after installing exactly what album/SETUP.md tells a family to install. Made-up data only; no secrets are used.
+# A second job runs the optional recognition worker's tests with the extra packages its README installs.
+# The album itself is tested without them on purpose: it must never need them.
 name: Album tests
 
 on:
@@ -49,3 +51,40 @@ jobs:
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
         run: python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+
+  recognition:
+    name: ${{ matrix.os }} · recognition
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: album
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install what recognition/README.md installs
+        run: python -m pip install -r hosting/requirements.txt numpy opencv-python-headless
+      - name: Show the versions that were installed
+        run: python -c "import numpy, cv2; print('NumPy', numpy.__version__, '· OpenCV', cv2.__version__)"
+      - name: Recognition tests, none skipped
+        # Without NumPy or OpenCV these tests skip themselves, so a plain run would pass with nothing tested.
+        # Here both are installed: a skipped test means a broken install, and that fails the check.
+        # No model file is needed or downloaded; the tests use made-up faces.
+        shell: python
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning
+        run: |
+          import sys, unittest
+          result = unittest.TextTestRunner(verbosity=1).run(
+              unittest.defaultTestLoader.discover('recognition', top_level_dir='.'))
+          for test, reason in result.skipped:
+              print('skipped:', test, '·', reason)
+          sys.exit(0 if result.wasSuccessful() and result.testsRun and not result.skipped else 1)
