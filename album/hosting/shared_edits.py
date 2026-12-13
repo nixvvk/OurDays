@@ -62,6 +62,8 @@ class Store:
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
   # Rejecting one suggestion is independent of confirming a relative or dismissing a visitor.
   db.execute('CREATE TABLE IF NOT EXISTS person_exclusion(face INTEGER NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,PRIMARY KEY(face,member))')
+  # Shared onboarding budget. No face IDs or copies of the gallery.
+  db.execute('CREATE TABLE IF NOT EXISTS person_round_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
   # Admin records hold IDs, actions and times only; never photo contents.
   db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
@@ -608,8 +610,113 @@ class PeopleReview:
      refs=tuple(map(int,refs.split(',')))
      if all(k in self.anchors for k in refs):
       self.hints[query]=(refs,score,gap)
+  self.context={}
+  for i,(pid,_) in self.frames.items():
+   event,photo=visible[pid]
+   year=str(photo.get('date') or event.get('start') or '')[:4]
+   self.context[i]=(event['id'],int(year)//5 if year.isascii() and year.isdigit() else 0)
   self.base_key=key
   self.queue_key=None
+
+ # The full inbox is an archive of possibilities. Guided review gets its
+ # own bounded budget. No model prediction becomes a training label.
+ ROUND_SIZE=10
+ NORMAL_ROUNDS=3
+ MAX_ROUNDS=5
+
+ def guide(self,steps,quality,touched):
+  from collections import Counter,defaultdict
+  current=steps[-1][1] if steps else 1
+  answers=[row for row in steps if row[2]!='advance']
+  this=[row for row in answers if row[1]==current]
+  asked=Counter(row[3] for row in answers)
+  in_round=Counter(row[3] for row in this)
+  # Count useful outcomes from decisions still in force. Undo, re-opening
+  # and hiding a photo must also remove that example from the gallery.
+  by_member=Counter()
+  events=defaultdict(set)
+  eras=defaultdict(set)
+  round_batches={row[0] for row in this}
+  new_names=0
+  fresh=set()
+  for i,(act,m,batch,*_) in self.choices.items():
+   if act!='confirm':continue
+   by_member[m]+=1
+   event,era=self.context[i]
+   eras[m].add(era)
+   if batch in round_batches:
+    new_names+=int(m not in self.tagged[self.frames[i][0]])
+    fresh.add((m,event))
+   else:events[m].add(event)
+  new_events=sum(e not in events[m] for m,e in fresh)
+  for m,e in fresh:events[m].add(e)
+  # Prefer a reliable first example. Then look for missing tags and
+  # distinct years. Rotate across people even if the last answer was No.
+  targets={m for m in self.members if by_member[m]<24 or len(events[m])<6}
+  best={}
+  unknown=None
+  candidates=set()
+  for row in self.cards['next']:
+   _,m,ids,learned=row
+   cluster=self.frames[ids[0]][1]
+   if cluster in touched:continue
+   if not m:
+    # A recurring unnamed face is useful when a library lacks a person.
+    occasions={self.context[i][0] for i in ids}
+    if len(ids)>=2 and (unknown is None or len(occasions)>unknown[0]):unknown=(len(occasions),row)
+    continue
+   if m not in targets:continue
+   eligible=[i for i in ids if quality.get(i,0)>=.40]
+   if not eligible:continue
+   seed=len(events[m])<3
+   missing=[i for i in eligible if m not in self.tagged[self.frames[i][0]]]
+   novel=[i for i in eligible if self.context[i][0] not in events[m]]
+   # Once seeded, repeated photo tags only merit a question in a
+   # previously uncovered era. No automatic names, even on a strong match.
+   if seed:
+    chosen=novel or eligible
+    why='seed'
+   elif missing:
+    chosen=missing
+    why='missing'
+   else:
+    chosen=[i for i in novel if self.context[i][1] not in eras[m]]
+    why='era'
+   if not chosen:continue
+   candidates.add(cluster)
+   distinct=len({self.context[i][0] for i in chosen}-events[m])
+   years=len({self.context[i][1] for i in chosen}-eras[m])
+   tagged=sum(m in self.tagged[self.frames[i][0]] for i in chosen)
+   confidence=sum(quality[i] for i in chosen)/len(chosen)
+   score=(int(bool(distinct)),int(bool(years)),int(tagged>0 if seed else bool(missing)),
+          int(len(chosen)>1),confidence+.025*min(distinct,4)+.01*min(len(chosen),6),-cluster)
+   if m not in best or score>best[m][0]:
+    best[m]=(score,(row[0],m,tuple(chosen),learned),why)
+  picked=None
+  why=''
+  if best:
+   m=min(best,key=lambda m:(in_round[m],asked[m],len(events[m]),by_member[m],m))
+   _,picked,why=best[m]
+  elif targets and unknown and in_round['']<2:
+   picked,why=unknown[1],'unknown'
+   candidates.add(self.frames[picked[2][0]][1])
+  used=len(this)
+  full=used>=self.ROUND_SIZE
+  # A round without any new photo labels or event coverage has stalled.
+  # Always pause at the normal stopping point and require an explicit
+  # request for each extra round. The full queue remains available.
+  useful=bool(new_names or new_events)
+  more=bool(full and picked and current<self.MAX_ROUNDS and
+            (current==1 or useful) and
+            (current<self.NORMAL_ROUNDS or new_names or new_events>=3))
+  remaining=min(self.ROUND_SIZE-used,len(candidates)) if picked and not full else 0
+  ready=not remaining and (not more or current>=self.NORMAL_ROUNDS)
+  self.guided={'number':current,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
+               'size':self.ROUND_SIZE,'used':used,'remaining':remaining,
+               'ready':ready,'more':more,'newNames':new_names,'events':new_events,
+               'why':why if remaining else ''}
+  self.cards['guided']=[picked] if remaining else []
+
 
  def queue(self):
   base,revision=self.version()
@@ -623,19 +730,24 @@ class PeopleReview:
     'SELECT face,action,member,batch,actor,prior FROM person_choice ORDER BY rowid') if i in self.frames}
    excluded={(i,m) for i,p,m in db.execute('SELECT face,photo,member FROM person_exclusion')
              if i in self.frames and self.frames[i][0]==p and m in self.members}
+   steps=db.execute('SELECT batch,round,action,target FROM person_round_step ORDER BY batch').fetchall()
    votes={}
    for ref,(action,m,_,_,_) in choices.items():
     if action not in ('confirm','dismiss'):continue
     for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.5',(ref,)):
      if target not in self.frames:continue
-     support=votes.setdefault(target,{})
-     support[m]=max(support.get(m,0),score)
+     # Re-score the local links from explicit examples on every decision.
+     # A burst counts as one occasion, irrespective of how many frames it has.
+     event=self.context[ref][0]
+     support=votes.setdefault(target,{}).setdefault(m,{})
+     support[event]=max(support.get(event,0),score)
   confirmed={}
   for face,(act,m,*_) in choices.items():
    if act=='confirm':confirmed.setdefault(self.frames[face][0],set()).add(m)
   touched={self.frames[i][1] for i in choices}
   groups={}
   counts={'next':0,'later':0,'done':0}
+  quality={}
   for i,(photo,cluster) in self.frames.items():
    selected=choices.get(i)
    if selected and selected[0] in ('confirm','dismiss'):
@@ -652,15 +764,22 @@ class PeopleReview:
     if len(names)==1 and names=={self.anchors[refs[0]]} and all(self.anchors[k] in names for k in refs):
      suggestion=self.anchors[refs[0]]
      reason='library'
+     quality[i]=score if gap>=.05 else 0
      sure=score>=.70 and gap>=.12
    if i in votes:
-    ranked=sorted(votes[i].items(),key=lambda x:-x[1])
+    ranked=[]
+    for candidate,support in votes[i].items():
+     top=sorted(support.values(),reverse=True)[:3]
+     weights=(.5,.3,.2)[:len(top)]
+     ranked.append((candidate,sum(w*s for w,s in zip(weights,top))/sum(weights)))
+    ranked.sort(key=lambda x:-x[1])
     winner,best=ranked[0]
     # A nearby confirmed example can supply a missing name immediately.
     # A close conflict or a negative example leaves the choice to the parent.
     previous=suggestion
     suggestion=winner if len(ranked)==1 or best-ranked[1][1]>=.06 else ''
     reason='confirmed' if suggestion else 'unknown'
+    quality[i]=best
     sure=sure and previous==suggestion
    # Veto only the rejected name, after ranking. Never promote a runner-up.
    if (i,suggestion) in excluded or suggestion not in self.members or suggestion in confirmed.get(photo,()):
@@ -683,6 +802,7 @@ class PeopleReview:
   self.counts=counts
   self.choices=choices
   self.confirmed=confirmed
+  self.guide(steps,quality,touched)
   self.token=hashlib.sha256(repr((base,revision,self.generation)).encode()).hexdigest()[:32]
   self.queue_key=(base,revision)
 
@@ -691,6 +811,7 @@ class PeopleReview:
   with self.lock:
    self.queue()
    if view not in self.cards or type(offset) is not int or offset<0:raise ValueError('Invalid request')
+   if view=='guided' and (person or offset):raise ValueError('Invalid request')
    rows=self.cards[view]
    if person:rows=[row for row in rows if row[1]==person]
    offset=min(offset,max(0,len(rows)-1))
@@ -700,11 +821,15 @@ class PeopleReview:
    with self.store.connect() as db:
     last=db.execute("SELECT id,action FROM admin_log WHERE action LIKE 'person-%' AND admin=? ORDER BY id DESC LIMIT 1",(actor,)).fetchone()
    batch=last[0] if last and last[1] in ('person-confirm','person-dismiss','person-later','person-reject') and any(c[2]==last[0] for c in self.choices.values()) else 0
+   if batch:
+    with self.store.connect() as db:
+     step=db.execute('SELECT round FROM person_round_step WHERE batch=?',(batch,)).fetchone()
+    if step and step[0]!=self.guided['number']:batch=0
    stats={m:0 for m in self.members}
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
-           'counts':self.counts,'examples':stats,'undo':batch,'card':None}
+           'counts':self.counts,'examples':stats,'undo':batch,'card':None,'guided':self.guided}
    if rows:
     _,suggestion,ids,learned=rows[offset]
     tiles=[]
@@ -726,7 +851,10 @@ class PeopleReview:
    action=req.get('action')
    member=req.get('member','')
    actor=getattr(self.admin.actor,'name','')
-   if action=='undo':
+   if action=='advance':
+    if view!='guided' or not self.guided['more']:raise FileExistsError()
+    ids=[]
+   elif action=='undo':
     if not state['undo'] or req.get('batch')!=state['undo']:raise FileExistsError()
     ids=[i for i,c in self.choices.items() if c[2]==state['undo'] and c[3]==actor]
    else:
@@ -735,7 +863,7 @@ class PeopleReview:
     if len(selected)!=len(set(selected)):raise ValueError('Invalid request')
     if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
     ids=list(map(int,selected))
-    if action not in {'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if action not in {'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
     if action=='reject':
      # A whole-card action is never inferred from an empty or partial selection.
      if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
@@ -761,6 +889,13 @@ class PeopleReview:
     stamp=now()
     batch=db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
                      (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
+    if action=='undo':
+     db.execute('DELETE FROM person_round_step WHERE batch=?',(state['undo'],))
+    elif view=='guided':
+     advance=action=='advance'
+     target='' if advance else state['card']['member']
+     db.execute('INSERT INTO person_round_step VALUES(?,?,?,?)',
+                (batch,self.guided['number']+int(advance),action,target))
     for i in ids:
      prior=self.choices.get(i)
      db.execute('DELETE FROM person_choice WHERE face=?',(i,))
@@ -1285,7 +1420,9 @@ class Admin:
   result={'review':review,'held':held,'total':review+sum(held.values())}
   if self.people.available():
    try:
-    result['people']=self.people.state()['counts']['next']
+    guided=self.people.state('guided')['guided']
+    result['people']=guided['remaining']
+    result['peopleReady']=guided['ready']
     result['total']+=result['people']
    except (sqlite3.Error,OSError,ValueError):pass
   return result

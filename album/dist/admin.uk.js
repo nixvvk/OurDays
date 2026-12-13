@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -271,17 +271,56 @@ function updatePeopleSelection(){
  }
  $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
+function drawRound(state){
+ const guided=state.view==='guided';
+ const g=state.guided;
+ $('#people-round').hidden=!guided;
+ $('.people-panel').hidden=guided&&!state.card;
+ $('#people-filter').hidden=guided;
+ $('#people-progress').hidden=guided;
+ $('#people-paging').hidden=guided;
+ $('#people-guidance').hidden=guided&&!state.card;
+ if(!guided)return;
+ const active=!!state.card;
+ const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
+ $('#round-number').textContent=(g.number>g.normal?'Додатковий раунд ':'Раунд ')+g.number+(g.number>g.normal?'':' / '+g.normal);
+ $('#round-title').textContent=active?'Перевірено груп · '+g.used+' / '+g.size:g.ready?'Усе готово':'Раунд завершено';
+ const progress=$('#round-meter');
+ progress.hidden=!active;progress.max=g.size;progress.value=g.used;
+ const explanations={
+  seed:'Почніть із чітких знімків тих рідних, яких ви підтверджували рідше. У раунді до десяти груп.',
+  era:'Допоможіть упізнати цю людину в іншому віці.',
+  missing:'На цих фото може бракувати імені. Перевірте обличчя, перш ніж додати його.',
+  unknown:'Ці обличчя схожі. Виберіть ім’я, лише якщо впізнаєте людину.'
+ };
+ $('#round-description').textContent=active?explanations[g.why]:
+  g.ready?(g.more?'Можна зупинитися. Щоб покращити підказки, за бажанням пройдіть ще один короткий раунд.':'Ваші відповіді збережено. Ви завжди можете переглянути більше облич у розділі «Усі групи».'):
+  'Альбом оновив підказки за вашими відповідями. Почніть наступний раунд, коли будете готові.';
+ const facts=['Підтверджено облич · '+count];
+ if(g.used)facts.push('Імен за раунд · '+g.newNames,'Приклади з нових подій · '+g.events);
+ $('#round-facts').replaceChildren(...facts.map(text=>{
+  const item=document.createElement('span');item.textContent=text;return item;
+ }));
+ const advance=$('#round-advance');
+ advance.hidden=!g.more;
+ advance.textContent=(g.ready?'Додатковий раунд ':'Почати раунд ')+(g.number+1);
+ $('#round-open').hidden=active;
+ $('#round-open').className=g.ready?'primary':'text-button';
+}
+
 function drawPeople(state){
  peopleState=state;
  const {counts,view,card,offset,total,examples}=state;
  const done=view==='done';
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
-  btn.querySelector('b').textContent=counts[btn.dataset.queue];
+  const badge=btn.querySelector('b');
+  if(badge)badge.textContent=btn.dataset.queue==='next'&&view==='guided'?'':counts[btn.dataset.queue];
  }
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'Усі пропозиції');
  filter.value=state.person;
+ drawRound(state);
  $('#people-progress').textContent='Підтверджено облич · '+Object.values(examples).reduce((a,b)=>a+b,0)+'   /   '+(total?'Група '+(offset+1)+' / '+total:'Тут немає груп');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
@@ -320,12 +359,12 @@ function drawPeople(state){
  member.innerHTML=personOptions(Object.keys(examples),'Виберіть людину');
  member.value=card.member;
  $('[data-people-action="reject"]').textContent=(card.faces.length===1?'Це не ':'Ні, це не ')+name;
- $('[data-people-action="later"]').hidden=view!=='next';
+ $('[data-people-action="later"]').hidden=view!=='next'&&view!=='guided';
  $('[data-people-action="dismiss"]').hidden=done;
- $('[data-people-action="reopen"]').hidden=view==='next';
+ $('[data-people-action="reopen"]').hidden=view==='next'||view==='guided';
  updatePeopleSelection();
 }
-async function loadPeople(view='next',person='',offset=0,action=''){
+async function loadPeople(view='guided',person='',offset=0,action=''){
  if(peopleBusy)return;
  const session=peopleSession;
  const note=$('#people-note');
@@ -347,14 +386,16 @@ async function loadPeople(view='next',person='',offset=0,action=''){
   if(!next.available){resetPeople();$('#admin-status').textContent='На цьому сервері перевірку облич не ввімкнено.';return}
   peopleWork.hidden=false;
   drawPeople(next);
-  if(action==='reject')toast('Ім’я відхилено. Ці обличчя можна знайти в розділі «На потім» серед усіх пропозицій.');
+  if(action==='advance')$('#round-title').focus({preventScroll:true});
+  else if(action==='reject')toast('Ім’я відхилено. Ці обличчя можна знайти в розділі «На потім» серед усіх пропозицій.');
   else if(action)toast(action==='undo'?'Рішення скасовано':action==='confirm'?'Підтверджено. Пропозиції оновлено.':'Список оновлено');
-  if($('#people-question').getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
+  const heading=next.view==='guided'?$('#round-title'):$('#people-question');
+  if(heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
   if(err.status===409){
    note.textContent='Група змінилася. Оновіть групи перед підтвердженням.';
-   $('#people-actions').hidden=true;
+   $('#people-actions').hidden=true;$('#round-advance').hidden=true;
   }else note.textContent=err.message;
   if(peopleWork.hidden)$('#admin-status').textContent=note.textContent;
  }finally{
@@ -373,7 +414,7 @@ peopleWork.onclick=ev=>{
   updatePeopleSelection();
   return;
  }
- if(btn.dataset.queue)loadPeople(btn.dataset.queue,person);
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue,btn.dataset.queue==='guided'?'':person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
  if(btn.id==='people-prev')loadPeople(view,person,offset-1);
@@ -709,7 +750,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const grouping={key:'series',label:'Почати',title:'Згрупувати схожі фото',description:'Об’єднайте схожі кадри в серії. Ви завжди можете відкрити серію й побачити всі фото.',action:'Як це працює'};
  const questions={key:'series',title:'Переглянути схожі фото',description:'Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.',action:'Переглянути групи',amount:groups?.open};
  const busy={key:'series',title:'Групування фото',description:'Поки альбом порівнює фото, можна закрити цю сторінку.',action:'Переглянути перебіг',label:'Триває'};
- const people={key:'people',title:'Підтвердити людей',description:'Допоможіть альбому впізнавати рідних. Підтверджуйте по кілька облич за раз.',action:'Переглянути пропозиції',label:'За бажанням'};
+ const people={key:'people',title:'Підтвердити людей',description:'Допоможіть альбому впізнавати рідних у коротких раундах до десяти груп.',action:'Переглянути пропозиції',label:inbox?.peopleReady?'Налаштування завершено':'За бажанням'};
  const backupTask={key:'backup',title:'Зберегти резервну копію',description:'Зберігайте другу копію альбому на окремому диску.',action:'Перевірити копію'};
  if(!copy)backupTask.label='Недоступно';
  else if(copy.running)backupTask.label='Триває';
