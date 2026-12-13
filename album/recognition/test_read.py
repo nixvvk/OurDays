@@ -54,7 +54,12 @@ class ReaderTests(unittest.TestCase):
         import struct
         from types import SimpleNamespace
         from unittest.mock import patch
-        import cv2
+        import warnings
+        # The wheel's bootstrap reads its own configuration without an
+        # encoding. Keep strict warnings for all project code and test I/O.
+        with warnings.catch_warnings():
+            warnings.filterwarnings('ignore', category=EncodingWarning, module=r'^cv2(?:\.|$)')
+            import cv2
         import numpy as np
         from .read import WORKER, picture
 
