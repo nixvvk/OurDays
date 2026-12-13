@@ -1871,6 +1871,18 @@ class HeldInboxTests(AdminBase):
   self.assertEqual([i['id'] for i in unmatched],[match])
   self.assertNotIn('twin',unmatched[0])
 
+ def test_experimental_tools_off_and_private_by_default(self):
+  from hosting.uploads import PrivacyGate
+  path='/api/admin/optional-tools'
+  self.assertEqual(self.request(path)[0],401)
+  self.login()
+  self.assertEqual(self.request(path),(200,{'people':'off','screening':'off'}))
+  self.server.uploads.screening=PrivacyGate(self.root/'missing')
+  with opened(self.server.admin.people.path) as db:db.execute('CREATE TABLE face(id INTEGER)')
+  self.assertEqual(self.request(path),(200,{'people':'empty','screening':'incomplete'}))
+  with opened(self.server.admin.people.path) as db:db.execute('INSERT INTO face VALUES(1)')
+  self.assertEqual(self.request(path),(200,{'people':'indexed','screening':'incomplete'}))
+  self.assertIsNone(self.server.uploads.screening.child)
  def test_held_uploads_are_sorted_and_counted_for_administrators_only(self):
   event,a1=self.publish(held_scene(1))
   _,copy=self.send(held_scene(1,quality=70));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))

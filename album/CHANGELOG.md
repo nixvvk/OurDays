@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Make optional local tools explicit
+
+- **What changed** — Show the indexed and configured states separately in Album settings. Remove shortcuts for a missing or empty face index.
+- **Why** — A family can use the basic album without installing additional models. A previously enabled gate must keep protecting uploads when its files disappear.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Signed-out and administrator requests, empty and populated synthetic index, absent worker and localized UI checks.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.

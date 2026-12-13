@@ -1105,6 +1105,7 @@ function careLink(key){
  return tools.get(key).getAttribute('href');
 }
 function drawOverview(library,inbox,groups,copy){
+ if(!indexReadyForReview && inbox)inbox={...inbox,people:null,peopleChecks:0};
  const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked);
  const n=value=>value.toLocaleString(Locale.locale);
  $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Album totals unavailable';
@@ -1113,7 +1114,7 @@ function drawOverview(library,inbox,groups,copy){
  $('#care-explain').textContent=next.key==='held'?'These photos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
  go.onclick=next.key==='refresh'?ev=>{ev.preventDefault();openTool(true)}:null;
- tools.get('people').hidden=tools.get('discover').hidden=!!inbox && inbox.people==null;
+ tools.get('people').hidden=tools.get('discover').hidden=!indexReadyForReview || inbox?.people==null;
  const list=$('#care-tasks');
  list.replaceChildren();
  for(const task of rows){
@@ -1272,7 +1273,20 @@ async function openTool(move=false){
  }
 }
 
+let indexReadyForReview=false;
+async function optionalTools(){
+ let toolsState;
+ try{toolsState=await api('/api/admin/optional-tools')}catch{toolsState={}}
+ const face=toolsState.people,gate=toolsState.screening;
+ indexReadyForReview=face==='indexed';
+ tools.get('people').hidden=tools.get('discover').hidden=!indexReadyForReview;
+ $('#people-capability').textContent=indexReadyForReview?'Index installed':face==='off'?'Off':face==='empty'?'No faces indexed':'Status unavailable';
+ $('#screen-capability').textContent=gate==='configured'?'Configured':gate==='incomplete'?'Setup incomplete. Uploads stay in private review.':gate==='off'?'Off':'Status unavailable';
+}
 async function load(){
+ const entering=navigation;
+ await optionalTools();
+ if(entering!==navigation)return;
  document.body.classList.add('signed-in');
  if(peopleMode){
   $('#sign-in-hint').hidden=true;
@@ -1281,6 +1295,10 @@ async function load(){
   $('#admin-logout').hidden=false;
   $('#admin-status').textContent='';
   const view=reviewParams.get('people');
+  if(!indexReadyForReview){
+   location.replace(location.pathname+'#admin-settings');
+   return;
+  }
   await loadPeople(['discover','checks','guided'].includes(view)?view:'start');
   return;
  }

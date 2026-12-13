@@ -477,3 +477,10 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .event-review .group-tabs{display:none}
 #guided-person-field{font-size:.92rem;color:var(--muted);max-width:100%}
 #guided-person{max-width:100%}
+
+.experimental-tools{margin:22px 0;padding:16px 18px;border:1px solid #d5ded6;border-radius:14px;background:#fffdf8}
+.experimental-tools summary{font-weight:600;cursor:pointer}
+.experimental-tools p{line-height:1.55;margin:14px 0 0}
+.experimental-tools p.muted{margin-top:4px}
+#screen-capability,#people-capability{font-weight:600;color:#714621}
+#care-tools [hidden]{display:none!important}
