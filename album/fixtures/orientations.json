@@ -1,0 +1,13 @@
+{
+  "width": 7, "height": 5, "column": 1, "row": 0,
+  "upright": [
+    {"exif": 1, "width": 7, "height": 5, "column": 1, "row": 0},
+    {"exif": 2, "width": 7, "height": 5, "column": 5, "row": 0},
+    {"exif": 3, "width": 7, "height": 5, "column": 5, "row": 4},
+    {"exif": 4, "width": 7, "height": 5, "column": 1, "row": 4},
+    {"exif": 5, "width": 5, "height": 7, "column": 0, "row": 1},
+    {"exif": 6, "width": 5, "height": 7, "column": 4, "row": 1},
+    {"exif": 7, "width": 5, "height": 7, "column": 4, "row": 5},
+    {"exif": 8, "width": 5, "height": 7, "column": 0, "row": 5}
+  ]
+}

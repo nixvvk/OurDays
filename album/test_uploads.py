@@ -360,3 +360,18 @@ class SharedFingerprintTests(unittest.TestCase):
    actual=fingerprint(Image.frombytes('RGB',(w,h),rgb))
    self.assertEqual(hashlib.sha256(bytes(actual.pop('rgb'))).hexdigest(),sample['rgbDigest'])
    for k,v in actual.items():self.assertEqual(v,sample[k])
+
+class SharedOrientationTests(unittest.TestCase):
+ def test_markers_after_exif_transpose(self):
+  from PIL import ImageOps
+  table=json.loads((Path(__file__).parent/'fixtures'/'orientations.json').read_text(encoding='utf-8'))
+  self.assertEqual(sorted(row['exif'] for row in table['upright']),list(range(1,9)))
+  for row in table['upright']:
+   with self.subTest(exif=row['exif']):
+    raw=Image.new('L',(table['width'],table['height']))
+    raw.putpixel((table['column'],table['row']),255)
+    raw.getexif()[274]=row['exif']
+    upright=ImageOps.exif_transpose(raw)
+    self.assertEqual(upright.size,(row['width'],row['height']))
+    self.assertEqual(upright.getpixel((row['column'],row['row'])),255)
+    self.assertEqual(upright.histogram()[255],1)
