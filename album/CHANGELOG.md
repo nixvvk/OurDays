@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — While adding many photos, SQLite can take an exclusive lock before the last item. Opening a separate reader then made the batch wait for itself and stalled unrelated requests.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Reproduced the lock on fictional data. Tested a small SQLite cache, invalid selections, rollback, undo and uncommitted settings and removal records. A separate local exercise added and undid 96 items twice while polling favourites. No live photos submitted.
-- **Deployment** — Pending platform checks.
+- **Deployment** — Deployed for testing from `bdf0485` on 13 December 2026 after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49162013120). Verified backups, upload readiness and the read-only review page. Repeated the bulk save and undo exercise on a disposable album using the installed service code.
 
 ## 2026-12-13 — Optional birthdays for private face review
 
