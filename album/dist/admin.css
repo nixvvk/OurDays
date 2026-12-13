@@ -113,3 +113,20 @@
  .people-footer,.people-secondary{gap:6px 12px}#people-picked{width:100%}
  #people-grid{gap:12px}
 }
+
+.held-pages,.held-tools>div:first-child,.held-selection>div{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.held-pages{justify-content:space-between;font-size:14px;color:var(--muted)}
+.held-pages select{padding:5px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+.held-tools{position:sticky;top:6px;z-index:3;background:white;border:1px solid var(--line);padding:10px 14px;border-radius:12px;margin:10px 0 16px;box-shadow:0 4px 12px #20342612;font-size:14px}
+.held-tools .held-person,.held-tools .admin-delete,.held-tools .admin-restore,.held-group .held-all{font-size:14px;padding:7px 10px;border-radius:8px}
+.held-selection>div{margin-top:7px}.held-selection small{color:var(--muted)}
+.held-tools [aria-pressed=mixed]{border-style:dashed;background:#f3f5ef}
+.held-tools .held-person{border-radius:20px}
+.held-tools button:disabled,.held-pages button:disabled{opacity:.5;cursor:default}
+.held-card .admin-pick{padding:9px}
+.held-card{scroll-margin-top:185px}
+#admin-held[aria-busy=true]{opacity:.65}
+@media(max-width:580px){.held-pages,.held-tools>div:first-child,.held-selection>div{gap:4px 8px}.held-tools{padding:8px}.held-tools .text-button,.held-tools .held-person{font-size:13px}.held-card{scroll-margin-top:260px}}
+@media(max-height:500px){.held-tools{position:static}}
+
+.admin-log{overflow-x:auto}
