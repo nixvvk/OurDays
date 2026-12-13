@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Use a household’s HTTPS name on Samsung TVs
+
+- **What changed** — `scripts/stage-tv.py` accepts fully qualified DNS names over HTTPS and explains invalid addresses. HTTP stays limited to private IPv4 addresses and single-label `.local` names. The launcher still uses a single origin for its probe and destination.
+- **Why** — The previous staging rule rejected a home server’s trusted HTTPS name, leaving families dependent on a private certificate or plain HTTP.
+- **Requested by the owner.** Codex tested the change on macOS and a Samsung TV.
+- **Checks** — Five staging tests, ten launcher and TV tests, and a headless browser check passed. The TV loaded the HTTPS album and cover images. Simulated keys opened an event, paused and returned to the years. Physical remote input was not retested.
+- **Deployment** — Installed 1.0.3 on one TV and relaunched normally on 2026-12-13.
+
 ## 2026-12-13 — The album on Windows, tests on three systems, and the faults they found
 
 - **What:**
@@ -54,7 +62,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 ## 2026-12-12 — Connect a Samsung TV and build a private launcher
 
-- **What changed** — `tv/README.md` covers the on-screen keypad, the two IP addresses, a full restart and reconnecting an idle development bridge. `scripts/stage-tv.py` puts the selected server address in an ignored build folder. `scripts/tv-launch.js` checks reachability and supports retry and Back.
+- **What changed** — `tv/README.md` covers the on-screen keypad, the two IP addresses, a full restart and reconnecting an idle development bridge. `scripts/stage-tv.py` puts the selected server address in an ignored build folder. `tv/launch.js` checks reachability and supports retry and Back.
 - **Why** — Families can build a launcher without putting their home address in tracked source files. The TV can show Develop Mode before the Mac can connect.
 - **Requested by the project owner.** Codex tested the build on a Mac with the owner at the TV.
 - **Checks** — The desktop tests used a fictional album. The Tizen web build succeeded and Smart Development Bridge connected to a TV running Tizen 10.0. Transferring a package whose filename contained a space worked, but installation failed. Copying the signed package to a name without spaces fixed installation.

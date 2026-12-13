@@ -1,6 +1,7 @@
 """Check the staged TV widget. No certificate, device or network required."""
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,12 +28,35 @@ class WidgetChecks(unittest.TestCase):
             self.assertNotIn('album.local', html)
 
     def test_allowed_origins(self):
-        for origin in ['https://album.local', 'http://10.2.3.4:9090', 'http://172.26.0.2']:
+        for origin in ['https://album.local', 'http://album.local', 'http://10.2.3.4:9090',
+                       'http://172.26.0.2', 'https://album.example.org', 'https://photos.home.example.org:8443']:
             self.assertEqual(stage['album_origin'](origin + '/'), origin)
-        for value in ('https://album.invalid', 'http://album.local@public.invalid', 'http://172.32.0.1',
+        for value in ('http://album.example.org', 'http://album.local@public.invalid', 'http://172.32.0.1',
+                      'https://203.0.113.42', 'https://user@a.test', 'https://a.test#frag',
+                      'https://album..test', 'https://-a.test', 'https://a-.test', 'https://*.test',
+                      'https://a.test:65536', 'https://127.1', 'https://0x7f.0x1', 'https://2130706433',
+                      'https://' + 'x'*64 + '.test', 'https://a.test/other', 'https://a.test?redirect=a',
                       'https://album.local/a', 'http://10.1.1.1?x', 'http://10.1.1.1:0', 'file:///tmp'):
-            with self.assertRaises(ValueError):
+            with self.subTest(value=value), self.assertRaises(ValueError):
                 stage['album_origin'](value)
+
+    def test_https_name_replaces_every_destination(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = stage['stage'](source, 'https://Album.Example.org:8443/', Path(work))
+            widget = ET.parse(folder / 'config.xml')
+            self.assertEqual(widget.find('{*}access').attrib,
+                             {'origin': 'https://album.example.org:8443', 'subdomains': 'false'})
+            self.assertEqual(widget.find('{*}allow-navigation').text, 'album.example.org')
+            html = (folder / 'index.html').read_text(encoding='utf-8')
+            self.assertIn('connect-src https://album.example.org:8443;', html)
+            self.assertIn('data-album="https://album.example.org:8443/tv.html"', html)
+            self.assertNotIn('album.local', html)
+
+    def test_bad_origin_explains_how_to_fix_it(self):
+        result = subprocess.run([sys.executable, stage['__file__'], 'http://photos.example.org'],
+                                capture_output=True, encoding='utf-8')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Use HTTPS', result.stderr)
 
     def test_only_widget_files_and_one_host(self):
         with tempfile.TemporaryDirectory() as work:
