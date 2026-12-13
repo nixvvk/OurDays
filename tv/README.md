@@ -2,11 +2,21 @@
 
 The app opens the read-only `/tv.html` view on your home server. The TV needs a connection to that server whenever you use the app. The package contains the server address, an icon and the launcher. Keep the package private.
 
+We tested version 1.0.2 on a Samsung TV running Tizen 10.0. The album loaded on a normal launch and the TV remote worked. The Mac can disconnect after installation.
+
 ## Before you begin
 
 - Open your album's `/tv.html` in the TV browser. Check that the TV can resolve the hostname and trusts the HTTPS certificate. Trust settings on the Mac do not carry over to the TV.
 - Connect the TV and development computer to the same home network. Note both IP addresses. The TV's developer dialog takes the **computer's address**. Commands on the computer take the **TV's address**.
 - Install the [Tizen command-line tools and Samsung Certificate Extension](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html). You also need Certificate Manager and a Samsung account.
+
+### Choose the address the TV can reach
+
+Our Tizen 10 test exposed two separate issues. A `.local` name worked on the Mac but failed on the TV. Using the server's private IP address reached the server, but the TV did not trust its home certificate.
+
+- Prefer HTTPS with a hostname or IP address covered by a certificate the TV trusts.
+- If the TV cannot resolve a `.local` name, try the server's private IPv4 address. A DHCP reservation helps keep it stable.
+- If the server already offers HTTP and you accept unencrypted traffic on the home network, you can explicitly stage a TV-only address such as `http://192.168.10.8`. That worked in our test. Anyone able to intercept that traffic could see or change it. The launcher never falls back to HTTP on its own.
 
 Run the commands below from the repository root. These paths assume the default macOS installation. Replace the example addresses.
 
@@ -66,3 +76,5 @@ tizen run -s "$tv" -p OurDaysTv1.OurDays
 ```
 
 Test the arrows, OK, pause and Back on your TV. If startup stalls, check the address from the TV browser and press OK to retry. See the [TV testing notes](../docs/TV-testing.md) for a desktop test using fictional pictures.
+
+If an older build shows a black screen, rebuild and reinstall with the same signing profile. Version 1.0.2 includes a separate stylesheet so Tizen can display the connection error and retry instructions even when the server is offline.

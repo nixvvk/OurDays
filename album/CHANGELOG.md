@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Show a readable error when the TV cannot reach the album
+
+- **What changed** — The Samsung launcher now loads `tv/launch.css` and `tv/launch.js` from the widget. The staging script sets one destination for its connection check and navigation. The TV guide covers local name resolution and certificate trust.
+- **Why** — Tizen blocked the inline styles, leaving the connection error invisible. The TV could not resolve a local name and rejected the private certificate when connecting by IP.
+- **Requested by the project owner.** Codex tested the fix on a Mac and a Samsung TV.
+- **Checks** — The offline test verifies readable retry instructions. A second browser test opens a fictional album. On the TV, the corrected build displayed the error screen and then loaded the album, year tabs and cover images with a reachable address.
+- **Deployment** — Installed 1.0.2 on one TV on 2026-12-13 using an explicitly selected local HTTP address. The owner confirmed the album opened and the physical remote worked after a normal relaunch. No changes to the server or other devices.
+
 ## 2026-12-12 — Connect a Samsung TV and build a private launcher
 
 - **What changed** — `tv/README.md` covers the on-screen keypad, the two IP addresses, a full restart and reconnecting an idle development bridge. `scripts/stage-tv.py` puts the selected server address in an ignored build folder. `scripts/tv-launch.js` checks reachability and supports retry and Back.

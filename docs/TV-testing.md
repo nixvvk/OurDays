@@ -26,6 +26,8 @@ python3 scripts/check-tv-browser.py
 
 The browser check uses an isolated Chrome profile and two temporary loopback ports. Set `CHROME` to an existing Chrome executable if it is outside the standard macOS location. The fixture contains one imaginary event and uses the app icon as its only picture. No TV, real library, network share or Samsung account is needed for these checks.
 
+The offline case drops the first network probe and checks the rendered foreground, background and retry instructions. Keep the launcher CSS and JavaScript in separate files. The Tizen 10 widget blocked inline styles, leaving black text on a black screen. With the server available the second case checks navigation, playback, pause and Back.
+
 ## Physical TV checklist
 
 1. Follow [Samsung’s TV setup instructions](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) on the TV. Enter the development computer’s current LAN address. Keep the TV on the same home network.

@@ -2,7 +2,6 @@
 """Build a private Samsung TV staging directory from the public wrapper."""
 import argparse
 import ipaddress
-import json
 from pathlib import Path
 import re
 import tempfile
@@ -45,28 +44,25 @@ def stage(source, origin, output):
     access[0].set('subdomains', 'false')
     nav[0].text = urlsplit(origin).hostname
     html = (source / 'index.html').read_text(encoding='utf-8')
-    # Restrict the reachability request (including redirects) to this server.
-    policy = f"connect-src {origin}; object-src 'none'; base-uri 'none'"
-    html = html.replace('<head>', f'<head><meta http-equiv="Content-Security-Policy" content="{policy}">', 1)
-    start = html.index('<script>')
-    end = html.index('</script>', start) + len('</script>')
-    html = html[:start] + '<script src="destination.js"></script><script src="launch.js"></script>' + html[end:]
-    if 'id="message"' not in html or 'id="detail"' not in html or html.count('<script') != 2:
-        raise ValueError('Check the wrapper markup.')
+    # Keep the widget policy and the launch destination on the same origin.
+    template = 'https://album.local'
+    if (html.count(template) != 2 or f'connect-src {template};' not in html or
+            f'data-album="{template}/tv.html"' not in html):
+        raise ValueError('Check the wrapper destination and policy.')
+    html = html.replace(template, origin)
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = Path(tempfile.mkdtemp(prefix='stage-', dir=output))
     widget.write(target / 'config.xml', encoding='utf-8', xml_declaration=True)
     (target / 'index.html').write_text(html, encoding='utf-8')
-    (target / 'destination.js').write_text('var albumPage = ' + json.dumps(origin + '/tv.html') + ';\n')
-    (target / 'launch.js').write_bytes((ROOT / 'scripts/tv-launch.js').read_bytes())
-    (target / 'icon.png').write_bytes((source / 'icon.png').read_bytes())
+    for name in ('launch.js', 'launch.css', 'icon.png'):
+        (target / name).write_bytes((source / name).read_bytes())
     return target
 
 
 def unsigned(folder):
     """Make an inspectable archive. Installation requires a Samsung profile."""
     archive = folder.with_suffix('.unsigned.wgt')
-    files = ('config.xml', 'destination.js', 'index.html', 'launch.js', 'icon.png')
+    files = ('config.xml', 'launch.css', 'index.html', 'launch.js', 'icon.png')
     with ZipFile(archive, 'x', compression=ZIP_DEFLATED) as widget:
         for name in files:
             widget.write(folder / name, name)

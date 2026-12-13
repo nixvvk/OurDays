@@ -1,6 +1,7 @@
 // Runs in the signed widget before navigation to the album's TV view.
 (function () {
   'use strict';
+  var albumPage = document.currentScript.getAttribute('data-album');
   var message = document.getElementById('message');
   var detail = document.getElementById('detail');
   var pending = null;
@@ -16,14 +17,14 @@
   function start() {
     if (pending || leaving) return;
     message.textContent = 'Opening the album…';
-    detail.textContent = '';
+    detail.textContent = 'Connecting to your home server.';
     var run = { controller: typeof AbortController === 'function' ? new AbortController() : null };
     pending = run;
     function fail() {
       if (run !== pending) return;
       stop();
       message.textContent = 'The album is not reachable';
-      detail.textContent = 'Check your home Wi-Fi and album server. Press OK to retry or Back to exit.';
+      detail.textContent = 'Check the network and server address. Press OK to retry or Back to exit.';
     }
     run.timer = setTimeout(fail, 8000);
     // Hosted pages need no CORS grant for navigation. A cross-origin HEAD
