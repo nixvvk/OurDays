@@ -45,3 +45,7 @@ Only aggregate progress is printed. Exit 2 indicates a model check failure and 3
 ## Reference priority
 
 `recognition.sources` uses the latest unambiguous human answer before a matching position or a single-name single-face observation. Vetoes remove eligibility for inference, including the runner-up. The reader also provides width and height in axis-relative units. A gallery outlier can keep a human label without becoming an example. The optional inside-photo matcher needs explicit calibrated thresholds. It is not enabled for publication.
+
+## Local suggestion planning
+
+`python -B -m recognition.plan --faces FACES --input IN.json --output OUT.json` reads interface 1. References are bounded to 64 distinct occasions per person. Cards hold at most 24 photos. Unknown groups need at least two occasions. Output is written atomically, without vectors, with deterministic order for the same input. A missing reading stops the run. `inside` is an optional experimental rule with a score and margin. Keep it absent in normal use. Automatic publication remains disabled pending an audited policy. The draft always emits `names=[]`, `automatic=off` and `record=null`. Card reasons are localization keys and thin periods are starting years.

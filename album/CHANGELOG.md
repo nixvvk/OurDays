@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Plan bounded face review cards and unknown groups
+
+- **What changed** — Add deterministic, file-based suggestions and an unnamed-photo classification test. Automatic naming remains off.
+- **Why** — Keep the recognition engine independent of the web service and easy to check on fictional inputs.
+- **Requested by the owner.** Codex tested the optional suite on macOS. End-to-end service integration is still pending.
+- **Deployment** — None. This change is for standalone use.
+
 ## 2026-12-13 — Resolve face evidence with parent answers first
 
 - **What changed** — Resolve conflicts conservatively, exclude anomalous examples and keep inside-photo matching experimental.
