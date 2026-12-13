@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'held-many':'Held photos added to the album','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -16,7 +16,7 @@ async function api(path,body){
 }
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
-function showLogin(message=''){resetPeople();if(eventReview||peopleMode)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Enter the administrator password.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
+function showLogin(message=''){resetPeople();heldSelected.clear();heldPeople.clear();heldOffset=0;$('#held-unsure').innerHTML='';if(eventReview||peopleMode)$('#sign-in-hint').hidden=false;$('#login-name').hidden=!byName;$('#admin-login').elements.name.required=byName;$('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;$('#admin-login').hidden=false;$('#admin-status').textContent=message||'Enter the administrator password.';$('#admin-login').elements[byName&&!$('#admin-login').elements.name.value?'name':'password'].focus()}
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 function render(){
  events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
@@ -50,40 +50,136 @@ function renderInbox(){
  if(peopleState?.available)lines.push(`<li><a href="?people=1">People to confirm · ${peopleState.counts.next}</a></li>`);
  if(waiting)lines.push(`<li><a href="#admin-review">Photos the checks marked for review: ${waiting}</a></li>`);
  if(c.copy+c.frame)lines.push(`<li><a href="#admin-held">Held at upload, settled in two clicks: ${c.copy+c.frame}</a></li>`);
- if(c.unsure)lines.push(`<li><a href="#admin-held">Held at upload, to decide one by one: ${c.unsure}</a></li>`);
+ if(c.unsure)lines.push(`<li><a href="#admin-held">Held at upload, waiting for review · ${c.unsure}</a></li>`);
  $('#admin-inbox').hidden=false;$('#admin-inbox-list').innerHTML=lines.join('')||'<li>Nothing is waiting for you.</li>';
 }
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
-let held=null,heldOffset=0;const heldPeople=new Map();  // held photo -> the family members ticked on its card
+let held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last);
  if(!c)return;
- const more=c.unsure>held.page?'<button type="button" class="text-button" data-held-next>Show others</button>':'';
+ const more=c.unsure?`<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
  $('#held-groups').innerHTML=`<div class="held-group"><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group"><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
-<div class="held-group"><p><strong>To decide one by one: ${c.unsure}</strong><small>No photo of the same moment is in the album, or the group they belong to has already been decided. Tick who is in the photo and add it, or set it aside.</small></p>${more}</div>`;
+<div class="held-group"><p><strong>Waiting for review · ${c.unsure}</strong><small>Select photos below. Mark who appears in all of them, then adjust individual photos if needed. You can also set them aside together.</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
- if(last){const what=last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
+ if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
  const family=(window.AlbumSettings||{}).members||[];
- $('#held-unsure').innerHTML=held.unsure.length?`<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Looks like a photo in ${esc(Locale.content(p.twin.eventTitle)||'Untitled')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Held photo, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'No capture date'}${p.document?' · Looks like a document':''}</small>${twin}<div class="held-people" role="group" aria-label="Who is in the photo">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`}).join('')}</div>`:'';
+ $('#held-unsure').innerHTML=held.unsure.length?`${heldToolbar()}<div class="admin-grid held-grid">${held.unsure.map(p=>{const who=heldPeople.get(p.id)||new Set(),twin=p.twin?`<small class="held-twin"><img loading="lazy" decoding="async" src="${esc(p.twin.thumb)}" alt="">Looks like a photo in ${esc(Locale.content(p.twin.eventTitle)||'Untitled')}, ${esc(fmt(p.twin.date))}</small>`:'';return `<article class="admin-photo held-card" data-held="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-held-pick aria-label="Select waiting photo"></label><a href="${esc(p.full)}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Held photo, ${esc(fmt(p.date))}"></a><div class="admin-photo-body"><small>${esc(fmt(p.date))||'No capture date'}${p.document?' · Looks like a document':''}</small>${twin}<div class="held-people" role="group" aria-label="Who is in the photo">${family.map(m=>`<button type="button" class="held-person${who.has(m.id)?' on':''}" data-person="${esc(m.id)}" aria-pressed="${who.has(m.id)}">${esc(Locale.member(m.id))}</button>`).join('')}</div><button type="button" class="admin-restore" data-held-add ${who.size?'':'disabled'}>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`}).join('')}</div>`:'';
 }
-async function loadHeld(){try{held=await api('/api/admin/held?offset='+heldOffset)}catch(err){if(err.status!==404)throw err;held={available:false}}renderHeld();renderInbox()}
+function heldToolbar(){
+ const end=held.offset+held.unsure.length,more=held.counts.unsure>end;
+ return `<div class="held-pages">
+ <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Previous page</button>
+ <b>${held.offset+1}–${end} / ${held.counts.unsure}</b>
+ <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Next page</button>
+ <label>Per page <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
+ <div class="held-tools">
+ <div><strong aria-live="polite">Selected now: <span id="held-count">0</span></strong>
+ <button type="button" class="text-button" data-held-select>Select all shown</button>
+ <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
+ <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
+ ${((window.AlbumSettings||{}).members||[]).map(m=>`<button type="button" class="held-person" data-held-tag="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+ <div><button type="button" class="admin-restore" data-held-many disabled>Add selected</button>
+ <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
+ <small id="held-missing"></small></div></div></div>`;
+}
+function updateHeld(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ const n=chosen.length,missing=chosen.filter(p=>!heldPeople.get(p.id)?.size).length;
+ $('#held-count').textContent=n;$('.held-selection').hidden=!n;
+ $('[data-held-clear]').disabled=!n;$('[data-held-select]').disabled=n===held.unsure.length;
+ $('[data-held-many]').disabled=!n||!!missing||chosen.some(p=>!p.date);
+ $('#held-missing').textContent=chosen.some(p=>!p.date)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
+ for(const b of document.querySelectorAll('[data-held-tag]')){
+  const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
+  b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
+ }
+ for(const card of document.querySelectorAll('.held-card')){
+  const id=card.dataset.held,check=heldSelected.has(id),who=heldPeople.get(id);
+  card.classList.toggle('picked',check);card.querySelector('[data-held-pick]').checked=check;
+  for(const b of card.querySelectorAll('[data-person]')){
+   const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
+  }
+  card.querySelector('[data-held-add]').disabled=!who?.size;
+ }
+}
+async function loadHeld(){
+ try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit)}
+ catch(err){if(err.status!==404)throw err;held={available:false}}
+ heldOffset=held.offset||0;
+ const visible=new Set((held.unsure||[]).map(p=>p.id));
+ for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
+ renderHeld();renderInbox();
+ if(visible.size)updateHeld();
+}
+async function heldRun(fn){
+ const panel=$('#admin-held');if(panel.inert)return;
+ panel.inert=true;panel.setAttribute('aria-busy','true');
+ try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
+}
+async function heldPage(offset,limit){
+ if(heldSelected.size&&!confirm('Changing pages clears the selection. Continue?')){ $('[data-held-limit]').value=held.page;return }
+ await heldRun(async()=>{
+  heldSelected.clear();heldOffset=offset;heldLimit=limit;
+  await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
+ });
+}
 async function heldStep(action,photos){
- const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:photos.length;
- const ask=action==='add-frames'?`Add these photos (${n}) to the album behind the photos they repeat? The album will keep showing the same photos. This step can be undone.`:n>1?`Set aside these photos (${n})? They stay on the server, and this step can be undone.`:'';
+ const all=action==='dismiss-unsure';
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
+ const ask=action==='add-frames'?`Add these photos (${n}) to the album behind the photos they repeat? The album will keep showing the same photos. This step can be undone.`:all?`Set aside all waiting photos across all pages (${n})? Copies and other frames stay where they are. This step can be undone.`:n>1||heldSelected.size?`Set aside these photos (${n})? They stay on the server, and this step can be undone.`:'';
  if(ask&&!confirm(ask))return;
- try{const r=await api('/api/admin/held/decide',photos?{action,photos}:{action});toast(action==='add-frames'?`Added behind their photos: ${r.added}`:`Set aside: ${r.dismissed}`);await load()}catch(err){toast(err.message)}
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/decide',photos?{action,photos}:all?{action,ticket:held.ticket}:{action});
+  if(all){heldSelected.clear();heldPeople.clear();heldOffset=0}
+  for(const id of photos||[]){heldPeople.delete(id);heldSelected.delete(id)}
+  toast(action==='add-frames'?`Added behind their photos: ${r.added}`:`Set aside: ${r.dismissed}`);await load();
+ });
 }
+async function addHeldSelection(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(!chosen.length||chosen.some(p=>!p.date||!heldPeople.get(p.id)?.size))return;
+ const papers=chosen.filter(p=>p.document).length;
+ if(!confirm(`Add selected photos to the family album (${chosen.length}) with the people marked on each?\n Possible documents · ${papers}\n Confirm you checked every photo for documents and duplicates. You can undo this step.`))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos});
+  for(const p of chosen)heldPeople.delete(p.id);
+  heldSelected.clear();toast(`Added to the album: ${r.added}`);await load();
+ });
+}
+$('#admin-held').addEventListener('change',ev=>{
+ const el=ev.target;
+ if(el.matches('[data-held-limit]'))return heldPage(0,Number(el.value));
+ if(!el.matches('[data-held-pick]'))return;
+ const id=el.closest('.held-card').dataset.held;
+ if(el.checked)heldSelected.add(id);else heldSelected.delete(id);
+ updateHeld();
+});
 $('#admin-held').addEventListener('click',async ev=>{
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);
  const undo=ev.target.closest('[data-held-undo]');
- if(undo){try{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Step undone. Photos waiting again: ${r.returned+r.taken}`);await load()}catch(err){toast(err.message)}return}
- if(ev.target.closest('[data-held-next]')){heldOffset=heldOffset+held.page<held.counts.unsure?heldOffset+held.page:0;return loadHeld()}
+ if(undo)return heldRun(async()=>{const r=await api('/api/admin/held/undo',{batch:undo.dataset.heldUndo});toast(`Step undone. Photos waiting again: ${r.returned+r.taken}`);await load()});
+ const page=ev.target.closest('[data-held-page]');
+ if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
+ if(ev.target.closest('[data-held-select]')){held.unsure.forEach(p=>heldSelected.add(p.id));return updateHeld()}
+ if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
+ if(ev.target.closest('[data-held-many]'))return addHeldSelection();
+ if(ev.target.closest('[data-held-aside]'))return heldStep('dismiss',[...heldSelected]);
+ const tag=ev.target.closest('[data-held-tag]');
+ if(tag){
+  const m=tag.dataset.heldTag,remove=tag.getAttribute('aria-pressed')==='true';
+  for(const id of heldSelected){
+   const who=heldPeople.get(id)||new Set();if(remove)who.delete(m);else who.add(m);heldPeople.set(id,who);
+  }
+  return updateHeld();
+ }
  const card=ev.target.closest('.held-card');if(!card)return;
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
- if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);person.classList.toggle('on',who.has(m));person.setAttribute('aria-pressed',who.has(m));card.querySelector('[data-held-add]').disabled=!who.size;return}
+ if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- if(ev.target.closest('[data-held-add]')){try{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()}catch(err){toast(err.message)}}
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])]});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;

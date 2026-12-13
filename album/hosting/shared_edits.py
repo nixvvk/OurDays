@@ -13,7 +13,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
@@ -1269,7 +1269,10 @@ class Admin:
     result['total']+=result['people']
    except (sqlite3.Error,OSError,ValueError):pass
   return result
- def held_list(self,offset=0):
+ @staticmethod
+ def held_ticket(unsure):
+  return hashlib.sha256(json.dumps([(i['id'],i['status']) for i in unsure]).encode()).hexdigest()
+ def held_list(self,offset=0,limit=HELD_PAGE):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
   items=self.held_sorted()
@@ -1277,24 +1280,27 @@ class Admin:
   index=self.album_index();edits=self.store.all();counts={'copy':0,'frame':0,'unsure':0};cards=[]
   for i in items:counts[i['group']]+=1
   unsure=[i for i in items if i['group']=='unsure'];offset=max(0,min(int(offset),max(len(unsure)-1,0)))
-  for i in unsure[offset:offset+HELD_PAGE]:
+  limit=limit if limit in (24,48,96) else HELD_PAGE
+  offset=offset//limit*limit
+  for i in unsure[offset:offset+limit]:
    card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
    if i['twin'] in index:
     e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
    cards.append(card)
   with self.store.uploads.connect() as con:
-   row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published') FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
+   row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published'),max(json_extract(payload,'$.held.manual')) FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
   last=None
   if row:
    b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
-  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':HELD_PAGE,'unsure':cards,'last':last}
- def held_decide(self,action,photos=None):
+   if row[3]:last['manual']=True
+  return {'available':True,'counts':counts,'total':len(items),'offset':offset,'page':limit,'ticket':self.held_ticket(unsure),'unsure':cards,'last':last}
+ def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
   'dismiss': set aside the given held uploads. Nothing is erased, and held_undo takes the step back."""
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
-  if action not in ('dismiss-copies','add-frames','dismiss'):raise ValueError('Invalid choice')
+  if action not in ('dismiss-copies','add-frames','dismiss','dismiss-unsure'):raise ValueError('Invalid choice')
   items=self.held_sorted(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
    with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
@@ -1302,13 +1308,40 @@ class Admin:
   else:
    if action=='dismiss':
     if not isinstance(photos,list) or not photos or len(photos)>500 or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{32}',i) for i in photos):raise ValueError('Invalid photo list')
-    ids=[i['id'] for i in items if i['id'] in set(photos)]
-    if not ids:raise LookupError('These photos are no longer waiting. Refresh the page.')
+    wanted=set(photos)
+    ids=[i['id'] for i in items if i['group']=='unsure' and i['id'] in wanted]
+    if len(ids)!=len(photos):raise LookupError('These photos are no longer waiting. Refresh the page.')
+   elif action=='dismiss-unsure':
+    unsure=[i for i in items if i['group']=='unsure']
+    if not unsure or ticket!=self.held_ticket(unsure):raise FileExistsError()
+    ids=[i['id'] for i in unsure]
    else:ids=[i['id'] for i in items if i['group']=='copy']
-   result['dismissed']=uploads.held_dismiss(ids,batch);self.log('held-dismiss',str(result['dismissed']),'','copy' if action=='dismiss-copies' else 'unsure')
+   result['dismissed']=uploads.held_dismiss(ids,batch,strict=True);self.log('held-dismiss',str(result['dismissed']),'','copy' if action=='dismiss-copies' else 'unsure')
    # Uploads set aside were never in the album, so the others stay sorted as they are.
    gone=set(ids);self.held_cache=(self.held_key(),[i for i in items if i['id'] not in gone]);return result
   self.held_cache=None;return result
+ def held_add_many(self,payload):
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:raise ValueError('Uploaded photos are unavailable')
+  selected=payload.get('photos')
+  if not isinstance(selected,list) or not 1<=len(selected)<=96:raise ValueError('Invalid photo list')
+  items={i['id']:i for i in self.held_sorted(fresh=True) if i['group']=='unsure'}
+  index=self.album_index();rows=[];seen=set()
+  for entry in selected:
+   photo=entry.get('photo') if isinstance(entry,dict) else None
+   if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo) or photo in seen:raise ValueError('Invalid photo list')
+   seen.add(photo)
+   if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
+   item=items[photo]
+   if item['status']=='document' and entry.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
+   if entry.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
+   twin=index.get(item['twin']);prefer=''
+   if twin and not twin[2] and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
+   rows.append((photo,entry.get('members'),prefer))
+  batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+  results=uploads.held_add_many(rows,batch)
+  self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')
+  return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
  def held_add(self,photo,members):
   """Add one held upload to the album with the people the administrator named (UploadStore.held_add chooses the event)."""
   uploads=getattr(self.store,'uploads',None)
@@ -1978,8 +2011,10 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
-    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0),robots)
-   if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos')),robots)
+    limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
+    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE),robots)
+   if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload),robots)
+   if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members')),robots)
    if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
    if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action')),robots)
