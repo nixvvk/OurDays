@@ -40,6 +40,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — All 44 recognition tests on this branch, 220 service tests and 43 JavaScript tests passed. A separate integration with the interface-2 branches checked planning, vetoes, undo and the round limits on fictional data. The reader orientation test used an installed OpenCV environment. These tests do not establish recognition accuracy.
 - **Deployment** — Pending review. The planner needs #42. The album service still needs to call the setup helper. Automatic naming stays off.
+## 2026-12-13 — Compare withheld suggestions and saved face placements privately
+
+- **What changed** — The recognition parity tool separates placement from a second replay with all answers withheld. It counts workload, veto repeats, missing placements, offers, and checked sure errors by face and independent block. The caller supplies the corresponding blinded baseline.
+- **Why** — A small queue could simply mean previous answers were lost. Compare old and new rankings with explicit coverage denominators before choosing a cutover.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
+- **Deployment** — Pending review.
 
 ## 2026-12-13 — GitHub runs the recognition tests
 
