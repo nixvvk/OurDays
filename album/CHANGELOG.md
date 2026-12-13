@@ -2,6 +2,25 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — The album on Windows, tests on three systems, and the faults they found
+
+- **What:**
+  - GitHub now runs the album's tests on Windows, Mac and Linux, with Python 3.10, 3.13 and 3.15, for every change under `album/`, after installing exactly what `SETUP.md` installs (`.github/workflows/album.yml`). The run is strict: a text read or write that does not name its encoding fails.
+  - Every text read and write in the album names UTF-8. On Windows before Python 3.15 the default is the computer's own code page, so the album would not have built its pages there.
+  - Backup: the copy of the database was renamed while still open. Windows refuses that, so on Windows every backup failed with "The backup folder could not be read or written". The copy is now checked, closed and only then named (`opened()` in `hosting/shared_edits.py`).
+  - Uploads: two threads could pick the same waiting photo; the second found the file gone and marked the photo as failed. One thread now claims a photo.
+  - The family file may start with the invisible mark some Windows editors write; a file saved in another encoding gets a message that says how to save it.
+  - `home_album.py` asks Windows for the port exclusively (Windows otherwise lets a second program listen on a port in use), and a letter the console cannot show no longer stops a command.
+  - Three page texts said the photos and people tags come from Apple Photos. They now say "photo library", in English and Ukrainian.
+  - `SETUP.md` has the Windows commands, the Windows network prompt, how far each system has been tried, and how to report a problem without sharing family data. `AGENTS.md` has the three rules that keep the album working on Windows.
+  - Tests no longer need tesseract, a Mac font or file permissions; `.gitattributes` keeps line endings the same on every system.
+- **Why:** the first families to try the album include one with Windows PCs only. The album had run on a Mac and on one Linux server.
+- **Checked:** the run on GitHub for this change: 9 of 9 jobs pass, 194 Python and 28 JavaScript tests each (Windows skips two tests, Mac one, Linux none: the Linux machines install tesseract, so the album is tested with it and without it). The packages installed there from nothing: Pillow 13.0.0 and pillow-heif 1.9.0, or Pillow 12.3.0 and pillow-heif 1.8.1 on Python 3.10.
+  Before the fixes, the same run failed on Windows in the backup tests and, on two systems, in a different test each time because of the upload race. A trial with four threads checking 72 photos: 3 failed before the change, none after.
+  In a browser, on a new album for a made-up family: sign-in on the admin page, a held photo added to the album, a backup folder set and a backup run, with no script errors.
+  A fresh copy of the branch from GitHub runs all tests.
+- **Not checked:** the album started by hand on Windows or Linux: only its tests ran there. The Windows network prompt, tesseract on Windows, and the Windows import app against an album on a Windows PC.
+
 ## 2026-12-13 — An album for your own family from one command, and an empty album that says so
 
 - **What:**

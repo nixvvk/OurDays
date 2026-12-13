@@ -78,6 +78,13 @@ class HomeAlbumTests(unittest.TestCase):
   wrong=Path(self.tmp.name)/'wrong.json';wrong.write_text('{"site": {"title": {"en": "X"}}, "members": []}',encoding='utf-8')
   with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,wrong,port=0,this_computer_only=True)
   self.assertIn(str(wrong),str(stop.exception));self.assertNotIn('album/family.json',str(stop.exception))
+  # a file as some Windows editors save it, with an invisible mark at the start, is read like any other
+  marked=Path(self.tmp.name)/'marked.json';marked.write_text(FAMILY.read_text(encoding='utf-8'),encoding='utf-8-sig')
+  home=Path(self.tmp.name)/'marked-album';home.mkdir();home_album.family_for_home(marked,home,'http://127.0.0.1:1');self.assertTrue((home/'family.json').is_file())
+  # a file saved in another encoding says how to save it
+  other=Path(self.tmp.name)/'utf16.json';other.write_text('{}',encoding='utf-16')
+  with self.assertRaises(SystemExit) as stop:home_album.family_for_home(other,home,'http://127.0.0.1:1')
+  self.assertIn('UTF-8',str(stop.exception))
   self.assertEqual(list(self.folder.iterdir()),[],'a refused family file leaves nothing in the album folder')
   # A folder that holds something else is not turned into an album.
   other=Path(self.tmp.name)/'documents';other.mkdir();(other/'letter.txt').write_text('x',encoding='utf-8');mode=other.stat().st_mode

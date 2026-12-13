@@ -142,8 +142,9 @@ def load(path=None):
     """Read and check the settings file. `ALBUM_CONFIG` names another file; the default is config/family.json, or the
     example family when that file does not exist yet."""
     path = Path(path or os.environ.get('ALBUM_CONFIG') or default_path())
-    try: data = json.loads(path.read_text(encoding='utf-8'))
+    try: data = json.loads(path.read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
     except FileNotFoundError: raise ConfigError(f'{path}: not found. Copy config/family.example.json to config/family.json and fill it in.')
+    except UnicodeDecodeError: raise ConfigError(f'{path}: save it as UTF-8 text (in Notepad: Save as, Encoding: UTF-8)')
     except json.JSONDecodeError as e: raise ConfigError(f'{path}: not valid JSON ({e})')
     try: return Config(data)
     except ConfigError as e: raise ConfigError(f'{path}: {e}')

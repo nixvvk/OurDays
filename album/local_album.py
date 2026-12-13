@@ -121,7 +121,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
     sys.path.insert(0, str(ROOT))
     import album_config
     from hosting import shared_edits, uploads
-    settings = album_config.load(family); raw = json.loads(family.read_text(encoding='utf-8'))
+    settings = album_config.load(family); raw = json.loads(family.read_text(encoding='utf-8-sig'))
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
     build_pages(folder / 'pages-build', web, family)
