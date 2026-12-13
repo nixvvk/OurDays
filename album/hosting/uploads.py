@@ -185,6 +185,131 @@ def several_probability(model,features):
  score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
  return 1/(1+math.exp(-max(-30,min(30,score))))
 
+# Scene compaction is independent of identity recognition. A face box, when
+# available, lets a change in a small face compete with a large background.
+def scene_distance(a,b):
+ """Return whole-picture hash distance, colour RMS and mean edge change."""
+ if abs(math.log(a['ratio']/b['ratio']))>.09:return None
+ distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
+ squares=[(x-y)**2 for x,y in zip(a['rgb'],b['rgb'])]
+ rms=math.sqrt(sum(squares)/768)
+ edge=math.sqrt(sum(squares[i] for i in SCENE_EDGE)/len(SCENE_EDGE))
+ return distance,rms,edge
+SCENE_EDGE=tuple(i for i in range(768) if min(i//48,15-i//48,i//3%16,15-i//3%16)<3)
+
+def scene_candidates(photos,prints):
+ """Bounded bursts with one common reference, not a chain of adjacent matches."""
+ rows=[];palette={}
+ def colours(key):
+  if key not in palette:
+   bins=[0]*48
+   for i,v in enumerate(prints[key]['rgb']):bins[(i%3)*16+int(v)//16]+=1
+   palette[key]=[math.sqrt(v/768) for v in bins]
+  return palette[key]
+ for p in photos:
+  key=p['id']
+  if key not in prints or len(str(p.get('date','')))<19:continue
+  try:t=dt.datetime.fromisoformat(p['date'][:19])
+  except ValueError:continue
+  rows.append((t,key,tuple(family(p)),p))
+ rows.sort(key=lambda r:r[:2]);near={k:set() for t,k,f,p in rows};order={k:i for i,(t,k,f,p) in enumerate(rows)}
+ bridges={k:set() for k in near}
+ for i,(first,a,tags,p) in enumerate(rows):
+  for j in range(i+1,min(i+65,len(rows))):
+   later,b,other,q=rows[j];elapsed=(later-first).total_seconds()
+   if elapsed>150 or later.date()!=first.date():break
+   if tags!=other:continue
+   if not tags and elapsed>4:continue
+   if all(k in r for r in (p,q) for k in ('lat','lon')) and distance(p,q)>.18:continue
+   metrics=scene_distance(prints[a],prints[b])
+   # Camera motion can change the spatial hash without changing the scene.
+   # Only use this weaker test in a burst of at least four compatible covers.
+   if tags and (metrics or elapsed<=15):
+    affinity=sum(x*y for x,y in zip(colours(a),colours(b)))
+    if affinity>=(.94 if elapsed<=25 else .945 if elapsed<=75 else .96):
+     bridges[a].add(b);bridges[b].add(a)
+   if not metrics:continue
+   bits,rms,edge=metrics
+   # Two independent signals. Movement near the centre is less important
+   # than a changed setting. Beyond a minute require a stable background.
+   close=(bits<=20 and rms<=48) if elapsed<=10 else (bits<=16 and rms<=40 and elapsed<=60)
+   scene=tags and bits<=28 and rms<=57 and edge<=(43 if elapsed<=20 else 35 if elapsed<=60 else 26)
+   if close or scene:
+    near[a].add(b);near[b].add(a)
+ direct={k:set(v) for k,v in near.items()}
+ for anchor,others in bridges.items():
+  if len(others)>=3:near[anchor].update(others)
+ used=set()
+ for anchor in sorted(near,key=lambda k:(-len(near[k]),order[k])):
+  if anchor in used:continue
+  group=sorted(({anchor}|near[anchor])-used,key=order.get)
+  if len(group)<4:
+   group=[k for k in group if k==anchor or k in direct[anchor]]
+  if len(group)<2:continue
+  used.update(group)
+  yield group
+
+def scene_detail(path,box):
+ """Transient local contrast near the mouth and eyes, plus framing. No stored crops."""
+ if not box:return None
+ x,y,w,h=box
+ if min(w,h)<.035 or min(x,y)<0 or x+w>1 or y+h>1:return None
+ try:
+  with Image.open(path) as raw:
+   im=ImageOps.exif_transpose(raw)
+   rect=(round(x*im.width),round(y*im.height),round((x+w)*im.width),round((y+h)*im.height))
+   if rect[2]-rect[0]<14:return None
+   patch=im.crop(rect).convert('L').resize((10,12),Image.Resampling.BILINEAR)
+   values=list(patch.tobytes());avg=sum(values)/len(values)
+   return (x+w/2,y+h/2,w,tuple(v-avg for v in values))
+ except (OSError,ValueError):return None
+
+def scene_change(a,b,prints,details):
+ metrics=scene_distance(prints[a],prints[b])
+ if not metrics:return 3.
+ bits,rms,edge=metrics
+ change=.46*bits/20+.54*rms/43
+ fa,fb=details.get(a),details.get(b)
+ if fa and fb:
+  shift=math.hypot(fa[0]-fb[0],fa[1]-fb[1])+.35*abs(math.log(fa[2]/fb[2]))
+  # A high-contrast change in eyes or mouth may merit a second cover.
+  # This is visual diversity, not a classification of emotion.
+  local=max(math.sqrt(sum((fa[3][i]-fb[3][i])**2 for i in band)/len(band)) for band in (range(30,60),range(70,100)))
+  change=max(change,shift/.22,local/46)
+ return change
+
+def scene_partition(ids,prints,details,quality,protected,probability):
+ """Choose distinct representatives and assign each remaining frame to its closest one."""
+ chosen=[k for k in ids if k in protected]
+ if len(chosen)>3:return None
+ peak=max(1,max(quality.get(k,0) for k in ids))
+ def merit(k):return min(1.,quality.get(k,0)/peak)+.12*bool(details.get(k))
+ if not chosen:chosen=[max(ids,key=merit)]
+ while len(chosen)<min(3,len(ids)-1):
+  gap={k:min(scene_change(c,k,prints,details) for c in chosen) for k in ids}
+  candidates=[k for k in ids if k not in chosen]
+  if not candidates:break
+  extra=max(candidates,key=lambda k:min(gap[k],2)+.18*merit(k))
+  if gap[extra]<(.80 if probability>=.35 else 1.03):break
+  chosen.append(extra)
+ if len(chosen)==len(ids):return None
+ bins={c:[c] for c in chosen}
+ for k in ids:
+  if k not in bins:
+   c=min(chosen,key=lambda j:scene_change(j,k,prints,details))
+   bins[c].append(k)
+ return list(bins.values())
+
+def scene_model(rows):
+ """Start from the shipped model. Early answers adjust it without fitting noisy weights."""
+ learned=fit_several(rows)
+ if learned:return learned
+ rows=[(f,y) for f,y in rows if f]
+ if not rows:return SEVERAL_DEFAULT
+ # Regularise the intercept toward the starter model, one small update per answer.
+ residual=sum(float(y)-several_probability(SEVERAL_DEFAULT,f) for f,y in rows)
+ return {**SEVERAL_DEFAULT,'decisions':len(rows),'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(rows))))}
+
 def sharpness(path):
  """How much fine detail a picture holds, measured on a copy reduced to 640 px so frames of different sizes compare. Higher is sharper."""
  with Image.open(path) as im:
