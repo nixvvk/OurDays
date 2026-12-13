@@ -17,7 +17,23 @@ body{margin:0;height:100vh;overflow:hidden}
 .year.selected.focus{color:var(--bg);background:var(--accent)}
 .year.surprise.focus{background:var(--accent);color:var(--bg)}
 
-.status{flex:none;margin:1.2rem .4rem .6rem;font-size:1.2rem;color:var(--muted);min-height:1.6rem}
+.bar{gap:1.5rem;margin-bottom:.6rem;border-bottom:1px solid #3c493f;padding-bottom:.6rem}
+.brand{max-width:17rem;text-overflow:ellipsis;overflow:hidden}
+.years{flex:none}
+.filters{display:flex;align-items:center;gap:.45rem;overflow:hidden;flex:1;padding:.42rem .38rem;scroll-behavior:smooth}
+.filter{flex:none;border:0;border-radius:1.5rem;background:var(--panel);color:var(--text);font:1.13rem system-ui,sans-serif;padding:.56rem 1rem;cursor:pointer;white-space:nowrap;max-width:28rem;overflow:hidden;text-overflow:ellipsis}
+.filter[aria-pressed=true]{background:#325244;color:#fff}
+.filter.view[aria-pressed=true]{background:var(--accent);color:var(--bg)}
+.filter.reset,.filter.mode{margin-left:1rem}
+.filter.mode{color:var(--accent);border:1px solid #78673d}
+.filter.person[aria-pressed=true]:before{content:'✓ ';color:var(--accent)}
+.filter.focus{outline:.2rem solid white;outline-offset:.13rem}
+.status{flex:none;margin:.45rem .4rem .35rem;font:1.12rem system-ui,sans-serif;color:var(--muted);min-height:1.6rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#guide{margin-right:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hints span{flex:none}
+.hints #guide{flex:1}
+.event .meta{display:block}
+.event{min-width:0}
 .events{flex:1;overflow:hidden;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;gap:1.6rem;padding:.9rem .9rem 4rem;scroll-behavior:smooth;align-content:start}
 .event{position:relative;border:0;padding:0;margin:0;background:var(--panel);color:inherit;font:inherit;text-align:left;border-radius:.9rem;overflow:hidden;cursor:pointer;outline:.25rem solid transparent;outline-offset:.2rem;transition:transform .12s,outline-color .12s;scroll-margin:1.4rem 0 4.5rem}
 .event img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#22302a}

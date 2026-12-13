@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Browse trips and filter people on TV
+
+- **What changed** — The TV page in `dist/tv.html`, `tv.js` and `tv.css` has a Trips view, an All years option and photo filters using the album's family labels. Choose any selected person or only the selected people together. The same selection controls covers, stacks, counts, slideshows and Surprise me.
+- **Why** — Families can find a trip without knowing the year or watch just the people they choose from the sofa.
+- **Requested by the owner.** Codex tested on a Mac with a fictional album.
+- **Checks** — The TV unit tests exercise hidden photos, tags, alternate frames and exact matches. The browser check covers both views, year changes, an empty result, resuming after Back and filtered playback.
+- **Deployment** — Pending home verification.
+
 ## 2026-12-13 — Use a household’s HTTPS name on Samsung TVs
 
 - **What changed** — `scripts/stage-tv.py` accepts fully qualified DNS names over HTTPS and explains invalid addresses. HTTP stays limited to private IPv4 addresses and single-label `.local` names. The launcher still uses a single origin for its probe and destination.
