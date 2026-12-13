@@ -1,5 +1,4 @@
  frames	
- most likely. The others appear as you decide these.	. Інші з’являться, коли ви вирішите щодо цих.
  · Event cover	 · Обкладинка події
  · Hidden now	 · Зараз приховано
  · Sharpest	 · Найчіткіший
@@ -142,7 +141,6 @@ Series: frame returned	Серія: кадр повернено
 Settings changed	Налаштування змінено
 Settings reset to the original	Налаштування повернуто до початкових
 Settings saved	Налаштування збережено
-Shown: the	Показано найімовірніші:
 Sign in	Увійти
 Sign out	Вийти
 Sign-in needed	Потрібно увійти
@@ -450,7 +448,6 @@ Adding the name creates a family filter. Only Confirm selected will tag photos.	
 Event covers	Обкладинки подій
 More tools	Інші інструменти
 Organize your album	Упорядкуйте альбом
-These uploads are private. Compare them with the album before adding them. Set aside keeps the file out of the album.	Ці файли приватні. Порівняйте їх з альбомом, перш ніж додати. Відкладені фото залишаться поза альбомом.
 Match library names	Зіставити імена з фототеки
 Check privacy in the album	Перевірити приватність в альбомі
 Fix missing dates	Додати відсутні дати
@@ -459,8 +456,6 @@ Skip this event	Пропустити подію
 Undo last choice	Скасувати останній вибір
 Chose an event cover	Вибрано обкладинку події
 Undid an event cover choice	Скасовано вибір обкладинки події
-Similar photo in album	Подібне фото в альбомі
-No visible match	Немає видимого збігу
 Before adding a photo	Перш ніж додати фото
 Nothing in this category.	У цій категорії нічого немає.
 Private upload	Приватне фото
@@ -474,7 +469,6 @@ You’re all set. Keep the current stacks or check another ten groups.	Усе г
 Round complete. The album checked the remaining groups again.	Раунд завершено. Альбом повторно перевірив решту груп.
 Review ten more	Перевірити ще десять
 Start next round	Почати наступний раунд
-Resolve name matches, compare similar uploads and check for documents.	Зіставте імена, порівняйте подібні фото й перевірте, чи немає документів.
 Choose event covers	Вибрати обкладинки подій
 Compare a few possible covers per event. Your picks improve the next suggestions.	Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.
 5 at a time	По 5 за раз
@@ -490,8 +484,6 @@ Use this cover	Вибрати цю обкладинку
 Keep current cover	Залишити поточну
 The album changed. Check the current choices again.	Альбом змінився. Перевірте доступні варіанти ще раз.
 Continue	Продовжити
-Names tag the photos you add. Face training is separate. A missing match does not guarantee a unique photo.	Імена позначають людей на доданих фото. Навчання розпізнавання облич відбувається окремо. Відсутність збігу не гарантує, що фото унікальне.
- checked again	 перевірено повторно
 All waiting	Усі на перевірці
 Round complete. Run grouping again to apply your answers.	Раунд завершено. Запустіть групування ще раз, щоб врахувати ваші відповіді.
 Check again	Перевірити ще раз
@@ -528,7 +520,6 @@ Add selected photos (	Додати вибрані фото (
 Everyone will see the photos with the names you marked. You can undo this step.\n\nPossible documents ·	Усі бачитимуть фото з вибраними іменами. Цей крок можна скасувати.\n\nМожливі документи ·
 \nConfirm you checked every photo for documents and duplicates.	\nПідтвердьте, що перевірили кожне фото на наявність документів і дублікатів.
 Add this photo to the album?	Додати це фото до альбому?
-Everyone will see this photo with the selected names. Check that it is safe to share and worth keeping even if a similar photo is already there.	Усі бачитимуть фото з вибраними іменами. Перевірте, чи можна ним ділитися й чи варто залишати його, навіть якщо в альбомі є схоже фото.
 Show hidden photos (	Показати приховані фото (
 Everyone who opens the album will see these photos again.	Усі, хто відкриє альбом, знову побачать ці фото.
 You can restore them later from Hidden photos.	Ви зможете повернути їх із розділу «Приховані фото».
@@ -562,3 +553,19 @@ Everyone will see this event again. Hidden photos inside it stay hidden.	Усі 
 A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.	Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.
 Birthday · optional	Дата народження · необов’язково
 YYYY or YYYY-MM-DD	РРРР або РРРР-ММ-ДД
+Private review	Приватна перевірка
+Needs details	Потрібні дані
+Show private photo	Показати приватне фото
+Privacy check incomplete	Перевірку приватності не завершено
+Review individually before sharing.	Перевірте окремо, перш ніж показати іншим.
+Capture date	Дата знімання
+Exact duplicates skipped ·	Пропущено точних дублікатів ·
+Across all imports. Nothing to decide.	За весь час імпорту. Нічого робити не потрібно.
+Check the people, date and privacy of each photo. Similar photos are grouped after import.	Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.
+Check names, dates, documents and private photos.	Перевірте імена, дати, документи й приватні фото.
+This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.	Фото відкладено для перевірки приватності. Підтвердьте, що перевірили його й воно безпечне для всіх, хто має доступ до альбому.
+Everyone will see this photo with the selected names. Check that it is safe to share.	Усі побачать це фото з вибраними іменами. Перевірте, чи можна ним ділитися.
+Shown:	Показано:
+. More will appear as you review these.	. Після перевірки з’являться інші.
+These uploads are private. Set aside keeps a photo out of the album. Only an administrator can release a photo held for privacy, one at a time.	Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.
+Show private photos on this page	Показати приватні фото на цій сторінці

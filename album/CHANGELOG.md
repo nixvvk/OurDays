@@ -47,6 +47,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
 - **Deployment** — Pending review.
+## 2026-12-13 — Private import checks and exact duplicates
+
+- **What changed** — Optional offline screening for uploads, administrator-only previews and single-photo release. Sort imports separates private holds, documents and missing details, and counts exact duplicates. In screened imports, eligible near matches go straight into events and can join Similar photos after a saved grouping pass. Existing album proposals leave visibility unchanged. See [the import guide](IMPORT.md).
+- **Why** — Keep sensitive uploads out of the family album while avoiding two separate decisions about the same series.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic private holds, unavailable models, public and bulk release blocks, explicit release, mixed imports, replays, saved series decisions and responsive English and Ukrainian controls. No model accuracy guarantee.
+- **Deployment** — Deployed for testing from `79701fc` on 13 December 2026 after [twelve checks passed](https://github.com/nixvvk/OurDays/actions/runs/49168952156). Verified managed backups, the offline runtime and private queues. Corrected read permissions on six new static assets and verified both language versions over HTTPS.
+
 ## 2026-12-13 — Prevent bulk import review from blocking the album
 
 - **What changed** — In `hosting/uploads.py`, publication reads trip rules and checks for previously deleted photos on the same connection as the batch write. A missing settings table still uses the configured defaults. A database error now stops publication.

@@ -26,6 +26,19 @@ The album's name and its members, in the album's main language. `aliases` are th
 
 `enabled`, `indexReady` and `keepsOriginals` must all be `true` before sending; `error` is a sentence (empty when all is well). `maxFileBytes` and `maxBatch` are the limits for one file and for the number of files in one batch; `formats` lists what the album reads.
 
+### Optional local privacy check
+
+The Linux host can screen new uploads before they reach the album. This is opt-in. The family supplies the local runtime and weights. No model is downloaded by the service. Check the licenses and provenance of each dependency and weight before installation. This is a conservative filter and can miss sensitive photos or flag ordinary ones.
+
+1. Prepare a private directory outside the web root, alongside the service database. Assemble it under a temporary name while imports are paused. Keep it accessible only to the service account. Never allow uploaders to write executable files there.
+2. Place the reviewed [privacy_worker.py](privacy_worker.py) at its root. Provide a Linux virtual environment at `venv` with NumPy, OpenCV headless, ONNX Runtime CPU, Tokenizers and NudeNet 3.4.2 with its packaged 320n model. The adapter depends on that package's internal labels and preprocessing. Supply matching CLIP ViT-B/32 ONNX exports and tokenizer at `clip/text_model.onnx`, `clip/vision_model.onnx` and `clip/tokenizer.json`. The two exports must expose projected embeddings. Incompatible outputs should block release.
+3. Before activation, run `venv/bin/python -I -B privacy_worker.py clip` inside the staged directory with test input. Each request is a big-endian four-byte length and one JPEG. A blank colour sample should yield `clear`, invalid bytes should yield `unavailable`. Check with a disposable album and simulated holds before using real uploads. Restrict network access to this worker at the host level where possible.
+4. Back up the database, rename the directory to `privacy` next to the database and restart the service. Verify `privacyGate` in upload status. This indicates enforcement, not a model health check. Activation persists across restarts. A missing runtime, timeout, invalid response or undecodable input holds the file for an administrator. Restore a working runtime and restart to recover. When rolling back to older code without enforcement, pause all imports first.
+
+The worker receives only the album-sized JPEG through a pipe. The service stores the decision privately. A hold blocks upload previews, publication and bulk approval. An administrator can reveal a photo, set it aside or confirm it individually. Administrators can enter missing dates. Existing album photos remain visible until a person decides to hide them. For a retrospective check, use a separate authorized, local scan and the private review queue with kind `sensitive` and source `local-privacy-v1`. Recheck visibility and content before inserting proposals. Never export a list of private candidates to the website or repository. Pre-existing unchecked uploads need separate screening or individual review.
+
+With the gate enabled, only identical bytes or identical decoded pixel fingerprints count as duplicates. A near match with a valid date, confirmed mapping and clear privacy and document checks can join an event at app finish. A web upload still requires its sender to choose to publish. The Similar photos view checks affected events even after a saved grouping pass. It preserves stacks and previous answers. Unscreened installations retain the earlier import settlement rules.
+
 ### 3. `POST /api/import/known`
 
 ```json
@@ -66,8 +79,8 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 |---|---|
 | `queued`, `processing` | Not checked yet. |
 | `ready` | Passed the checks; will be placed at finish. |
-| `duplicate` | Byte for byte a file the album already has. |
-| `similar` | Looks like a photo the album has. |
+| `duplicate` | The same file bytes or decoded pixels as a previous image. |
+| `similar` | Waiting for review. With local screening this can be a private hold or missing date. A sender must never infer that it is safe to show. |
 | `document` | Looks like a document or a screenshot. |
 | `removed` | A parent deleted this picture for good; it stays out. |
 | `error` | Could not be read (`reason` says why). |
@@ -92,7 +105,7 @@ The four counts are about the photos named in this call and always add up to the
 - `added`: in the album now, including a frame that went behind the photo it repeats.
 - `alreadyInAlbum`: the album has this picture, or a parent deleted it for good.
 - `waiting`: on the parents' list on the admin page ("Held at upload"), with the people the app named.
-- `failed`: unreadable, never received, or without any capture date (the upload page can take such a photo, because a person can type the date there).
+- `failed`: unreadable, never received, or without any capture date on installations using the earlier rules (the upload page can take such a photo, because a person can type the date there).
 
 `events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
 
@@ -107,7 +120,7 @@ The four counts are about the photos named in this call and always add up to the
 
 Homes and distances come from the family settings, stored in the service with `shared_edits.py homes-set` (see `hosting/README.md`). Parents can rename, move and merge afterwards as with any event.
 
-**Settles plain repeats** (`Admin.import_settle`), the way a parent does with the two group buttons of "Held at upload": a `similar` file that is a copy of a picture the album has is set aside (`dismissed`), and another frame of a moment the album shows, taken within a minute of it, goes behind that photo as a stack (`published`). Each is one step a parent can take back on the admin page. Everything else that is `similar`, and every `document`, waits for a parent.
+**Without the optional gate, settles plain repeats** (`Admin.import_settle`), the way a parent does with the two group buttons of "Held at upload": a `similar` file that is a copy of a picture the album has is set aside (`dismissed`), and another frame of a moment the album shows, taken within a minute of it, goes behind that photo as a stack (`published`). Each is one step a parent can take back on the admin page. Everything else that is `similar`, and every `document`, waits for a parent.
 
 **Rescues photos of an import nobody finished.** If the same file was sent before in a batch that was never finished, the earlier copy is taken over instead of calling the new one a duplicate of a photo that is in no event. This holds for a file that passed the checks and for one that was held back as `similar` or `document`: the held one is then settled, or waits for a parent, with the people this finish names. So a file that is `duplicate` before finish can be `published`, `dismissed`, `similar` or `document` after it, and `waiting` in the answer can be larger than the number of files the app saw held. The counts in the answer are what happened; an app that keeps a result for each photo reads the batch once more after finish. A file that already waits for a parent after a finished import stays where it is: its repeat counts as `alreadyInAlbum`.
 
