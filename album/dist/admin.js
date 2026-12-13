@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -271,17 +271,56 @@ function updatePeopleSelection(){
  }
  $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
+function drawRound(state){
+ const guided=state.view==='guided';
+ const g=state.guided;
+ $('#people-round').hidden=!guided;
+ $('.people-panel').hidden=guided&&!state.card;
+ $('#people-filter').hidden=guided;
+ $('#people-progress').hidden=guided;
+ $('#people-paging').hidden=guided;
+ $('#people-guidance').hidden=guided&&!state.card;
+ if(!guided)return;
+ const active=!!state.card;
+ const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
+ $('#round-number').textContent=(g.number>g.normal?'Optional round ':'Round ')+g.number+(g.number>g.normal?'':' / '+g.normal);
+ $('#round-title').textContent=active?'Groups answered · '+g.used+' / '+g.size:g.ready?'You’re all set':'Round complete';
+ const progress=$('#round-meter');
+ progress.hidden=!active;progress.max=g.size;progress.value=g.used;
+ const explanations={
+  seed:'Start with clear examples of relatives who have fewer confirmations. A round has up to ten groups.',
+  era:'This fills a gap in the family’s timeline. Check how this person looked at another age.',
+  missing:'These photos may be missing a name. Check the faces before adding it.',
+  unknown:'These faces look alike. Choose a name only if you recognize them.'
+ };
+ $('#round-description').textContent=active?explanations[g.why]:
+  g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':'Your answers are saved. You can always review more faces in All groups.'):
+  'Your answers have updated the suggestions. Start the next round when you’re ready.';
+ const facts=['Confirmed faces · '+count];
+ if(g.used)facts.push('Names added this round · '+g.newNames,'Examples from new events · '+g.events);
+ $('#round-facts').replaceChildren(...facts.map(text=>{
+  const item=document.createElement('span');item.textContent=text;return item;
+ }));
+ const advance=$('#round-advance');
+ advance.hidden=!g.more;
+ advance.textContent=(g.ready?'Try optional round ':'Start round ')+(g.number+1);
+ $('#round-open').hidden=active;
+ $('#round-open').className=g.ready?'primary':'text-button';
+}
+
 function drawPeople(state){
  peopleState=state;
  const {counts,view,card,offset,total,examples}=state;
  const done=view==='done';
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
-  btn.querySelector('b').textContent=counts[btn.dataset.queue];
+  const badge=btn.querySelector('b');
+  if(badge)badge.textContent=btn.dataset.queue==='next'&&view==='guided'?'':counts[btn.dataset.queue];
  }
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'All suggestions');
  filter.value=state.person;
+ drawRound(state);
  $('#people-progress').textContent='Confirmed faces · '+Object.values(examples).reduce((a,b)=>a+b,0)+'   /   '+(total?'Group '+(offset+1)+' / '+total:'No groups here');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
@@ -320,12 +359,12 @@ function drawPeople(state){
  member.innerHTML=personOptions(Object.keys(examples),'Choose a person');
  member.value=card.member;
  $('[data-people-action="reject"]').textContent=(card.faces.length===1?'This isn’t ':'None of these are ')+name;
- $('[data-people-action="later"]').hidden=view!=='next';
+ $('[data-people-action="later"]').hidden=view!=='next'&&view!=='guided';
  $('[data-people-action="dismiss"]').hidden=done;
- $('[data-people-action="reopen"]').hidden=view==='next';
+ $('[data-people-action="reopen"]').hidden=view==='next'||view==='guided';
  updatePeopleSelection();
 }
-async function loadPeople(view='next',person='',offset=0,action=''){
+async function loadPeople(view='guided',person='',offset=0,action=''){
  if(peopleBusy)return;
  const session=peopleSession;
  const note=$('#people-note');
@@ -347,14 +386,16 @@ async function loadPeople(view='next',person='',offset=0,action=''){
   if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
   peopleWork.hidden=false;
   drawPeople(next);
-  if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
+  if(action==='advance')$('#round-title').focus({preventScroll:true});
+  else if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
   else if(action)toast(action==='undo'?'Decision undone':action==='confirm'?'Confirmed. Suggestions updated.':'Review updated');
-  if($('#people-question').getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
+  const heading=next.view==='guided'?$('#round-title'):$('#people-question');
+  if(heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
   if(err.status===409){
    note.textContent='This group changed. Refresh groups before confirming.';
-   $('#people-actions').hidden=true;
+   $('#people-actions').hidden=true;$('#round-advance').hidden=true;
   }else note.textContent=err.message;
   if(peopleWork.hidden)$('#admin-status').textContent=note.textContent;
  }finally{
@@ -373,7 +414,7 @@ peopleWork.onclick=ev=>{
   updatePeopleSelection();
   return;
  }
- if(btn.dataset.queue)loadPeople(btn.dataset.queue,person);
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue,btn.dataset.queue==='guided'?'':person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
  if(btn.id==='people-prev')loadPeople(view,person,offset-1);
@@ -709,7 +750,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};
  const questions={key:'series',title:'Review similar photos',description:'Compare the groups that need your help and choose which photos to keep.',action:'Review groups',amount:groups?.open};
  const busy={key:'series',title:'Grouping photos',description:'You can leave this page while the album compares your photos.',action:'View progress',label:'In progress'};
- const people={key:'people',title:'Confirm people',description:'Help the album recognize your family, a few faces at a time.',action:'View suggestions',label:'Optional'};
+ const people={key:'people',title:'Confirm people',description:'Teach the album who’s who in short rounds of up to ten groups.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
  const backupTask={key:'backup',title:'Back up the album',description:'Keep a second copy of the album on a separate drive.',action:'Check backup'};
  if(!copy)backupTask.label='Not available';
  else if(copy.running)backupTask.label='In progress';

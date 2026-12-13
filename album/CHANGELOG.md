@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Guide People setup in short rounds
+
+- **What changed** — `hosting/shared_edits.py` uses existing decisions and ranks suggestions across people, events and years. Shared progress is separate from the complete review queue. Both `dist/admin*` pages offer up to ten decisions per round, a summary, an early stopping point and at most two optional rounds after the first three. See `recognition/README.md`.
+- **Why** — Parents should be able to teach the album from a small selection of useful examples and stop. A large archive of possible matches should not become an onboarding checklist.
+- **Requested by the owner.** Codex built and tested this on macOS with a fictional album.
+- **Checks** — Exercised eligibility, event diversity, the stopping rules, stale tabs, undo, partial groups, returning to the full queue and both languages at phone and desktop widths. No automatic names were enabled. The workload limits do not establish recognition accuracy.
+- **Deployment** — Deployed for testing from `833c63b` on 13 December 2026 after all nine platform checks passed. Verified backups, service health, both languages, protected access, saved decisions and guided selection without making a decision.
+
 ## 2026-12-13 — Rule out a suggested name for an entire group
 
 - **What changed** — Both People review pages in `dist/admin*` let a parent reject the suggested name before or after clearing all checks. The group goes to Later. The service in `hosting/shared_edits.py` remembers which name was ruled out for each face. Undo restores the previous state. See `recognition/README.md`.

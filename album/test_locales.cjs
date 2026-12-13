@@ -127,3 +127,40 @@ for(const lang of ['en','uk']){
   assert.equal(field('#people-ruleout').hidden,true);
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' guided setup has a stopping point and a separate full queue',()=>{
+  const {ctx,html}=adminPage(lang);
+  const fields=new Map();
+  const field=s=>{
+   if(!fields.has(s))fields.set(s,{replaceChildren(...children){this.items=children}});
+   return fields.get(s);
+  };
+  ctx.document.querySelector=field;
+  ctx.document.createElement=()=>({});
+  assert.match(html,/data-queue="guided"/);
+  assert.match(html,/data-queue="next"/);
+  const guided={number:1,normal:3,size:10,used:1,newNames:1,events:1,ready:false,more:false,why:'seed'};
+  const state={view:'guided',guided,card:{},examples:{anna:48,ben:1}};
+  ctx.drawRound(state);
+  assert.equal(field('#people-progress').hidden,true);
+  assert.equal(field('#round-meter').value,1);
+  assert.match(field('#round-facts').items[0].textContent,/49$/);
+  assert.equal(field('#round-advance').hidden,true);
+  state.card=null;
+  Object.assign(guided,{used:10,number:3,ready:true,more:true});
+  ctx.drawRound(state);
+  assert.equal(field('#round-title').textContent,lang==='uk'?'Усе готово':'You’re all set');
+  assert.equal(field('#round-open').className,'primary');
+  assert.equal(field('#round-advance').hidden,false);
+  assert.match(field('#round-advance').textContent,/4$/);
+  Object.assign(guided,{number:5,more:false});
+  ctx.drawRound(state);
+  assert.equal(field('#round-advance').hidden,true);
+  state.view='next';
+  ctx.drawRound(state);
+  assert.equal(field('#people-round').hidden,true);
+  assert.equal(field('#people-filter').hidden,false);
+  assert.equal(field('#people-paging').hidden,false);
+ });
+}
