@@ -15,6 +15,16 @@
 | Watch together | [TV](#5-set-up-the-tv) | A person can browse, play, pause and go back with the remote |
 | Maintain a working setup | [Operations](#6-leave-a-restart-and-recovery-plan) | Data survives restart and the owner knows where the backup is |
 
+## Fast path from a website link
+
+You need a terminal on the owner's computer or a trusted host on their LAN. A chat-only assistant can guide the owner through the same steps. Never ask them to upload a library or publish a local port for access.
+
+1. Ask whether the family already has an album. If so, skip the demo unless requested. Check that specific origin using section 3 and the matching installed revision. An importer is a client. It cannot provide the album service.
+2. On a new machine check Git and Python 3.10+ with venv and pip. In a new workspace run `git clone https://github.com/nixvvk/OurDays.git`, then `cd OurDays`. Inspect the checkout and its instructions. Linux distributions may package venv separately. On Windows use `py` for `python3`.
+3. For a **demo only**, run `python3 scripts/try-demo.py --install`. It downloads the two declared dependencies into a temporary environment. Use `--port 8872` for an occupied port. Keep the terminal and temporary login with the owner. For an unattended test add `--check`. It starts the real demo, runs the nine installation probes and exits. This checks only this computer. Stop the interactive demo before continuing.
+4. For a **lasting album**, go straight to section 1 for a reusable environment. Skip the last demo command if you have already tried it. Follow section 2 and have the owner create an administrator locally. Verify the backup and a second device before a real import. The default quick start has no automatic startup, TLS or remote access.
+5. For **TV only**, test the existing album's `/tv.html` first. The Samsung package is optional. Its signing profile and server address belong to the family.
+
 ## Before changing anything
 
 1. Establish which computer should keep the album, its operating system, whether an album is already running and which devices should connect. Ask only for missing decisions. One household can use several importers with **one** server.
@@ -56,12 +66,14 @@ Open the loopback address printed by the program. Try an event, switch between E
 - Pick an unsynced, access-restricted directory with room for originals, renditions, the database and growth. The default is `OurDaysAlbum` in the user's home directory. For a different location pass `--folder` with the same absolute path on every run. Do not put an album inside the web root.
 - Offer Tesseract for document screening. Verify `tesseract --version` and check the server's startup status. Without it, document screening is off. Even when enabled, the family should review sensitive content before sending.
 - Create the private config **only if missing**. In a POSIX shell use `test -e config/family.json || cp config/family.example.json config/family.json`. In PowerShell use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`.
-- Help the owner complete [the configuration](../album/config/README.md) locally. Replace sample people, aliases and sample homes. Keep member IDs stable. Use English as the source language with optional Ukrainian labels. Home locations and dates affect event grouping. Keep these private. Check `git check-ignore config/family.json` before using real data. The standard launcher builds the pages in the data directory. Never generate tracked pages from a household config.
+- Help the owner complete [the configuration](../album/config/README.md) locally. Replace sample people, aliases and sample homes. Keep member IDs stable. Use English as the source language with optional Ukrainian labels. Home locations and dates affect event grouping. Keep these private. Prefer an unsynced config outside the checkout for ongoing use. If using the default ignored location, check `git check-ignore config/family.json` before using real data. The standard launcher builds the pages in the data directory. Never generate tracked pages from a household config.
 
 ```sh
-.venv/bin/python album_config.py
-.venv/bin/python home_album.py
+.venv/bin/python album_config.py config/family.json
+.venv/bin/python home_album.py --family config/family.json
 ```
+
+Replace both file arguments with the same absolute path if you kept the config outside the checkout. Passing a filename prevents validation from silently falling back to the fictional family. Keep these paths in a private local runbook.
 
 Let the owner enter the administrator name and password privately in an interactive terminal. A headless start can leave the admin page unconfigured. For an existing album without an administrator, use `home_album.py add-admin NAME` in the same environment with the same folder and options. The owner types the password directly. Never put it in a command, transcript or environment variable.
 
@@ -158,5 +170,5 @@ tizen run -s "$tv" -p OurDaysTv1.OurDays
 
 - Record the working revision, private data folder, virtual environment, exact start command and port in a private local note. Keep secrets out. Tell the owner how to reach the album, admin and TV on their own network.
 - For the quick start, Ctrl+C stops the process. Start it again with the same options. Confirm the same test data, admin access and backup settings. Only set up automatic startup if requested. Avoid two processes opening the same data folder.
-- Before an update, verify a backup and record the current revision. Preserve uncommitted changes. Follow the existing deployment process. For a clean standard checkout on the intended branch, stop the album, use `git pull --ff-only`, restart and repeat the checks. If startup fails, preserve the current data and logs. Review the [restore instructions](../album/SETUP.md#where-everything-is-kept) before any rollback. Never overwrite the only copy.
+- Before an update, verify a backup and record the current revision. Preserve uncommitted changes. Follow the existing deployment process. For a clean standard checkout on the intended branch, stop the album, use `git pull --ff-only`, review the updated dependencies and schema requirements, restart and repeat the checks. If startup fails, preserve the current data and logs. Review the [restore instructions](../album/SETUP.md#where-everything-is-kept) before any rollback. Never overwrite the only copy.
 - Report **verified**, **still untested** and **needs the owner** separately. Give counts and pass/fail results. Keep personal details and private origins out of public support reports.

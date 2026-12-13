@@ -6,6 +6,22 @@ Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for
 
 **Setting up with an AI assistant?** [Copy the setup prompt and follow the playbook](docs/Agent-setup.md) for a demo, the home server, importers, checks and your own Samsung TV launcher. For a manual installation, start with [home setup](album/SETUP.md).
 
+## See an album before sharing photos
+
+Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.
+
+With Git and Python 3.10+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
+
+```sh
+git clone https://github.com/nixvvk/OurDays.git
+cd OurDays
+python3 scripts/try-demo.py --install
+```
+
+This downloads the two image packages into a temporary environment and opens a **fictional** album on this computer only. Visit the printed address, open an event and try `/tv.html`. Use the temporary login privately. Stop with Ctrl+C. The demo disappears. For a test with no login printed, add `--check`.
+
+[Keep a real album](album/SETUP.md) · [Check a running installation](docs/Agent-setup.md#3-check-the-installation) · [Watch on TV](tv/README.md)
+
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
 To browse the family album from the sofa, see the [Samsung TV guide](tv/README.md). Contributors can start with the [plan for other TV platforms](docs/TV-platforms.md).

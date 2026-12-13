@@ -2,7 +2,9 @@
 
 This starts a family album on a computer at home. Phones, computers and the TV on the same home network open it in a browser; the Our Days apps send photos to it. Nothing leaves your home.
 
-It takes about ten minutes. This is the quick way: one command, one program. It is meant for trying the album with your own family. "What this set-up does not do" below says where it stops.
+**Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album follow the steps below.
+
+**Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The quick start uses unencrypted HTTP. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
 
 ## What you need
 
@@ -45,10 +47,10 @@ Without it the album still works; it just holds nothing back as a document.
 ## 2. Describe your family
 
 ```sh
-cp config/family.example.json config/family.json
+test -e config/family.json || cp config/family.example.json config/family.json
 ```
 
-On Windows: `copy config\family.example.json config\family.json`. Save the file as UTF-8, which Notepad does by default.
+On Windows use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`. Save the file as UTF-8, which Notepad does by default.
 
 Open `config/family.json` in a text editor and replace the made-up family with yours. `config/README.md` explains every field. The ones that matter on day one:
 
@@ -63,10 +65,10 @@ Open `config/family.json` in a text editor and replace the made-up family with y
 Check the file before you start:
 
 ```sh
-.venv/bin/python album_config.py
+.venv/bin/python album_config.py config/family.json
 ```
 
-It answers `OK: 4 family members, 2 homes, languages en, uk`, or names the field it does not accept. In such a message `members[1]` means the second member: counting starts at zero.
+Check the reported member count, home count and languages. If a field is invalid, the command names it. In such a message `members[1]` means the second member: counting starts at zero.
 
 Git ignores `config/family.json`, so your family stays out of the repository.
 
@@ -97,7 +99,7 @@ Open the printed address in a browser on any phone or computer at home. A new al
 - **From Apple Photos, on a Mac:** the Our Days app. **From Google Photos Takeout or folders, on Windows:** the Our Days Windows preview. Both are on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form.
 - **A handful of photos from any device:** the "Add photos" page of the album.
 
-You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Photos it is unsure about (a document, another frame of a photo it already shows) wait on the admin page.
+You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Sending can publish photos immediately. Try a short date range first. Check **Sort imports** for missing information, documents or exact duplicates. Use **Similar photos** to review stacks and their covers. Screening can miss sensitive content.
 
 ## 6. The admin page
 
@@ -122,7 +124,7 @@ After an admin edit, press **Up** from the years, go left to **Refresh** and pre
 ## Day to day
 
 - **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
-- **Update:** stop the album, run `git pull` in the `OurDays` folder, start it again. The pages are rebuilt at every start.
+- **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). Managed hosts use their administrator’s procedure.
 - **Change the family file:** edit `config/family.json`, then stop and start the album. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
 - **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal. It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
 - **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Add the same options to every command, `add-admin` included.
@@ -150,10 +152,10 @@ The folder is readable by your account only. A backup is the backup folder set o
 
 ## What this set-up does not do
 
-- **No HTTPS.** The connection is plain HTTP, so the administrator's password crosses your home network unencrypted. On a home network you trust, that is acceptable for a trial. A lasting installation should put a web server with a certificate in front of the service: `hosting/README.md` describes the layout, and there is no install script for it yet.
+- **No HTTPS.** The connection is plain HTTP, so the administrator's password crosses your home network unencrypted. Use the loopback address on the album computer for sign-in. A lasting installation should put a web server with a certificate in front of the service: `hosting/README.md` describes the layout, and there is no install script for it yet.
 - **The address can change.** Your router may give the computer another address after a restart, and `home_album.py` then prints the new one. Reserve the computer's address in the router's settings to keep it. If the family should type a name instead, give the computer one on your network and start with `--address http://that-name:8770`. Browsers and the TV can use the name; the apps still need the address with the numbers, which `home_album.py` keeps printing for them.
 - **Nothing outside your home can open it,** by design: a caller whose address is not a home-network address is refused. Do not forward a port to it from the internet.
-- **Faces are not recognised by the album itself yet.** Who is in a photo comes from the People names in your photo library, or from what you tick while adding photos.
+- **People suggestions are optional.** By default names come from library tags or manual choices. The experimental private index requires separate setup and rebuilding for new photos. Confirm names yourself.
 
 ## If something goes wrong
 
