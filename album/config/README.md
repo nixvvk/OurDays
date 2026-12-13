@@ -22,7 +22,7 @@ python3 album_config.py
 | `members[].aliases` | Every name this person has in the family's photo libraries (People cards). Matching ignores case. An alias can belong to one person only. |
 | `members[].born` | Optional birth date. Used to drop wrong face matches dated before the person was born. |
 | `members[].kind` | Optional: `"pet"` for the family's dog or cat. Left out, the member is a person. Import apps are told which is which (`IMPORT.md`). |
-| `homes[]` | Where the family lived and when: `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
+| `homes[]` | Where the family lived and when: `id` (short, small latin letters), `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
 | `grouping.awayKm` | Distance from home beyond which photos count as a trip. Default 60. |
 | `grouping.bridgeKm` | Two trip days with one empty day between them join when they are closer than this. Default 300. |
 | `grouping.coastKm` | A photo just off a country outline (coasts) still gets that country within this distance. Default 25. |

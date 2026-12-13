@@ -76,11 +76,11 @@ class Client:
    raise RuntimeError(message) from None
 
 def save(path,data):
- tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
+ tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');tmp.replace(path)
 
 def upload(client,root,state_path):
  root=root.resolve();state_path=state_path or root.parent/'family-upload-state.json'
- state=json.loads(state_path.read_text()) if state_path.exists() else {'server':client.url,'root':str(root),'jobs':[]}
+ state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {'server':client.url,'root':str(root),'jobs':[]}
  if state['server']!=client.url or state['root']!=str(root):raise ValueError('This log belongs to another archive or server')
  state['caFile']=client.ca_file
  status=client.request('/api/uploads/status')
@@ -132,7 +132,7 @@ def upload(client,root,state_path):
  print('Transfer finished. Publishing is a separate step after the plans are reviewed.',flush=True)
 
 def publish(path):
- plan=json.loads(path.read_text())
+ plan=json.loads(path.read_text(encoding='utf-8'))
  if plan.get('approved') is not True:raise ValueError('Review the plan first and set approved: true')
  client=Client(plan['server'],plan.get('caFile'));result=client.request('/api/uploads/batches/'+plan['batch']+'/publish',{'photos':plan['photos'],'groups':plan['groups']})
  save(path.with_suffix('.result.json'),result);print(json.dumps(result,ensure_ascii=False))

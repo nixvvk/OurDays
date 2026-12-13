@@ -1,8 +1,24 @@
-import io,json,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
+import io,json,shutil,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
+def without_text_reader(store):
+ # On a computer without tesseract the plain service takes no uploads. These tests are not about reading text, so there
+ # they run as the home album does: photos go in and none is held back as a document.
+ if not store.available:store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
+ return store
+
+def checked(store,batch):
+ # The service's own checker can run beside a test and take a file first; the test's process_one() then leaves the file
+ # to it. Wait until every file of the batch has been checked, as an import app does before it publishes.
+ for _ in range(1200):
+  con=store.connect()
+  try:busy=con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(batch,)).fetchone()
+  finally:con.close()
+  if not busy:return
+  time.sleep(.05)
+ raise AssertionError('upload check did not finish in 60 s')
 
 def photo(seed=1,date=True):
  im=Image.new('RGB',(480,320),(40+seed*9,80,110));d=ImageDraw.Draw(im)
@@ -13,14 +29,14 @@ def photo(seed=1,date=True):
 
 class UploadTests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(photo(1));self.event={'id':'base-event','title':'Existing trip','place':'Porto','kind':'trip','start':'2025-07-18','end':'2025-07-18','cover':'base-photo','photos':[{'id':'base-photo','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':'2025-07-18T12:34:56','country':'Portugal','people':['Anna'],'lat':41.15,'lon':-8.61}]}
-  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[self.event]}))
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year.json'}]}),encoding='utf-8');(self.web/'assets/year.json').write_text(json.dumps({'events':[self.event]}),encoding='utf-8')
   self.store=UploadStore(self.web,self.root/'db.sqlite3',lambda p:{'suspected':False,'reason':''},False);self.store.rebuild_index()
  def tearDown(self):self.store.close();self.tmp.cleanup()
  def batch(self,target=''):return self.store.create({'title':'Нова поїздка','place':'Португалія','target':target,'kind':'trip'})['id']
  def add(self,batch,content=None,client=None):
-  content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+  content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
  def test_staged_not_visible_then_publish_persists_and_survives_deploy(self):
   b=self.batch();i=self.add(b);before=self.store.catalog();self.assertEqual(before['totalPhotos'],1)
@@ -28,7 +44,7 @@ class UploadTests(unittest.TestCase):
   result=self.store.publish(b,{'photos':[self.selection(i)]});self.assertEqual(self.store.catalog()['totalPhotos'],2)
   again=self.store.publish(b,{'photos':[self.selection(i)]});self.assertEqual(again['eventId'],result['eventId']);self.assertEqual(self.store.catalog()['totalPhotos'],2)
   reopened=UploadStore(self.web,self.root/'db.sqlite3',lambda p:{'suspected':False},False);self.assertEqual(reopened.catalog()['totalPhotos'],2);reopened.close()
-  (self.web/'assets/new.json').write_text((self.web/'assets/manifest.json').read_text());(self.web/'index.html').write_text('<html data-album-url="/assets/new.json">');self.assertEqual(self.store.catalog()['totalPhotos'],2)
+  (self.web/'assets/new.json').write_text((self.web/'assets/manifest.json').read_text(encoding='utf-8'),encoding='utf-8');(self.web/'index.html').write_text('<html data-album-url="/assets/new.json">',encoding='utf-8');self.assertEqual(self.store.catalog()['totalPhotos'],2)
  def test_exact_duplicate_of_existing_and_retry_are_not_added(self):
   b=self.batch();i=self.add(b,photo(1));self.assertEqual(self.store.batch(b)['files'][0]['status'],'duplicate')
   with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
@@ -79,7 +95,7 @@ class UploadTests(unittest.TestCase):
 class HTTPUploadTests(unittest.TestCase):
  def setUp(self):
   UploadTests.setUp(self)
-  self.server=serve(self.web,self.root/'api.sqlite3',0,uploads=True);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  self.server=serve(self.web,self.root/'api.sqlite3',0,uploads=True);without_text_reader(self.server.uploads);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
  def tearDown(self):
   self.server.shutdown();self.server.server_close();self.server.uploads.close();self.thread.join();UploadTests.tearDown(self)
  def req(self,path,payload=None,body=None,headers=None):
@@ -116,11 +132,12 @@ class HTTPUploadTests(unittest.TestCase):
   self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],404)
   self.assertEqual(self.req('/api/uploads/batches',{'title':'bad'},headers={'Host':'evil.example'})[0],403)
 
+@unittest.skipUnless(shutil.which('tesseract'),'tesseract is not installed on this computer')
 class OCRIntegration(unittest.TestCase):
  def test_local_tesseract_identifies_synthetic_document(self):
   from hosting.uploads import ocr
-  with tempfile.TemporaryDirectory() as folder:
-   p=Path(folder)/'document.png';im=Image.new('RGB',(1400,700),'white');d=ImageDraw.Draw(im);font=ImageFont.truetype('/System/Library/Fonts/Supplemental/Arial.ttf',44)
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+   p=Path(folder)/'document.png';im=Image.new('RGB',(1400,700),'white');d=ImageDraw.Draw(im);font=ImageFont.load_default(44)  # Pillow's own font: the same on every system
    d.multiline_text((60,60),'PASSPORT\nSurname EXAMPLE\nGiven names TEST\nNationality EXAMPLE\nDate of birth 01 JAN 2000',fill='black',font=font,spacing=30);im.save(p)
    self.assertTrue(ocr(p,'eng')['suspected'])
 
@@ -131,9 +148,9 @@ class CoastalCountryTests(unittest.TestCase):
  def setUp(self):
   import tempfile
   from pathlib import Path
-  self.tmp=tempfile.TemporaryDirectory();root=Path(self.tmp.name);web=root/'web';web.mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);root=Path(self.tmp.name);web=root/'web';web.mkdir()
   square=lambda x,y:[[[x,y],[x+1,y],[x+1,y+1],[x,y+1],[x,y]]]
-  (web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Аland'},'geometry':{'type':'Polygon','coordinates':square(0,0)}},{'properties':{'name':'Bland'},'geometry':{'type':'Polygon','coordinates':square(1.2,0)}}]}))
+  (web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Аland'},'geometry':{'type':'Polygon','coordinates':square(0,0)}},{'properties':{'name':'Bland'},'geometry':{'type':'Polygon','coordinates':square(1.2,0)}}]}),encoding='utf-8')
   self.store=UploadStore(web,root/'db.sqlite3',lambda p:{'suspected':False,'reason':''},False)
  def tearDown(self):self.store.close();self.tmp.cleanup()
  def test_inside_just_outside_and_far(self):
@@ -178,19 +195,19 @@ class TripRuleTests(unittest.TestCase):
  def setUp(self):
   import hosting.uploads as u
   self.u=u;self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]  # traveller, and two who stay home
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(photo(1))
   shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
   trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
   week={'id':'archive-week','title':'Hometown week','place':'Hometown, Homeland','kind':'day','start':'2015-09-14','end':'2015-09-20','cover':'home-0','photos':[{**shot(0),'id':'home-0','date':'2015-09-14T09:00:00','lat':self.HOME[0],'lon':self.HOME[1],'people':[self.names[1]]}]}
   square=lambda x,y,s:[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]]
-  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}))
-  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}))
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}),encoding='utf-8');(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}),encoding='utf-8')
   self.db=self.root/'db.sqlite3';self.store=UploadStore(self.web,self.db,lambda p:{'suspected':False,'reason':''},False);self.store.rebuild_index()
   u.save_homes(self.db,self.SETTINGS)
  def tearDown(self):self.store.close();self.tmp.cleanup()
  def add(self,batch,content):
-  answer=self.store.receive(batch,hashlib.sha256(content).hexdigest(),'p.jpg',io.BytesIO(content),len(content));self.store.process_one();return answer['id']
+  answer=self.store.receive(batch,hashlib.sha256(content).hexdigest(),'p.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def upload(self,seed,date,members,place=None,target='archive-trip',**flags):
   """Stage one photo for an event and return (batch, photo id, publish payload)."""
   b=self.store.create({'title':'New','place':'','target':target,'kind':'day'})['id'];i=self.add(b,photo_at(seed,date,place))
@@ -286,7 +303,7 @@ class TripRuleHTTPTests(unittest.TestCase):
  HOME=TripRuleTests.HOME;AWAY=TripRuleTests.AWAY;SETTINGS=TripRuleTests.SETTINGS
  def setUp(self):
   TripRuleTests.setUp(self);self.store.close()
-  self.server=serve(self.web,self.db,0,uploads=True);self.store=self.server.uploads;self.store.rebuild_index()
+  self.server=serve(self.web,self.db,0,uploads=True);self.store=without_text_reader(self.server.uploads);self.store.rebuild_index()
   self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
  def tearDown(self):self.server.shutdown();self.server.server_close();self.store.close();self.thread.join();self.tmp.cleanup()
  req=HTTPUploadTests.req;add=TripRuleTests.add;upload=TripRuleTests.upload;event=TripRuleTests.event
@@ -308,7 +325,7 @@ class TripRuleHTTPTests(unittest.TestCase):
  def test_homes_set_command_stores_homes_without_repeating_them(self):
   import subprocess,sys
   self.u.save_homes(self.db,{'homes':[],'grouping':{'awayKm':60}})
-  run=lambda text:subprocess.run([sys.executable,'hosting/shared_edits.py','homes-set','-','--db',str(self.db)],input=text,capture_output=True,text=True,cwd=Path(__file__).parent)
+  run=lambda text:subprocess.run([sys.executable,'-X','utf8','hosting/shared_edits.py','homes-set','-','--db',str(self.db)],input=text,capture_output=True,text=True,encoding='utf-8',errors='replace',cwd=Path(__file__).parent)
   done=run(json.dumps(TripRuleTests.SETTINGS));self.assertEqual((done.returncode,done.stdout.strip()),(0,'Homes stored for the trip rule: 1'))
   self.assertEqual(self.store.trip_settings()[0][0]['place'],'Hometown, Homeland')
   bad=run('{"homes":[{"lat":"x"}]}');self.assertNotEqual(bad.returncode,0);self.assertIn('Nothing was changed',bad.stderr)
@@ -320,9 +337,9 @@ class TripRuleHTTPTests(unittest.TestCase):
    b,i,payload=self.upload(seed,date,members,place);self.store.publish(b,payload);got.append('upload-'+i)
   self.u.save_homes(self.db,self.SETTINGS)
   # The script reads its family settings from a file: this album's members, the test's home and server.
-  settings=json.loads((Path(__file__).parent/'config/family.example.json').read_text());settings['homes']=self.SETTINGS['homes']
-  settings['server']={**settings['server'],'url':self.url,'host':next(iter(self.server.hosts))};(self.root/'family.json').write_text(json.dumps(settings))
-  run=lambda *args:subprocess.run([sys.executable,'regroup_trip_home.py',*args],capture_output=True,text=True,cwd=Path(__file__).parent,env={**os.environ,'ALBUM_CONFIG':str(self.root/'family.json')})
+  settings=json.loads((Path(__file__).parent/'config/family.example.json').read_text(encoding='utf-8'));settings['homes']=self.SETTINGS['homes']
+  settings['server']={**settings['server'],'url':self.url,'host':next(iter(self.server.hosts))};(self.root/'family.json').write_text(json.dumps(settings),encoding='utf-8')
+  run=lambda *args:subprocess.run([sys.executable,'-X','utf8','regroup_trip_home.py',*args],capture_output=True,text=True,encoding='utf-8',errors='replace',cwd=Path(__file__).parent,env={**os.environ,'ALBUM_CONFIG':str(self.root/'family.json')})
   where=lambda:{p['id']:e['id'] for e in self.store.events() for p in e['photos'] if p['id'] in got}
   dry=run();self.assertEqual(dry.returncode,0,dry.stderr);self.assertIn("DRY RUN {'photos moved home': 2, 'home groups created': 1",dry.stdout);self.assertEqual(set(where().values()),{'archive-trip'})
   done=run('--apply');self.assertEqual(done.returncode,0,done.stderr);self.assertIn('APPLIED',done.stdout)

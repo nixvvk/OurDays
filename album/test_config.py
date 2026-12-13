@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / 'hosting'))
 
 
 class LoadTests(unittest.TestCase):
-    def setUp(self): self.example = json.loads((ROOT / 'fixtures/small-family.json').read_text())
+    def setUp(self): self.example = json.loads((ROOT / 'fixtures/small-family.json').read_text(encoding='utf-8'))
     def broken(self, change):
         data = copy.deepcopy(self.example); change(data)
         with self.assertRaises(album_config.ConfigError): album_config.Config(data)
@@ -48,7 +48,7 @@ class LoadTests(unittest.TestCase):
         self.broken(lambda d: d['server'].update(url='album.local/'))
 
     def test_missing_file_says_what_to_do(self):
-        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(album_config.ConfigError, 'family.example.json'):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, self.assertRaisesRegex(album_config.ConfigError, 'family.example.json'):
             album_config.load(Path(tmp) / 'family.json')
 
 
@@ -60,8 +60,8 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_reads_the_family_from_the_web_root(self):
         import uploads
         cfg = album_config.load(ROOT / 'fixtures/small-family.json')
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service()))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service()), encoding='utf-8')
             self.assertEqual(uploads.load_family(tmp), Path(tmp) / uploads.FAMILY_FILE)
             self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia'})
             self.assertEqual(uploads.ALIASES['anna smith'], 'anna')
@@ -71,7 +71,7 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_view_of_this_family_matches_the_old_code(self):
         import uploads
         cfg = album_config.load()
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service(), ensure_ascii=False), encoding='utf-8')
             uploads.load_family(tmp)
         self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia', 'leo': 'Leo', 'zoe': 'Zoe'})
@@ -83,26 +83,26 @@ class UploadServiceTests(unittest.TestCase):
     def test_service_answers_only_to_the_names_in_the_settings(self):
         import shared_edits
         cfg = album_config.load(ROOT / 'fixtures/small-family.json')
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'family-settings.json').write_text(json.dumps(cfg.service()))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            (Path(tmp) / 'family-settings.json').write_text(json.dumps(cfg.service()), encoding='utf-8')
             self.assertEqual(shared_edits.family_hosts(tmp), {'album.local', 'localhost', '127.0.0.1'})
-        with tempfile.TemporaryDirectory() as tmp:  # a checkout: this family's own settings
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:  # a checkout: this family's own settings
             self.assertEqual(shared_edits.family_hosts(tmp), {'album.local', 'album', '192.168.0.10', 'localhost', '127.0.0.1'})
 
     def test_without_any_settings_the_service_refuses_to_start(self):
         import uploads
-        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(uploads, '__file__', str(Path(tmp) / 'app' / 'uploads.py')):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, unittest.mock.patch.object(uploads, '__file__', str(Path(tmp) / 'app' / 'uploads.py')):
             with self.assertRaisesRegex(RuntimeError, 'Family settings not found'): uploads.load_family(Path(tmp) / 'site')
 
 
 class PagesTests(unittest.TestCase):
     """The page scripts that name family members are written from the settings file by build_locales.py."""
-    def sources(self): return (ROOT / 'dist/family-filter.js').read_text(), (ROOT / 'dist/locale.js').read_text()
+    def sources(self): return (ROOT / 'dist/family-filter.js').read_text(encoding='utf-8'), (ROOT / 'dist/locale.js').read_text(encoding='utf-8')
 
     def members(self, filter_js):
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'f.js').write_text(filter_js)
-            out = subprocess.run(['node', '-e', "const f=require('./f.js');console.log(JSON.stringify(f.members.map(m=>({id:m.id,label:m.label,aliases:m.aliases}))))"], cwd=tmp, capture_output=True, text=True, check=True).stdout
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            (Path(tmp) / 'f.js').write_text(filter_js, encoding='utf-8')
+            out = subprocess.run(['node', '-e', "const f=require('./f.js');console.log(JSON.stringify(f.members.map(m=>({id:m.id,label:m.label,aliases:m.aliases}))))"], cwd=tmp, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
         return json.loads(out)
 
     def test_committed_scripts_are_what_the_settings_file_generates(self):
@@ -112,7 +112,7 @@ class PagesTests(unittest.TestCase):
 
     def test_another_family_is_written_into_the_scripts(self):
         import build_locales
-        data = json.loads((ROOT / 'fixtures/small-family.json').read_text())
+        data = json.loads((ROOT / 'fixtures/small-family.json').read_text(encoding='utf-8'))
         data['members'][1]['name']['en'] = "Ben O'Neil"; data['members'][1]['aliases'].append("O'Neil \\ Ben")
         filter_js, locale_js = build_locales.family_sources(album_config.Config(data), *self.sources())
         self.assertEqual(self.members(filter_js), [{'id': 'anna', 'label': 'Anna', 'aliases': ['Anna', 'Anna Smith', 'Me']},
@@ -122,7 +122,7 @@ class PagesTests(unittest.TestCase):
         for name in ('Ганна', 'Бен', 'Hanna', 'zoe'): self.assertNotIn(name, filter_js + locale_js)
 
     def test_festive_switch_comes_from_the_settings_file(self):
-        self.assertIn('family.festive', (ROOT / 'refresh_static_frontend.py').read_text())
+        self.assertIn('family.festive', (ROOT / 'refresh_static_frontend.py').read_text(encoding='utf-8'))
         self.assertFalse((ROOT / 'data/site-settings.json').exists())
 
 
@@ -140,14 +140,14 @@ class ScriptsTests(unittest.TestCase):
 
     def test_published_upload_helper_carries_the_familys_server(self):
         import refresh_static_frontend as r
-        source = (ROOT / 'hosting/agent_upload.py').read_text()
+        source = (ROOT / 'hosting/agent_upload.py').read_text(encoding='utf-8')
         self.assertIn("SERVER,HOSTS='http://album.local',{'album.local'}\n", source)  # a neutral default; no family's address
         for name in ('192.168', "'album'", 'ben'): self.assertNotIn(name, source)
         cfg = album_config.load(ROOT / 'fixtures/small-family.json'); text = r.agent_upload_for(cfg, source)
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'tool').mkdir(); (Path(tmp) / 'tool/agent_upload.py').write_text(text)
-            out = subprocess.run([sys.executable, '-c', "import agent_upload as a;print(a.SERVER,sorted(a.HOSTS));a.Client('http://album.local')\ntry:a.Client('http://192.168.0.10')\nexcept ValueError:print('refused')"],
-                                 cwd=Path(tmp) / 'tool', capture_output=True, text=True, check=True).stdout
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            (Path(tmp) / 'tool').mkdir(); (Path(tmp) / 'tool/agent_upload.py').write_text(text, encoding='utf-8')
+            out = subprocess.run([sys.executable, '-X', 'utf8', '-c', "import agent_upload as a;print(a.SERVER,sorted(a.HOSTS));a.Client('http://album.local')\ntry:a.Client('http://192.168.0.10')\nexcept ValueError:print('refused')"],
+                                 cwd=Path(tmp) / 'tool', capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
         self.assertEqual(out.split('\n')[:2], ["http://album.local ['album.local']", 'refused'])
         self.assertIn("SERVER,HOSTS='http://192.168.0.10',{'192.168.0.10','album','album.local'}\n", r.agent_upload_for(album_config.load(), source))
 
@@ -155,9 +155,9 @@ class ScriptsTests(unittest.TestCase):
         import refresh_static_frontend as r
         cfg = album_config.load()
         for name in ('upload-guide.txt', 'https-guide.txt'):
-            source = (ROOT / 'dist' / name).read_text()
+            source = (ROOT / 'dist' / name).read_text(encoding='utf-8')
             self.assertIn('{{album}}', source); self.assertNotIn('192.168', source); self.assertNotIn('{{', r.guide_for(cfg, source))
-        guide = r.guide_for(cfg, (ROOT / 'dist/upload-guide.txt').read_text())
+        guide = r.guide_for(cfg, (ROOT / 'dist/upload-guide.txt').read_text(encoding='utf-8'))
         for line in ('Album: http://album.local/\n', 'Other address of the same album: http://192.168.0.10/\n', 'anna = Anna / Я / Ганна / Hanna.\n',
                      'one folder per family member ID (anna, ben, mia, leo, zoe)', 'members:["anna","ben"]', '--server https://album.local --ca-file'):
             self.assertIn(line, guide)
@@ -166,8 +166,8 @@ class ScriptsTests(unittest.TestCase):
     def test_a_familys_own_place_names_add_to_the_shared_list(self):
         import build_locales
         self.assertFalse(build_locales.FAMILY_TERMS.exists(), 'config/album.tsv is one family\'s file; the tests run without it')
-        with tempfile.TemporaryDirectory() as tmp:
-            own = Path(tmp) / 'album.tsv'; own.write_text('Seaside village\tСело біля моря\nPorto\tПорту!\n')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            own = Path(tmp) / 'album.tsv'; own.write_text('Seaside village\tСело біля моря\nPorto\tПорту!\n', encoding='utf-8')
             with unittest.mock.patch.object(build_locales, 'FAMILY_TERMS', own): pairs, months = build_locales.album_terms()
         self.assertEqual((pairs['Seaside village'], pairs['Porto'], months['April'][0]), ('Село біля моря', 'Порту!', 'Квітень'))
         self.assertNotIn('Seaside village', build_locales.album_terms()[0])
@@ -184,24 +184,24 @@ class SiteSettingsTests(unittest.TestCase):
     def test_page_sources_name_no_family(self):
         for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/upload.js', ROOT / 'dist/admin.js', ROOT / 'dist/tv.js',
                      ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/agent_upload.py']:
-            text = path.read_text().lower()
+            text = path.read_text(encoding='utf-8').lower()
             for name in ('smith', 'сміт', 'ганна', 'hanna', 'лео', 'mimi', '192.168'): self.assertNotIn(name, text, path.name)
 
     def test_build_writes_the_familys_texts_into_pages(self):
         import refresh_static_frontend as r
         cfg = album_config.load()
-        en = r.site_texts((ROOT / 'dist/index.html').read_text(), cfg, 'en')
+        en = r.site_texts((ROOT / 'dist/index.html').read_text(encoding='utf-8'), cfg, 'en')
         self.assertIn('<title data-site-title="{name} · {Caption}">Our Days · Smith family album</title>', en)
         self.assertIn('aria-label="Our Days, home"><span class="brand-icon" data-site="icon">o.</span><span data-site="name">our days</span><span class="brand-caption" data-site="caption">Smith family album</span>', en)
-        uk = r.site_texts((ROOT / 'dist/upload-uk.html').read_text(), cfg, 'uk')
+        uk = r.site_texts((ROOT / 'dist/upload-uk.html').read_text(encoding='utf-8'), cfg, 'uk')
         self.assertIn('>Додати фотографії · Наші дні</title>', uk)
         self.assertIn('<span data-site="uploadNote">Анна — мама, Лео — син.</span>', uk)
 
     def test_another_familys_texts_are_escaped(self):
         import refresh_static_frontend as r
-        data = json.loads((ROOT / 'fixtures/small-family.json').read_text())
+        data = json.loads((ROOT / 'fixtures/small-family.json').read_text(encoding='utf-8'))
         data['site'].update(title={'en': 'Tom & Ann'}, caption={'en': 'the "Smith" album'})
-        en = r.site_texts((ROOT / 'dist/index.html').read_text(), album_config.Config(data), 'en')
+        en = r.site_texts((ROOT / 'dist/index.html').read_text(encoding='utf-8'), album_config.Config(data), 'en')
         self.assertIn('>Tom &amp; Ann · The &quot;Smith&quot; album</title>', en)
         self.assertIn('aria-label="Tom &amp; Ann, home"', en)
         self.assertIn('<span data-site="name">tom &amp; ann</span><span class="brand-caption" data-site="caption">the "Smith" album</span>', en)
@@ -210,14 +210,14 @@ class SiteSettingsTests(unittest.TestCase):
     def test_browser_script_fills_pages_the_same_way(self):
         cfg = album_config.load()
         script = "const s=require('./dist/site-settings.js');const cfg=JSON.parse(process.argv[1]);const out={};for(const l of ['ru','en','uk']){const t=s.texts(cfg,l);out[l]=[s.fill('{name} · {Caption}',t),t.lower,t.icon,t.caption,t.uploadNote]}console.log(JSON.stringify(out))"
-        out = json.loads(subprocess.run(['node', '-e', script, json.dumps(cfg.public())], cwd=ROOT, capture_output=True, text=True, check=True).stdout)
+        out = json.loads(subprocess.run(['node', '-e', script, json.dumps(cfg.public())], cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout)
         self.assertEqual(out['en'], ['Our Days · Smith family album', 'our days', 'o.', 'Smith family album', 'Anna is Mum; Leo is her son.'])
         self.assertEqual(out['uk'], ['Наші дні · Альбом родини Сміт', 'наші дні', 'н.', 'альбом родини Сміт', 'Анна — мама, Лео — син.'])
         self.assertEqual(out['ru'][0], out['en'][0])  # a language the album does not have falls back to its main one
 
     def test_service_serves_current_settings_and_admin_changes_win(self):
         import shared_edits
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = shared_edits.Store(tmp, Path(tmp) / 'db.sqlite3')
             self.assertEqual(store.site_settings(), {**album_config.load().public()})
             store.set_setting('site.caption', {'ru': 'наш альбом'}); store.set_setting('site.festive', False)
@@ -228,8 +228,8 @@ class SiteSettingsTests(unittest.TestCase):
 
     def test_settings_script_is_served_to_pages(self):
         import shared_edits, threading, urllib.request
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp); (root / 'assets').mkdir(); (root / 'index.html').write_text('<html data-album-url="/assets/index.json">'); (root / 'assets/index.json').write_text(json.dumps({'years': []}))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp); (root / 'assets').mkdir(); (root / 'index.html').write_text('<html data-album-url="/assets/index.json">', encoding='utf-8'); (root / 'assets/index.json').write_text(json.dumps({'years': []}), encoding='utf-8')
             server = shared_edits.serve(tmp, Path(tmp) / 'db.sqlite3', port=0); thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
             try:
                 with urllib.request.urlopen(f'http://127.0.0.1:{server.server_address[1]}/api/settings.js') as response:
@@ -241,7 +241,7 @@ class SiteSettingsTests(unittest.TestCase):
 
     def test_live_members_replace_the_built_in_list(self):
         script = "global.window={AlbumSettings:{site:{sourceLanguage:'en'},members:[{id:'anna',name:{en:'Anna'},aliases:['Anna','Me']}]}};const f=require('./dist/family-filter.js');console.log(JSON.stringify([f.all(),[...f.people({people:['anna']})]]))"
-        out = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(['node', '-e', script], cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace', check=True).stdout
         self.assertEqual(json.loads(out), [['anna'], ['anna']])
 
 
@@ -258,25 +258,25 @@ class UkrainianPagesTests(unittest.TestCase):
 
     def test_ukrainian_copies_are_up_to_date_and_every_translation_is_used(self):
         import build_locales as b
-        before = {p: p.read_text() for p in (ROOT / 'dist').iterdir() if p.suffix in ('.html', '.js')}
+        before = {p: p.read_text(encoding='utf-8') for p in (ROOT / 'dist').iterdir() if p.suffix in ('.html', '.js')}
         unused = b.build()
-        self.assertEqual([p.name for p, text in before.items() if p.read_text() != text], [], 'run python3 build_locales.py and commit the result')
+        self.assertEqual([p.name for p, text in before.items() if p.read_text(encoding='utf-8') != text], [], 'run python3 build_locales.py and commit the result')
         self.assertEqual(unused, [], 'a translation list has pairs no page uses')
 
     def test_ukrainian_pages_show_no_english_interface_text(self):
         import build_locales as b
-        page = (ROOT / 'dist/uk.html').read_text(); self.assertIn('<html lang="uk">', page); self.assertIn('src="/app.uk.js"', page)
+        page = (ROOT / 'dist/uk.html').read_text(encoding='utf-8'); self.assertIn('<html lang="uk">', page); self.assertIn('src="/app.uk.js"', page)
         for english in ('Add photos', 'Search the album', 'Who is in the photo'):
-            if english in (ROOT / 'dist/index.html').read_text(): self.assertNotIn(english, page)
-        sources = ''.join((ROOT / 'dist' / n).read_text() for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', 'admin.js'))
+            if english in (ROOT / 'dist/index.html').read_text(encoding='utf-8'): self.assertNotIn(english, page)
+        sources = ''.join((ROOT / 'dist' / n).read_text(encoding='utf-8') for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', 'admin.js'))
         # Two Ukrainian texts belong in the English sources: the language's own name in the picker, and text a script picks by language.
         sources = re.sub(r"Locale\.lang==='uk'\?'[^']*'", '', sources.replace('Українська', ''))
         self.assertNotRegex(sources, '[А-Яа-яЁёІіЇїЄєҐґ]')
 
     def test_admin_page_has_a_ukrainian_copy_with_its_own_links(self):
-        page = (ROOT / 'dist/admin-uk.html').read_text(); script = (ROOT / 'dist/admin.uk.js').read_text()
+        page = (ROOT / 'dist/admin-uk.html').read_text(encoding='utf-8'); script = (ROOT / 'dist/admin.uk.js').read_text(encoding='utf-8')
         self.assertIn('<html lang="uk">', page); self.assertIn('src="/admin.uk.js"', page); self.assertIn('href="/uk.html"', page)
-        self.assertIn('href="/admin-uk.html"', (ROOT / 'dist/uk.html').read_text())
+        self.assertIn('href="/admin-uk.html"', (ROOT / 'dist/uk.html').read_text(encoding='utf-8'))
         for english in ('Sign in', 'Album settings', 'Activity log'): self.assertNotIn('>' + english + '<', page)
         for code in ("'#admin-login'", "'/api/admin/accounts/password'", "data-act=\"restore\"", "Locale.count(n,'photo')", "f.elements.password"): self.assertIn(code, script)
 
@@ -290,7 +290,7 @@ class ServiceMessagesTests(unittest.TestCase):
     def messages(self):
         found = set()
         for name in self.SOURCES:
-            text = (ROOT / name).read_text()
+            text = (ROOT / name).read_text(encoding='utf-8')
             for m in re.finditer(r"""(?:raise \w+\(|'error':|'reason':|'notice':|\['reason'\]=|message=|REMOVED_REASON = |index_error=)(f?)('(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*")""", text):
                 value = eval(m[2])
                 found.add(re.sub(r'\{[^{}]*\}', '{}', value) if m[1] else value)
@@ -311,16 +311,16 @@ class ServiceMessagesTests(unittest.TestCase):
 
     def test_service_code_holds_no_russian_messages(self):
         for name in (*self.SOURCES, 'hosting/agent_upload.py'):
-            text = (ROOT / name).read_text()
+            text = (ROOT / name).read_text(encoding='utf-8')
             for word in self.ALLOWED: text = text.replace("'" + word + "'", '')
             self.assertNotRegex(text, '[А-Яа-яЁё]', name)
 
 
 class MapFileTests(unittest.TestCase):
     def test_site_build_ships_the_english_map_of_countries(self):
-        source = (ROOT / 'refresh_static_frontend.py').read_text()
+        source = (ROOT / 'refresh_static_frontend.py').read_text(encoding='utf-8')
         self.assertIn("shutil.copy2(ROOT/'dist/world.json',OUT/'world.json')", source)
-        names = [f['properties']['name'] for f in json.loads((ROOT / 'dist/world.json').read_text())['features']]
+        names = [f['properties']['name'] for f in json.loads((ROOT / 'dist/world.json').read_text(encoding='utf-8'))['features']]
         self.assertIn('Portugal', names); self.assertEqual(len(names), len(set(names)))
         for name in names: self.assertNotRegex(name, '[А-Яа-яЁё]')
 

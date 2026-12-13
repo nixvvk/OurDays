@@ -27,14 +27,14 @@ class ImportTests(unittest.TestCase):
  SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60,'bridgeKm':300,'weeklyHomeGroups':True}}
  def setUp(self):
   self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]   # one who travels, two who stay at home
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(base.photo(1))
   shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
   trip={'id':'archive-trip','title':'Far city','place':'Far city, Farland','kind':'trip','start':'2015-09-10','end':'2015-09-15','cover':'trip-0','photos':[shot(n) for n in range(6)]}
   week={'id':'archive-week','title':'Hometown week','place':'Hometown, Homeland','kind':'day','start':'2015-09-14','end':'2015-09-20','cover':'home-0','photos':[{**shot(0),'id':'home-0','date':'2015-09-14T09:00:00','lat':self.HOME[0],'lon':self.HOME[1],'people':[self.names[1]]}]}
   square=lambda x,y,s:[[[x,y],[x+s,y],[x+s,y+s],[x,y+s],[x,y]]]
-  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}))
-  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}));(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}))
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Homeland'},'geometry':{'type':'Polygon','coordinates':square(5,5,10)}},{'properties':{'name':'Farland'},'geometry':{'type':'Polygon','coordinates':square(35,35,10)}}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8');(self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2015','url':'/assets/year.json'}]}),encoding='utf-8');(self.web/'assets/year.json').write_text(json.dumps({'events':[trip,week]}),encoding='utf-8')
   self.db=self.root/'db.sqlite3';self.store=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False);self.store.rebuild_index()
   u.save_homes(self.db,self.SETTINGS)
  def tearDown(self):self.store.close();self.tmp.cleanup()
@@ -42,7 +42,7 @@ class ImportTests(unittest.TestCase):
  def send(self,batch,upload,content,**said):
   """One file as an import app sends it; returns the file as the batch then shows it to its sender."""
   hints=clean_hints(said.get('asset',upload+'/L0/001'),said.get('rev','2021-05-05T10:00:00Z'),said.get('taken'),said.get('location'))
-  self.store.receive(batch,upload,upload+'.jpg',io.BytesIO(content),len(content),hints);self.store.process_one()
+  self.store.receive(batch,upload,upload+'.jpg',io.BytesIO(content),len(content),hints);self.store.process_one();base.checked(self.store,batch)
   return next(f for f in self.store.sender_view(batch)['files'] if f['id']==upload)
  def finish(self,batch,photos):return self.store.import_finish(batch,{'photos':[{'id':k,'members':v,'pet':False} for k,v in photos.items()]})
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
@@ -265,7 +265,7 @@ class ImportHTTPTests(unittest.TestCase):
 class SettingsTests(unittest.TestCase):
  def test_a_member_of_the_family_settings_may_be_a_pet(self):
   data=json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'));data['members'].append({'id':'rex','name':{'en':'Rex','uk':'Рекс'},'aliases':['Rex'],'kind':'pet'})
-  with tempfile.TemporaryDirectory() as tmp:
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
    path=Path(tmp)/'family.json';path.write_text(json.dumps(data),encoding='utf-8');family=album_config.load(path)
    self.assertEqual([m.get('kind') for m in family.public()['members']],[None]*(len(data['members'])-1)+['pet'])
    data['members'][-1]['kind']='robot';path.write_text(json.dumps(data),encoding='utf-8')
