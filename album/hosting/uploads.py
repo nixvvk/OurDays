@@ -1201,11 +1201,14 @@ class UploadStore:
   return out
  def adopt(self,ident,files):
   """A file that is, byte for byte, one the album read earlier in an import that never placed it would be lost: the
-  album calls it a duplicate, of a photo that is in no event. The earlier file takes its place in this batch."""
+  album calls it a duplicate, of a photo that is in no event. The earlier file takes its place in this batch: a file
+  that passed the checks, and a file that was held back in a batch its app never finished. The held one keeps what the
+  checks found, so this finish settles it or leaves it to a parent, as it does for any held file of its own batch.
+  A file that waits for a parent after a finished import stays where it is."""
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
    for f in files:
-    first=con.execute("SELECT f.id FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND f.status='ready' AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
+    first=con.execute("SELECT f.id FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND (f.status='ready' OR (f.status IN ('similar','document') AND b.published=0)) AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
     if not first:continue
     con.execute('DELETE FROM upload_files WHERE id=?',(f['id'],));con.execute('UPDATE upload_files SET batch=?,client=?,name=? WHERE id=?',(ident,f['upload'],f['name'],first['id']))
     con.execute('DELETE FROM upload_hints WHERE file=?',(first['id'],));con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
