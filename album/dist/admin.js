@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -254,11 +254,22 @@ function updatePeopleSelection(){
  const assigned=new Set(peopleState.card.faces.filter(f=>chosen.some(box=>box.value===f.id)).flatMap(f=>f.assigned));
  for(const option of name.options)option.disabled=assigned.has(option.value);
  if(assigned.has(name.value))name.value='';
- const loaded=chosen.every(input=>input.closest('article').querySelector('img').dataset.ready==='yes');
+ const ready=input=>input.closest('article').querySelector('img').dataset.ready==='yes';
+ const loaded=chosen.every(ready);
+ const {card,view}=peopleState;
+ const all=chosen.length===card.faces.length;
+ const none=chosen.length===0;
  $('#people-picked').textContent='Selected faces · '+chosen.length;
- for(const btn of peopleWork.querySelectorAll('#people-actions button')){
-  btn.disabled=!chosen.length||!loaded||(btn.dataset.peopleAction==='confirm'&&!name.value);
+ $('#people-all').hidden=all;
+ $('.people-confirm').hidden=view==='done'||none;
+ // This action refers to the question, never to the dropdown or to a subset.
+ const canReject=view!=='done'&&!!card.member&&(all||none);
+ $('#people-ruleout').hidden=!canReject;
+ $('[data-people-action="reject"]').disabled=!canReject||![...document.querySelectorAll('#people-grid input')].every(ready);
+ for(const btn of peopleWork.querySelectorAll('.people-secondary [data-people-action]')){
+  btn.disabled=none||!loaded;
  }
+ $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
 function drawPeople(state){
  peopleState=state;
@@ -308,7 +319,7 @@ function drawPeople(state){
  const member=$('#people-name');
  member.innerHTML=personOptions(Object.keys(examples),'Choose a person');
  member.value=card.member;
- $('.people-confirm').hidden=done;
+ $('[data-people-action="reject"]').textContent=(card.faces.length===1?'This isn’t ':'None of these are ')+name;
  $('[data-people-action="later"]').hidden=view!=='next';
  $('[data-people-action="dismiss"]').hidden=done;
  $('[data-people-action="reopen"]').hidden=view==='next';
@@ -326,14 +337,18 @@ async function loadPeople(view='next',person='',offset=0,action=''){
   let next;
   if(action){
    const {revision,view,person,offset,undo}=peopleState;
-   const faces=[...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
-   next=await api(peoplePath+'/decide',{action,faces,member:$('#people-name').value,revision,view,person,offset,batch:undo});
+   const {card}=peopleState;
+   const faces=action==='reject'?card.faces.map(f=>f.id):
+    [...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
+   const member=action==='reject'?card.member:$('#people-name').value;
+   next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
   }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));
   if(session!==peopleSession)return;
   if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
   peopleWork.hidden=false;
   drawPeople(next);
-  if(action)toast(action==='undo'?'Decision undone':action==='confirm'?'Confirmed. Suggestions updated.':'Review updated');
+  if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
+  else if(action)toast(action==='undo'?'Decision undone':action==='confirm'?'Confirmed. Suggestions updated.':'Review updated');
   if($('#people-question').getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
@@ -353,6 +368,11 @@ peopleWork.onclick=ev=>{
  const btn=ev.target.closest('button');
  if(!btn||peopleBusy||!peopleState)return;
  const {view,person,offset}=peopleState;
+ if(btn.id==='people-all'){
+  for(const input of document.querySelectorAll('#people-grid input'))input.checked=true;
+  updatePeopleSelection();
+  return;
+ }
  if(btn.dataset.queue)loadPeople(btn.dataset.queue,person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);

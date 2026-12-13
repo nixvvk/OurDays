@@ -26,7 +26,12 @@
   <div id="people-grid"></div>
   <div id="people-actions">
    <div class="people-confirm"><select id="people-name" aria-label="Ім’я для вибраних облич"></select><button class="primary" data-people-action="confirm">Підтвердити вибрані</button></div>
+   <div id="people-ruleout" hidden>
+    <button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button>
+    <small id="people-ruleout-help">Відхиляє це ім’я для всієї групи. Ви зможете вказати, хто це, у розділі «На потім».</small>
+   </div>
    <div class="people-secondary"><span id="people-picked" role="status"></span>
+    <button type="button" class="text-button" id="people-all" hidden>Вибрати всі обличчя</button>
     <button class="text-button" data-people-action="later">Переглянути пізніше</button>
     <button class="text-button" data-people-action="dismiss">Не з родини</button>
     <button class="text-button" data-people-action="reopen">Перевірити знову</button>
