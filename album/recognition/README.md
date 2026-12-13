@@ -115,3 +115,6 @@ Only aggregate progress is printed. Exit 2 indicates a model check failure and 3
 ## Try the planner without a personal library
 
 Generate the fictional figures with `python local_album.py --demo-positions figures.json` in the album environment. Run `python -m recognition.standin figures.json result.json` in the isolated NumPy environment. Use new paths outside the checkout. The sample uses the drawn figures' real positions with fictional feature vectors. It exercises review cards, an unknown group and all four unnamed-photo outcomes. It never uses the photo library or downloads models.
+## Model setup
+
+Use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
