@@ -65,7 +65,8 @@ try
     Write(prefix + "1.jpg"); Write(prefix + "2.jpg"); Write(prefix + ".json", valid);
     Write("bad.jpg"); Write("bad.jpg.json", "{");
     Write("tied.jpg"); Write("tied.jpg.json", valid); Write("tied.jpg.supplemental-metadata.json", "{}");
-    Write("Screenshot 15.png"); Write(".hidden.png"); Write("movie.mov");
+    Write("Screenshot 15.png"); Write("Знімок екрана 15.png"); Write("Скриншот 15.png");
+    Write(".hidden.png"); Write("movie.mov");
     Directory.CreateDirectory(Path.Combine(root.FullName, "nested"));
     Write("nested/a.jpg");
     if (!OperatingSystem.IsWindows()) Directory.CreateSymbolicLink(Path.Combine(root.FullName, "loop"), root.FullName);
@@ -142,6 +143,22 @@ try
     var result = await client.Send(review, "salt", null, default);
     Check(result == new Summary(pairs.Length, 0, 0, 0) && handler.Uploads == pairs.Length &&
         handler.Batches == 4 && handler.Polls >= 4, "bounded batches, polling, stop and resume");
+
+    // Test the two deadlines without waiting for production timeouts.
+    var slow = new Simulated { DelayInfo = true };
+    using var limited = new AlbumClient(slow, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(1));
+    try { await limited.Connect("https://album.test"); throw new Exception("missing control timeout"); }
+    catch (ImportProblem p) when (p.Message.Contains("too long to reply")) { }
+    slow.DelayInfo = false;
+    slow.FirstFileDelay = TimeSpan.FromSeconds(5);
+    try { await limited.Send(review, "salt", null, default); throw new Exception("missing upload timeout"); }
+    catch (ImportProblem p) when (p.Message.Contains("upload timed out")) { }
+    Check(slow.Uploads == 0 && slow.Batches == 1, "failed upload left an open batch");
+    slow.FirstFileDelay = TimeSpan.FromMilliseconds(300);
+    var resumed = await limited.Send(review, "salt", null, default);
+    Check(resumed == result && slow.Uploads == pairs.Length && slow.Batches == 4,
+        "slow original uses longer deadline and resumes without an extra batch");
+    Console.WriteLine("Separate control and file deadlines, upload timeout and retry passed.");
     Console.WriteLine("Local scan, Takeout time zones, privacy, stale review, batching, stop and resume passed.");
 }
 finally { root.Delete(true); }
@@ -151,6 +168,8 @@ sealed class Simulated : HttpMessageHandler
     public int Writes, Uploads, Batches, Polls;
     public Action? AfterFirst;
     public bool Redirect;
+    public bool DelayInfo;
+    public TimeSpan FirstFileDelay;
     private readonly List<string> ids = [];
     private bool processing;
 
@@ -168,6 +187,7 @@ sealed class Simulated : HttpMessageHandler
         switch (path)
         {
             case "/api/import/info":
+                if (DelayInfo) await Task.Delay(TimeSpan.FromSeconds(3), stop);
                 return Reply(new AlbumInfo(2, "Demo", [new Member("ivy", "Ivy", [], "person")]));
             case "/api/uploads/status": return Reply(new Limits(true, true, true, 500, 2, ["JPEG", "PNG"]));
             case "/api/import/known": return Reply(new { known = Array.Empty<string>() });
@@ -177,6 +197,7 @@ sealed class Simulated : HttpMessageHandler
         }
         if (path.EndsWith("/files"))
         {
+            if (Uploads == 0) await Task.Delay(FirstFileDelay, stop);
             var headers = req.Content!.Headers;
             var id = headers.GetValues("X-Upload-Id").Single();
             if (body != "image" || ids.Contains(id) || ids.Count >= 2 ||

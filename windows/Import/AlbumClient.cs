@@ -15,6 +15,7 @@ public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
 public sealed class AlbumClient : IDisposable
 {
     private readonly HttpClient http;
+    private readonly TimeSpan requestTimeout, uploadTimeout;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         RespectRequiredConstructorParameters = true,
@@ -28,14 +29,17 @@ public sealed class AlbumClient : IDisposable
     private sealed record Item(Choice Choice, string Id, string? DateHint);
     private static ImportProblem Unexpected() => new("Unexpected response from the album. Check its address and import version.");
 
-    public AlbumClient(HttpMessageHandler? testHandler = null)
+    public AlbumClient(HttpMessageHandler? testHandler = null, TimeSpan? requestTimeout = null,
+        TimeSpan? uploadTimeout = null)
     {
+        this.requestTimeout = requestTimeout ?? TimeSpan.FromMinutes(3);
+        this.uploadTimeout = uploadTimeout ?? TimeSpan.FromMinutes(15);
         http = new HttpClient(testHandler ?? new HttpClientHandler
         {
             AllowAutoRedirect = false,
             UseCookies = false,
             UseProxy = false
-        }) { Timeout = TimeSpan.FromMinutes(3), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+        }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 4 * 1024 * 1024 };
     }
 
     public void Dispose() => http.Dispose();
@@ -57,17 +61,27 @@ public sealed class AlbumClient : IDisposable
     private async Task<T> Request<T>(Uri url, HttpContent? body, HttpStatusCode expected, CancellationToken stop)
     {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, url) { Content = body };
-        using var response = await http.SendAsync(request, stop).ConfigureAwait(false);
-        if (response.StatusCode != expected)
-        {
-            if ((int)response.StatusCode is >= 300 and < 400)
-                throw new ImportProblem("The album redirected the request. Enter the final address directly.");
-            throw new ImportProblem($"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
-        }
+        // Only original files need the longer window. Stop still cancels either request immediately.
+        bool upload = body is StreamContent;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(upload ? uploadTimeout : requestTimeout);
         try
         {
-            var bytes = await response.Content.ReadAsByteArrayAsync(stop).ConfigureAwait(false);
+            using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+            if (response.StatusCode != expected)
+            {
+                if ((int)response.StatusCode is >= 300 and < 400)
+                    throw new ImportProblem("The album redirected the request. Enter the final address directly.");
+                throw new ImportProblem($"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
             return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw Unexpected();
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new ImportProblem(upload
+                ? "The photo upload timed out. Check your connection and choose Resume to continue this batch."
+                : "The album took too long to reply. Check your connection and try again.");
         }
         catch (JsonException) { throw Unexpected(); }
     }
