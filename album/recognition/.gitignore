@@ -1,0 +1,9 @@
+# No private material or downloaded models in the source tree.
+*.onnx
+*.sqlite*
+*.npy
+*.npz
+*.pkl
+*.bin
+*.log
+__pycache__/
