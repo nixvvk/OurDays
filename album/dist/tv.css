@@ -58,3 +58,17 @@ body{margin:0;height:100vh;overflow:hidden}
 .paused{position:absolute;top:2.4rem;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border-radius:2rem;padding:.6rem 1.6rem;font:1.2rem system-ui,sans-serif}
 .progress{position:absolute;left:0;right:0;bottom:0;height:.25rem;background:rgba(255,255,255,.15)}
 .progress i{display:block;height:100%;width:0;background:var(--accent)}
+
+/* Preserve two complete rows at living-room viewing distance. Keep focus inside the scroll area. */
+.events{gap:1.35rem 1.5rem;padding:.8rem .9rem 2rem}
+.event img{aspect-ratio:16/9}
+.event .meta{padding:.68rem .9rem .8rem}
+.event h2{font-size:1.28rem;line-height:1.12;height:2.9rem}
+.event p{font:1rem/1.2 system-ui,sans-serif}
+.event .count{font-size:1.05rem;background:#101614df}
+.event.focus{outline-width:.3rem;transform:scale(1.025);background:#30483d}
+.event.focus .meta p{color:#e4efe8}
+@media(prefers-reduced-motion:reduce){
+ .events,.years,.filters{scroll-behavior:auto}
+ .event,.year,.frame,.title-card,.caption{transition:none}
+}

@@ -22,7 +22,6 @@ All selected people together, with no other tagged family members. Based on phot
 All selected together	Усі вибрані разом
 All together	Усі разом
 All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the Hidden photos page. Originals stay in your photo library.	Тут усі видимі фото події, незалежно від фільтрів. Видалені знімки зникнуть з альбому на всіх пристроях; повернути їх може лише адміністратор на сторінці «Приховані фото». Оригінали залишаються у вашій медіатеці.
-Another moment	Ще одна мить
 Any selected person	Будь-хто з вибраних
 Apply date	Застосувати дату
 Apply to selected photos	Застосувати до вибраних фото
@@ -42,7 +41,7 @@ Checking connection…	Перевіряємо з’єднання…
 Choose a batch	Виберіть добірку
 Choose an event	Виберіть подію
 Choose photos	Виберіть фотографії
-Choose photos from a trip or event. We check for duplicates, documents and screenshots before you decide what to add.	Виберіть фото з подорожі або події. Перш ніж ви вирішите, що додати, ми перевіримо, чи є дублікати, документи й знімки екрана.
+Choose an event, upload a few photos, then review them before adding them to the album. Check for private pictures yourself. Automatic checks can miss them.	Виберіть подію, завантажте кілька фото й перегляньте їх перед додаванням до альбому. Перевірте, чи немає приватних знімків. Автоматична перевірка може їх пропустити.
 City, country or a favourite place	Місто, країна або улюблене місце
 Close editor	Закрити редактор
 Close event	Закрити подію
@@ -64,7 +63,7 @@ Deleted earlier — not added	Видалено раніше — не додає�
 Deleted for good	Видалено назавжди
 Description	Опис
 Description / what to remember	Опис / що хочеться запам’ятати
-Document checks are not enabled yet. The server service needs an update.	Перевірку документів ще не ввімкнено. Потрібно оновити сервіс на сервері.
+Uploads are unavailable. Ask your administrator to check the album service.	Завантаження недоступне. Попросіть адміністратора перевірити службу альбому.
 Duplicate — skipped	Дублікат — пропущено
 Duplicates:	Дублікати:
 Edit	Редагувати
@@ -129,7 +128,6 @@ NOW	ЗАРАЗ
 o.	н.
 October	Жовтень
 of	із
-of ours.	нашого життя.
 Offline map · Natural Earth · Photo GPS	Офлайн-карта · Natural Earth · GPS фотографій
 Older →	Раніші →
 Open in album	Відкрити в альбомі
@@ -167,7 +165,7 @@ Processing:	Перевіряються:
 published	додано
 Queued	У черзі
 Ready	Готово
-Ready to upload. Photos are checked on your home server.	Можна завантажувати. Перевірка фото відбувається на домашньому сервері.
+Ready to upload to your home album.	Можна завантажувати фото до домашнього альбому.
 Ready:	Готові:
 remember.	пам’ятати.
 Removal takes effect when you save. Photos and notes are kept for recovery.	Видалення застосовується після збереження. Фото й нотатки залишаються для відновлення.
@@ -217,7 +215,7 @@ Try another year, place or family selection.	Змініть рік, місце �
 Up to 300 photos per batch, up to 40 MB each. Add more batches for larger libraries. Originals stay in your photo library.	До 300 фотографій за раз, до 40 МБ кожна. Велику бібліотеку додавайте кількома добірками. Оригінали залишаються у вашій медіатеці.
 Upload and check	Завантажити й перевірити
 Upload helper	Помічник завантаження
-Upload with ChatGPT	Завантаження за допомогою ChatGPT
+Upload with a local assistant	Завантаження за допомогою локального асистента
 Uploading	Передаємо
 Uploads will be available after the home server service is updated.	Завантаження стане доступним після оновлення сервісу на домашньому сервері.
 What you want to remember	Що хочеться запам’ятати
@@ -226,7 +224,7 @@ Who appears in every selected photo	Хто є на кожному вибрано
 Who is in the photo	Хто в кадрі
 Whole family	Уся родина
 Whole family together	Уся родина разом
-Your assistant can prepare photos with family tags and upload them directly to this server.	Ваш асистент може підготувати фото з позначками родини та завантажити їх безпосередньо на цей сервер.
+Give these instructions to an assistant that can run commands on your computer. Keep photos and private details out of chat.	Дайте ці інструкції асистенту, який може виконувати команди на вашому комп’ютері. Не надсилайте фото й особисті дані в чат.
 Zoom in	Наблизити карту
 Zoom out	Віддалити карту
 {name}, home	{name}, головна

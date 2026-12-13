@@ -9,6 +9,7 @@
 <div class="admin-gate">
 <p class="eyebrow">Лише для адміністраторів</p><h1>Керуйте альбомом</h1>
 <p id="admin-status" role="status">Перевіряємо доступ…</p>
+<p id="insecure-login" hidden>Це з’єднання не зашифроване. Увійдіть на комп’ютері, де працює альбом, або спочатку відкрийте його довірену HTTPS-адресу.</p>
 <form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Ім’я адміністратора<input name="name" autocomplete="username" maxlength="30"></label><label>Пароль<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Увійти</button><p id="login-error" role="alert"></p></form>
 <details id="sign-in-hint"><summary>Про вхід</summary><p>Щоб захистити пароль, користуйтеся адресою з HTTPS. Після п’яти невдалих спроб за 15 хвилин вхід на всіх пристроях буде призупинено на час до 15 хвилин.</p></details>
 </div>
