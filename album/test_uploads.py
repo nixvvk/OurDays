@@ -38,6 +38,43 @@ class UploadTests(unittest.TestCase):
  def add(self,batch,content=None,client=None):
   content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
+ def test_held_batch_with_spilled_pages_uses_its_own_transaction(self):
+  # A small cache reproduces the exclusive lock a large batch can acquire
+  # halfway through publication, without a large fixture or a long timeout.
+  from unittest.mock import patch
+  ids=[self.add(self.batch(),photo(i)) for i in (6,7,8)]
+  with self.store.connect() as con:
+   con.executemany("UPDATE upload_files SET status='similar' WHERE id=?",[(i,) for i in ids])
+   con.execute("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT)")
+   con.execute("INSERT INTO settings VALUES('grouping.awayKm','91','')")
+  connect=self.store.connect
+  def small_cache():
+   con=connect()
+   con.execute('PRAGMA busy_timeout=35')
+   con.execute('PRAGMA cache_size=1')
+   return con
+  rows=[(ident,['ben'],'') for ident in ids]
+  with patch.object(self.store,'connect',small_cache):
+   with self.assertRaisesRegex(ValueError,'Tag the people'):
+    self.store.held_add_many(rows[:-1]+[(ids[-1],['unknown'],'')],'invalid')
+   with connect() as con:
+    self.assertEqual(con.execute("SELECT COUNT(*) FROM upload_files WHERE status='similar'").fetchone()[0],3)
+   self.assertEqual(len(self.store.held_add_many(rows,'approved')),3)
+  self.assertEqual(self.store.held_return('approved')['taken'],3)
+ def test_publish_checks_read_the_writers_snapshot_without_committing(self):
+  from unittest.mock import patch
+  from contextlib import closing
+  with closing(self.store.connect()) as con:
+   con.execute("CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT,updated_at TEXT)")
+   con.execute('BEGIN EXCLUSIVE')
+   con.execute("INSERT INTO settings VALUES('grouping.awayKm','91','')")
+   con.execute("INSERT INTO removed_photos VALUES('gone','sha',?, '')",(json.dumps({'pixels':'same'}),))
+   with patch.object(self.store,'connect',side_effect=AssertionError('nested connection')):
+    self.assertEqual(self.store.trip_settings(con)[1],91)
+    self.assertEqual(self.store.removed_match({'pixels':'same'},con),'gone')
+   self.assertTrue(con.in_transaction)
+   con.rollback()
+   self.assertEqual(con.execute('SELECT COUNT(*) FROM removed_photos').fetchone()[0],0)
  def test_staged_not_visible_then_publish_persists_and_survives_deploy(self):
   b=self.batch();i=self.add(b);before=self.store.catalog();self.assertEqual(before['totalPhotos'],1)
   p=self.store.batch(b)['files'][0];self.assertEqual(p['status'],'ready');self.assertEqual(p['date'],'2025-07-18T12:34:56')

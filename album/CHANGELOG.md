@@ -47,6 +47,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
 - **Deployment** — Pending review.
+## 2026-12-13 — Prevent bulk import review from blocking the album
+
+- **What changed** — In `hosting/uploads.py`, publication reads trip rules and checks for previously deleted photos on the same connection as the batch write. A missing settings table still uses the configured defaults. A database error now stops publication.
+- **Why** — While adding many photos, SQLite can take an exclusive lock before the last item. Opening a separate reader then made the batch wait for itself and stalled unrelated requests.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Reproduced the lock on fictional data. Tested a small SQLite cache, invalid selections, rollback, undo and uncommitted settings and removal records. A separate local exercise added and undid 96 items twice while polling favourites. No live photos submitted.
+- **Deployment** — Deployed for testing from `bdf0485` on 13 December 2026 after [all twelve platform checks passed](https://github.com/nixvvk/OurDays/actions/runs/49162013120). Verified backups, upload readiness and the read-only review page. Repeated the bulk save and undo exercise on a disposable album using the installed service code.
+
 ## 2026-12-13 — Optional birthdays for private face review
 
 - **What changed** — Admin → Family accepts a birth year or full date. The service and optional review worker exclude suggestions on earlier photos using their capture dates. Dates stay in a private table, outside public settings. No retroactive tag changes or automatic naming.
