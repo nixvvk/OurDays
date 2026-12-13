@@ -20,6 +20,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A new detector generation can reorder faces. The album needs an immutable reference for each decision before changing readers. No worker dependency was added to the service.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Sixteen fictional review tests passed, including idempotence, link reuse, neighbours, stale files, deletion, a forced rollback and review continuity. The command was also checked for numeric-only output. No live migration or deployment.
+## 2026-12-13 — Separate live People setup from experimental worker instructions
+
+- **What changed** — The recognition guide identifies the current review tool first, moves model verification ahead of indexing on both platforms and explains what hiding a picture does to its index row.
+- **Why** — An agent installing an album needs to know which command updates review and which files must stay separate.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Checked guide order, both offline commands and the model verification unit tests. No downloads or indexing.
 - **Deployment** — Pending review.
 
 ## 2026-12-13 — GitHub runs the recognition tests
