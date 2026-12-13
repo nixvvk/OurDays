@@ -35,3 +35,9 @@ For an independent check, use `evaluation.report` on all cases, including missed
 For an explicitly authorized local run only, install a compatible OpenCV build exposing `FaceDetectorYN` and `FaceRecognizerSF`. Supply trusted local files for [YuNet 2023mar](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [SFace 2021dec](https://huggingface.co/opencv/face_recognition_sface/blob/main/face_recognition_sface_2021dec.onnx). Check the upstream model terms for your use. Weights are separate and have their own terms.
 
 `recognition.opencv.Extractor(detector_path, recognizer_path)` checks both SHA-256 digests before loading. Use one instance per worker. Pass an upright BGR image with unsigned eight-bit channels to `extract`. It returns a whole-picture hash and a list of faces. Each face has its box in original pixels, quality measurements and a normalized vector. Do not mix preprocessing or model versions. Do not print or transmit these values.
+
+## Incremental reader for interface 1
+
+Run `python -B -m recognition.read --faces PATH --list LIST --models DIR --workers 2` in the isolated worker environment. The caller supplies one JSON object per line with a unique string `photo`, absolute image `path` and opaque `stamp` that must change on edits. Use `--only-these` only with a complete current snapshot. It removes omitted records. The private SQLite table `readings(photo,stamp,model,faces)` contains one row per successful image. Each face has normalized top-left-origin center x/y, diameter relative to the longer side, quality flags and a hex-encoded little-endian float32 vector. Keep this file outside the web root and backups of ordinary content. It is an independent draft format. Do not point it at the existing grouped-review index.
+
+Only aggregate progress is printed. Exit 2 indicates a model check failure and 3 an incomplete run. Reuse the same input to retry. The reader never fetches weights or imports the album.

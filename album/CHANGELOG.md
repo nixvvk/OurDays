@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Read visible faces in an isolated worker
+
+- **What changed** — Add an incremental, offline image reader with checksum checks, numeric progress and explicit pruning of an authoritative snapshot.
+- **Why** — Keep the recognition engine independent of the web service and easy to check on fictional inputs.
+- **Requested by the owner.** Codex tested the optional suite on macOS. End-to-end service integration is still pending.
+- **Deployment** — None. This change is for standalone use.
+
 ## 2026-12-13 — Report independent occasions in recognition checks
 
 - **What changed** — The offline benchmark reports block support by partition and outcome and checks cutoffs through 0.80. Its README clarifies the scope of CI.
