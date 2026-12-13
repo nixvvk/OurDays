@@ -8,21 +8,17 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import build_opener, ProxyHandler, Request, HTTPCookieProcessor
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMERA_ZONE = 'America/Los_Angeles'
 sys.path.insert(0, str(ROOT / 'album'))
-from hosting.shared_edits import serve
+import local_album
 
 
 def create_album(root, weekend):
-    web = root / 'web'
-    web.mkdir()
-    (web / 'index.html').write_text('<html data-album-url="/manifest.json">')
-    (web / 'manifest.json').write_text(json.dumps({'schema': 2, 'years': []}))
-    config = json.loads((ROOT / 'album/config/family.example.json').read_text())
+    config = json.loads((ROOT / 'album/config/family.example.json').read_text(encoding='utf-8'))
     config['site']['title'] = {'en': 'Paper Coast', 'uk': 'Паперове узбережжя'}
     config['members'] = [
         dict(id=m['id'], name={'en': m['name'], 'uk': m['name']}, kind=m['kind'],
@@ -32,8 +28,38 @@ def create_album(root, weekend):
     config['homes'] = [{'id': 'quay', 'name': first['place'], 'place': first['place'],
                         'lat': first['latitude'], 'lon': first['longitude'], 'from': None, 'until': None}]
     config['grouping']['weeklyHomeGroups'] = False
-    (web / 'family-settings.json').write_text(json.dumps(config))
-    return serve(web, root / 'album.sqlite3', 0, hosts={'127.0.0.1'}, uploads=True)
+    source = root / 'family.json'
+    source.write_text(json.dumps(config), encoding='utf-8')
+    return local_album.build(root / 'demo', family=source, empty=True, port=0)
+
+
+def verify_pages(port, root, facts):
+    origin = f'http://127.0.0.1:{port}'
+    client = build_opener(ProxyHandler({}), HTTPCookieProcessor())
+    data = json.dumps({'name': facts['admin'], 'password': facts['password']}).encode()
+    login = Request(origin + '/api/admin/login', data=data, headers={'Content-Type': 'application/json'})
+    with client.open(login, timeout=15) as result:
+        assert result.status == 200
+    with client.open(origin + '/api/admin/inbox', timeout=15) as result:
+        inbox = json.load(result)
+        assert sum(inbox['held'].values()) == 1, 'Expected one item for a parent'
+    with client.open(origin + '/api/library', timeout=15) as result:
+        assert json.load(result)['totalPhotos'] == 8
+    if os.environ.get('OURDAYS_JOURNEY') != '1':
+        return
+    chrome = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+    for route, marker in [('/', 'The walk'), ('/admin.html', 'id="admin-login"'),
+                          ('/tv.html', 'The walk')]:
+        result = subprocess.run([chrome, '--headless', '--disable-extensions', '--no-first-run',
+                                 '--no-default-browser-check', '--disable-background-networking',
+                                 '--user-data-dir=' + str(root / 'chrome'),
+                                 '--virtual-time-budget=15000', '--dump-dom', origin + route],
+                                capture_output=True, timeout=75, check=True)
+        page = result.stdout.decode('utf-8')
+        assert marker in page and 'frame-5.png' not in page, f'Check rendered view {route}'
+        if route == '/admin.html':
+            assert 'id="admin-login" class="admin-login" hidden' not in page
+    print('Rendered album, sign-in and TV views passed. One held frame in the signed-in inbox.')
 
 
 def check(server, exe, folder, weekend):
@@ -143,11 +169,12 @@ def main():
         # in California, though its absolute timestamp is already Saturday.
         weekend['photos'][0]['takenAt'] = '2026-09-05T06:55:00Z'
         manifest.write_text(json.dumps(weekend), encoding='utf-8')
-        server = create_album(root, weekend)
+        server, facts = create_album(root, weekend)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             check(server, sys.argv[1], folder, weekend)
+            verify_pages(server.server_port, root, facts)
         finally:
             server.shutdown()
             server.server_close()
