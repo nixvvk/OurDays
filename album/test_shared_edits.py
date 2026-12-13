@@ -50,4 +50,103 @@ class SharedEditsTests(unittest.TestCase):
   self.assertTrue(Store(self.root,self.root/'edits.sqlite3').all()['event']['deleted'])
  def test_old_id_redirect_and_redeploy_preserve_edits(self):
   self.assertEqual(self.request('/api/events/old',{'title':'Old link','revision':0})[0],200);self.assertIn('event',self.request('/api/album-edits')[1]['edits']);(self.root/'assets/index2.json').write_text((self.root/'assets/index.json').read_text(encoding='utf-8'),encoding='utf-8');(self.root/'index.html').write_text('<html data-album-url="/assets/index2.json">',encoding='utf-8');self.assertEqual(self.request('/api/events/event',{'notes':'After deploy','revision':1})[0],200)
+class EventNameTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import event_names as names
+  import datetime
+  self.names=names
+  self.city=('Vienna','Відень')
+  self.person=names.Person(('Ola','Оля'),3,'1992-02-29')
+  self.date=datetime.date.fromisoformat
+ def facts(self,days=1,start='2024-02-27',**more):
+  from datetime import timedelta
+  a=self.date(start)
+  return self.names.Facts('fictional',a,a+timedelta(days=days-1),**{'place':self.city,**more})
+ def check_name(self,pattern,**data):
+  facts=self.facts(**data)
+  suggestion=self.names.suggest(facts)
+  self.assertEqual(pattern,suggestion['recipe']['pattern'])
+  self.assertEqual(suggestion,self.names.suggest(facts))
+  recipe=json.loads(json.dumps(suggestion['recipe']))
+  for key,language in [('title','en'),('titleUk','uk')]:
+   self.assertEqual(suggestion[key],self.names.render(recipe,language))
+   self.assertLessEqual(len(suggestion[key]),40)
+  return suggestion
+ def test_calendar_requires_explicit_facts(self):
+  self.check_name('plain',location='home',start='2024-01-01')
+  self.check_name('plain',location='home',start='2023-12-30',days=2,country_code='AT')
+  self.check_name('home.holiday',location='home',start='2023-12-30',days=3,country_code='AT')
+  self.check_name('trip.holiday',trip=True,location='away',start='2024-12-25',country_code='AT')
+  custom=(('02-29',('Reunion','Зустріч')),)
+  self.check_name('plain',days=2,location='home',family_dates=custom)
+  chosen=self.check_name('home.holiday',days=3,location='home',family_dates=custom)
+  self.assertIn('Зустріч',chosen['titleUk'])
+  self.check_name('plain',days=3,start='2023-02-27',location='home',family_dates=custom)
+ def test_birthday_is_private_by_default_and_never_uses_year_only(self):
+  from dataclasses import replace
+  valid={'people':(self.person,), 'total':15,'days':3,'birthdays':True}
+  result=self.check_name('person.birthday',**valid)
+  self.assertIn('Оля',result['titleUk'])
+  self.assertNotIn('1992',json.dumps(result))
+  self.assertEqual(set(result['recipe']['slots']),{'person'})
+  for update in ({'birthdays':False},{'people':()},{'people':(replace(self.person,confirmed=2),)},
+                 {'people':(replace(self.person,born='1992'),)},{'total':16},{'days':2},
+                 {'start':'1991-02-27'},{'start':'1988-02-27'}):
+   with self.subTest(update=update):
+    plain=self.check_name('plain',**{**valid,**update})
+    self.assertNotIn('Ola',json.dumps(plain))
+ def test_only_confirmed_frequent_faces_of_infrequent_visitors(self):
+  from dataclasses import replace
+  guest=replace(self.person,earlier_home_events=1)
+  inputs={'people':(guest,), 'total':5,'earlier_home_events':10,'location':'home'}
+  self.check_name('home.guest',**inputs)
+  for update in ({'total':6},{'earlier_home_events':9},{'people':(self.person,)},
+                 {'people':(replace(guest,earlier_home_events=2),)}):
+   self.check_name('plain',**{**inputs,**update})
+  self.check_name('home.season',home_week=True,days=7,location='home')
+  self.check_name('plain',home_week=True,days=7)
+ def test_away_days_routes_and_history(self):
+  trip={'trip':True,'location':'away'}
+  route=(self.city,('Graz','Ґрац'),('Linz','Лінц'))
+  result=self.check_name('trip.route',days=4,stops=route,**trip)
+  self.assertEqual(result['titleUk'],'Відень → Ґрац → Лінц')
+  self.check_name('plain',stops=route[:2],**trip)
+  self.check_name('plain',stops=(self.city,)*3,**trip)
+  self.check_name('trip.back',earlier_trip=True,**trip)
+  self.check_name('plain',earlier_trip=True)
+  self.check_name('day.out',location='away')
+  self.assertIn('Ранок',self.check_name('day.out',location='away',period='morning')['titleUk'])
+  self.assertIn('Winter',self.check_name('trip.back',earlier_trip=True,same_season_return=True,hemisphere='N',**trip)['title'])
+  self.assertNotIn('Winter',self.check_name('trip.back',earlier_trip=True,hemisphere='N',**trip)['title'])
+  self.check_name('plain',location='away',days=2)
+  self.check_name('trip.weekend',start='2024-03-02',days=2,**trip)
+  self.check_name('trip.weekend',start='2024-03-01',days=3,**trip)
+  self.check_name('plain',start='2024-03-01',days=2,**trip)
+  self.check_name('plain',start='2024-03-02',days=2,trip=True)
+ def test_duration_and_hemisphere_are_not_guesses(self):
+  trip={'trip':True,'location':'away','start':'2024-02-02'}
+  country=('Austria','Австрія')
+  self.assertIn('8 days',self.check_name('trip.long',days=8,country_code='AT',country=country,**trip)['title'])
+  self.assertIn('два тижні',self.check_name('trip.long',days=14,country_code='AT',country=country,**trip)['titleUk'])
+  self.check_name('plain',days=8,country=country,**trip)
+  self.check_name('plain',days=4,**trip)
+  self.check_name('plain',days=5,trip=True,location='away',hemisphere='N')
+  for hemisphere,season in [('N','Winter'),('S','Summer')]:
+   result=self.check_name('trip.season',days=7,hemisphere=hemisphere,**trip)
+   self.assertIn(season,result['title'])
+ def test_neighbours_and_both_language_limits(self):
+  from dataclasses import replace
+  plain=self.facts()
+  self.assertEqual(self.names.suggest(plain)['title'],'Vienna')
+  self.check_name('plain',location='away',place=('Tiny','В'*41))
+  for facts in (plain,replace(plain,location='away'),replace(plain,place=('X'*41,'В'*41)),
+                replace(plain,place=('','')),replace(plain,location='home',home_week=True)):
+   previous={}
+   for n in range(10):
+    result=self.names.suggest(replace(facts,key=str(n)),previous)
+    for k in ('title','titleUk'):
+     self.assertNotEqual(result[k],previous.get(k))
+     self.assertLessEqual(len(result[k]),40)
+    previous=result
+
 if __name__=='__main__':unittest.main()
