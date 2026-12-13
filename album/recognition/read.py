@@ -10,7 +10,7 @@ from threading import local
 
 from .opencv import Extractor, SFACE, YUNET, _checked
 
-VERSION = "boxes-1:" + YUNET + SFACE
+VERSION = "boxes-2:" + YUNET + SFACE
 WORKER = local()
 
 
@@ -33,7 +33,7 @@ def picture(path, weights):
     h, w = image.shape[:2]
     _, readings = model.extract(image)
     return [dict(x=(x + dx / 2) / w, y=(y + dy / 2) / h, size=max(dx, dy) / max(w, h),
-                 usable=f.usable(), strong=f.usable(reference=True),
+                 width=dx / w, height=dy / h, usable=bool(f.usable()), strong=bool(f.usable(reference=True)),
                  vector=f.vector.astype("<f4").tobytes().hex())
             for f in readings for x, y, dx, dy in (f.box,)
             if 0 <= x + dx / 2 <= w and 0 <= y + dy / 2 <= h]
