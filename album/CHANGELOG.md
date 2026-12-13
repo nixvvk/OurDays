@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Browse trips and filter people on TV
+
+- **What changed** — The TV page in `dist/tv.html`, `tv.js` and `tv.css` has a Trips view, an All years option and photo filters using the album's family labels. Choose any selected person or only the selected people together. The same selection controls covers, stacks, counts, slideshows and Surprise me.
+- **Why** — Families can find a trip without knowing the year or watch just the people they choose from the sofa.
+- **Requested by the owner.** Codex tested on a Mac with a fictional album.
+- **Checks** — The TV unit tests exercise hidden photos, tags, alternate frames and exact matches. The browser check covers both views, year changes, an empty result, resuming after Back and filtered playback.
+- **Deployment** — Deployed the TV page from `1365f54` on 2026-12-13. On a Samsung TV over HTTPS, simulated remote keys verified Trips, both matching modes, changing years, playback, pause and Back. Returned the app to normal mode. Photo and event totals stayed unchanged.
+
+## 2026-12-13 — Use a household’s HTTPS name on Samsung TVs
+
+- **What changed** — `scripts/stage-tv.py` accepts fully qualified DNS names over HTTPS and explains invalid addresses. HTTP stays limited to private IPv4 addresses and single-label `.local` names. The launcher still uses a single origin for its probe and destination.
+- **Why** — The previous staging rule rejected a home server’s trusted HTTPS name, leaving families dependent on a private certificate or plain HTTP.
+- **Requested by the owner.** Codex tested the change on macOS and a Samsung TV.
+- **Checks** — Five staging tests, ten launcher and TV tests, and a headless browser check passed. The TV loaded the HTTPS album and cover images. Simulated keys opened an event, paused and returned to the years. Physical remote input was not retested.
+- **Deployment** — Installed 1.0.3 on one TV and relaunched normally on 2026-12-13.
+
 ## 2026-12-13 — An import that stopped and is sent again loses nothing
 
 - **What:** when an import app finishes a batch, a file that repeats one of an earlier import that was never finished takes over the earlier file. This already held for files that had passed the checks. It now also holds for files that were held back as similar or as a possible document (`adopt` in `hosting/uploads.py`). `IMPORT.md` says so, and says that a file's status can change from `duplicate` at finish.
@@ -53,6 +69,22 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why:** the Mac app and anyone changing the album need a real album to try against, without a home server and without real photos.
 - **Checked:** `test_local_album.py` (2 tests: the starting album, its pages, refusals of paths outside its folder and of other site names, a second start in the same folder, another family, and that building pages for another family leaves this checkout's page sources untouched). In a browser: the album page, an event with its series sign, and the admin page after signing in with the printed test account. The weekend check from the Mac app's open branch ran against it with that branch's real client: two libraries, a private veto, a late addition and repeat runs pass; one drawing is held back as a look-alike, which that check does not allow for yet.
 - **Not checked:** nothing further at the time; the pages of an album with no photos were tried with the next entry.
+
+## 2026-12-13 — Show a readable error when the TV cannot reach the album
+
+- **What changed** — The Samsung launcher now loads `tv/launch.css` and `tv/launch.js` from the widget. The staging script sets one destination for its connection check and navigation. The TV guide covers local name resolution and certificate trust.
+- **Why** — Tizen blocked the inline styles, leaving the connection error invisible. The TV could not resolve a local name and rejected the private certificate when connecting by IP.
+- **Requested by the project owner.** Codex tested the fix on a Mac and a Samsung TV.
+- **Checks** — The offline test verifies readable retry instructions. A second browser test opens a fictional album. On the TV, the corrected build displayed the error screen and then loaded the album, year tabs and cover images with a reachable address.
+- **Deployment** — Installed 1.0.2 on one TV on 2026-12-13 using an explicitly selected local HTTP address. The owner confirmed the album opened and the physical remote worked after a normal relaunch. No changes to the server or other devices.
+
+## 2026-12-12 — Connect a Samsung TV and build a private launcher
+
+- **What changed** — `tv/README.md` covers the on-screen keypad, the two IP addresses, a full restart and reconnecting an idle development bridge. `scripts/stage-tv.py` puts the selected server address in an ignored build folder. `tv/launch.js` checks reachability and supports retry and Back.
+- **Why** — Families can build a launcher without putting their home address in tracked source files. The TV can show Develop Mode before the Mac can connect.
+- **Requested by the project owner.** Codex tested the build on a Mac with the owner at the TV.
+- **Checks** — The desktop tests used a fictional album. The Tizen web build succeeded and Smart Development Bridge connected to a TV running Tizen 10.0. Transferring a package whose filename contained a space worked, but installation failed. Copying the signed package to a name without spaces fixed installation.
+- **Deployment** — Installed and launched on one TV on 2026-12-12. On-screen playback still needs confirmation.
 
 ## 2026-12-12 — The album takes photos from an import app and places them by itself
 

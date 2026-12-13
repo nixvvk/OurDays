@@ -1,0 +1,184 @@
+"""Check the staged TV launcher and hosted controls on two local origins."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import threading
+
+ROOT = Path(__file__).resolve().parents[1]
+checkout = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT
+view = checkout / 'album' / 'dist'
+stage = runpy.run_path(str(ROOT / 'scripts/stage-tv.py'))['stage']
+chrome = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+results = []
+
+
+def respond(request, data, mime='text/html'):
+    body = data.encode() if isinstance(data, str) else data
+    request.send_response(200)
+    request.send_header('Content-Type', mime)
+    request.send_header('Content-Length', str(len(body)))
+    request.end_headers()
+    if request.command == 'GET':
+        request.wfile.write(body)
+
+
+def send_json(request, item):
+    respond(request, json.dumps(item), 'application/json')
+
+
+def listen(handler):
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+CONTROLS = """<script>
+function key(k) { document.dispatchEvent(new KeyboardEvent('keydown', {key:k, bubbles:true})); }
+function waitFor(test) {
+  return new Promise(resolve => {
+    const timer = setInterval(() => { if (test()) { clearInterval(timer); resolve(); } }, 60);
+  });
+}
+async function check() {
+  const count = () => document.querySelectorAll('.event').length;
+  const titles = () => [...document.querySelectorAll('.event h2')].map(e=>e.textContent).join(',');
+  await waitFor(() => document.querySelector('.year.focus') && count() === 2);
+  key('ArrowDown');
+  if (!document.querySelector('.event.focus')) return;
+  key('Enter');
+  if (document.querySelector('#player').hidden) return;
+  key('Enter');
+  if (document.querySelector('#paused').hidden) return;
+  key('XF86Back');
+  key('XF86Back');
+  if (!document.querySelector('#player').hidden || !document.querySelector('.year.focus')) return;
+  key('ArrowUp');
+  if (!document.querySelector('.filter.focus')?.textContent.includes('Trips')) return;
+  key('Enter');
+  await waitFor(() => titles() === 'Paper Coast,Old Bay');
+  key('ArrowRight'); key('ArrowRight'); key('Enter'); // first person
+  await waitFor(() => titles() === 'Paper Coast');
+  key('ArrowRight'); key('Enter'); // either person
+  await waitFor(() => count() === 2);
+  document.querySelector('.mode').click(); // exact pair
+  await waitFor(() => titles() === 'Paper Coast');
+  if (document.querySelector('.count').textContent !== '1') return;
+  key('ArrowDown'); key('ArrowDown'); key('Enter');
+  await waitFor(() => document.querySelector('.frame.show'));
+  if (!document.querySelector('.frame.show').src.endsWith('/pair.png')) return;
+  key('XF86Back'); key('XF86Back');
+  key('ArrowLeft'); key('Enter'); // Surprise still obeys both filters
+  if (document.querySelector('#player').hidden) return;
+  key('XF86Back'); key('XF86Back');
+  key('ArrowRight'); key('ArrowRight');
+  await waitFor(() => document.querySelector('#status').textContent.includes('No matching trips'));
+  if (count() !== 0) return;
+  document.querySelector('.reset').click();
+  await waitFor(() => titles() === 'Old Bay');
+  document.querySelector('.view').click();
+  await waitFor(() => titles() === 'At home,Paper Coast');
+  document.body.dataset.test = 'tv-pass';
+}
+check();
+</script></body>"""
+
+
+class Album(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_HEAD(self):
+        if self.path == '/offline':
+            # Drop the request to reproduce a failed network probe, not an HTTP error.
+            self.close_connection = True
+            return
+        if self.path != '/tv.html':
+            return self.send_error(404)
+        results.append('probe')
+        respond(self, '')
+
+    def do_GET(self):
+        if self.path == '/tv.html':
+            results.append('page')
+            page = (view / 'tv.html').read_text(encoding='utf-8')
+            respond(self, page.replace('</body>', CONTROLS))
+        elif self.path == '/api/library':
+            send_json(self, {'years': [dict(year='2026', photos=3, events=2, url='/year'),
+                                       dict(year='2025', photos=1, events=1, url='/older')]})
+        elif self.path == '/api/album-edits':
+            send_json(self, {'edits': {}})
+        elif self.path in ['/year', '/older']:
+            a, b, c = ['Anna', 'Ben', 'Mia']
+            def picture(name, people):
+                return dict(id=name, date='2026-09-05', people=people, src='/'+name+'.png')
+            home = dict(id='home', kind='day', title='At home', start='2026-09-06', photos=[picture('art', [a])])
+            trip = dict(id='paper', kind='trip', cover='art', title='Paper Coast', start='2026-09-05',
+                        photos=[picture('art', [a, b, c]), picture('pair', [a, b])])
+            old = dict(id='past', kind='trip', title='Old Bay', start='2025-05-10', photos=[picture('art', [b])])
+            send_json(self, {'events': [home, trip] if self.path == '/year' else [old]})
+        elif self.path in ['/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js']:
+            mime = 'text/css' if self.path.endswith('.css') else 'application/javascript'
+            respond(self, (view / self.path[1:]).read_bytes(), mime)
+        elif self.path == '/api/settings.js':
+            respond(self, '', 'application/javascript')
+        elif self.path in ['/art.png', '/pair.png']:
+            respond(self, (widget_dir / 'icon.png').read_bytes(), 'image/png')
+        else:
+            self.send_error(404)
+
+
+class Widget(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == '/check-style.js':
+            return respond(self, """
+                const title = document.querySelector('#message');
+                const style = getComputedStyle(title);
+                if (title.offsetHeight && style.color === 'rgb(255, 250, 240)' &&
+                    getComputedStyle(document.body).backgroundImage !== 'none') {
+                    document.body.dataset.test = 'visible';
+                }
+            """, 'application/javascript')
+        if self.path not in ['/launch.css', '/icon.png', '/launch.js', '/index.html', '/offline.html']:
+            return self.send_error(404)
+        file = widget_dir / ('index.html' if self.path == '/offline.html' else self.path[1:])
+        data = file.read_bytes()
+        if file.suffix == '.html':
+            data = data.replace(b'https://paper.local', origin.encode())
+        if self.path == '/offline.html':
+            data = data.replace(b'/tv.html"', b'/offline"').replace(
+                b'</body>', b'<script src="check-style.js"></script></body>')
+        mime = {'.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.html': 'text/html'}
+        respond(self, data, mime[file.suffix])
+
+
+with tempfile.TemporaryDirectory() as work, listen(Album) as album, listen(Widget) as widget:
+    widget_dir = stage(checkout / 'tv', 'https://paper.local', Path(work))
+    origin = 'http://127.0.0.1:%d' % album.server_port
+    try:
+        def render(path):
+            return subprocess.run(
+                [chrome, '--headless', '--user-data-dir=' + str(Path(work) / 'profile'),
+                 '--disable-background-networking', '--no-first-run', '--disable-sync',
+                 '--no-default-browser-check', '--disable-extensions', '--virtual-time-budget=10000',
+                 '--dump-dom', f'http://127.0.0.1:{widget.server_port}/{path}'],
+                capture_output=True, timeout=25, check=True).stdout
+
+        offline = render('offline.html')
+        if b'data-test="visible"' not in offline or b'Press OK to retry' not in offline:
+            raise RuntimeError('The offline screen must display a styled, readable retry message.')
+        print('The launcher displays a visible retry message when the album cannot be reached.')
+        page = render('index.html')
+        if results != ['probe', 'page'] or b'data-test="tv-pass"' not in page:
+            raise RuntimeError('TV launch or remote test failed after %d requests' % len(results))
+        print('TV navigation, Trips, people, exact matches, playback, Surprise and reset passed.')
+    finally:
+        widget.shutdown()
+        album.shutdown()

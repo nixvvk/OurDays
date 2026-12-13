@@ -1,0 +1,15 @@
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at top, #214b44, #0b211f 75%);
+  color: #fffaf0;
+  font: 2vw/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+main { width: 74vw; }
+header { display: flex; align-items: center; justify-content: center; font: bold 2.4vw Georgia, serif; }
+img { width: 4.2vw; height: 4.2vw; margin-right: .9vw; }
+h1 { margin: 2.8vw 0 1.2vw; font: 4.2vw/1.2 Georgia, serif; }
+p { min-height: 3em; margin: auto; max-width: 62vw; color: #d3e6dc; }

@@ -1,16 +1,20 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Our Days</title>
-<style>html,body{height:100%;margin:0;background:#101614;color:#f3efe6;font:2.4vw Georgia,serif}body{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}small{display:block;margin-top:1em;color:#a9b3ab;font:1.4vw system-ui,sans-serif}</style></head>
-<body><div id="message">Opening the album…</div><small id="detail"></small>
-<script>
-// The only family-specific line: where the album's TV view lives on the home network.
-var ALBUM='http://album.local/tv.html';
-function open(){
- document.getElementById('message').textContent='Opening the album…';document.getElementById('detail').textContent='';
- var done=false,timer=setTimeout(function(){fail()},8000);
- function fail(){if(done)return;done=true;clearTimeout(timer);document.getElementById('message').textContent='The album is not reachable';document.getElementById('detail').textContent='Check that the TV is on the home Wi-Fi and the album server is on. Press OK to try again.'}
- fetch(ALBUM,{cache:'no-store'}).then(function(r){if(done)return;if(!r.ok)return fail();done=true;clearTimeout(timer);location.replace(ALBUM)}).catch(fail);
-}
-document.addEventListener('keydown',function(e){if(e.keyCode===13)open();if(e.keyCode===10009){try{tizen.application.getCurrentApplication().exit()}catch(x){}}});
-open();
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://album.local; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Our Days</title>
+  <link rel="stylesheet" href="launch.css">
+</head>
+<body>
+  <main>
+    <header><img src="icon.png" alt="">Our Days</header>
+    <div role="status" aria-live="polite">
+      <h1 id="message">Opening the album…</h1>
+      <p id="detail">Connecting to your home server.</p>
+    </div>
+  </main>
+  <script src="launch.js" data-album="https://album.local/tv.html"></script>
+</body>
+</html>
