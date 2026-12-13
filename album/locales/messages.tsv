@@ -161,3 +161,5 @@ This person has confirmed faces. Reopen their decisions first.	Для цієї �
 Enter a valid birth year or date in YYYY-MM-DD format, no later than today.	Введіть рік народження або дату у форматі РРРР-ММ-ДД. Дата не може бути пізнішою за сьогодні.
 Review this upload individually	Перевірте це фото окремо
 This photo needs a private review by an administrator	Це фото потребує приватної перевірки адміністратором
+Looks like a screenshot	Схоже на знімок екрана
+Document check returned no page	Не вдалося прочитати сторінку під час перевірки документів

@@ -47,6 +47,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Two synthetic tests passed, including incomplete accounting and confidence limits. With #41, #42, #46 and #47 together, sixteen worker tests and a synthetic end-to-end replay passed. Real accuracy and the previous ranker adapter require an authorized private run.
 - **Deployment** — Pending review.
+## 2026-12-13 — Screen captures and more selective document checks
+
+- **What changed** — The upload reader checks screenshot metadata and phone interface cues. The optional local worker checks visual document and screen cues separately from private content. The document check uses independent fields, OCR confidence and line layout. Both kinds share one review category in English and Ukrainian. A private hold takes priority.
+- **Why** — A phone wallpaper can contain a family face. Ordinary photos with fragmented text or a repeated keyword should not fill the document queue.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic document fields, OCR noise, native and resized screenshots, an ordinary tall image, explicit release and overlapping holds. Historical keep and set-aside actions are imperfect labels. No precision guarantee.
+- **Deployment** — Deployed for testing from `6575546` after [all twelve checks passed](https://github.com/nixvvk/OurDays/actions/runs/49170699264). Both languages, blocked anonymous access, worker recovery and a disposable import verified. No merge requested.
+
 ## 2026-12-13 — Private import checks and exact duplicates
 
 - **What changed** — Optional offline screening for uploads, administrator-only previews and single-photo release. Sort imports separates private holds, documents and missing details, and counts exact duplicates. In screened imports, eligible near matches go straight into events and can join Similar photos after a saved grouping pass. Existing album proposals leave visibility unchanged. See [the import guide](IMPORT.md).

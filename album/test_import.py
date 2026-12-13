@@ -48,6 +48,21 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_visual_reader_can_only_add_document_holds(self):
+  from privacy_worker import paper_or_screen
+  self.assertEqual(paper_or_screen(.99,.001),'document')
+  self.assertEqual(paper_or_screen(.001,.99),'screenshot')
+  self.assertEqual(paper_or_screen(.001,.001),'clear')
+  with self.assertRaises(ValueError):paper_or_screen(float('nan'),0)
+  self.store.screening=u.PrivacyGate(self.root/'privacy')
+  me=[self.ids[1]];b=self.open()
+  for seed,verdict in enumerate(('screenshot','document','clear'),11):
+   self.store.screening.check=lambda path:verdict
+   if verdict=='clear':self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT
+   result=self.send(b,verdict,base.photo_at(seed,'2018-06-01T10:00:00',self.HOME))
+   self.assertEqual(result['status'],'document')
+   self.assertEqual(result['document'].get('screenshot',False),verdict=='screenshot')
+  self.assertEqual(self.counts(self.finish(b,{tag:me for tag in ('screenshot','document','clear')})),(0,0,3,0))
  def test_offline_gate_and_mixed_import(self):
   from privacy_worker import flag
   self.assertTrue(flag([],0.41))

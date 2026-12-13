@@ -316,22 +316,115 @@ def sharpness(path):
  with Image.open(path) as im:
   gray=ImageOps.exif_transpose(im).convert('L');gray.thumbnail((640,640))
   return round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).var[0],2)
-def document_signals(text):
- text=unicodedata.normalize('NFKC',text).lower()
- groups=[['passport','surname','given names','nationality','date of birth','паспорт','фамилия','дата рождения','identidade','residencia'],
-  ['invoice','iban','account number','fatura','recibo','tax invoice','счет на оплату'],
-  ['boarding','flight','embarque','e-ticket','посадочный','рейс'],
-  ['patient','diagnosis','prescription','пациент','диагноз','laboratorio']]
+def ocr_terms(*expressions):
+ """Alternatives within one document field count as a single piece of evidence."""
+ return '|'.join(expressions)
+
+def document_signals(text,*,dense=None):
+ # Words in overlapping phrases (e.g. "tax invoice") count as one signal.
+ text=unicodedata.normalize('NFKC',text).casefold()
+ groups=(
+  (ocr_terms('passport','паспорт','passaporte'),
+   ocr_terms('surname','прізвище','фамилия','apelido'),
+   ocr_terms('given names?','ім’я','имя'),
+   ocr_terms('nationality','громадянство','nacionalidade'),
+   ocr_terms('date of birth','дата рождения','дата народження','data de nascimento'),r'identidade|residencia|residência'),
+  (ocr_terms('invoice','fatura','рахунок','счет на оплату','счёт на оплату'),r'iban',ocr_terms('account number','номер рахунку'),
+   ocr_terms('recibo','receipt','квитанція'),
+   ocr_terms('vat','nif','subtotal','податок')),
+  (ocr_terms('boarding','embarque','посадочный','посадковий'),
+   ocr_terms('flight','рейс','voo'),
+   ocr_terms('e-ticket','passenger','пасажир'),r'gate|seat|assento'),
+  (ocr_terms('patient','пациент','пацієнт','utente'),
+   ocr_terms('diagnosis','діагноз','диагноз','diagnóstico'),r'prescription|receita médica',ocr_terms('laboratorio','laboratório','лабораторія')))
+ words=' '.join(text.split())
+ hits=max(sum(bool(re.search(r'(?<!\w)(?:'+pattern+r')(?!\w)',words)) for pattern in group) for group in groups)
+ # Keep the machine-readable identity line even at low OCR confidence.
  mrz=bool(re.search(r'[a-z0-9<]{8}<{2,}[a-z0-9<]{5}',text))
- hits=max(sum(word in text for word in group) for group in groups)
- words=len(text.split());lines=len([s for s in text.splitlines() if s.strip()])
- return {'suspected':mrz or hits>=2 or (words>=65 and lines>=15),
-  'reason':'Looks like a document or a photo of text' if mrz or hits>=2 or (words>=65 and lines>=15) else ''}
+ bank=bool(re.search(r'\biban\b[\s:]*[a-z]{2}\d{2}(?:\s?[a-z0-9]){10,30}\b',words))
+ if dense is None:
+  lines=[re.findall(r'\w{2,}',line) for line in text.splitlines()]
+  dense=sum(len(line)>=3 for line in lines)>=15 and len(set(words.split()))>=30
+ suspected=mrz or bank or hits>=2 or dense
+ return {'suspected':suspected,'reason':'Looks like a document or a photo of text' if suspected else ''}
+
+def capture_marker(im,name):
+ # Check before re-encoding strips EXIF. Never keep the comment, file tags or recognised text.
+ exif=im.getexif()
+ try:sub=exif.get_ifd(34665) if 34665 in exif else {}
+ except (ValueError,TypeError,OSError):sub={}
+ for field in (sub.get(37510),exif.get(37510),exif.get(270),im.info.get('Description')):
+  if isinstance(field,bytes):field=field[:256].replace(b'\0',b'').decode('utf-8','ignore').removeprefix('ASCII')
+  if isinstance(field,str) and field.strip().casefold() in ('screenshot','screen shot','screen capture'):return True
+ if re.match(r'^(?:screen[ _-]?(?:shot|capture)|'+ocr_terms('знімок екран[ау]','скриншот')+r'|captura de (?:tela|ecrã))(?=$|[\W_\d])',name,re.I):return True
+ if im.format!='PNG' or exif.get(272) or sub.get(33434):return False
+ # Native PNG geometry is an extra clue only for known display sizes without camera data.
+ return tuple(sorted(im.size)) in {(640,1136),(750,1334),(828,1792),(1080,1920),(1125,2436),
+   (1170,2532),(1179,2556),(1206,2622),(1242,2208),(1242,2688),(1284,2778),(1290,2796),(1320,2868)}
+
+def bottom_bar(path):
+ # Look for the short, flat, high-contrast home indicator at the bottom centre.
+ with Image.open(path) as im:
+  w,h=im.size
+  if w<300 or h<500:return False
+  strip=im.crop((0,int(.974*h),w,h)).convert('L').resize((160,24))
+ pixels=list(strip.tobytes());run=0
+ for y in range(3,22):
+  row=pixels[y*160:(y+1)*160]
+  band=row[63:97]
+  if max(band)-min(band)>18 or not (max(band)<50 or min(band)>205):run=0;continue
+  tone=sum(band)/len(band)
+  def border(step):
+   return next((d for d in range(17,42) if abs(row[80+step*d]-tone)>45),99)
+  left,right=border(-1),border(1)
+  if abs(left-right)<=3 and 40<=left+right<=68:
+   run+=1
+   if run>=2:return True
+  else:run=0
+ return False
+
+def read_document(tsv,path):
+ # Tesseract sparse mode reports many low-confidence fragments in foliage, signs and crowds.
+ # Require readable, spatially organised text for the generic page rule.
+ lines={};width=height=0;top_clock=False;all_words=[]
+ for record in tsv.splitlines()[1:]:
+  cells=record.split('\t',11)
+  if len(cells)!=12:continue
+  if cells[0]=='1':
+   width,height=int(cells[8]),int(cells[9]);continue
+  if cells[0]!='5':continue
+  word=cells[11].strip()
+  if not word:continue
+  all_words.append(word)
+  confidence=float(cells[10])
+  if confidence<55:continue
+  x,y,w,h=map(int,cells[6:10])
+  if re.fullmatch(r'(?:[01]?\d|2[0-3]):[0-5]\d',word) and y<.29*height and (h>.035*height or y<.065*height):
+   top_clock=True
+  if len(re.sub(r'\W','',word))<2:continue
+  lines.setdefault(tuple(cells[1:5]),[]).append((word,x,y,w,h,confidence))
+ if not width or not height:raise ValueError('Document check returned no page')
+ text='\n'.join(' '.join(d[0] for d in line) for line in lines.values())
+ ratio=max(height,width)/min(height,width)
+ if 1.72<=ratio<=2.26:
+  ui=bool(re.search(r'\b(?:notifications?|notification centre|swipe up|do not disturb|charging|unlock|'+ocr_terms('сповіщення','уведомления')+r'|notificações|desbloquear)\b',text,re.I))
+  day=bool(re.search(r'\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|'+ocr_terms('понеділок','вівторок','середа','четвер','п’ятниця','субота','неділя')+r')\b',text,re.I))
+  if (top_clock and (ui or day or 2.13<=ratio<=2.20)) or (height>width and 2.13<=ratio<=2.20 and bottom_bar(path)):
+   return screenshot_hold()
+ good=[line for line in lines.values() if len(line)>=3 and sum(w[5] for w in line)/len(line)>=72]
+ words=[w for line in good for w in line]
+ dense=(len(good)>=12 and len(words)>=60 and len({w[0].casefold() for w in words})>=25
+        and max(w[2] for w in words)-min(w[2] for w in words)>.33*height)
+ # High-risk document fields are independent of generic page density.
+ return document_signals(' '.join(all_words),dense=dense)
+
+def screenshot_hold():
+ return {'suspected':True,'reason':'Looks like a screenshot','screenshot':True}
 
 def ocr(path,languages):
- result=subprocess.run(['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11'],
+ result=subprocess.run(['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11','tsv'],
   capture_output=True,timeout=60,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
- return document_signals(result.stdout.decode('utf-8',errors='replace'))
+ return read_document(result.stdout.decode('utf-8',errors='replace'),path)
 
 def capture_date(value):
  if not value:return ''
@@ -530,7 +623,7 @@ class PrivacyGate:
      proc.stdin.write(len(data).to_bytes(4,'big'));proc.stdin.write(data);proc.stdin.flush()
      reply=proc.stdout.readline(32)
     finally:timer.cancel()
-    if reply in (b'clear\n',b'hold\n'):return reply.strip().decode('ascii')
+    if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,subprocess.SubprocessError):pass
    self.close()
    return 'unavailable'
@@ -698,6 +791,7 @@ class UploadStore:
       if getattr(original,'n_frames',1)>1 and original.format not in ('HEIF','MPO'):raise ValueError('Animated images are not supported')
       if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
       kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
+      screen=capture_marker(original,row['name'])
       data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
@@ -710,7 +804,7 @@ class UploadStore:
      clean=Image.new('RGB',resized.size);clean.paste(resized)
      clean.save(self.root/'images'/f'{ident}-{label}.jpg','JPEG',quality=84,optimize=True,exif=b'',icc_profile=None)
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
-    doc=(self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
+    doc=screenshot_hold() if screen else (self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
     data['document']=doc
     candidates=[];active={p['id'] for e in self.load_base() for p in e['photos']}
     with self.connect() as con:
@@ -737,6 +831,12 @@ class UploadStore:
     if self.screening and status in ('document','similar','ready'):
      try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
      except Exception:verdict='unavailable'
+     # The local visual reader has already passed the privacy check when
+     # it returns a document type. Its verdict can only add to OCR holds.
+     if verdict in ('document','screenshot'):
+      if verdict=='screenshot':data['document']=screenshot_hold()
+      elif not doc['suspected']:data['document']={'suspected':True,'reason':'Looks like a document or a photo of text'}
+      status='document';verdict='clear'
      data['privacy']=verdict if verdict in ('clear','hold') else 'unavailable'
      data['seriesHint']=bool(candidates);data['similar']=[]
      if status!='document':

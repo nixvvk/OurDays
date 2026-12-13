@@ -136,7 +136,7 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'Усі на перевірці',...(held.totals?.sensitive!=null?{sensitive:'Приватна перевірка',unmatched:'Потрібні дані'}:{}),document:'Можливі документи'};
+ const categories={all:'Усі на перевірці',...(held.totals?.sensitive!=null?{sensitive:'Приватна перевірка',unmatched:'Потрібні дані'}:{}),document:'Документи й знімки екрана'};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -156,7 +156,7 @@ function renderHeld(){
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
-   ${p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small>Перевірте окремо, перш ніж показати іншим.</small>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small>Перевірте окремо, перш ніж показати іншим.</small>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${p.suggested?.length?`<small>Імена з імпорту · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
@@ -253,7 +253,7 @@ async function addHeldSelection(){
  if(!chosen.length||chosen.some(p=>p.private||!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length;
  if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
-  `Усі бачитимуть фото з вибраними іменами. Цей крок можна скасувати.\n\nМожливі документи · ${papers}\nПідтвердьте, що перевірили кожне фото на наявність документів і дублікатів.`))return;
+  `Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана · ${papers}\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.`))return;
  const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
@@ -1036,7 +1036,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure : null;
  const review={key:'review',title:'Перевірити приватність фото',description:'Вирішіть, чи варто показувати позначені фото в альбомі.',amount:privacy,action:'Перевірити фото'};
- const heldTask={key:'held',title:'Розібрати імпорт',description:'Перевірте імена, дати, документи й приватні фото.',amount:uploads,action:'Переглянути фото'};
+ const heldTask={key:'held',title:'Розібрати імпорт',description:'Перевірте імена, дати, документи, знімки екрана й приватні фото.',amount:uploads,action:'Переглянути фото'};
  const add={key:'upload',title:'Додати перші фото',description:'Почніть із кількох фото за один день чи з однієї подорожі.',action:'Додати фото'};
  const setup={key:'members',title:'Перевірити список родини',description:'Додайте тих, кого хочете знаходити на фото. Потім завантажте кілька знімків.',action:'Перевірити імена'};
  const grouping={key:'series',label:'Почати',title:'Згрупувати схожі фото',description:'Об’єднайте схожі кадри в серії. Ви завжди можете відкрити серію й побачити всі фото.',action:'Як це працює'};

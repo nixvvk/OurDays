@@ -1631,6 +1631,23 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_screenshot_is_reviewed_as_a_document_without_losing_private_hold(self):
+  from hosting.uploads import PrivacyGate
+  self.login();store=self.server.uploads
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  for seed,verdict in [(5,'clear'),(6,'hold')]:
+   store.screening.check=lambda path:verdict
+   data=held_scene(seed)
+   b=store.create_import({'source':'folder','library':'Test'})['id']
+   store.receive(b,'id','Screenshot_001.png',io.BytesIO(data),len(data));checked(store,b)
+   result=store.import_finish(b,{'photos':[{'id':'id','members':['ben']}]})
+   self.assertEqual((result['added'],result['waiting']),(0,1))
+  page=self.request('/api/admin/held?category=document')[1]
+  self.assertEqual(page['totals'],{'document':1,'unmatched':0,'sensitive':1})
+  self.assertTrue(page['unsure'][0]['screenshot'])
+  hidden=self.request('/api/admin/held?category=sensitive')[1]['unsure'][0]
+  self.assertNotIn('screenshot',hidden)
+  self.assertTrue(hidden['private'])
  def test_private_hold_is_admin_only_and_cannot_be_released_in_bulk(self):
   store=self.server.uploads
   from hosting.uploads import PrivacyGate
