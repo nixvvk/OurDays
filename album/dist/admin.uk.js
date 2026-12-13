@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -254,11 +254,22 @@ function updatePeopleSelection(){
  const assigned=new Set(peopleState.card.faces.filter(f=>chosen.some(box=>box.value===f.id)).flatMap(f=>f.assigned));
  for(const option of name.options)option.disabled=assigned.has(option.value);
  if(assigned.has(name.value))name.value='';
- const loaded=chosen.every(input=>input.closest('article').querySelector('img').dataset.ready==='yes');
+ const ready=input=>input.closest('article').querySelector('img').dataset.ready==='yes';
+ const loaded=chosen.every(ready);
+ const {card,view}=peopleState;
+ const all=chosen.length===card.faces.length;
+ const none=chosen.length===0;
  $('#people-picked').textContent='Вибрано облич · '+chosen.length;
- for(const btn of peopleWork.querySelectorAll('#people-actions button')){
-  btn.disabled=!chosen.length||!loaded||(btn.dataset.peopleAction==='confirm'&&!name.value);
+ $('#people-all').hidden=all;
+ $('.people-confirm').hidden=view==='done'||none;
+ // This action refers to the question, never to the dropdown or to a subset.
+ const canReject=view!=='done'&&!!card.member&&(all||none);
+ $('#people-ruleout').hidden=!canReject;
+ $('[data-people-action="reject"]').disabled=!canReject||![...document.querySelectorAll('#people-grid input')].every(ready);
+ for(const btn of peopleWork.querySelectorAll('.people-secondary [data-people-action]')){
+  btn.disabled=none||!loaded;
  }
+ $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
 function drawPeople(state){
  peopleState=state;
@@ -308,7 +319,7 @@ function drawPeople(state){
  const member=$('#people-name');
  member.innerHTML=personOptions(Object.keys(examples),'Виберіть людину');
  member.value=card.member;
- $('.people-confirm').hidden=done;
+ $('[data-people-action="reject"]').textContent=(card.faces.length===1?'Це не ':'Ні, це не ')+name;
  $('[data-people-action="later"]').hidden=view!=='next';
  $('[data-people-action="dismiss"]').hidden=done;
  $('[data-people-action="reopen"]').hidden=view==='next';
@@ -326,14 +337,18 @@ async function loadPeople(view='next',person='',offset=0,action=''){
   let next;
   if(action){
    const {revision,view,person,offset,undo}=peopleState;
-   const faces=[...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
-   next=await api(peoplePath+'/decide',{action,faces,member:$('#people-name').value,revision,view,person,offset,batch:undo});
+   const {card}=peopleState;
+   const faces=action==='reject'?card.faces.map(f=>f.id):
+    [...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
+   const member=action==='reject'?card.member:$('#people-name').value;
+   next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
   }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));
   if(session!==peopleSession)return;
   if(!next.available){resetPeople();$('#admin-status').textContent='На цьому сервері перевірку облич не ввімкнено.';return}
   peopleWork.hidden=false;
   drawPeople(next);
-  if(action)toast(action==='undo'?'Рішення скасовано':action==='confirm'?'Підтверджено. Пропозиції оновлено.':'Список оновлено');
+  if(action==='reject')toast('Ім’я відхилено. Ці обличчя можна знайти в розділі «На потім» серед усіх пропозицій.');
+  else if(action)toast(action==='undo'?'Рішення скасовано':action==='confirm'?'Підтверджено. Пропозиції оновлено.':'Список оновлено');
   if($('#people-question').getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
@@ -353,6 +368,11 @@ peopleWork.onclick=ev=>{
  const btn=ev.target.closest('button');
  if(!btn||peopleBusy||!peopleState)return;
  const {view,person,offset}=peopleState;
+ if(btn.id==='people-all'){
+  for(const input of document.querySelectorAll('#people-grid input'))input.checked=true;
+  updatePeopleSelection();
+  return;
+ }
  if(btn.dataset.queue)loadPeople(btn.dataset.queue,person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
