@@ -350,6 +350,91 @@ class PeopleReviewTests(AdminBase):
   with self.assertRaises(ValueError):
    self.server.admin.save_members([m for m in self.server.store.site_settings()['members'] if m['id']!='ben'])
 
+ def test_saved_faces_and_dry_run_during_review(self):
+  from hosting.shared_edits import migrate_faces,opened
+  self.index();self.login()
+  dbpath=self.server.store.db
+  with opened(dbpath) as db:
+   db.execute("INSERT INTO person_choice VALUES(3,'photo-c','later','',19,'','test','')")
+   db.execute("INSERT INTO person_exclusion VALUES(3,'photo-c','anna',19)")
+  page=self.request(self.route)[1]
+  original=dbpath.read_bytes()
+  preview=migrate_faces(dbpath,self.root)
+  self.assertEqual(preview['placed'],1)
+  import subprocess,sys
+  command=[sys.executable,str(Path(__file__).parent/'hosting/shared_edits.py'),'people-faces',
+           '--db',str(dbpath),'--webroot',str(self.root)]
+  report=json.loads(subprocess.check_output(command))
+  self.assertEqual(report,preview)
+  self.assertTrue(all(type(n) is int for n in report.values()))
+  self.assertEqual(original,dbpath.read_bytes())
+  self.assertEqual(migrate_faces(dbpath,self.root,True),preview)
+  second=migrate_faces(dbpath,self.root,True)
+  self.assertEqual((second['placed'],second['already']),(0,1))
+  after=self.step(page,'confirm',['1'],'anna')
+  with opened(dbpath) as db:
+   row=db.execute("SELECT id,x,y,size,width,height FROM person_face WHERE photo='photo-a'").fetchone()
+   self.assertRegex(row[0],r'^f[0-9a-f]{16}$')
+   self.assertEqual(row[1:],(.45,.5,.4,300,200))
+   self.assertEqual(db.execute('SELECT saved FROM person_face_link WHERE face=1').fetchone()[0],row[0])
+  self.step(after,'undo')
+  with opened(dbpath) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_face').fetchone()[0],2)
+
+ def test_migration_accounts_for_unplaced_and_rolls_back(self):
+  from hosting.shared_edits import migrate_faces,opened
+  self.index()
+  dbpath=self.server.store.db
+  with opened(dbpath) as db:
+   for face,photo in [(1,'photo-a'),(2,'photo-b'),(3,'photo-b'),(77,'photo-c')]:
+    db.execute("INSERT INTO person_exclusion VALUES(?,?,'anna',1)",(face,photo))
+  (self.root/'media/a.jpg').write_bytes(b'changed')
+  (self.root/'media/b.jpg').unlink()
+  expected=dict(already=0,placed=0,no_detection=1,photo_mismatch=1,file_missing=1,file_changed=1)
+  self.assertEqual(migrate_faces(dbpath,self.root),expected)
+  with opened(dbpath) as db:
+   db.execute("""CREATE TRIGGER broken BEFORE INSERT ON person_face_link
+     WHEN NEW.face=3 BEGIN SELECT RAISE(ABORT,'test failure'); END""")
+  with self.assertRaises(sqlite3.IntegrityError):migrate_faces(dbpath,self.root,True)
+  with opened(dbpath) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_face_link').fetchone()[0],0)
+   db.execute('DROP TRIGGER broken')
+  self.assertEqual(migrate_faces(dbpath,self.root,True),expected)
+  self.assertEqual(migrate_faces(dbpath,self.root)['already'],4)
+
+ def test_link_reuse_requires_one_distinct_detection(self):
+  from hosting.shared_edits import migrate_faces,opened
+  self.index()
+  dbpath=self.server.store.db
+  def answer(n):
+   with opened(dbpath) as db:
+    db.execute("INSERT INTO person_exclusion VALUES(?,'photo-a','anna',1)",(n,))
+   self.assertEqual(migrate_faces(dbpath,self.root,True)['placed'],1)
+   with opened(dbpath) as db:return db.execute('SELECT saved FROM person_face_link WHERE face=?',(n,)).fetchone()[0]
+  original=answer(1)
+  with opened(self.people.path) as index:
+   index.execute('UPDATE face SET id=11,x=x+.01 WHERE id=1')
+  self.assertEqual(answer(11),original)
+  with opened(self.people.path) as index:
+   index.execute("INSERT INTO face VALUES(12,'photo-a',.30,.25,.4,.5,1,'test',12)")
+  self.assertNotEqual(answer(12),original)
+  with opened(self.people.path) as index:
+   index.execute("DELETE FROM face WHERE photo='photo-a'")
+   index.execute("INSERT INTO face VALUES(13,'photo-a',.27,.25,.4,.5,1,'test',13)")
+  self.assertNotEqual(answer(13),original)
+
+ def test_upright_size_from_header(self):
+  from hosting.shared_edits import upright_size
+  from PIL import Image
+  path=self.root/'header.jpg'
+  for mark in range(1,9):
+   tags=Image.Exif();tags[274]=mark
+   Image.new('RGB',(140,70)).save(path,exif=tags)
+   st=path.stat()
+   with patch('PIL.JpegImagePlugin.JpegImageFile.load',side_effect=AssertionError):
+    self.assertEqual(upright_size(path,f'{st.st_size}-{st.st_mtime_ns}'),(70,140) if mark>=5 else (140,70))
+    self.assertIsNone(upright_size(path,'stale'))
+
  def test_hide_purge_and_stale_tabs(self):
   self.index();self.login()
   page=self.request(self.route)[1]
@@ -368,7 +453,9 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(db.execute('SELECT count(*) FROM face WHERE id=1').fetchone()[0],0)
    self.assertEqual(db.execute('SELECT count(*) FROM edge').fetchone()[0],0)
   db.close()
-  with self.server.store.connect() as db:self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+  with self.server.store.connect() as db:
+   for table in ('person_choice','person_face_link','person_face'):
+    self.assertFalse(db.execute('SELECT * FROM '+table).fetchall())
 
  def test_deleted_event_and_changed_picture(self):
   self.index();self.login()
