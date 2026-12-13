@@ -15,7 +15,7 @@
 <section id="admin-workspace" hidden>
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="People review">
-  <div class="people-tabs"><button data-queue="guided">Quick setup</button><button data-queue="discover">Find a relative</button><button data-queue="next">All groups <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
+  <div class="people-tabs"><button data-queue="checks" hidden>Face checks</button><button data-queue="guided">Quick setup</button><button data-queue="discover">Find a relative</button><button data-queue="next">All groups <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
   <select id="people-filter" aria-label="Filter by person"></select>
  </nav>
  <p class="muted" id="people-progress" role="status"></p>
@@ -30,6 +30,7 @@
   <progress id="round-meter" aria-label="Groups answered" value="0" max="10"></progress>
   <p id="round-description"></p>
   <p id="round-facts"></p>
+  <div id="check-report" hidden></div>
   <div class="round-links"><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
  <div class="people-panel">
@@ -37,6 +38,18 @@
   <h2 id="people-question" tabindex="-1"></h2>
   <p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p>
   <div id="people-grid"></div>
+  <div id="check-choices" hidden>
+   <div class="check-buttons">
+    <button type="button" class="primary" data-check="yes">Yes, confirm</button>
+    <button type="button" data-check="no">No</button>
+    <button type="button" data-check="unsure">Not sure</button>
+   </div>
+   <details id="check-correct"><summary>Choose a different person</summary>
+    <select id="check-name" aria-label="Correct name"></select>
+    <button type="button" data-check="correct">Save correct name</button>
+   </details>
+   <small>Choose No to rule out the proposed name. Choose Not sure to come back later.</small>
+  </div>
   <div id="people-actions">
    <form id="relative-add" hidden>
     <label>New relative’s name <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Mix questions and random face checks
+
+- **What changed** — An optional offline worker in `recognition/prepare_checks.py` prepares one fixed draw. The service in `hosting/shared_edits.py` and both admin pages offer up to four rounds of ten. Only explicit choices change names. The report separates random checks by person. Automatic naming stays off.
+- **Why** — Short rounds help a family resolve disagreements and spot overconfident matches without reviewing every suggestion.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional vectors, an end-to-end four-round exercise with the interface 2 worker and both languages in headless Chrome. Tests cover access control, undo, changed photos, training exclusions and separate counts. No accuracy claim or automatic naming policy.
+- **Deployment** — Pending platform checks. The optional worker needs the combined planner and scheduler described in `recognition/README.md`.
+
 ## 2026-12-13 — Refresh TV people and years after album edits
 
 - **What changed** — The TV view reloads settings, aliases, years, edits and the selected year on Refresh and on resume. It drops stale requests and preserves valid filters. Updated the setup, agent and Samsung guides and the browser exercise.

@@ -255,6 +255,9 @@ function resetPeople(){
  peopleWork.inert=false;
  peopleWork.removeAttribute('aria-busy');
  relativeNames.clear();
+ $('#check-name').replaceChildren();
+ $('#check-report').replaceChildren();
+ $('#check-choices').hidden=true;
  $('#round-title').textContent=$('#people-question').textContent=$('#round-facts').textContent='';
  $('#relative-grid').replaceChildren();$('#relative-pick').replaceChildren();$('#relative-add').reset();
  $('#people-name').replaceChildren();$('#people-filter').replaceChildren();
@@ -354,15 +357,79 @@ function updatePeopleSelection(){
  }
  $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
 }
+function drawChecks(state){
+ const g=state.checks,active=!!state.card;
+ $('#round-number').textContent='Раунд '+g.number+' / '+g.rounds;
+ $('#round-title').textContent=active?'Обличчя '+(g.used+1)+' / '+g.size:g.more?'Раунд завершено':'Перевірку облич завершено';
+ const meter=$('#round-meter');
+ meter.hidden=!active;meter.max=Math.max(g.size,1);meter.value=g.used;
+ $('#round-description').textContent=active?'Тут є сумнівні пропозиції та випадкові перевірки. Автоматичне додавання імен вимкнено.':
+  'Для оцінки помилок враховуємо лише випадкові перевірки. Мета для кожної людини — не більш як 1% помилок. Автоматичне додавання імен вимкнено.';
+ $('#round-facts').textContent='Збережено відповідей · '+g.done+' / '+g.total;
+ const advance=$('#round-advance');
+ advance.hidden=!g.more;
+ advance.textContent='Почати раунд '+(g.number+1);
+ $('#round-open').hidden=active;
+ $('#round-open').className='text-button';
+ const report=$('#check-report');
+ report.hidden=active;
+ if(!active){
+  const summary=document.createElement('strong');
+  summary.textContent='Перевірки за кожною людиною';
+  report.append(summary);
+  for(const [id,v] of Object.entries(g.verification)){
+   const row=document.createElement('div');
+   const name=document.createElement('span');
+   name.textContent=displayRelative(id);
+   const detail=document.createElement('span');
+   detail.textContent='Правильно · '+v.right+'   /   '+'Помилок · '+v.wrong+'   /   '+'Невпевнених відповідей · '+v.unsure;
+   row.append(name,detail);report.append(row);
+  }
+  const note=document.createElement('small');
+  note.textContent='Це попередні результати. Невпевнену відповідь не зараховуємо як правильну.';
+  report.append(note);
+ }
+}
+function drawCheckCard(state){
+ const f=state.card.faces[0],choices=$('#check-choices'),pick=$('#check-name');
+ $('#check-correct').open=false;
+ pick.innerHTML=personOptions(Object.keys(state.examples).filter(m=>m!==state.card.member&&!f.assigned.includes(m)),'Виберіть людину');
+ pick.value='';
+ const grid=$('#people-grid'),box=document.createElement('article');
+ const date=fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
+ const path=peoplePath+'/'+f.id;
+ const full=document.createElement('button');
+ full.type='button';full.className='text-button';full.textContent='Відкрити ціле фото';
+ const img=document.createElement('img');img.alt=date;
+ const label=document.createElement('span');label.textContent=date;
+ const show=()=>{
+  const picture=peoplePicture.querySelector('img');
+  picture.alt=date;picture.src=path+'/picture';
+  peoplePicture.querySelector('p').textContent=date;peoplePicture.showModal();
+ };
+ full.onclick=show;
+ const buttons=choices.querySelectorAll('button');
+ const ready=()=>{
+  for(const btn of buttons)btn.disabled=!img.dataset.ready||(btn.dataset.check==='correct'&&!pick.value);
+ };
+ pick.onchange=ready;
+ ready();
+ img.onload=()=>{if(peopleState===state){img.dataset.ready='yes';ready()}};
+ img.onerror=()=>{if(peopleState===state)$('#people-note').textContent='Обличчя недоступне. Оновіть групи й повторіть спробу.'};
+ box.append(img,label,full);grid.append(box);
+ img.src=path+'/crop';
+}
 function drawRound(state){
- const guided=state.view==='guided'||state.view==='focus';
+ const guided=['guided','focus','checks'].includes(state.view);
  const g=state.guided;
  $('#people-round').hidden=!guided;
  $('.people-panel').hidden=guided&&!state.card;
  $('#people-filter').hidden=guided||state.view==='discover';
  $('#people-progress').hidden=guided||state.view==='discover';
  $('#people-paging').hidden=guided;
- $('#people-guidance').hidden=guided&&!state.card;
+ $('#people-guidance').hidden=state.view==='checks'||(guided&&!state.card);
+ $('#check-report').replaceChildren();$('#check-report').hidden=true;
+ if(state.view==='checks')return drawChecks(state);
  if(!guided)return;
  const active=!!state.card;
  const count=Object.values(state.examples).reduce((a,b)=>a+b,0);
@@ -395,11 +462,14 @@ function drawRound(state){
 function drawPeople(state){
  peopleState=state;
  const {counts,view,card,offset,total,examples}=state;
- const done=view==='done';
+ const done=view==='done',checking=view==='checks';
+ peopleWork.classList.toggle('checking',checking);
+ $('[data-queue="checks"]').hidden=!state.checks;
+ $('#check-choices').hidden=!checking||!card;
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
   const badge=btn.querySelector('b');
-  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover'].includes(view)?'':counts[btn.dataset.queue];
+  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue];
  }
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'Усі пропозиції');
@@ -416,6 +486,12 @@ function drawPeople(state){
  const title=$('#people-question'),source=$('#people-source');
  source.textContent='';
  if(!card){title.textContent='Тут немає груп';return}
+ if(checking){
+  $('#people-help').hidden=$('#people-actions').hidden=true;
+  title.textContent='Це '+displayRelative(card.member)+'?';
+  drawCheckCard(state);
+  return;
+ }
  const name=card.member?displayRelative(card.member):'';
  source.textContent=done?'Ваше рішення':card.learned?'За вашими підтвердженнями':name?'За позначками медіатеки':'Схожі обличчя';
  title.textContent=done?(name||'Не з родини'):name?'Це '+name+'?':'Хто це?';
@@ -463,9 +539,11 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
   if(action){
    const {revision,view,person,offset,undo}=peopleState;
    const {card}=peopleState;
-   const faces=action==='reject'?card.faces.map(f=>f.id):
+   const check=view==='checks';
+   const faces=check?(card?.faces.map(f=>f.id)||[]):action==='reject'?card.faces.map(f=>f.id):
     [...document.querySelectorAll('#people-grid input:checked')].map(input=>input.value);
-   const member=action==='reject'?card.member:$('#people-name').value;
+   const member=check?(action==='correct'?$('#check-name').value:card?.member||''):action==='reject'?card.member:$('#people-name').value;
+   if(action==='correct')action='confirm';
    next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
    if(view==='discover'&&action==='confirm'&&session===peopleSession){
     next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}));
@@ -479,13 +557,13 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
   if(action==='advance')$('#round-title').focus({preventScroll:true});
   else if(action==='reject')toast('Ім’я відхилено. Ці обличчя можна знайти в розділі «На потім» серед усіх пропозицій.');
   else if(action)toast(action==='undo'?'Рішення скасовано':action==='confirm'?'Підтверджено. Пропозиції оновлено.':'Список оновлено');
-  const heading=['guided','focus'].includes(next.view)?$('#round-title'):$('#people-question');
+  const heading=['guided','focus','checks'].includes(next.view)?$('#round-title'):$('#people-question');
   if(heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
   if(err.status===409){
    note.textContent='Група змінилася. Оновіть групи перед підтвердженням.';
-   $('#people-actions').hidden=true;$('#round-advance').hidden=true;
+   $('#people-actions').hidden=$('#check-choices').hidden=true;$('#round-advance').hidden=true;
   }else note.textContent=err.message;
   if(peopleWork.hidden)$('#admin-status').textContent=note.textContent;
  }finally{
@@ -505,7 +583,8 @@ peopleWork.onclick=ev=>{
   return;
  }
  if(btn.dataset.recurring!==undefined)return loadPeople('discover','',Number(btn.dataset.recurring));
- if(btn.dataset.queue)loadPeople(btn.dataset.queue,['guided','discover'].includes(btn.dataset.queue)||view==='focus'?'':person);
+ if(btn.dataset.check&&view==='checks')return loadPeople(view,'',0,({yes:'confirm',no:'reject',unsure:'later',correct:'correct'})[btn.dataset.check]);
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue,['guided','discover','checks'].includes(btn.dataset.queue)||view==='focus'?'':person);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
  if(btn.id==='people-prev')loadPeople(view,person,offset-1);
@@ -860,6 +939,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const questions={key:'series',title:'Переглянути схожі фото',description:'Порівняйте фото в групах, які потребують перевірки, і виберіть, що залишити.',action:'Переглянути групи',amount:groups?.open};
  const busy={key:'series',title:'Групування фото',description:'Поки альбом порівнює фото, можна закрити цю сторінку.',action:'Переглянути перебіг',label:'Триває'};
  const people={key:'people',title:'Підтвердити людей',description:'Допоможіть альбому впізнавати рідних у коротких раундах до десяти груп.',action:'Переглянути пропозиції',label:inbox?.peopleReady?'Налаштування завершено':'За бажанням'};
+ if(inbox?.peopleChecks)Object.assign(people,{title:'Перевірка облич',description:'Перевіряйте по десять облич за раз. Лише ви можете додати ім’я.',action:'Почати перевірку',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Вибрати обкладинки подій',description:'Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.',label:'По 5 за раз'};
  const discover={key:'discover',title:'Знайти родича',description:'Назвіть людину в групі без імені й перевірте інші її фото.',label:'За бажанням'};
  const backupTask={key:'backup',title:'Зберегти резервну копію',description:'Зберігайте другу копію альбому на окремому диску.',action:'Перевірити копію'};
@@ -1080,7 +1160,8 @@ async function load(){
   $('#admin-workspace').hidden=false;
   $('#admin-logout').hidden=false;
   $('#admin-status').textContent='';
-  await loadPeople(reviewParams.get('people')==='discover'?'discover':'guided');
+  const view=reviewParams.get('people');
+  await loadPeople(['discover','checks','guided'].includes(view)?view:'start');
   return;
  }
  if (eventReview) {
