@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Parents should be able to teach the album from a small selection of useful examples and stop. A large archive of possible matches should not become an onboarding checklist.
 - **Requested by the owner.** Codex built and tested this on macOS with a fictional album.
 - **Checks** — Exercised eligibility, event diversity, the stopping rules, stale tabs, undo, partial groups, returning to the full queue and both languages at phone and desktop widths. No automatic names were enabled. The workload limits do not establish recognition accuracy.
-- **Deployment** — Pending guided setup checks.
+- **Deployment** — Deployed for testing from `833c63b` on 13 December 2026 after all nine platform checks passed. Verified backups, service health, both languages, protected access, saved decisions and guided selection without making a decision.
 
 ## 2026-12-13 — Rule out a suggested name for an entire group
 
