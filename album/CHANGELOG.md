@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Identify the album build and protect newer databases
+
+- **What changed** — Expose version and schema in health and on admin. Run numbered transactional steps at startup instead of DDL on ordinary requests.
+- **Why** — Avoid accidental downgrades and give support a verifiable version.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Legacy data, rollback on interrupted upgrade, restart, future database refusal and API checks. No production upgrade.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.

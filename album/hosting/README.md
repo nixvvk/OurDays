@@ -2,6 +2,10 @@
 
 Two Python files make the service: `shared_edits.py` (the album's shared edits, the admin page, backups, downloads) and `uploads.py` (receiving, checking and publishing uploaded photos). They run on the home server as one process that listens on 127.0.0.1:8767, behind the web server that serves the pages. Python packages are listed in `requirements.txt`.
 
+## Check the running version
+
+Look at the bottom of the admin page or the `version` and `schema` fields of `/api/health`. A `-dev` suffix means a development build. Record the exact git revision separately. Stop edits and verify a restorable backup before updating. The service upgrades unnumbered databases at startup in one transaction. Step 1 establishes the original tables and step 2 adds admin and stack columns. Later launches skip completed steps. A newer database requires compatible code. Never lower `PRAGMA user_version` by hand. Keep the newer data intact if testing recovery in another directory.
+
 ## Running it on a home server
 
 **Starting an album for your family:** follow [`../SETUP.md`](../SETUP.md). It uses `home_album.py`, which runs this service and hands out the pages from one command, for devices on the home network, over plain HTTP.

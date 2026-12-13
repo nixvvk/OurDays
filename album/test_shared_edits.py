@@ -2,6 +2,34 @@ import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,Store
+class VersionTests(unittest.TestCase):
+ def test_both_steps_and_reopen(self):
+  from hosting.shared_edits import opened,SCHEMA_VERSION
+  with tempfile.TemporaryDirectory() as folder:
+   path=Path(folder)/'old.db'
+   with opened(path) as con:
+    con.execute('CREATE TABLE photo_stacks(id TEXT PRIMARY KEY,event TEXT,cover TEXT,alternate TEXT,batch TEXT)')
+    con.execute("INSERT INTO photo_stacks VALUES('s','event','cover','other','b')")
+   with patch.object(Store,'_schema_2',side_effect=RuntimeError('test interruption')):
+    with self.assertRaises(RuntimeError):Store(folder,path)
+   with opened(path) as con:
+    self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0],0)
+    self.assertFalse(con.execute("SELECT 1 FROM sqlite_master WHERE name='admins'").fetchone())
+   Store(folder,path)
+   with opened(path) as con:
+    self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+    self.assertEqual(con.execute('SELECT cover,members FROM photo_stacks').fetchall(),[('cover','')])
+   with patch.object(Store,'_schema_1',side_effect=AssertionError),patch.object(Store,'_schema_2',side_effect=AssertionError):
+    Store(folder,path)
+ def test_future_database_refused_without_writes(self):
+  from hosting.shared_edits import opened
+  with tempfile.TemporaryDirectory() as folder:
+   path=Path(folder)/'new.db'
+   with opened(path) as con:con.execute('PRAGMA user_version=9999')
+   before=path.read_bytes()
+   with self.assertRaisesRegex(RuntimeError,'compatible release'):serve(folder,path,0)
+   self.assertEqual(before,path.read_bytes())
+
 class SharedEditsTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'url':'/assets/year.json'}],'eventRedirects':{'old':{'id':'event','year':'2020'}}}),encoding='utf-8');(self.root/'assets/year.json').write_text(json.dumps({'events':[{'id':'event','photos':[{'id':'photo-1'},{'id':'photo-2'}]}]}),encoding='utf-8');self.server=serve(self.root,self.root/'edits.sqlite3',0);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
@@ -23,7 +51,10 @@ class SharedEditsTests(unittest.TestCase):
   self.assertEqual(self.request('/api/events/event',{'title':'Поїздка','place':'Рим','notes':'Наш день','revision':0})[0],200);data=self.request('/api/album-edits')[1]['edits']['event'];self.assertEqual(data['notes'],'Наш день');self.assertEqual(Store(self.root,self.root/'edits.sqlite3').all()['event']['title'],'Поїздка')
  def test_assistant_client_connects_to_home_api(self):
   from hosting.agent_upload import Client
-  self.assertTrue(Client(self.url).request('/api/health')['ok'])
+  from hosting.shared_edits import ALBUM_VERSION,SCHEMA_VERSION
+  health=Client(self.url).request('/api/health')
+  self.assertTrue(health['ok'])
+  self.assertEqual((health['version'],health['schema']),(ALBUM_VERSION,SCHEMA_VERSION))
  def test_conflict_does_not_overwrite(self):
   self.request('/api/events/event',{'notes':'A','revision':0});self.assertEqual(self.request('/api/events/event',{'notes':'B','revision':0})[0],409);self.assertEqual(self.request('/api/album-edits')[1]['edits']['event']['notes'],'A')
  def test_foreign_origin_and_host_rejected(self):

@@ -1429,6 +1429,13 @@ $('#admin-logout').onclick=async()=>{
  try{await api('/api/admin/logout',{});showLogin('You are signed out.')}
  catch{showLogin('Could not confirm sign-out. Reconnect and try signing out again.')}
 };
+api('/api/health').then(data=>{
+ const label=$('#album-version');
+ if(label && typeof data.version==='string' && Number.isInteger(data.schema)){
+  label.textContent='Our Days · '+data.version+' · '+'Database version'+' '+data.schema;
+  label.hidden=false;
+ }
+}).catch(()=>{});
 (async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'This page will work once the service on the home server is updated.':err.message}})();
 $('#admin-removed-list').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-restore-removed]');if(!b)return;
