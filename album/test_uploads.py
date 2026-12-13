@@ -348,3 +348,15 @@ class TripRuleHTTPTests(unittest.TestCase):
   rest=run('--departure-days','--confirmed','archive-trip','--apply');self.assertEqual(rest.returncode,0,rest.stderr)
   self.assertEqual(set(where().values()),{'uploaded-event-week-hometown-2015-09-07','archive-week'});self.assertEqual(self.store.trip_review()['trips'],[])
   self.assertNotEqual(run('--confirmed','no-such-trip').returncode,0)
+
+class SharedFingerprintTests(unittest.TestCase):
+ def test_swift_and_server_fingerprints(self):
+  from hosting.uploads import fingerprint
+  entries=json.loads((Path(__file__).parent/'fixtures'/'fingerprints.json').read_text(encoding='utf-8'))
+  self.assertGreaterEqual(len(entries),6)
+  for sample in entries:
+   w,h,seed=(sample[k] for k in ('width','height','seed'))
+   rgb=bytes((i*seed+(i//9)*11+i*i//31)%256 for i in range(w*h*3))
+   actual=fingerprint(Image.frombytes('RGB',(w,h),rgb))
+   self.assertEqual(hashlib.sha256(bytes(actual.pop('rgb'))).hexdigest(),sample['rgbDigest'])
+   for k,v in actual.items():self.assertEqual(v,sample[k])
