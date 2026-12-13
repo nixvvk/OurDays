@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Keep upright image dimensions in private readings
+
+- **What changed** — The incremental reader in recognition/read.py stores upright pixel dimensions and changes the reader version. A single transaction protects the last complete generation across failures and interruptions.
+- **Why** — A saved face needs the original aspect ratio to detect a changed picture, including images with no usable faces.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Both reader tests passed with synthetic inputs. Real JPEG decoding covers all eight EXIF orientations on an asymmetric marker. The detector was a test double. The import scopes an encoding warning exception to the external OpenCV loader. No model or personal pictures were used.
+- **Deployment** — Pending review.
+
 ## 2026-12-13 — GitHub runs the recognition tests
 
 - **What changed** — `.github/workflows/album.yml` has a second job, on Windows, Mac and Linux with Python 3.13. It installs what `recognition/README.md` tells a family to install (the album's own packages plus NumPy and OpenCV) and runs every test in `recognition/`. A failed test fails the check, and so does a skipped one. No model file is needed or downloaded.
