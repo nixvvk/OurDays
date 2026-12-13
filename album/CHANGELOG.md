@@ -102,6 +102,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex developed the experiment on a Mac.
 - **Checks** — Artificial vectors and images exercise the split, scoring, abstention, review conflicts, model checks and audit. The existing album tests passed. No accuracy claim or test of automatic publication.
 - **Deployment** — None. No service changes, model files or family data are included.
+## 2026-12-13 — Share the orientation table between Swift and the album
+
+- **What changed** — A single marker table checks all eight EXIF orientations. The Mac distinguishes raw pixel coordinates from the already upright, lower-left origin used by Photos.
+- **Why** — The Mac and album need the same geometry and picture matching conventions before enabling a new import contract.
+- **Requested by the owner.** Codex tested on macOS with fictional inputs.
+- **Checks** — Swift ImportChecks and the Python marker and fingerprint tests passed. Real adjusted assets remain excluded.
+- **Deployment** — None. No change to network payloads.
+
 ## 2026-12-13 — Compare upright RGB fingerprints across Mac and album
 
 - **What changed** — Add the same size, pixel digest, luminance hash and colour grid in Swift as the album uses for match candidates. The shared table covers tiny, portrait and landscape pixel buffers.
