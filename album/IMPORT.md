@@ -109,7 +109,7 @@ Homes and distances come from the family settings, stored in the service with `s
 
 **Settles plain repeats** (`Admin.import_settle`), the way a parent does with the two group buttons of "Held at upload": a `similar` file that is a copy of a picture the album has is set aside (`dismissed`), and another frame of a moment the album shows, taken within a minute of it, goes behind that photo as a stack (`published`). Each is one step a parent can take back on the admin page. Everything else that is `similar`, and every `document`, waits for a parent.
 
-**Rescues photos of an import nobody finished.** If the same file was sent before in a batch that was never finished, the earlier copy is taken over instead of calling the new one a duplicate of a photo that is in no event.
+**Rescues photos of an import nobody finished.** If the same file was sent before in a batch that was never finished, the earlier copy is taken over instead of calling the new one a duplicate of a photo that is in no event. This holds for a file that passed the checks and for one that was held back as `similar` or `document`: the held one is then settled, or waits for a parent, with the people this finish names. So a file that is `duplicate` before finish can be `published`, `dismissed`, `similar` or `document` after it, and `waiting` in the answer can be larger than the number of files the app saw held. The counts in the answer are what happened; an app that keeps a result for each photo reads the batch once more after finish. A file that already waits for a parent after a finished import stays where it is: its repeat counts as `alreadyInAlbum`.
 
 ## What the album keeps about a file
 
