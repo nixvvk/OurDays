@@ -150,7 +150,10 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
         for name, content, people in photos:
             store.receive(batch, name, name + '.jpg', io.BytesIO(content), len(content), uploads.clean_hints(name + '/made-up', '2026-09-01T00:00:00Z'))
         wait(lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(batch)['files']), 'the starting photos')
-        server.admin.import_finish(batch, {'photos': [{'id': name, 'members': people, 'pet': False} for name, _, people in photos]})
+        # A known test invoice must never become the front cover on machines without OCR.
+        held = {f['upload'] for f in store.batch(batch)['files'] if f['status'] == 'document'}
+        server.admin.import_finish(batch, {'photos': [{'id': name, 'members': people, 'pet': False}
+                                                      for name, _, people in photos if name != 'paper' or name in held]})
     totals = store.catalog()
     facts = {'address': f'http://127.0.0.1:{server.server_address[1]}', 'album': settings.title[settings.source_language],
              'members': [m['name'][settings.source_language] for m in settings.members], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],

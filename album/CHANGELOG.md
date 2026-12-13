@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-13 — Separate test runs from family albums
+
+- **What changed** — Add a disposable loopback staging launcher, host isolation guide and smoke test. Keep the sample invoice off the TV even when text detection misses it.
+- **Why** — Testing a branch must never require the production database or real photos.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional launcher and local service tests. Host isolation requires an administrator.
+- **Deployed** — No.
+
 ## 2026-12-13 — One place for similar photos and their covers
 
 - **What changed** — Admin tools follow imports, privacy, people, similar photos and event covers in both languages. Short setup can focus on a person and shares a limit with family rounds. The page reports imports missing from the private face index. Screened imports can stack high-confidence resizes and re-encodes reversibly.
