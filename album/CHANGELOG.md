@@ -8,7 +8,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Families need to know what to do first and what can wait. Privacy and waiting uploads take priority. Confirming faces is optional. Opening the overview never loads review images.
 - **Requested by the owner.** Codex built and tested the interface on macOS with a fictional album.
 - **Checks** — Service and JavaScript tests passed. Browser checks included both languages, narrow and wide layouts, setup, navigation, sign-out, grouped review and undo. Physical phones and tablets were not tested.
-- **Deployment** — Pending review build checks.
+- **Deployment** — Deployed for testing from `5e65570` on 13 December 2026 after all nine platform checks passed. Verified both admin pages and their assets over HTTPS, the sign-in gate, the rollback snapshot and unchanged album totals. No change to the service.
 
 ## 2026-12-13 — Compact scenes before asking for review
 
