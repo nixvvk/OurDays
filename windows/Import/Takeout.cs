@@ -6,7 +6,7 @@ namespace OurDays.Import;
 
 public enum Match { Folder, Matched, Missing, Ambiguous, Invalid }
 
-public sealed record Metadata(Match Status, string[] People, string? TakenAt = null, string? Location = null)
+public sealed record Metadata(Match Status, string[] People, DateTimeOffset? TakenAt = null, string? Location = null)
 {
     public static Metadata Empty(Match status) => new(status, []);
 }
@@ -116,11 +116,12 @@ internal sealed class Takeout
             if (Field(obj, "people") is { ValueKind: JsonValueKind.Array } list)
                 foreach (var person in list.EnumerateArray())
                     if (Text(person, "name")?.Trim() is { Length: > 0 } label) people.Add(label);
-            string? time = null, location = null;
+            DateTimeOffset? time = null;
+            string? location = null;
             var stamp = Field(Field(obj, "photoTakenTime"), "timestamp");
             if (long.TryParse(stamp.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long seconds)
                 && seconds is >= -62135596800 and <= 253402300799)
-                time = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime.ToString("s", CultureInfo.InvariantCulture) + "Z";
+                time = DateTimeOffset.FromUnixTimeSeconds(seconds);
             foreach (var key in new[] { "geoData", "geoDataExif" })
             {
                 var geo = Field(obj, key);

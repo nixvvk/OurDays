@@ -25,6 +25,8 @@ public sealed class Selection
     private readonly Dictionary<Photo, Choice> chosen = [];
     private readonly HashSet<Photo> excluded = [];
     private readonly HashSet<Photo> available;
+    private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
+    private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
     public int Count => chosen.Count;
     public int Blocked => excluded.Count;
     public int Unsupported => Library.Photos.Count - available.Count;
@@ -66,6 +68,27 @@ public sealed class Selection
     }
 
     public void Remove(Photo photo) => chosen.Remove(photo);
+
+    // A Unix timestamp gives the instant but not the time zone where the photo was taken.
+    // Keep this choice separate from the original metadata used to detect stale previews.
+    public void SetTimeZone(TimeZoneInfo zone)
+    {
+        defaultZone = zone;
+        tripZones.Clear();
+    }
+
+    public void SetTimeZone(Photo photo, TimeZoneInfo zone)
+    {
+        if (CanChoose(photo) && photo.Data.TakenAt != null) tripZones[photo] = zone;
+    }
+
+    public string? DateHint(Photo photo)
+    {
+        if (photo.Data.TakenAt is not { } instant) return Get(photo)?.FallbackDate;
+        var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
+        // v2 preserves the wall clock in X-Taken-At. Keep the offset at capture time, including DST.
+        return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     internal Choice[] Reviewed()
     {

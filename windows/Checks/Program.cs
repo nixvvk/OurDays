@@ -8,6 +8,8 @@ static void Check(bool success, string description)
     if (!success) throw new Exception(description);
 }
 
+var pacific = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "Pacific Standard Time" : "America/Los_Angeles");
+
 static async Task Refused(Func<Task> action, string message)
 {
     try { await action(); }
@@ -24,6 +26,7 @@ if (args.Length == 2)
     takeout.Rules["Iv"].Include = album.Info.Members.Single(m => m.Matches("Iv"));
     takeout.Rules["Kit"].KeepOut = true;
     takeout.ApplyRules();
+    takeout.SetTimeZone(pacific);
     Check(takeout.Count == 1 && takeout.Blocked == 1, "joint photo veto");
     var folder = new Selection(Library.Scan(args[1], false), album);
     folder.Assign(folder.Library.Photos.Single(p => p.Relative == "frame-4.png"),
@@ -74,7 +77,7 @@ try
     {
         var meta = Find(pair.Item1).Data;
         Check(meta.Status == Match.Matched && meta.People.SequenceEqual(["Sky"]) && meta.Location == "0,1" &&
-            meta.TakenAt == "1970-01-01T00:02:00Z", "sidecar variant " + pair.Item1);
+            meta.TakenAt == DateTimeOffset.FromUnixTimeSeconds(120), "sidecar variant " + pair.Item1);
     }
     Check(library.Photos.Count(p => p.Data.Status == Match.Ambiguous) == 3, "ties");
     Check(Find("bad.jpg").Data.Status == Match.Invalid && Find(Path.Combine("nested", "a.jpg")).Data.Status == Match.Missing,
@@ -86,6 +89,31 @@ try
     var album = await client.Connect("https://album.test");
     var review = new Selection(library, album);
     Check(review.Count == 0 && handler.Writes == 0, "private by default");
+    var first = Find("a.jpg");
+    Check(review.DateHint(first) == TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(120), TimeZoneInfo.Local)
+        .ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture), "PC time zone by default");
+    review.SetTimeZone(pacific);
+    Check(review.DateHint(first) == "1969-12-31T16:02:00-08:00", "previous year in the west");
+    var east = TimeZoneInfo.CreateCustomTimeZone("Test East", TimeSpan.FromMinutes(345), "Test East", "Test East");
+    var trip = Find("a.png");
+    review.SetTimeZone(trip, east);
+    Check(review.DateHint(trip) == "1970-01-01T05:47:00+05:45" && review.DateHint(first) == "1969-12-31T16:02:00-08:00"
+        && review.Count == 0, "a trip override leaves other photos and selection unchanged");
+    review.SetTimeZone(pacific);
+    Check(review.DateHint(trip) == review.DateHint(first), "whole import replaces trip choices");
+    // Both instants read 01:30 on this coast when daylight saving ends.
+    Photo AtHour(int hour) => first with { Data = first.Data with {
+        TakenAt = new DateTimeOffset(2026, 11, 1, hour, 30, 0, TimeSpan.Zero) } };
+    Check(review.DateHint(AtHour(8)) == "2026-11-01T01:30:00-07:00" &&
+        review.DateHint(AtHour(9)) == "2026-11-01T01:30:00-08:00", "offset follows capture instant");
+    Check(review.DateHint(Find("bad.jpg")) == null, "no invented date");
+    var late = new DateTimeOffset(2026, 12, 31, 23, 50, 0, TimeSpan.Zero);
+    Write("newyear.png");
+    Write("newyear.png.json", JsonSerializer.Serialize(new { photoTakenTime = new { timestamp = late.ToUnixTimeSeconds() } }));
+    var holiday = new Selection(Library.Scan(root.FullName, true), album);
+    var midnight = holiday.Library.Photos.Single(p => p.Relative == "newyear.png");
+    holiday.SetTimeZone(east);
+    Check(holiday.DateHint(midnight) == "2027-01-01T05:35:00+05:45", "next year in the east");
     var member = album.Info.Members.Single();
     review.Rules["Sky"].Include = member;
     review.Rules["Oak"].KeepOut = true;
@@ -95,7 +123,8 @@ try
     var plain = new Selection(Library.Scan(root.FullName, false), album);
     Check(plain.Rules.Count == 0 && plain.Count == 0, "ordinary folder ignores JSON");
     plain.Assign(plain.Library.Photos[0], [member], new DateOnly(2026, 5, 6));
-    Check(plain.Get(plain.Library.Photos[0])!.FallbackDate == "2026-05-06T12:00:00", "manual date");
+    plain.SetTimeZone(east);
+    Check(plain.DateHint(plain.Library.Photos[0]) == "2026-05-06T12:00:00", "keep manual date at noon");
     plain.Remove(plain.Library.Photos[0]);
     Check(plain.Count == 0, "deselect");
 
@@ -113,7 +142,7 @@ try
     var result = await client.Send(review, "salt", null, default);
     Check(result == new Summary(pairs.Length, 0, 0, 0) && handler.Uploads == pairs.Length &&
         handler.Batches == 4 && handler.Polls >= 4, "bounded batches, polling, stop and resume");
-    Console.WriteLine("Local scan, Takeout metadata, privacy, stale review, batching, stop and resume passed.");
+    Console.WriteLine("Local scan, Takeout time zones, privacy, stale review, batching, stop and resume passed.");
 }
 finally { root.Delete(true); }
 
@@ -151,6 +180,8 @@ sealed class Simulated : HttpMessageHandler
             var headers = req.Content!.Headers;
             var id = headers.GetValues("X-Upload-Id").Single();
             if (body != "image" || ids.Contains(id) || ids.Count >= 2 ||
+                headers.GetValues("X-Taken-At").Single() != "1969-12-31T16:02:00-08:00" ||
+                !headers.GetValues("X-Source-Rev").Single().EndsWith('Z') ||
                 !headers.GetValues("X-File-Name").Single().StartsWith(id + ".") ||
                 headers.GetValues("X-Location").Single() != "0,1") throw new Exception("bad upload");
             ids.Add(id);

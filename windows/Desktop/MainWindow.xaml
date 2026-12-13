@@ -90,7 +90,18 @@
                                     <Button Style="{StaticResource Primary}" Content="Apply to checked" Click="TagClick"/>
                                     <Button Content="Remove checked" Click="RemoveClick"/>
                                 </WrapPanel>
-                                <TextBlock FontSize="13">Tags replace earlier choices. The optional date fills missing capture dates at noon.</TextBlock>
+                                <TextBlock FontSize="13">Tags replace earlier choices. The optional date fills in at noon only if the file and Takeout both lack a date.</TextBlock>
+                                <Expander Name="ZoneTools" Visibility="Collapsed" Margin="0,8,0,3" Header="Takeout dates and time zones">
+                                    <StackPanel>
+                                        <TextBlock FontSize="14" Margin="0,5">The album uses the date inside the photo first. Takeout times start in this PC’s time zone. For trips, choose where the photos were taken.</TextBlock>
+                                        <ComboBox Name="ZonePicker" DisplayMemberPath="DisplayName" SelectedValuePath="Id"
+                                                  Padding="6" AutomationProperties.Name="Takeout capture time zone"/>
+                                        <WrapPanel>
+                                            <Button Content="Set zone for checked" Click="CheckedZoneClick"/>
+                                            <Button Content="Set zone for all" Click="AllZoneClick"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                         </Border>
                         <WrapPanel Name="PhotoNav" Margin="0,6"/>
