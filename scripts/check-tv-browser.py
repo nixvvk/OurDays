@@ -62,6 +62,10 @@ class Album(BaseHTTPRequestHandler):
         pass
 
     def do_HEAD(self):
+        if self.path == '/offline':
+            # Drop the request to reproduce a failed network probe, not an HTTP error.
+            self.close_connection = True
+            return
         if self.path != '/tv.html':
             return self.send_error(404)
         results.append('probe')
@@ -97,22 +101,46 @@ class Widget(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path not in ['/destination.js', '/launch.js', '/index.html']:
+        if self.path == '/check-style.js':
+            return respond(self, """
+                const title = document.querySelector('#message');
+                const style = getComputedStyle(title);
+                if (title.offsetHeight && style.color === 'rgb(255, 250, 240)' &&
+                    getComputedStyle(document.body).backgroundImage !== 'none') {
+                    document.body.dataset.test = 'visible';
+                }
+            """, 'application/javascript')
+        if self.path not in ['/launch.css', '/icon.png', '/launch.js', '/index.html', '/offline.html']:
             return self.send_error(404)
-        data = (widget_dir / self.path[1:]).read_bytes().replace(b'https://paper.local', origin.encode())
-        respond(self, data, 'application/javascript' if self.path.endswith('js') else 'text/html')
+        file = widget_dir / ('index.html' if self.path == '/offline.html' else self.path[1:])
+        data = file.read_bytes()
+        if file.suffix == '.html':
+            data = data.replace(b'https://paper.local', origin.encode())
+        if self.path == '/offline.html':
+            data = data.replace(b'/tv.html"', b'/offline"').replace(
+                b'</body>', b'<script src="check-style.js"></script></body>')
+        mime = {'.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png', '.html': 'text/html'}
+        respond(self, data, mime[file.suffix])
 
 
 with tempfile.TemporaryDirectory() as work, listen(Album) as album, listen(Widget) as widget:
     widget_dir = stage(checkout / 'tv', 'https://paper.local', Path(work))
     origin = 'http://127.0.0.1:%d' % album.server_port
     try:
-        proc = subprocess.run([chrome, '--headless', '--user-data-dir=' + str(Path(work) / 'profile'),
-                               '--disable-background-networking', '--no-first-run', '--disable-sync',
-                               '--no-default-browser-check', '--disable-extensions', '--virtual-time-budget=5000',
-                               '--dump-dom', 'http://127.0.0.1:%d/index.html' % widget.server_port],
-                              capture_output=True, timeout=25, check=True)
-        if results != ['probe', 'page'] or b'data-test="tv-pass"' not in proc.stdout:
+        def render(path):
+            return subprocess.run(
+                [chrome, '--headless', '--user-data-dir=' + str(Path(work) / 'profile'),
+                 '--disable-background-networking', '--no-first-run', '--disable-sync',
+                 '--no-default-browser-check', '--disable-extensions', '--virtual-time-budget=10000',
+                 '--dump-dom', f'http://127.0.0.1:{widget.server_port}/{path}'],
+                capture_output=True, timeout=25, check=True).stdout
+
+        offline = render('offline.html')
+        if b'data-test="visible"' not in offline or b'Press OK to retry' not in offline:
+            raise RuntimeError('The offline screen must display a styled, readable retry message.')
+        print('The launcher displays a visible retry message when the album cannot be reached.')
+        page = render('index.html')
+        if results != ['probe', 'page'] or b'data-test="tv-pass"' not in page:
             raise RuntimeError('TV launch or remote test failed after %d requests' % len(results))
         print('TV launch, arrow navigation, OK, pause and Back passed with a fictional event.')
     finally:
