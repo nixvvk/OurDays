@@ -7,7 +7,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What changed** — The incremental reader in recognition/read.py stores upright pixel dimensions and changes the reader version. A single transaction protects the last complete generation across failures and interruptions.
 - **Why** — A saved face needs the original aspect ratio to detect a changed picture, including images with no usable faces.
 - **Requested by the owner.** Codex on macOS.
-- **Checks** — Both reader tests passed with synthetic inputs. Real JPEG decoding covers all eight EXIF orientations on an asymmetric marker. The detector was a test double. No model or personal pictures were used.
+- **Checks** — Both reader tests passed with synthetic inputs. Real JPEG decoding covers all eight EXIF orientations on an asymmetric marker. The detector was a test double. The import scopes an encoding warning exception to the external OpenCV loader. No model or personal pictures were used.
 - **Deployment** — Pending review.
 
 ## 2026-12-13 — GitHub runs the recognition tests
