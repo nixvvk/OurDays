@@ -120,6 +120,14 @@ The admin page opens a wider review across all years. Within each live event the
 
 The main and event pages share choices in `event_series_choices`. The wider review rechecks the visible remainder of the older main queue in `series` and preserves the event pilot decisions. Its in-memory cache holds candidate groups. Restarting the service rebuilds the queue from visible photos and saved decisions.
 
+## Event title ownership
+
+The family editor writes a literal title with `titleSource=person`. It discards any previous automatic wording. Changing notes, hidden photos or place alone leaves that choice untouched. If an older event lacks a marker, the suggestion writer accepts only an exact old place-and-dates title or the corresponding Family day or Family days title. A title in a legacy edit is protected. Ambiguous cases stay as written.
+
+The internal `store_suggestion(db, event, suggestion, revision)` helper accepts a trusted suggestion from the local naming function. The caller must pass the current visible event and hold the transaction that validated the facts. The helper checks the event revision and ownership. It keeps one recipe in the edit record, plus the rendered English `title` and Ukrainian `titleUk` for display without re-evaluating the event on page loads. The client never supplies the recipe. A browser reading the public edit sees labels and ownership only. The TV can keep reading the English field.
+
+There is no background rename or public suggestion endpoint. A later refresh tool must preview first, bind the operation to the exact snapshot and save an undo record in the same transaction. Changing the recipe format or switching off optional personal wording requires a controlled refresh of any affected titles.
+
 ## Languages and uploads
 
 The website defaults to English and provides Ukrainian. The chosen language is remembered on the device. Source IDs, people tags, geography filter values and saved edits remain unchanged. Translate display labels without rewriting existing records.

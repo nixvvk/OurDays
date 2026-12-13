@@ -1509,6 +1509,70 @@ class HiddenFollowsPhotoTests(AdminBase):
   self.login();self.assertIn(pid,self.listed())
   self.assertEqual(self.request('/api/admin/restore',{'photo':pid})[0],200)
   self.assertIn(pid,self.visible())
+ def test_name_recipe_round_trip_and_literal_rename_survives_regroup(self):
+  from hosting.shared_edits import store_suggestion
+  u=self.server.uploads
+  target='uploaded-event-week-example'
+  source,photo=self.new_event(1)
+  old='Family day · 2 May 2020'
+  u.move_photos(source,target,[photo],title=old)
+  def raw():
+   return next(e for e in u.events() if e['id']==target)
+  def public():
+   return next(e for e in self.request('/api/library/year/2020')[1]['events'] if e['id']==target)
+  def suggest(revision):
+   record=raw()
+   with self.server.store.connect() as db:
+    db.execute('BEGIN IMMEDIATE')
+    return store_suggestion(db,record,proposal,revision)
+  proposal={'title':'Family day','titleUk':'Родинний день','recipe':{'pattern':'plain','wording':0,'slots':{'place':['Family day','Родинний день']}}}
+  self.assertTrue(suggest(0))
+  self.assertFalse(suggest(1))
+  with self.assertRaises(FileExistsError):suggest(0)
+  event=public()
+  self.assertEqual((event['title'],event['titleUk'],event['titleSource']),('Family day','Родинний день','auto'))
+  self.assertNotIn('titleRecipe',event)
+  route='/api/events/'+target
+  self.assertEqual(self.request(route,{'revision':1,'titleSource':'auto'})[0],400)
+  self.assertEqual(self.request(route,{'revision':1,'titleRecipe':proposal['recipe']})[0],400)
+  status,saved=self.request(route,{'revision':1,'notes':'A day to remember'})
+  self.assertEqual(status,200)
+  self.assertNotIn('titleRecipe',saved)
+  with self.server.store.connect() as db:
+   saved=json.loads(db.execute('SELECT payload FROM edits WHERE id=?',(target,)).fetchone()[0])
+   self.assertEqual(saved['titleRecipe'],proposal['recipe'])
+  restarted=Store(self.root,self.root/'edits.sqlite3').all()[target]
+  self.assertNotIn('titleRecipe',restarted)
+  self.assertEqual(restarted['titleUk'],proposal['titleUk'])
+  # A human can type the exact legacy title. The marker must still win.
+  self.assertEqual(self.request(route,{'revision':2,'title':old})[0],200)
+  self.assertFalse(suggest(3))
+  self.assertEqual(self.request(route,{'revision':2,'title':'Out of date'})[0],409)
+  source,photo=self.new_event(2)
+  u.move_photos(source,target,[photo],title='Regrouped')
+  source,photo=self.new_event(4)
+  u.absorb_event(source,target,title='New week')
+  again=public()
+  self.assertEqual((again['title'],again['titleSource'],len(again['photos'])),(old,'person',3))
+  self.assertNotIn('titleUk',again)
+  self.assertFalse(suggest(3))
+  edit=self.request('/api/album-edits')[1]['edits'][target]
+  self.assertEqual(edit['notes'],'A day to remember')
+  self.assertNotIn('titleRecipe',edit)
+  self.assertNotIn('titleUk',edit)
+ def test_legacy_and_entered_titles_prefer_people(self):
+  from hosting.uploads import title_source
+  base={'place':'Graz','title':'Graz · 2 May 2020','start':'2020-05-02','end':'2020-05-02'}
+  self.assertEqual(title_source(base),'auto')
+  for patch in [{'title':base['title']+' '},{'title':'Graz'},{'titleSource':'person'},{'start':'bad'},{'place':''}]:
+   self.assertEqual(title_source({**base,**patch}),'person')
+  event,pid=self.new_event(7,'Family day · 2 May 2020')
+  store=self.server.uploads
+  self.assertEqual(next(e for e in store.events() if e['id']==event)['titleSource'],'person')
+  target='uploaded-event-week-literal'
+  store.move_photos(event,target,[pid],title='Home movies')
+  self.assertFalse(store.absorb_event(target,target,'Replacement')['retitled'])
+  self.assertEqual(next(e for e in store.events() if e['id']==target)['title'],'Home movies')
  def test_move_into_new_group_keeps_photo_hidden(self):
   event,pid=self.new_event(7);self.hide_in(event,[pid])
   self.server.uploads.move_photos(event,'uploaded-event-week-test',[pid],title='Week')

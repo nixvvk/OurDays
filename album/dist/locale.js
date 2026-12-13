@@ -10,6 +10,13 @@
  const termPattern=termKeys.length&&new RegExp(termKeys.map(edge).join('|'),'gu'),monthPattern=monthKeys.length&&new RegExp('(\\d )?(?<![\\p{L}\\p{N}])('+monthKeys.map(escape).join('|')+')(?![\\p{L}\\p{N}])','gu');
  function fromEnglish(s){if(english.terms[s])return english.terms[s];if(monthPattern)s=s.replace(monthPattern,(m,day,name)=>(day||'')+english.months[name][day?1:0]);return termPattern?s.replace(termPattern,k=>english.terms[k]):s}
  const content=value=>{const s=String(value??'');return lang==='uk'?fromEnglish(s):s};
+ // Stored suggestions already have both renderings. An explicit family title
+ // is literal, even if it happens to contain a translated place or month.
+ function eventTitle(event){
+  if(event.titleSource==='person')return String(event.title??'');
+  if(event.titleSource==='auto'&&event.titleUk)return lang==='uk'?event.titleUk:event.title;
+  return content(event.title);
+ }
  const names={anna:['Anna','Анна'],ben:['Ben','Бен'],mia:['Mia','Мія'],leo:['Leo','Лео'],zoe:['Zoe','Зої']};
  const live=root.AlbumSettings&&root.AlbumSettings.members;
  if(live)for(const m of live){const source=m.name[root.AlbumSettings.site.sourceLanguage];names[m.id]=[m.name.en||source,m.name.uk||source]}
@@ -18,7 +25,7 @@
  const messages=root.AlbumMessages||{},patterns=Object.keys(messages).filter(k=>k.includes('{}')).map(k=>[new RegExp('^'+k.split('{}').map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('(.+?)')+'$'),messages[k]]);
  function message(s){if(messages[s])return messages[s];for(const [pattern,text] of patterns){const m=s.match(pattern);if(m){let i=0;return text.replace(/\{\}/g,()=>m[++i])}}return ''}
  function error(value){const s=String(value||'');return lang==='uk'&&message(s)||s}
- root.Locale={lang,locale,content,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
+ root.Locale={lang,locale,content,eventTitle,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
  const path=location.pathname,pages=path.includes('admin')?['/admin.html','/admin-uk.html']:path.includes('upload')?['/upload.html','/upload-uk.html']:['/','/uk.html'];
  let saved;try{saved=localStorage.getItem('family-album-language')}catch{}
  if(lang==='en'&&saved==='uk'){location.replace(pages[1]+location.search+location.hash);return}

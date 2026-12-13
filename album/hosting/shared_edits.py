@@ -80,7 +80,50 @@ def family_file(webroot):
  if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places)))
  return json.loads(path.read_text(encoding='utf-8'))
 
+def public_edit(payload):
+ """A stored recipe is internal. Clients need only the two display strings."""
+ return {k:v for k,v in payload.items() if k!='titleRecipe'}
+
+def apply_title(event,edit):
+ if 'title' in edit:
+  event['title']=edit['title']
+  event['titleSource']=edit.get('titleSource','person')
+  event.pop('titleUk',None)
+  if event['titleSource']=='auto' and 'titleUk' in edit:event['titleUk']=edit['titleUk']
+
+def store_suggestion(db,event,suggestion,revision):
+ """Caller owns the write transaction and the visible event snapshot.
+
+ Accept only a trusted, already-rendered service suggestion. Never offer this
+ as a client endpoint. The same row and revision protect edits and names.
+ """
+ if not db.in_transaction:raise RuntimeError('A title write needs a transaction')
+ try:from .uploads import title_source
+ except ImportError:from uploads import title_source
+ key=event['id']
+ row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(key,)).fetchone()
+ old,current=(json.loads(row[0]),row[1]) if row else ({},0)
+ if current!=revision:raise FileExistsError()
+ if old.get('deleted') or event.get('deleted'):return False
+ # A historic edit containing a title predates the marker and is human.
+ if event.get('titleSource')=='person':return False
+ if 'title' in old:
+  if old.get('titleSource')!='auto':return False
+ elif title_source(event)!='auto':return False
+ recipe=suggestion['recipe']
+ if (set(recipe)!={'pattern','wording','slots'} or not isinstance(recipe['pattern'],str)
+     or type(recipe['wording']) is not int or recipe['wording']<0 or not isinstance(recipe['slots'],dict)):
+  raise ValueError('Invalid suggestion')
+ for label in (suggestion['title'],suggestion['titleUk']):
+  if not isinstance(label,str) or not label.strip() or len(label)>40:raise ValueError('Invalid suggestion')
+ change={'titleSource':'auto','titleRecipe':recipe,'title':suggestion['title'],'titleUk':suggestion['titleUk']}
+ if all(old.get(k)==v for k,v in change.items()):return False
+ db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',
+            (key,json.dumps({**old,**change},ensure_ascii=False),current+1,now()))
+ return True
+
 class Store:
+ apply_title=staticmethod(apply_title)
  def __init__(self,webroot,db):self.migrated=False;self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock();self.db.parent.mkdir(parents=True,exist_ok=True);self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self.connect().close()
  def connect(self):
   db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
@@ -210,7 +253,7 @@ class Store:
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'focus-add','','',str(len(clean)),''))
   return {'rows':len(clean),'new':new,'changed':changed,'applied':bool(apply)}
  def all(self):
-  with self.connect() as db:return {i:{**json.loads(p),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
+  with self.connect() as db:return {i:{**public_edit(json.loads(p)),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
  def purged(self,db=None):
   if db is None:
    with self.connect() as db:return self.purged(db)
@@ -226,6 +269,7 @@ class Store:
   self.catalog();events={e['id']:copy.deepcopy(e) for e in self.base_events}
   for ident,edit in self.all().items():
    if ident in events:
+    apply_title(events[ident],edit)
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
   return list(events.values())
@@ -271,9 +315,12 @@ class Store:
     updates['hiddenPhotos']+=[i for i in before if i in purged and i in allowed and i not in updates['hiddenPhotos']]
     if not admin and before-set(updates['hiddenPhotos'])-purged:raise PermissionError('Only an administrator can return hidden photos: use the admin page (/admin.html).')
    if not admin and old.get('deleted') and updates.get('deleted') is False:raise PermissionError('Only an administrator can restore a removed event: use the admin page (/admin.html).')
+   if 'title' in updates:
+    old.pop('titleRecipe',None);old.pop('titleUk',None)
+    updates['titleSource']='person'
    old.update(updates);stamp=now();current+=1
    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(event_id,json.dumps(old,ensure_ascii=False),current,stamp))
-  return {'ok':True,'id':event_id,**old,'revision':current,'updatedAt':stamp}
+  return {'ok':True,'id':event_id,**public_edit(old),'revision':current,'updatedAt':stamp}
 # --- downloads: photos handed out as files, for printing -----------------------------------------------------
 def orientation(segment):
  """How an Exif block says the picture is stored turned: 1 (upright) to 8."""
@@ -1524,6 +1571,7 @@ class Admin:
    # `focus`: where a crop of the photo should stay, so that cards and tiles keep the faces.
    e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
    e.pop('stacks',None)
+   e.pop('titleRecipe',None)
    if not e.get('deleted') and e['id'] in stacks:
     visible={p['id'] for p in e['photos']}
     e['stacks']=[]
