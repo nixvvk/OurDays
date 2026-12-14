@@ -766,6 +766,23 @@ class Backup:
  def stalled(self):
   current=self.activity
   return bool(current and time.monotonic()-current[1]>=BACKUP_SILENCE)
+ def media_digests(self,root,plan):
+  # Use only the selected snapshot. New files can arrive while these are read.
+  entries=[]
+  for source,dest,_,_,have,_ in plan:
+   prefix=dest.relative_to(root).as_posix()
+   if prefix=='site/assets':continue
+   source=source.resolve()
+   for f in have:
+    if self.stop.is_set():raise ValueError('The backup was stopped')
+    original=source/f;copy=dest/f
+    if any(not p.is_file() or p.resolve()!=p for p in (original,copy)):
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    expected=file_sha256(original,self.advance)
+    if file_sha256(copy,self.advance)!=expected:
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    entries.append(media_entry(prefix+'/'+f,expected))
+  return media_list(entries)
  def drill_status(self,proof):
   # Read only a small local file beside the database, never on a backup share.
   # For managed layouts with a web-accessible database choose a private folder.
@@ -825,23 +842,6 @@ class Backup:
     os.replace(part,target)
    finally:part.unlink(missing_ok=True)
    return digest,recovery
- def media_digests(self,root,plan):
-  # Use only the selected snapshot. New files can arrive while these are read.
-  entries=[]
-  for source,dest,_,_,have,_ in plan:
-   prefix=dest.relative_to(root).as_posix()
-   if prefix=='site/assets':continue
-   source=source.resolve()
-   for f in have:
-    if self.stop.is_set():raise ValueError('The backup was stopped')
-    original=source/f;copy=dest/f
-    if any(not p.is_file() or p.resolve()!=p for p in (original,copy)):
-     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
-    expected=file_sha256(original,self.advance)
-    if file_sha256(copy,self.advance)!=expected:
-     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
-    entries.append(media_entry(prefix+'/'+f,expected))
-  return media_list(entries)
  def run(self,removals=False):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
@@ -899,7 +899,7 @@ class Backup:
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
    if os.environ.get('OURDAYS_BACKUP_MEDIA_DIGESTS')=='1':
-    if result['heldRemovals']:raise ValueError('Check pending removals before completing the backup')
+    if result['heldRemovals']:raise ValueError('Review pending removals before checking every photo')
     recovery['mediaSHA256']=self.media_digests(root,plan)
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
    record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':digest}

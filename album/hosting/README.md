@@ -93,6 +93,8 @@ For a network drive, the service creates the SQLite snapshot beside the active d
 
 ## Rehearse a restore on another computer
 
+The quick start includes the active family file. For a managed installation set `OURDAYS_BACKUP_FAMILY` in the service environment to the absolute path of the private `family.json`, restart through the administrator and run a fresh backup. Without it a managed backup has no private settings and the drill refuses to pass. The web copy omits homes. Save the original configuration, optional archive source list, service revision, private face index and worker setup separately on encrypted storage. The drill checks saved answers, not the optional model environment or the ability to reuse an index.
+
 ### Optional full media check
 
 To check for damage that leaves file sizes unchanged, use both steps. Each is off by default.
@@ -103,8 +105,6 @@ To check for damage that leaves file sizes unchanged, use both steps. Each is of
 To return to normal backups, remove the setting and restart. Omit the drill flag to check counts, membership and catalogs without hashing every picture.
 
 ### Rehearsal steps
-
-The quick start includes the active family file. For a managed installation set `OURDAYS_BACKUP_FAMILY` in the service environment to the absolute path of the private `family.json`, restart through the administrator and run a fresh backup. Without it a managed backup has no private settings and the drill refuses to pass. The web copy omits homes. Save the original configuration, optional archive source list, service revision, private face index and worker setup separately on encrypted storage. The drill checks saved answers, not the optional model environment or the ability to reuse an index.
 
 To show the result on the admin page, add `--report-dir DIR` to the drill in step 3. Use a private local folder outside the backup and web root. Follow [Show the result in Backup](../../docs/flows/backup-and-restore.md#show-the-result-in-backup) to return the report to the album computer. For managed installations, set `OURDAYS_DRILL_DIR` to an absolute private directory outside the site if the database directory is unsuitable.
 
