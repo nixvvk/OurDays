@@ -1,0 +1,36 @@
+name: Clean install rehearsal
+on:
+  pull_request:
+    paths: ['album/**', 'scripts/*install.py', 'scripts/try-demo.py', 'docs/Agent-setup.md', '.github/workflows/installation.yml']
+  push:
+    branches: [main]
+    paths: ['album/**', 'scripts/*install.py', 'scripts/try-demo.py', 'docs/Agent-setup.md', '.github/workflows/installation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Follow SETUP.md in a fresh checkout
+        working-directory: album
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r hosting/requirements.txt
+          .venv/bin/python ../scripts/rehearse-install.py
+      - name: Check the optional one-command demo when included
+        run: |
+          if test -f scripts/try-demo.py; then
+            python3 scripts/try-demo.py --install --check
+          fi
