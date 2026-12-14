@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Report visible album size and latest capture day to import apps
+
+A returning importer can offer a recent date range even on a new computer. The two optional fields keep contract 2. Fictional HTTP checks cover visible, hidden, removed, held and empty results. No real library was used.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.

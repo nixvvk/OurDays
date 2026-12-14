@@ -301,6 +301,24 @@ class Store:
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
   return list(events.values())
+ def import_dates(self):
+  """Count distinct visible photos. Include expandable frames. Keep capture days local."""
+  events=self.events()
+  hidden=self.purged()
+  for event in events:hidden.update(event.get('hiddenPhotos',[]))
+  seen=set();newest=''
+  for event in events:
+   if event.get('deleted'):continue
+   for photo in event['photos']:
+    key=photo['id']
+    if key in hidden or key in seen:continue
+    seen.add(key)
+    date=photo.get('date')
+    if not isinstance(date,str) or date[:10]<=newest:continue
+    try:day=datetime.date.fromisoformat(date[:10]).isoformat()
+    except ValueError:continue
+    if day==date[:10]:newest=day
+  return {'photos':len(seen),**({'newest':newest} if newest else {})}
  def row_hidden(self,event_id):
   return self.uploads.row_hidden(event_id) if getattr(self,'uploads',None) else []
  def save(self,event_id,payload,admin=False):
@@ -2930,7 +2948,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     return self.reply(200,{'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
+     return self.reply(200,{**self.server.store.import_dates(),'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.reply(200,{'batches':uploads.list_batches()})
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

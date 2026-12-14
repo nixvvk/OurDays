@@ -20,6 +20,8 @@ Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the reques
              {"id": "rex",  "name": "Rex",  "aliases": ["Rex"],          "kind": "pet"}]}
 ```
 
+Two optional top-level fields help a returning importer offer a date range. For example, `"photos": 42, "newest": "2025-03-01"`. `photos` counts distinct visible photos, including expandable frames. `newest` is the latest visible capture day in the album, in YYYY-MM-DD format without a time or location. Neither field includes held, hidden or removed photos. An empty album sends `"photos": 0` and omits `newest`. A nonempty album with no usable dates also omits `newest`. Older services may omit both. Omission means unknown. A client must never use these fields as proof that any particular file was imported.
+
 The album's name and its members, in the album's main language. `aliases` are the names the family's photo libraries use for that member, so the app can match its own people to members. `kind` is `person` or `pet`.
 
 ### Documents and screenshots
