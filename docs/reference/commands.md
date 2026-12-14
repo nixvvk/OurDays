@@ -27,7 +27,7 @@ This page lists every command line program of the repository. Each entry gives i
 | Regrouping scripts | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
 | Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
 | Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
-| `scripts/` | 21 files |
+| `scripts/` | 24 files |
 | `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py`, `scans.mjs`, `test_scans.mjs`, `test_scans.py` |
 | Native apps | Swift and .NET commands |
 
@@ -304,6 +304,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `check-weekend.sh [--service]` | Build `WeekendChecks` and run `check-weekend.mjs`, or with `--service` `check-weekend-service.py`. | `--service` | Temporary data | none | 2 for another argument |
 | `icon.swift DIR` | Write the app icon PNGs (16 to 512 pixels, 1x and 2x) into DIR. Called by `build-app.sh`. | `DIR` | Writes DIR | none | Swift failure |
 | `library-check.sh` | Build the Mac app and open it with `--library-check` (see [LibraryCheck](../LibraryCheck.md)). | none | Writes `build/`; the app reads Photos metadata | none | 1 for a failed build |
+| `measure-speed.py` | Measure home-album speed on made-up libraries of 1,000, 10,000 and 50,000 photos (see [speed measurements](speed.md)). Needs the setup Python environment. | `--sizes N ...`, `--no-ocr`, `--json` | Temporary data | none | 0 pass; assertion error on failure |
 | `package-preview.sh TAG\|--rehearse` | Build the Mac and Windows packages from the committed HEAD, run both importer checks, make zip files and `SHA256SUMS.txt` in `build/<label>.<random>/assets`. Never tags, pushes or publishes. Needs an Apple Silicon Mac and .NET. | `v0.1.0-preview.N` tag or `--rehearse` | Writes `build/` | `--rehearse` uses no tag | 2 for wrong platform, argument or a checkout that is not the clean tag |
 | `rehearse-install.py` | Follow the starter commands in an empty directory with the example family: demo, check, empty home album, administrator, restart, sign-in. Needs the setup environment. | none | Temporary data | none | 0 pass; non-zero on failure |
 | `rehearse-update.py` | Upgrade drill from the Preview 2 tag to this checkout and back, with generated data. Needs git history with the tag `v0.1.0-preview.2` at a fixed commit. | none | Temporary data | none | 0 pass; Python error on failure |

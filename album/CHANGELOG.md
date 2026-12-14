@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Speed measured with up to 50,000 made-up photos
+
+Nobody knew how the album behaves when it grows. `scripts/measure-speed.py` builds made-up albums with 1,000, 10,000 and 50,000 photos and times everyday work; the results are in `docs/reference/speed.md`. With 10,000 photos on a Mac, opening a year takes 0.03 s and the first TV picture 0.07 s without Wi-Fi and television. Adding one photo takes 0.7 to 1.3 s, depending on the picture. About 0.3 s of that grows with the album, because each new photo is compared with all known ones; a repair is being built. The album itself does not change. Checked: the reviewer repeated the runs with 1,000 and 10,000 photos and got similar numbers. Not checked: a slower home server, Wi-Fi and a real television. No deployment.
+
+Requested by the maintainer. Built by a coding agent and merged by the reviewer.
+
 ## 2026-12-14 — GitHub checks the documentation and tries the restore guide
 
 The documentation checker, its tests and the test that follows the restore guide ran only when somebody started them by hand. The Linux album jobs now run all three, on pull requests that change the album or the checker and after every merge. Only these jobs fetch the full history, because the checker compares the pages with it. There is no new job, package or permission. A pull request that changes only Markdown still has no hosted check, so the reviewer runs the same commands before the merge. Checked: the step passed on GitHub in the Linux jobs and was skipped on Windows, and it failed here as it should with a script missing from the commands page and with a row missing from the restore table. No deployment.

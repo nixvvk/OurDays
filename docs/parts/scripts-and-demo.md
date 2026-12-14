@@ -60,6 +60,7 @@ The demo households:
 | `scripts/support-report.py` | Versions and, with `--database`, upload counts as JSON. No names, paths or logs. |
 | `scripts/rehearse-install.py` | Demo, empty home album, administrator, restart and sign-in in a temporary directory. |
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and back, comparing originals, decisions and counts. |
+| `scripts/measure-speed.py` | Speed benchmark at 1,000, 10,000 and 50,000 made-up photos against the 10,000-photo target limits. |
 
 ### The TV
 
