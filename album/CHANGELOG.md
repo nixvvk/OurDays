@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — The freeze now covers the maintainer's release problems
+
+- **What changed** — The Preview 3 checklist accepts every item on the maintainer's list of release problems during the freeze, whether it is a defect or a change to how something works, and gains a seventh condition for the tag: that list is closed and each item confirmed on the household album. Other new features still wait.
+- **Why** — The maintainer used the album at home and found more problems that must be fixed before another family gets it. The freeze as written let in defects only, and nothing said the tag waits for his list.
+- **Requested by the owner.** Claude.
+- **Checks** — The configuration tests pass; links in the changed files resolve. Text only: no code, page or workflow changes.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.
