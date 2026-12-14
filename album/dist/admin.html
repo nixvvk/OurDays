@@ -9,6 +9,7 @@
 <div class="admin-gate">
 <p class="eyebrow">Administrators only</p><h1>Manage your album</h1>
 <p id="admin-status" role="status">Checking access…</p>
+<p id="insecure-login" hidden>This connection is unencrypted. Sign in on the album computer or open its trusted HTTPS address first.</p>
 <form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Administrator name<input name="name" autocomplete="username" maxlength="30"></label><label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Sign in</button><p id="login-error" role="alert"></p></form>
 <details id="sign-in-hint"><summary>About signing in</summary><p>Use the secure HTTPS address to keep your password private. Five failed attempts in 15 minutes pause sign-in on all devices for up to 15 minutes.</p></details>
 </div>

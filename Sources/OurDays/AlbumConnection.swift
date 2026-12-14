@@ -54,6 +54,8 @@ struct AlbumConnection: View {
             HStack {
                 TextField("https://album.local", text: $model.address)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Home album address")
+                    .help("Paste the address printed by the computer running your album.")
                     .onChange(of: model.address) { _, value in
                         if value != model.history.address { model.album = nil }
                     }
@@ -62,9 +64,10 @@ struct AlbumConnection: View {
                 }
             }.disabled(model.connecting)
             if let album = model.album {
-                Text("Connected to \(album.album)").bold()
+                Label("Connected to \(album.album)", systemImage: "checkmark.circle.fill").bold()
                 if model.address.hasPrefix("http:") {
-                    Text("HTTP sends files and locations unencrypted on your network.").foregroundStyle(.orange)
+                    Label("HTTP sends files and locations unencrypted on your network.", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(Color(red: 0.6, green: 0.23, blue: 0.08))
                 }
                 ForEach(model.selectedCards) { card in
                     HStack {
@@ -87,7 +90,7 @@ struct AlbumConnection: View {
                     Text("Missing someone? Add them on the album’s admin page, then press Refresh. Match each included card before sending.")
                 }
             } else {
-                Text("Connect to check album members. Allow Local Network access if asked. You can also prepare private local copies.")
+                Text("Paste the address printed by the computer running your album. Connect to match names. Allow Local Network access if asked. Leave this blank for local copies.")
             }
         }
     }
