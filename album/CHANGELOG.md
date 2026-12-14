@@ -9,6 +9,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
 - **Deployed** — No. The optional worker is installed separately.
+## 2026-12-14 — Warn about stalled backups without polling the network drive
+
+- **What changed** — Keep the current start time and elapsed time since progress locally. After 15 quiet minutes the dashboard, backup view and inbox flag the run. The same worker can finish and the previous result is preserved.
+- **Why** — A network drive can stop responding during a normal copy. Checking the drive from the status page can block that page too.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Simulated blocked storage, resume, single inbox count and duplicate-run prevention, plus dashboard tests in both languages. No live drive or service used.
+- **Deployed** — No.
 
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
