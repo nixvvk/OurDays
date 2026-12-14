@@ -11,6 +11,8 @@ verified: f4e97d8
 
 A series is a burst of near-identical photos of one moment. The album groups a series into a stack: one photo is shown, the others stay one tap away. The album stacks automatically only when the family most likely wants one frame. It never hides a photo on its own. Only an administrator's explicit choice hides a frame, and a hidden frame can be returned.
 
+When the chosen frame is hidden, the first remaining frame in the saved order stands in on the album and TV. A lone frame is shown on its own. The saved group and cover stay in place, so restoring the chosen frame brings its cover back.
+
 ## Terms
 
 - **Frame**: one photo of a series.
