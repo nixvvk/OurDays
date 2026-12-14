@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — An optional check of every picture in the backup
+
+The restore check compared counts, sizes and IDs, so a picture damaged without changing its size stayed unnoticed. With `OURDAYS_BACKUP_MEDIA_DIGESTS=1` a backup now reads every picture, compares it with its source and stores a list of digests; `restore_check.py --verify-media` reads every restored picture again and compares it with that list. It says beforehand about how long this takes. The list holds no file names. Both are off by default, because they read everything. Checked: changed, renamed, missing and hidden pictures, a shortened or repeated list, a backup without a list and an empty album. Not checked: real disks, network folders and the time for a large library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — The Windows app shows what the album already has
 
 The Windows app could not say before sending which of the chosen photos the album already knows. "Check this album" on the last page now asks the album and shows how many are known and how many are not, in English and Ukrainian. It sends only IDs and edit times, no pictures, and opens no import. Until the whole answer has arrived the app says "Not checked yet"; a change of the selection clears the result, and "Send to album" always asks again. Checked: the engine tests and the build on GitHub's Windows machine, with zero, some and all photos known, a broken answer, a lost connection, a stop and 2,001 photos on two pages. Not checked: the window on a real Windows computer. No deployment.

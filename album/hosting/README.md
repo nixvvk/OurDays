@@ -95,6 +95,17 @@ For a network drive, the service creates the SQLite snapshot beside the active d
 
 The quick start includes the active family file. For a managed installation set `OURDAYS_BACKUP_FAMILY` in the service environment to the absolute path of the private `family.json`, restart through the administrator and run a fresh backup. Without it a managed backup has no private settings and the drill refuses to pass. The web copy omits homes. Save the original configuration, optional archive source list, service revision, private face index and worker setup separately on encrypted storage. The drill checks saved answers, not the optional model environment or the ability to reuse an index.
 
+### Optional full media check
+
+To check for damage that leaves file sizes unchanged, use both steps. Each is off by default.
+
+1. For a fresh backup, set `OURDAYS_BACKUP_MEDIA_DIGESTS=1` in the album service environment and restart the service. Run **Back up now**. The service reads and compares every source and saved photo file, including unchanged and hidden photos. This increases disk traffic on every backup. Protect the previous copy and investigate any difference before trying a new destination.
+2. On the rehearsal computer add `--verify-media` to the backup command below. The checker prints a rough extra time estimate before copying, then reads each restored photo file again. A missing list stops this mode. A mismatch fails the check. Standard output still holds counts only. The optional private report records `mediaRequested` for this mode.
+
+To return to normal backups, remove the setting and restart. Omit the drill flag to check counts, membership and catalogs without hashing every picture.
+
+### Rehearsal steps
+
 To show the result on the admin page, add `--report-dir DIR` to the drill in step 3. Use a private local folder outside the backup and web root. Follow [Show the result in Backup](../../docs/flows/backup-and-restore.md#show-the-result-in-backup) to return the report to the album computer. For managed installations, set `OURDAYS_DRILL_DIR` to an absolute private directory outside the site if the database directory is unsuitable.
 
 1. Pause uploads and edits. On a private volume **outside** the server, choose an empty folder accessible only to the household and the service. Keep the parent mount point unwritable when disconnected. Run **Back up now**. Wait for success with no pending removals or transfers. Leave the backup untouched during the drill.

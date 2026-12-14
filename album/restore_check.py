@@ -68,10 +68,12 @@ class Mismatch(BackupFault):
         super().__init__('Restore mismatch in ' + ', '.join(checks) + '.')
 
 
-def save_report(directory, raw, state, checks=()):
+def save_report(directory, raw, state, checks=(), verify_media=False):
     """Write a small private result atomically. The digest binds it to this exact backup."""
     data = {'at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
             'proof': hashlib.sha256(raw).hexdigest(), 'state': state, 'checks': list(checks)}
+    if verify_media:
+        data['mediaRequested'] = True
     target = directory / '.ourdays-drill.json'
     if target.is_symlink() or (target.exists() and not target.is_file()):
         raise DrillFailure('Choose a private report folder.')
@@ -177,7 +179,7 @@ def work_folder(path, root, kind, needed):
         raise DrillFailure(f'Cannot write to the {kind} folder. Check access and free space.') from None
 
 
-def rehearse(source, scratch, catalog=None, report_dir=None):
+def rehearse(source, scratch, catalog=None, report_dir=None, verify_media=False):
     root = source.resolve(strict=True)
     mark = root / 'ALBUM-BACKUP.json'
     if mark.is_symlink():
@@ -201,10 +203,10 @@ def rehearse(source, scratch, catalog=None, report_dir=None):
         except FileNotFoundError:
             raise BackupFault('The backup is missing its database or private settings.') from None
         scratch = work_folder(scratch, root, 'scratch', required + 50 * 1024 * 1024)
-        counts = check_copy(root, scratch, catalog, mark, raw, record)
+        counts = check_copy(root, scratch, catalog, mark, raw, record, verify_media)
     except (BackupFault, json.JSONDecodeError, UnicodeDecodeError) as exc:
         if report_dir is not None:
-            save_report(report_dir, raw, 'failed', exc.checks if isinstance(exc, Mismatch) else ())
+            save_report(report_dir, raw, 'failed', exc.checks if isinstance(exc, Mismatch) else (), verify_media)
         if isinstance(exc, BackupFault):
             raise
         raise DrillFailure('Invalid backup record.') from None
@@ -212,17 +214,26 @@ def rehearse(source, scratch, catalog=None, report_dir=None):
         raise  # An invalid option or work folder leaves the previous report intact.
     except Exception:
         if report_dir is not None:
-            save_report(report_dir, raw, 'incomplete')
+            save_report(report_dir, raw, 'incomplete', verify_media=verify_media)
         raise DrillFailure('The restore check did not finish. Check free space, access and the local service, then run it again.') from None
     if report_dir is not None:
         try:
-            save_report(report_dir, raw, 'passed' if catalog is None else 'unverified')
+            save_report(report_dir, raw, 'passed' if catalog is None else 'unverified', verify_media=verify_media)
         except OSError:
             raise ReportError(counts) from None
     return counts
 
 
-def check_copy(root, scratch, catalog, mark, raw, record):
+def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
+    if verify_media:
+        from hosting.shared_edits import media_entry, media_list
+        if 'version' not in record or 'mediaSHA256' not in record:
+            raise DrillFailure('No media digest list. Make a fresh backup with OURDAYS_BACKUP_MEDIA_DIGESTS=1.')
+        rate = 100 * 1024 * 1024
+        seconds = max(1, (record['bytes'] + rate - 1) // rate)
+        print(f'Estimated extra media check time is about {seconds} s at 100 MiB/s based on the recorded '
+              'byte total. Many small files or slow disks can take longer.', file=sys.stderr, flush=True)
+        media = []
     archive = archive_choice(record, catalog)
     name = record['database']
     with tempfile.TemporaryDirectory(dir=scratch) as fresh:
@@ -255,12 +266,18 @@ def check_copy(root, scratch, catalog, mark, raw, record):
                     continue
                 target = dest / entry.relative_to(tree)
                 target.parent.mkdir(parents=True, exist_ok=True)
+                if verify_media and target.exists():
+                    raise DrillFailure('File names collide on the scratch disk.')
                 shutil.copyfile(entry, target)
+                if verify_media and part != 'site/assets':
+                    media.append(media_entry(entry.relative_to(root).as_posix(), digest(target)))
                 size += target.stat().st_size
                 count += 1
         catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
         if mark.read_bytes() != raw:
             raise ValueError('Changing backup')
+        if verify_media and media_list(media) != record['mediaSHA256']:
+            raise BackupFault('Media digest mismatch. Check the backup before restoring.')
         if (count, size) != (record.get('files'), record['bytes']):
             raise BackupFault('Backup file count or size mismatch.')
         # The worker must exit before deleting its data. Windows locks live SQLite handles.
@@ -313,7 +330,10 @@ if __name__ == '__main__':
     parser.add_argument('--scratch', type=Path)
     parser.add_argument('--catalog', help='verified original /assets/ path for older backups only')
     parser.add_argument('--report-dir', type=Path, help='save a private drill result outside the backup')
+    parser.add_argument('--verify-media', action='store_true', help='check every media file against the backup digest list')
     args = parser.parse_args()
+    if args.verify_media and not args.backup:
+        parser.error('--verify-media requires --backup')
     if args.report_dir and not args.backup:
         parser.error('--report-dir requires --backup')
     if args.catalog and not args.backup:
@@ -321,7 +341,8 @@ if __name__ == '__main__':
     try:
         if args.backup and not args.scratch:
             parser.error('Choose an existing private scratch directory with --scratch')
-        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog, args.report_dir)
+        report = totals(args.live_db, args.port) if args.live_db else rehearse(
+            args.backup, args.scratch, args.catalog, args.report_dir, args.verify_media)
     except ReportError as exc:
         print(json.dumps(exc.counts, sort_keys=True))
         raise SystemExit(str(exc)) from None
