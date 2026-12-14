@@ -122,11 +122,40 @@ def store_suggestion(db,event,suggestion,revision):
             (key,json.dumps({**old,**change},ensure_ascii=False),current+1,now()))
  return True
 
+ALBUM_VERSION='0.1.0-preview.3-dev'
+SCHEMA_VERSION=2
+
+def schema_number(db):
+ version=db.execute('PRAGMA user_version').fetchone()[0]
+ if version>SCHEMA_VERSION or version<0:
+  raise RuntimeError(f'Unsupported album database version {version}. This album supports up to {SCHEMA_VERSION}. Use a compatible release or restore a matching backup in a new folder.')
+ return version
+
+def check_compatible(path):
+ path=Path(path).resolve()
+ if path.is_file():
+  with opened(path.as_uri()+'?mode=ro',uri=True) as db:schema_number(db)
+
 class Store:
  apply_title=staticmethod(apply_title)
- def __init__(self,webroot,db):self.migrated=False;self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock();self.db.parent.mkdir(parents=True,exist_ok=True);self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self.connect().close()
+ def __init__(self,webroot,db):
+  self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock()
+  self.db.parent.mkdir(parents=True,exist_ok=True)
+  self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[]
+  with opened(self.db,timeout=10) as db:self.upgrade(db)
+ @classmethod
+ def upgrade(cls,db):
+  # Refuse future formats before any writes. Recheck under lock after a concurrent first start.
+  if schema_number(db)==SCHEMA_VERSION:return
+  db.execute('BEGIN IMMEDIATE')
+  for version in range(schema_number(db)+1,SCHEMA_VERSION+1):
+   getattr(cls,f'_schema_{version}')(db)
+   db.execute(f'PRAGMA user_version={version}')
  def connect(self):
-  db=sqlite3.connect(self.db,timeout=10);db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
+  return sqlite3.connect(self.db,timeout=10)
+ @staticmethod
+ def _schema_1(db):
+  db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
   face_tables(db)
   # Decisions are backed up with edits. Vectors stay in the optional private sidecar.
   # Birthdays never enter the settings served to album viewers or importers.
@@ -166,17 +195,16 @@ class Store:
   db.execute('CREATE TABLE IF NOT EXISTS photo_stacks(id TEXT PRIMARY KEY,event TEXT NOT NULL,cover TEXT NOT NULL,alternate TEXT NOT NULL,batch TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS scene_review(batch TEXT PRIMARY KEY,pending TEXT,report TEXT,choice INTEGER)')
   db.execute('CREATE TABLE IF NOT EXISTS scene_restore(batch TEXT PRIMARY KEY,at TEXT,prior TEXT,installed TEXT)')
-  if not self.migrated:
-   if 'admin' not in {r[1] for r in db.execute('PRAGMA table_info(admin_log)')}:db.execute("ALTER TABLE admin_log ADD COLUMN admin TEXT NOT NULL DEFAULT ''")
-   # A stack may hold more than two photos: members lists them all, the shown one first. score is the chance that more
-   # than one frame is wanted (automatic stacks only); picked is the frame the automatic choice showed first.
-   have={r[1] for r in db.execute('PRAGMA table_info(photo_stacks)')}
-   for column,kind in (('members',"TEXT NOT NULL DEFAULT ''"),('score','REAL'),('at',"TEXT NOT NULL DEFAULT ''"),('picked',"TEXT NOT NULL DEFAULT ''")):
-    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
-   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
-    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
-   self.migrated=True
-  return db
+ @staticmethod
+ def _schema_2(db):
+  if 'admin' not in {r[1] for r in db.execute('PRAGMA table_info(admin_log)')}:db.execute("ALTER TABLE admin_log ADD COLUMN admin TEXT NOT NULL DEFAULT ''")
+  # A stack may hold more than two photos: members lists them all, the shown one first. score is the chance that more
+  # than one frame is wanted (automatic stacks only); picked is the frame the automatic choice showed first.
+  have={r[1] for r in db.execute('PRAGMA table_info(photo_stacks)')}
+  for column,kind in (('members',"TEXT NOT NULL DEFAULT ''"),('score','REAL'),('at',"TEXT NOT NULL DEFAULT ''"),('picked',"TEXT NOT NULL DEFAULT ''")):
+   if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
+  if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
+   db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
  def birthdays(self):
   with opened(self.db) as db:return dict(db.execute('SELECT member,born FROM person_birthday'))
  def site_settings(self):
@@ -2803,7 +2831,7 @@ class Handler(BaseHTTPRequestHandler):
    body=('window.AlbumSettings='+json.dumps(self.server.store.site_settings())+';\n').encode()
    self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
   if path=='/api/settings':return self.reply(200,self.server.store.site_settings())
-  if path=='/api/health':return self.reply(200,{'ok':True,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
+  if path=='/api/health':return self.reply(200,{'ok':True,'version':ALBUM_VERSION,'schema':SCHEMA_VERSION,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
   if path=='/api/album-edits':return self.reply(200,{'edits':self.server.store.all(),'photoRemoval':True,'eventRemoval':True,'downloads':True})
   if path=='/api/favourites':return self.reply(200,{'photos':self.server.admin.favourites()})
   if path.startswith('/api/download/'):
@@ -3037,7 +3065,11 @@ def family_hosts(webroot):
 
 def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None,bind='127.0.0.1'):
  # `bind`: 127.0.0.1 when a web server in front hands requests over; home_album.py passes the home network's side.
- server=ThreadingHTTPServer((bind,port),Handler);server.store=Store(webroot,db);server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
+ check_compatible(db)
+ server=ThreadingHTTPServer((bind,port),Handler)
+ try:server.store=Store(webroot,db)
+ except Exception:server.server_close();raise
+ server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
  if uploads:
   try:from .uploads import UploadStore
   except ImportError:from uploads import UploadStore

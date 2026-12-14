@@ -168,3 +168,4 @@ Invalid suggestion	Некоректна пропозиція назви
 Cannot back up the private family settings. Check the configured file	Не вдалося зберегти приватні налаштування родини. Перевірте вказаний файл
 The private settings path must be absolute	Укажіть повний шлях до файлу приватних налаштувань
 Use a private backup folder without symbolic links	Виберіть приватну теку для резервної копії без символічних посилань
+Unsupported album database version {}. This album supports up to {}. Use a compatible release or restore a matching backup in a new folder.	Непідтримувана версія бази даних альбому {}. Цей альбом підтримує версії до {}. Скористайтеся сумісним випуском або відновіть відповідну копію в новій теці.

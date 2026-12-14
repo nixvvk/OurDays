@@ -14,6 +14,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Testing a branch must never require the production database or real photos.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fictional launcher and local service tests. Host isolation requires an administrator.
+## 2026-12-13 — Identify the album build and protect newer databases
+
+- **What changed** — Expose version and schema in health and on admin. Run numbered transactional steps at startup instead of DDL on ordinary requests.
+- **Why** — Avoid accidental downgrades and give support a verifiable version.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Legacy data, rollback on interrupted upgrade, restart, future database refusal and API checks. No production upgrade.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers
