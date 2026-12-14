@@ -56,7 +56,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
 | `weekend` (`journey.yml`) | `macos-latest`, Python 3.12 | same |
 
-`album.yml` cancels a running pull request run when a new commit arrives (`cancel-in-progress` only for pull requests). Time limits: `test` 30 minutes, `recognition` 20, `mac` 30, `windows` 20, `setup` 12, `weekend` 20.
+A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. Time limits: `test` 30 minutes, `recognition` 20, `mac` 30, `windows` 20, `setup` 12, `weekend` 20.
 
 ### Job contents
 
