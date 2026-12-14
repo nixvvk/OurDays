@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
-import argparse,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+import argparse,base64,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -619,6 +619,7 @@ To restore on the computer that runs the album:
    From album/ run python restore_check.py --backup "/path/to/album-backup" --scratch "/path/to/scratch"
    Use the archive choice in ALBUM-BACKUP.json. In files mode, rebuild both pages with archive.path. In database mode, keep the archive in the database and ignore stale catalog files. For an older record, supply the independently verified original path to the drill with --catalog /assets/book.json (example only). Never guess from a file name, size or date. If the path is unknown, stop. A completed legacy check prints counts and exits with code 3 (unverified).
    Optional: use --report-dir with a private folder outside this backup. See hosting/README.md.
+   If the record contains mediaSHA256, add --verify-media to check every photo file.
 3. Stop on any mismatch. The drill checks six counts and visible and hidden photo IDs by digest.
    Older records need an independent comparison of counts and visibility before recovery.
 4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
@@ -650,6 +651,13 @@ def file_sha256(path,advance=None):
    value.update(part)
    if advance:advance()
  return value.hexdigest()
+def media_entry(relative,sha256):
+ # Bind bytes to the exact backup-relative POSIX path, without storing names or photo IDs.
+ return hashlib.sha256(relative.encode('utf-8','surrogatepass')+b'\0'+bytes.fromhex(sha256)).digest()
+def media_list(entries):
+ # Preserve multiplicity, independent of filesystem traversal order. The completion
+ # marker publishes the entire list atomically and the drill proof covers it too.
+ return base64.b64encode(b''.join(sorted(entries))).decode('ascii')
 def same_file(name,here,there):
  """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
  it; an album file can change, so its time must match too, within the two seconds some disks round to."""
@@ -770,6 +778,7 @@ class Backup:
    if len(data)>2048:return None
    row=json.loads(data)
    allowed={'totalPhotos','totalEvents','stacks','answers','administrators','birthdays','visible photos','hidden photos'}
+   if isinstance(row,dict) and row.get('mediaRequested') is True:row.pop('mediaRequested')
    if not isinstance(row,dict) or set(row)!={'at','proof','state','checks'}:return None
    if row['state'] not in ('passed','failed','unverified','incomplete'):return None
    checks=row['checks']
@@ -816,6 +825,23 @@ class Backup:
     os.replace(part,target)
    finally:part.unlink(missing_ok=True)
    return digest,recovery
+ def media_digests(self,root,plan):
+  # Use only the selected snapshot. New files can arrive while these are read.
+  entries=[]
+  for source,dest,_,_,have,_ in plan:
+   prefix=dest.relative_to(root).as_posix()
+   if prefix=='site/assets':continue
+   source=source.resolve()
+   for f in have:
+    if self.stop.is_set():raise ValueError('The backup was stopped')
+    original=source/f;copy=dest/f
+    if any(not p.is_file() or p.resolve()!=p for p in (original,copy)):
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    expected=file_sha256(original,self.advance)
+    if file_sha256(copy,self.advance)!=expected:
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    entries.append(media_entry(prefix+'/'+f,expected))
+  return media_list(entries)
  def run(self,removals=False):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
@@ -872,6 +898,9 @@ class Backup:
     now_here=tree(source,keep,self.advance);now_there=tree(dest,advance=self.advance);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
+   if os.environ.get('OURDAYS_BACKUP_MEDIA_DIGESTS')=='1':
+    if result['heldRemovals']:raise ValueError('Check pending removals before completing the backup')
+    recovery['mediaSHA256']=self.media_digests(root,plan)
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
    record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':digest}
    if config is not None:
