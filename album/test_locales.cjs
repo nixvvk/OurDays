@@ -266,7 +266,7 @@ for(const lang of ['en','uk']){
 // Exercise the upload page with a minimal DOM model for review cards and batch controls.
 function uploadPage(lang,handlers){
  const fields=new Map(),storage=new Map();
- const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve()};
+ const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
  function parseInputs(html){
   const inputs=[];
   for(const m of html.matchAll(/<input\b([^>]*)>/g)){
@@ -290,7 +290,7 @@ function uploadPage(lang,handlers){
  function node(key){
   if(!fields.has(key)){
    const el={value:'',textContent:'',hidden:false,disabled:false,files:[],_html:'',_cards:[],_inputs:[]};
-   Object.defineProperty(el,'innerHTML',{get(){return el._html},set(v){el._html=String(v);el.textContent=el._html.replace(/<[^>]+>/g,'');if(key==='#review-photos')el._cards=parseCards(el._html);if(key==='#batch-members .upload-members')el._inputs=parseInputs(el._html).map(x=>x.el)}});
+   Object.defineProperty(el,'innerHTML',{configurable:true,get(){return el._html},set(v){el._html=String(v);el.textContent=el._html.replace(/<[^>]+>/g,'');if(key==='#review-photos')el._cards=parseCards(el._html);if(key==='#batch-members .upload-members')el._inputs=parseInputs(el._html).map(x=>x.el)}});
    el.querySelectorAll=s=>{const list=key==='#batch-members'?node('#batch-members .upload-members')._inputs:el._inputs;return s.endsWith(':checked')?list.filter(i=>i.checked):list};
    fields.set(key,el);
   }
@@ -299,10 +299,11 @@ function uploadPage(lang,handlers){
  const document={querySelector:node,querySelectorAll:s=>s==='.upload-photo'?node('#review-photos')._cards:[]};
  const filterCtx={window:{}};vm.createContext(filterCtx);
  vm.runInContext(fs.readFileSync('dist/family-filter.js','utf8'),filterCtx);
- const ctx={document,Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v))},setTimeout:()=>0,clearTimeout(){},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
+ const timers=[];
+ const ctx={document,Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v))},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){timers.length=0},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
  vm.createContext(ctx);
  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),ctx);
- return {node,cards:()=>node('#review-photos')._cards,flush};
+ return {node,cards:()=>node('#review-photos')._cards,flush,tick:async()=>{const fn=timers.shift();if(fn){await fn();await flush()}}};
 }
 
 for(const lang of ['en','uk']){
@@ -383,5 +384,62 @@ for(const lang of ['en','uk']){
   node('#upload-history').value='batchA';
   await node('#upload-history').onchange();
   assert.equal(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]').checked,true);
+ });
+
+ test(lang+' same-batch refresh leaves batch date and member inputs untouched',async()=>{
+  let polls=0;
+  const {node,flush,tick}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches')return {status:200,body:{batches:[{id:'batchA',title:'Checking',created:'2026-06-01T10:00:00Z',published:false}]}};
+   if(path==='/api/uploads/batches/batchA'){
+    polls++;
+    return {status:200,body:{id:'batchA',title:'Checking',created:'2026-06-01T10:00:00Z',published:false,files:[
+     {id:'a1',name:'a1.jpg',status:polls===1?'processing':'ready',date:'2026-06-01T10:00:00Z',people:[]}
+    ]}};
+   }
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const dateEl=node('#batch-date'),membersEl=node('#batch-members .upload-members'),firstCheckbox=membersEl._inputs[0];
+  // Simulate a half-typed date (value reads '' in the browser while partial text is typed) and track any writes.
+  let dateWrites=0,memberWrites=0,draft='14/06';
+  Object.defineProperty(dateEl,'value',{get(){return ''},set(v){dateWrites++;draft=v}});
+  const origInner=Object.getOwnPropertyDescriptor(membersEl,'innerHTML');
+  Object.defineProperty(membersEl,'innerHTML',{get(){return origInner.get.call(this)},set(v){memberWrites++;origInner.set.call(this,v)}});
+  await tick();
+  assert.equal(polls,2);
+  assert.equal(dateWrites,0);
+  assert.equal(draft,'14/06');
+  assert.equal(memberWrites,0);
+  assert.equal(membersEl._inputs[0],firstCheckbox);
+ });
+
+ test(lang+' opening a batch that fails shows the error outside the hidden review section',async()=>{
+  const {node,flush}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches')return {status:200,body:{batches:[
+    {id:'batchA',title:'Trip A',created:'2026-06-01T10:00:00Z',published:false},
+    {id:'batchBad',title:'Broken',created:'2026-06-02T10:00:00Z',published:false}
+   ]}};
+   if(path==='/api/uploads/batches/batchA')return {status:200,body:{id:'batchA',title:'Trip A',created:'2026-06-01T10:00:00Z',published:false,files:[{id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}]}};
+   if(path==='/api/uploads/batches/batchBad')return {status:404,body:{error:'Not found'}};
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  assert.equal(node('#upload-review').hidden,false);
+  node('#upload-history').value='batchBad';
+  await node('#upload-history').onchange();
+  assert.equal(node('#upload-review').hidden,true);
+  assert.equal(node('#transfer-status').textContent,lang==='uk'?'Не знайдено':'Not found');
+  // Opening a working batch afterwards clears the error message.
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  assert.equal(node('#transfer-status').textContent,'');
  });
 }
