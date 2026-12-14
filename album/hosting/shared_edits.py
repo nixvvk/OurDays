@@ -738,7 +738,8 @@ class Backup:
  def check_owner(self,mark):
   try:
    record=json.loads(mark.read_text(encoding='utf-8'))
-   if isinstance(record,dict) and record.get('albumId')==self.album_id() and not mark.is_symlink():return
+   owner=self.read('albumId')
+   if owner and isinstance(record,dict) and record.get('albumId')==owner and not mark.is_symlink():return
   except (ValueError,OSError):pass
   raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
  def _set_folder(self,folder):
@@ -809,6 +810,8 @@ class Backup:
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
    required={'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
    with opened(snapshot) as copy:
+    owner=json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
+    if not owner or owner!=self.read('albumId'):raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
     if hasattr(self.store,'uploads'):
      # Raw staging never travels. Remove these receipts from the local snapshot
      # only, so the very same sender key can be received after recovery.
@@ -828,7 +831,7 @@ class Backup:
     except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
-   recovery.update(albumId=self.album_id(),pendingUploads=pending)
+   recovery.update(albumId=owner,pendingUploads=pending)
    try:
     with snapshot.open('rb') as source,part.open('xb') as out:
      for block in iter(lambda:source.read(1024*1024),b''):
