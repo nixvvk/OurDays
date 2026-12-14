@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Keep the archive choice in every backup
+
+The backup service records the source catalog and verifies the files needed to open it. Saving totals and digests of both visible and hidden photo IDs with the database snapshot lets a restore catch swapped photos even when totals agree. Checked synthetic backups, stale files, unsafe paths and concurrent edits. Full media hashing remains separate.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## Unreleased — Shorter checks for album changes and Python 3.12 or newer
 
 Album pull requests now run six Linux and Windows checks. Reviewers record the local Mac result at merge. The full checks run on the main branch and on manual request. Markdown-only pull requests skip CI. The home launcher, demo and guides now require Python 3.12 or newer. Tests cover both version gates and the workflow choices.
