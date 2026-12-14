@@ -2235,23 +2235,149 @@ class BackupTests(AdminBase):
   import shutil
   event,kept=self.new_event(3);_,hidden=self.new_event(5,'Other');self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0})
   status,d=self.request('/api/events/event',{'title':'Renamed by the family','revision':0});self.assertEqual(status,200,d)
+  self.keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
   self.keeper.set_folder(str(self.folder));self.assertIs(self.keeper.run()['ok'],True)
   def album(base):
    req=urllib.request.urlopen(base+'/api/library/year/2020');return [(e['id'],e.get('title'),[p['id'] for p in e['photos']],e.get('hiddenPhotos')) for e in json.load(req)['events']]
   original=album(self.url)
-  # Follow the README of the backup on an empty computer: database, uploaded photos, first archive.
+  kept_bytes=(self.root/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes()
+  download=urllib.request.urlopen(self.url+'/api/download/photo/'+kept).read()
+  # A legacy record needs the fixture's explicitly supplied catalog path.
+  marker=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  selector=marker['archive']['path'] if 'version' in marker else '/assets/index.json'
   with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as fresh:
-   fresh=Path(fresh);(fresh/'index.html').write_text((self.root/'index.html').read_text(encoding='utf-8'),encoding='utf-8')
-   shutil.copy(sorted((self.copy()/'database').iterdir())[-1],fresh/'edits.sqlite3')
+   fresh=Path(fresh)
+   (fresh/'index.html').write_text('<html data-album-url="'+selector+'">',encoding='utf-8')
+   shutil.copy(self.copy()/'database'/marker['database'],fresh/'edits.sqlite3')
    shutil.copytree(self.copy()/'uploads/images',fresh/'uploads/images');shutil.copytree(self.copy()/'uploads/originals',fresh/'uploads/originals');shutil.copytree(self.copy()/'site/media',fresh/'media');shutil.copytree(self.copy()/'site/assets',fresh/'assets')
-   server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True,admin_password_file=self.password_file);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+   server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
    try:
     base='http://127.0.0.1:'+str(server.server_address[1]);self.assertEqual(album(base),original)
     for size in ('full','preview','thumb'):self.assertEqual(urllib.request.urlopen(base+'/api/upload-media/'+kept.removeprefix('upload-')+'/'+size).status,200)
     # the originals came back too: a download is made from the same file as before
-    self.assertEqual((fresh/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes(),(self.root/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes())
-    self.assertEqual(urllib.request.urlopen(base+'/api/download/photo/'+kept).read(),urllib.request.urlopen(self.url+'/api/download/photo/'+kept).read())
+    self.assertEqual((fresh/'uploads/originals'/(kept.removeprefix('upload-')+'.jpg')).read_bytes(),kept_bytes)
+    self.assertEqual(urllib.request.urlopen(base+'/api/download/photo/'+kept).read(),download)
    finally:server.uploads.close();server.shutdown();server.server_close();thread.join()
+
+class RestoreFromBackupTests(unittest.TestCase):
+ """Run the actual checker on the backup after the original service tree has gone."""
+ def setUp(self):
+  import restore_check
+  from hosting import shared_edits
+  if not hasattr(shared_edits,'BACKUP_VERSION') or not hasattr(restore_check,'archive_choice'):
+   self.skipTest('The versioned backup writer and restore reader must both be installed for this integration test')
+  self.tmp=tempfile.TemporaryDirectory()
+  self.addCleanup(self.tmp.cleanup)
+  self.base=Path(self.tmp.name).resolve()
+  self.scratch=self.base/'scratch';self.scratch.mkdir()
+  self.drive=self.base/'drive';self.drive.mkdir()
+  self.backup=self.drive/'album-backup';self.mark=self.backup/'ALBUM-BACKUP.json'
+
+ def write(self,path,value):
+  path.write_text(json.dumps(value),encoding='utf-8')
+
+ def prepare(self,empty=False,folded=False,no_default=False):
+  import hashlib,restore_check
+  from hosting import uploads
+  members,aliases=uploads.MEMBERS,uploads.ALIASES
+  self.addCleanup(lambda:(setattr(uploads,'MEMBERS',members),setattr(uploads,'ALIASES',aliases)))
+  with tempfile.TemporaryDirectory(dir=self.base) as temp:
+   web=Path(temp)/'web';assets=web/'assets';assets.mkdir(parents=True)
+   (web/'media').mkdir()
+   for n in 'abc':(web/'media'/f'{n}.jpg').write_bytes(album_jpeg(n))
+   (web/'index.html').write_text('<html data-album-url="/assets/book.json">',encoding='utf-8')
+   photos=[{'id':f'frame-{n}','src':f'/media/{n}.jpg','date':'2024-01-02T10:00:00'} for n in 'abc']
+   event={'id':'winter','title':'Snow','start':'2024-01-02','end':'2024-01-02','cover':'frame-a','photos':photos}
+   # The decoy has exactly the same number of events and visible photos.
+   for book,year,hidden in [('book','winter','c'),('manifest','decoy','b')]:
+    self.write(assets/(book+'.json'),{'schema':2,'years':[] if empty and book=='book' else
+               [{'year':'2024','url':'/assets/'+year+'.json'}]})
+    self.write(assets/(year+'.json'),{'events':[{**event,'hiddenPhotos':['frame-'+hidden]}]})
+   if no_default:(assets/'manifest.json').unlink()
+   db=Path(temp)/'edits.sqlite3'
+   if folded:
+    self.assertTrue(archive_fold(web,db,apply=True)['applied'])
+    (assets/'book.json').unlink();(assets/'winter.json').unlink()
+   server=serve(web,db,0,uploads=True)
+   thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
+   try:
+    keeper=server.backup;keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+    keeper.set_folder(str(self.drive))
+    self.expected=restore_check.totals(db,server.server_port)
+    result=keeper.run();self.assertTrue(result['ok'],result['error'])
+   finally:
+    server.shutdown();thread.join();server.server_close();server.uploads.close()
+  self.assertFalse(web.exists())
+  self.assertFalse((self.backup/'site/index.html').exists())
+  self.record=json.loads(self.mark.read_text(encoding='utf-8'))
+  self.assertEqual(self.record['version'],2)
+  self.assertEqual(self.record['counts'],self.expected)
+  self.assertEqual(self.expected['totalPhotos'],0 if empty else 2)
+  self.assertEqual(self.expected['totalEvents'],0 if empty else 1)
+  for key,ids in [('visibleSHA256',['frame-a','frame-b']),('hiddenSHA256',['frame-c'])]:
+   self.assertEqual(self.record[key],hashlib.sha256(json.dumps([] if empty else ids,separators=(',',':')).encode('ascii')).hexdigest())
+
+ def drill(self,*args,errors=()):
+  import subprocess,sys
+  marker=self.mark.read_bytes()
+  cmd=[sys.executable,'-I','-B',str(Path(__file__).resolve().parent/'restore_check.py'),
+       '--backup',str(self.backup),'--scratch',str(self.scratch),*args]
+  result=subprocess.run(cmd,capture_output=True,timeout=90)
+  self.assertEqual(self.mark.read_bytes(),marker)
+  self.assertEqual(list(self.scratch.iterdir()),[])
+  for private in [b'frame-',b'book.json',b'winter.json',self.record.get('visibleSHA256','private').encode('ascii')]:
+   self.assertNotIn(private,result.stdout+result.stderr)
+  if errors:
+   self.assertNotEqual(result.returncode,0)
+   self.assertEqual(result.stdout,b'')
+   for word in errors:self.assertIn(word,result.stderr)
+  else:
+   self.assertEqual(result.returncode,0,result.stderr)
+   self.assertEqual(json.loads(result.stdout),self.expected)
+  return result.stderr
+
+ def test_nonstandard_catalog_and_mismatched_count(self):
+  self.prepare(no_default=True)
+  self.assertEqual(self.record['archive']['path'],'/assets/book.json')
+  self.drill()
+  self.record['counts']['answers']+=1;self.write(self.mark,self.record)
+  self.drill(errors=(b'answers',))
+
+ def test_swapping_visibility_with_equal_totals_is_rejected(self):
+  import restore_check
+  self.prepare()
+  # Make all catalog file checks agree with the wrong selection. The two
+  # independently recorded ID sets must still catch the swap.
+  assets=self.backup/'site/assets'
+  self.record['archive']={'mode':'files','path':'/assets/manifest.json',
+   'sha256':restore_check.digest(assets/'manifest.json'),
+   'years':{'/assets/decoy.json':restore_check.digest(assets/'decoy.json')}}
+  self.write(self.mark,self.record)
+  self.drill(errors=(b'visible photos',b'hidden photos'))
+
+ def test_empty_first_archive(self):
+  self.prepare(empty=True)
+  self.assertEqual(self.record['archive']['years'],{})
+  self.drill()
+
+ def test_database_archive_ignores_stale_catalog(self):
+  self.prepare(folded=True)
+  self.assertEqual(self.record['archive'],{'mode':'database'})
+  self.drill()
+
+ def test_missing_year_stops_even_when_totals_on_disk_match(self):
+  self.prepare()
+  year=self.backup/'site/assets/winter.json'
+  year.rename(year.with_name('orphan.json'))
+  self.drill(errors=(b'year file',))
+
+ def test_legacy_record_requires_the_explicit_catalog(self):
+  self.prepare()
+  for key in ('version','archive','counts','visibleSHA256','hiddenSHA256'):self.record.pop(key)
+  self.write(self.mark,self.record)
+  self.drill(errors=(b'--catalog',))
+  self.assertIn(b'Older backup',self.drill('--catalog','/assets/book.json'))
+
 class FavouritesTests(AdminBase):
  """A heart on a photo: one list for the whole family, set without signing in, never showing a hidden photo."""
  def marked(self):return self.request('/api/favourites')[1]['photos']

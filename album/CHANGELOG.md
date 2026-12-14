@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Test recovery from a backup alone
+
+The managed recovery test reads the marked database and rebuilds its selector without borrowing the live page. A separate fictional drill checks a nonstandard file, an empty archive, database mode, a missing year and the legacy path requirement. Two catalogs with equal totals but different visibility must fail the comparison. The full drill needs the versioned writer and reader together. No household data was used.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## Unreleased — Rehearse the recorded archive and check visibility
 
 The restore checker verifies the catalog and its year files, rebuilds both language pages with the saved choice and reports differences without printing IDs. Existing albums no longer start with a silently created empty archive. Both restore guides explain how to handle an older record. Checked synthetic counts, digest mismatches, missing files and restart behaviour. A real recovery requires a separate drill.
