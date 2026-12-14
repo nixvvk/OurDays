@@ -45,6 +45,8 @@ class HomeAlbumTests(unittest.TestCase):
   scripts=[self.get(server,name.decode())[1] for name in re.findall(rb'src="(/assets/[^"]+\.js)"',page)];self.assertTrue(any(b'The album is empty' in script for script in scripts))
   for path in ('/upload.html','/admin.html','/tv.html','/uk.html','/api/health','/api/import/info'):self.assertEqual(self.get(server,path)[0],200,path)
   self.assertIn(b'Our Days',self.get(server,'/known-limits.txt')[1])
+  guide=self.get(server,'/https-guide.txt')[1]
+  self.assertNotRegex(guide,rb'http://[^\s]+/api/tls/ca')
   for path in ('/family.json','/../family.json','/album.sqlite3','/../album.sqlite3','/uploads/'):self.assertEqual(self.get(server,path)[0],404,path)
   self.assertEqual(json.loads(self.get(server,'/api/library')[1])['totalPhotos'],0)
   self.assertFalse(json.loads(self.get(server,'/api/admin/session')[1])['configured'])
@@ -132,7 +134,9 @@ class HomeAlbumTests(unittest.TestCase):
   port=server.server_port;certs=self.folder/'https'
   self.assertEqual(facts['here'],f'https://127.0.0.1:{port}')
   self.assertEqual({p.name for p in certs.iterdir()},{'ca.crt','server.crt','server.key'})
-  self.assertIn(facts['here']+'/',(self.folder/'web/https-guide.txt').read_text(encoding='utf-8'))
+  guide=(self.folder/'web/https-guide.txt').read_text(encoding='utf-8')
+  self.assertIn(facts['here']+'/api/tls/ca',guide)
+  self.assertIn(facts['here']+'/tv.html',guide)
   if os.name=='posix':self.assertEqual((certs/'server.key').stat().st_mode & 0o077,0)
   with server.store.connect() as db:
    db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('tester','Tester',shared_edits.hash_password('made-up password 1'),shared_edits.now(),shared_edits.now()))
