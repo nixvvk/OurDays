@@ -14,6 +14,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Families using the direct server need encrypted connections without adding a separate web server or opening a public port.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Temporary certificates on loopback, trusted and unknown CA, HTTP refusal, login cookie, repeated start, renewal and a missing OpenSSL tool. No device trust store or real installation changed.
+## 2026-12-14 — Narrow the default local privacy check
+
+- **What changed** — Separate swimwear from explicit and erotic prompts. Require stronger evidence and ignore weaker alternative labels for the same region. Keep document checks and existing decisions intact.
+- **Why** — Ordinary beach and pool pictures were filling the private review queue.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic region and scene scores, malformed inputs and import hold behaviour. Real-world accuracy needs human labels. The standalone worker needs a separate update.
 - **Deployed** — No.
 
 ## 2026-12-13 — Rehearse recovery on an isolated computer
