@@ -961,9 +961,10 @@ function drillSummary(b){
  if(!report)return pending;
  const labels={totalPhotos:'Кількість фото',totalEvents:'Кількість подій',stacks:'Кількість серій',answers:'Підтвердження людей',
   administrators:'Адміністратори',birthdays:'Дні народження','visible photos':'Видимі фото','hidden photos':'Приховані фото'};
- const state=report.state==='passed'?'Успішно':report.state==='failed'?'Помилка':'Не перевірено';
+ const state=report.state==='incomplete'?'Перевірку не завершено. Запустіть її ще раз.':
+  report.state==='passed'?'Успішно':report.state==='failed'?'Помилка':'Не перевірено';
  const details=report.checks.map(key=>labels[key]).filter(Boolean).join(', ');
- const last='Остання перевірка відновлення'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'');
+ const last='Остання перевірка відновлення'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'')+(report.state==='incomplete'?'':'.');
  return report.current?last:pending+' '+last;
 }
 function renderBackup(){
@@ -1091,12 +1092,13 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(!copy.folder)backupTask.label='Налаштувати';
  else if(copy.last && !copy.last.ok){backupTask.label='Не вдалося створити копію';backupTask.description=backupFailure(copy.last)}
  else if(drillFailed(copy)){backupTask.label='Помилка перевірки відновлення';backupTask.description=drillSummary(copy)}
+ else if(copy.drill?.current&&copy.drill.state==='incomplete'){backupTask.label='Перевірку не завершено';backupTask.description=drillSummary(copy)}
  else if(copy.sameDisk==null)backupTask.label='Стан невідомий';
  else if(copy.sameDisk)backupTask.label='Той самий диск';
  else if(copy.last?.heldRemovals)backupTask.label='Перевірити файли';
  else if(!copy.last)backupTask.label='Очікування';
  else backupTask.label='Копію збережено';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy);
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;

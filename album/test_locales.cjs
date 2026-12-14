@@ -85,9 +85,11 @@ for(const lang of ['en','uk']){
   const {drillSummary}=adminPage(lang).ctx;
   const drill={at:'2025-03-01T10:00:00Z',current:true,state:'passed',checks:[]};
   const pending=drillSummary({});
-  assert.match(pending,lang==='uk'?/ще не перевіряли/:/not rehearsed/);
+  assert.match(pending,lang==='uk'?/ще не перевіряли/:/restore check yet/);
   assert.match(drillSummary({drill}),/2025/);
   assert.ok(!drillSummary({drill}).includes(pending));
+  drill.state='incomplete';
+  assert.match(drillSummary({drill}),lang==='uk'?/не завершено.*ще раз/:/did not finish.*again/);
   drill.current=false;
   assert.ok(drillSummary({drill}).startsWith(pending));
   drill.current=true;drill.state='failed';drill.checks=['totalEvents','hidden photos'];
@@ -122,6 +124,8 @@ for(const lang of ['en','uk']){
   copy.drill={at:'2025-03-01T10:00:00Z',current:true,state:'failed',checks:['totalEvents']};
   assert.equal(plan().next.key,'backup');
   assert.equal(plan().next.label,lang==='uk'?'Помилка перевірки відновлення':'Restore check failed');
+  copy.drill.state='incomplete';
+  assert.equal(plan().next.label,lang==='uk'?'Перевірку не завершено':'Restore check incomplete');
   copy.drill.current=false;
   assert.equal(plan().next.key,'album');
   delete copy.drill;

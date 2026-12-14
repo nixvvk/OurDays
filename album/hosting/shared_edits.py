@@ -771,7 +771,7 @@ class Backup:
    row=json.loads(data)
    allowed={'totalPhotos','totalEvents','stacks','answers','administrators','birthdays','visible photos','hidden photos'}
    if not isinstance(row,dict) or set(row)!={'at','proof','state','checks'}:return None
-   if row['state'] not in ('passed','failed','unverified'):return None
+   if row['state'] not in ('passed','failed','unverified','incomplete'):return None
    checks=row['checks']
    if not isinstance(checks,list) or len(checks)>len(allowed) or any(c not in allowed for c in checks):return None
    if checks and (row['state']!='failed' or len(set(checks))!=len(checks)):return None

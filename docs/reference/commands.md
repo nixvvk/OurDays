@@ -94,7 +94,7 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 | `--port N` | Port of the running album for `--live-db`. Default 8770. |
 | `--catalog /assets/PATH.json` | The verified catalog path of an older backup that has no version. Only with `--backup`; refused with a version 2 backup. |
 
-- The command rehearses the restore in scratch space and removes the temporary copy. It leaves the backup and live album unchanged. With `--report-dir` it replaces the previous report. Remove only that report to clear the display.
+- The command rehearses the restore in scratch space and removes the temporary copy. It leaves the backup and live album unchanged. It checks the work folders first. With `--report-dir` a setup error preserves the previous report. A later interruption records an incomplete check when possible. Remove only that report to clear the display.
 - Exit codes are 0 for live counts or a verified restore, 1 for a failed check, 2 for invalid options and 3 for counts from an older, unverified backup with an explicit catalog. Do not treat 3 as a verified restore.
 
 ## Server commands

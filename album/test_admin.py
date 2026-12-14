@@ -2044,6 +2044,44 @@ class BackupTests(AdminBase):
   self.assertEqual(record['hiddenSHA256'],ids(['photo-c']))
   for key in ('photo-a','photo-c',extra):self.assertNotIn(key,marker)
   self.assertNotIn('visibleSHA256',json.dumps(self.keeper.status()))
+ def test_restore_check_workspace_errors_are_not_backup_failures(self):
+  import shutil,restore_check as rc
+  self.keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+  self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
+  scratch=self.folder/'scratch';scratch.mkdir()
+  reports=self.folder/'private';reports.mkdir()
+  report=reports/'.ourdays-drill.json'
+  raw=(self.copy()/'ALBUM-BACKUP.json').read_bytes()
+  rc.save_report(reports,raw,'passed');before=report.read_bytes()
+  for folder,label in [(scratch,'scratch'),(reports,'report')]:
+   with self.subTest(folder=label):
+    absent=self.folder/'missing'
+    with self.assertRaisesRegex(rc.DrillFailure,label):
+     rc.rehearse(self.copy(),absent if folder==scratch else scratch,report_dir=absent if folder==reports else reports)
+    usage=shutil.disk_usage
+    with patch.object(shutil,'disk_usage',side_effect=lambda p:usage(p)._replace(free=0) if p==folder else usage(p)):
+     with self.assertRaisesRegex(rc.DrillFailure,label):rc.rehearse(self.copy(),scratch,report_dir=reports)
+    probe=tempfile.NamedTemporaryFile
+    def refuse(*a,**kw):
+     if kw['dir']==folder:raise PermissionError
+     return probe(*a,**kw)
+    with patch.object(tempfile,'NamedTemporaryFile',refuse):
+     with self.assertRaisesRegex(rc.DrillFailure,label):rc.rehearse(self.copy(),scratch,report_dir=reports)
+    self.assertEqual(report.read_bytes(),before)
+  with patch.object(shutil,'copyfile',side_effect=OSError(28,'full')):
+   with self.assertRaisesRegex(rc.DrillFailure,'did not finish'):rc.rehearse(self.copy(),scratch,report_dir=reports)
+  with patch.dict('os.environ',OURDAYS_DRILL_DIR=str(reports)):
+   self.assertEqual(self.keeper.status()['drill']['state'],'incomplete')
+  with patch.object(rc,'check_copy',return_value={'totalPhotos':3}),patch.object(rc,'save_report',side_effect=OSError):
+   with self.assertRaises(rc.ReportError) as caught:rc.rehearse(self.copy(),scratch,report_dir=reports)
+   self.assertEqual({'totalPhotos':3},caught.exception.counts)
+  for damage in ('short','missing'):
+   picture=self.copy()/'site/media/a.jpg'
+   if damage=='short':picture.write_bytes(b'bad')
+   else:picture.unlink()
+   with self.assertRaises(rc.DrillFailure):rc.rehearse(self.copy(),scratch,report_dir=reports)
+   self.assertEqual(json.loads(report.read_bytes())['state'],'failed')
+  self.assertEqual(list(scratch.iterdir()),[])
  def test_private_drill_report_is_bound_to_one_completion_record(self):
   import os,restore_check as rc
   private=self.folder/'local';private.mkdir()

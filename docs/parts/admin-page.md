@@ -216,7 +216,7 @@ The section is also where "Match library names" leads: aliases connect the names
 
 The page shows progress, the last result, a stalled warning after 15 minutes without progress, and a warning when the backup shares a volume with the database, uploaded photos or site data. You can still use "Back up now". If the disk status is unknown, save the folder again to check it. Different volumes can still be on one physical drive. A backup holds uploaded pictures and originals, the archive media and catalogue, and seven dated copies of the database.
 
-The Backup section shows the [last recorded restore drill](../flows/backup-and-restore.md#show-the-result-in-backup) beside a successful backup. A new copy needs its own drill. Failed checks of the current copy appear on the overview with the mismatched categories. Keep the original until the problem is resolved.
+The Backup section shows the [last recorded restore check](../flows/backup-and-restore.md#show-the-result-in-backup) beside a successful backup. A new copy needs its own restore check. If a check did not finish, run it again. Failed checks of the current copy appear on the overview with the mismatched categories. Keep the original until the problem is resolved.
 
 #### Administrators (`#admin-accounts`)
 

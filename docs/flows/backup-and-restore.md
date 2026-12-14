@@ -142,7 +142,9 @@ This step is optional. On the test computer, add `--report-dir DIR` to the backu
 
 On a separate test computer, copy just this report back through a private channel, including after a failed check. Put it beside the running album database or in the service's [private report directory](../reference/settings.md). Allow only the service account to read or replace it. Open Backup again. The page shows the last recorded result, so check the date. If the command could not read the marker or write the report, a previous result may still be there.
 
-A pass applies only to the exact backup tested. A newer backup needs another drill. Old installations without a saved marker digest need a new backup first. An older unverified copy never receives a pass. If any count or visibility check fails, keep the original and the last working copy.
+Before copying, the command tests access and free space in the scratch folder and any report folder. Allow room for the files, database, private settings and 50 MiB of working space. If a folder is missing, full or unwritable, fix the folder and retry. The previous report stays in place. If the check is interrupted later, the result is **incomplete**. Run it again. A **failed** result means the check found missing files, damage or a mismatch.
+
+A pass applies only to the exact backup tested. A newer backup needs another restore check. Old installations without a saved marker digest need a new backup first. An older unverified copy never receives a pass. If any count or visibility check fails, keep the original and the last working copy.
 
 ## What a mismatch means
 
