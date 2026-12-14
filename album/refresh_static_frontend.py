@@ -23,7 +23,7 @@ def guide_for(family,text):
  scheme=family.server_url.split('//')[0];name=family.server_host;names=family.member_names();ids=family.member_ids()
  others=[h for h in family.server_hosts if h!=name.split(':')[0]]
  members='\n'.join(f"{m['id']} = "+' / '.join(dict.fromkeys([names[m['id']],*m['aliases']]))+'.' for m in family.members)
- values={'album':scheme+'//'+name,'album_https':'https://'+name.split(':')[0],'members':members,'member_ids':', '.join(ids),
+ values={'album':scheme+'//'+name,'album_https':family.server_url if scheme=='https:' else 'https://'+name.split(':')[0],'members':members,'member_ids':', '.join(ids),
   'first_id':ids[0],'second_id':ids[min(1,len(ids)-1)],'member_names':', '.join(names[i] for i in ids),
   'other_addresses':''.join(f'Other address of the same album: http://{h}/\n' for h in others)}
  text=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],text)

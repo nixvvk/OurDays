@@ -4,7 +4,7 @@ This starts a family album on a computer at home. Phones, computers and the TV o
 
 **Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album follow the steps below.
 
-**Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The quick start uses unencrypted HTTP. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
+**Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The default uses unencrypted HTTP. [Built-in HTTPS](#built-in-https) is optional. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
 
 ## What you need
 
@@ -150,10 +150,22 @@ The folder is readable by your account only. A backup is the backup folder set o
 4. Copy the backup's `uploads/images/` and `uploads/originals/` into it as `uploads/images/` and `uploads/originals/`.
 5. Copy `private/family.json` to a separate private configuration path. Disconnect the backup destination. Start with `--folder` pointing at the new folder and `--family` pointing at that configuration. Check the restored album and backup settings before reconnecting.
 
-## What this set-up does not do
+## Built-in HTTPS
 
-- **No HTTPS.** The connection is plain HTTP, so the administrator's password crosses your home network unencrypted. Use the loopback address on the album computer for sign-in. A lasting installation should put a web server with a certificate in front of the service: `hosting/README.md` describes the layout, and there is no install script for it yet.
-- **The address can change.** Your router may give the computer another address after a restart, and `home_album.py` then prints the new one. Reserve the computer's address in the router's settings to keep it. If the family should type a name instead, give the computer one on your network and start with `--address http://that-name:8770`. Browsers and the TV can use the name; the apps still need the address with the numbers, which `home_album.py` keeps printing for them.
+For a standalone album, keep the same Python environment, folder, family file and port. Use a private, local disk accessible only to the server user. Confirm permissions on Windows before starting. Keep existing managed HTTPS installations on their current setup. You do not need a public domain, public ports or a separate web server.
+
+1. Choose a stable address. Reserve the computer's private IPv4 address in your router or use a name ending in `.local` or `.home.arpa` that already resolves on your devices. Check `openssl version` on the server. Creation and renewal require the OpenSSL command-line tool. Python handles subsequent HTTPS launches.
+2. Stop the old standalone process. Start with `.venv/bin/python home_album.py --https` from the album directory. This uses the detected address. For a fixed name pass e.g. `--https --address https://pictures.local:8770`. Keep the same options on each start. The port must match `--port` (default 8770). The port serves HTTPS only. For a local test, use a separate fictional folder with `--this-computer-only`.
+3. On the first run the server creates an album-specific certificate authority and a server certificate, then discards the signing key. It prints a SHA-256 fingerprint and expiry date. Only transfer the **public** `https/ca.crt` from the album folder, directly from the server using a trusted method. Never share the folder or `server.key`. A CA can grant broad trust. The owner should compare the fingerprint with the original computer and decide which devices should trust it. Avoid accepting browser warnings.
+4. Verify the public copy with `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Compare the hexadecimal digits, ignoring separators. On a Mac use [Keychain Access](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac) and allow SSL trust for this certificate. On iPhone or iPad follow [Apple's profile and trust instructions](https://support.apple.com/en-us/102390). On Windows import into the [current user's Trusted Root Certification Authorities](https://learn.microsoft.com/en-us/powershell/module/pki/import-certificate) only with that user's approval. On Linux use the browser's certificate authorities settings or your distribution's trust manager. Some TVs and apps cannot install a private CA. Check on the actual device before switching it. There is no HTTP fallback.
+5. Open the full printed **https** address including its port. Check sign-in, a photo and the TV page. Update importer addresses after finishing any active batches. Browser state can change with the address. From the repository root, `python3 scripts/check-install.py https://pictures.local:8770 --ca-file /path/to/ca.crt` checks the verified CA for that command only. The existing `/api/tls/ca` route can supply the public certificate over a connection already trusted.
+
+**Renewal is manual.** The server certificate lasts 365 days. Plan time before expiry. For a new name, a changed IP used in the certificate, or renewal, stop the server. Run the same command once with `--https --renew-https` and the desired address. Verify the new fingerprint, replace device trust and remove the previous CA from each device. Omit `--renew-https` on every ordinary restart. Keep the prior private folder safe for recovery and retire it after verification. An album backup does not include TLS keys. A fresh restore needs a new certificate and trust step unless you separately restore the protected identity folder.
+
+## Limits of this setup
+
+- **HTTP remains possible for a fresh album.** Keep unencrypted trials local. An album with a built-in HTTPS identity refuses to restart in HTTP mode.
+- **The address can change.** Your router may give the computer another address after a restart, and `home_album.py` then prints the new one. Reserve the computer's address in the router's settings to keep it. If the family should type a name instead, give the computer one on your network and start with `--address http://that-name:8770`. For plain HTTP the importers need a private numeric address. For built-in HTTPS use the certified name or address and port.
 - **Nothing outside your home can open it,** by design: a caller whose address is not a home-network address is refused. Do not forward a port to it from the internet.
 - **People suggestions are optional.** By default names come from library tags or manual choices. The experimental private index requires separate setup and rebuilding for new photos. Confirm names yourself.
 

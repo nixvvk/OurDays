@@ -2,7 +2,7 @@ OUR DAYS — HTTPS ON HOME DEVICES
 
 HTTPS needs to be enabled by the home server administrator first. If {{album_https}}/ is unavailable, the server setup is still pending. Do not click through certificate warnings.
 
-Once enabled, each family device must trust the home certificate authority once. Download the PUBLIC certificate while on the home Wi-Fi:
+If the device already trusts the server, no further certificate is needed. With built-in HTTPS, get the public https/ca.crt directly from the album computer and compare its fingerprint there. Never transfer server.key. Only use this download link over an already trusted connection:
 {{album}}/api/tls/ca
 
 Before trusting it, compare its SHA-256 fingerprint with the fingerprint provided by the server administrator through a trusted channel. On a Mac:
@@ -21,7 +21,7 @@ Only install the public home CA received from your own server. Trusting a CA all
 
 Use the HTTPS bookmark from then on:
 {{album_https}}/
-The old http:// address remains unencrypted and may still say Not Secure. Both addresses work only on the home network. HTTPS does not make the album public.
+Built-in HTTPS serves only encrypted connections on its port. Keep the album on your home network. Replace trust on each device when the home CA changes.
 
 Language preference and unfinished browser-upload selection are stored per address (origin), so switching HTTP to HTTPS may reset those device preferences. Published photos and shared edits remain on the same server. Finish an in-progress upload before changing addresses, or select its batch from “Continue an upload”.
 
