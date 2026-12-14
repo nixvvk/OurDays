@@ -85,7 +85,7 @@ for(const lang of ['en','uk']){
   const {carePlan}=adminPage(lang).ctx;
   const library={totalPhotos:4}, inbox={review:1,held:{copy:0,frame:1,unsure:2},people:9000};
   const groups={available:true,compact:{},open:3};
-  const copy={folder:'test',last:{ok:true},running:false};
+  const copy={folder:'test',sameDisk:false,last:{ok:true},running:false};
   const plan=()=>carePlan(library,inbox,groups,copy);
   assert.equal(plan().next.key,'held');
   inbox.held={copy:0,frame:0,unsure:0};
@@ -107,6 +107,13 @@ for(const lang of ['en','uk']){
   assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
   assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
   assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
+  copy.sameDisk=true;
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Той самий диск':'Same drive');
+  copy.sameDisk=null;
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Стан невідомий':'Status unavailable');
+  copy.sameDisk=false;
   copy.running=true;
   copy.startedAt='2026-02-01T10:00:00Z';
   copy.last={ok:true,at:'2025-03-01T10:00:00Z'};
@@ -241,7 +248,7 @@ for(const lang of ['en','uk']){
   const {ctx,links,html}=adminPage(lang);
   const inbox={review:0,held:{copy:0,frame:0,unsure:2},people:10};
   const groups={available:true,compact:{rounds:1,newAnswers:7},open:1200};
-  const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',last:{ok:true}});
+  const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',sameDisk:false,last:{ok:true}});
   assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['held','people','series','covers','discover']);
   assert.equal(links.find(a=>a.dataset.tool==='discover').href,'?people=discover');
   assert.match(html,/id="relative-grid"/);

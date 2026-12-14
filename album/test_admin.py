@@ -2149,7 +2149,7 @@ class BackupTests(AdminBase):
    worker.start()
    try:
     self.assertTrue(entered.wait(5))
-    with patch.object(keeper,'same_disk',side_effect=AssertionError('Status must never query the share')):
+    with patch.object(keeper,'disk_check',side_effect=AssertionError('Status must never query the share')):
      initial=self.request('/api/admin/backup')[1]
      self.assertTrue(initial['running']);self.assertFalse(initial['stalled'])
      self.assertTrue(initial['startedAt'])
@@ -2226,6 +2226,40 @@ class BackupTests(AdminBase):
   disk.mkdir();empty=self.keeper.run();self.assertEqual((empty['ok'],empty['error'][:34]),(False,'The backup folder is not connected'));self.assertEqual(list(disk.iterdir()),[])
   # The disk is back: the backup goes on, and nothing is copied again.
   disk.rmdir();away.rename(disk);back=self.keeper.run();self.assertEqual((back['ok'],back['copied']),(True,0))
+ def test_backup_volume_warning_and_disconnected_destination(self):
+  from types import SimpleNamespace
+  self.login()
+  def fake_volume(path):
+   return SimpleNamespace(st_dev=2 if Path(path) in same else 1)
+  same={self.folder}
+  with patch('hosting.shared_edits.os.stat',side_effect=fake_volume):
+   self.assertEqual(self.keeper.disk_check(self.folder),(False,False))
+   same.add(self.root/'media')
+   self.assertEqual(self.keeper.disk_check(self.folder),(False,True))
+  with patch.object(self.keeper,'disk_check',return_value=(False,True)):
+   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)})
+   self.assertIs(d['sameDisk'],True)
+   self.assertTrue(self.keeper.run()['ok'])
+  # Sharing a photo volume did not grant permission to fall back to the database disk.
+  self.assertFalse(self.keeper.run()['ok'])
+  with patch.object(self.keeper,'disk_check',return_value=(False,False)):
+   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)})
+   self.assertEqual(status,200);self.assertIs(d['sameDisk'],False)
+   self.keeper.write('backup.shared',None) # prior version checked the database alone
+   self.assertIsNone(self.keeper.status()['sameDisk'])
+   self.assertTrue(self.keeper.run()['ok'])
+   self.assertIs(self.keeper.status()['sameDisk'],False)
+  with patch.object(self.keeper,'disk_check',side_effect=AssertionError):
+   self.assertIs(self.request('/api/admin/backup')[1]['sameDisk'],False)
+  with patch('hosting.shared_edits.os.stat',side_effect=PermissionError()):
+   with self.assertRaisesRegex(ValueError,'could not be checked'):self.keeper.disk_check(self.folder)
+  moved=self.folder/'disconnected'
+  self.copy().rename(moved)
+  self.assertFalse(self.keeper.run()['ok'])
+  self.assertFalse(self.copy().exists())
+  self.assertIn('not connected',self.request('/api/admin/backup')[1]['last']['error'])
+  self.keeper.write('backup.home',None)
+  self.assertIsNone(self.request('/api/admin/backup')[1]['sameDisk'])
  def test_a_folder_that_fell_back_to_the_albums_own_disk_is_not_used(self):
   disk=self.folder/'disk';disk.mkdir();self.new_event(2);self.login()
   self.request('/api/admin/backup',{'folder':str(disk)});self.assertTrue((disk/'album-backup/ALBUM-BACKUP.json').is_file())   # saving the folder marks it
