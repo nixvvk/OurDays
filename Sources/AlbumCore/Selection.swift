@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Person: Identifiable, Hashable, Sendable {
+public struct Person: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let name: String
     public let pet: Bool
@@ -45,7 +45,9 @@ public struct Shot: Equatable, Sendable {
 }
 
 public struct Catalog: Sendable {
-    public var crops = [String: (id: String, region: PeopleIndex.Region)]()
+    // Hints only for saved selections that lost all visible stills.
+    public var unavailableNames = [String: String]()
+    public var crops = FaceExamples()
     public var people: [Person]
     public var shots: [Shot]
     public var counts: [String: Int]
@@ -138,7 +140,7 @@ public struct Policy: Codable, Sendable, Equatable {
             }
         }
         guard matches.count >= max(1, minimum) || viaPet(shot) else { return .noMatch }
-        if let startDate, shot.date.map({ $0 >= startDate }) != true { return .skip }
+        if !includesDate(shot.date) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }

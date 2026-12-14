@@ -69,7 +69,9 @@ struct WizardView: View {
                     }
                     switch model.stage {
                     case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
-                    case .people: people
+                    case .people:
+                        if model.issues.isEmpty { people }
+                        else { CardRepairView(model: model) }
                     case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
                     case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
@@ -183,17 +185,7 @@ struct WizardView: View {
         Group {
             title("Choose which photos to share.",
                   "Pick people in Apple Photos, set exclusions and preview matches. Your library stays intact.")
-            HStack(spacing: 22) {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 54)).foregroundStyle(pine)
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Apple Photos on this Mac").font(.title2.bold())
-                    Text("Allow full Photos access, then choose your System Photo Library to read its People cards.")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
-            .background(pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            LibraryChoiceView(model: model)
             Label("Try the demo to practice without library access.", systemImage: "sparkles")
             Label("For a first import, choose a short date range in Rules.", systemImage: "calendar")
             Label("Connect your home album in Rules, or save private copies on this Mac.", systemImage: "folder")
@@ -211,6 +203,10 @@ struct WizardView: View {
                 Spacer()
                 if model.demo { Button("Select sample family") { model.selectExamples() } }
                 Button("Refresh") { Task { await model.refresh() } }
+            }
+            if model.policy.included.count < model.policy.minimum && model.policy.minimum > 1 {
+                note(cardText("Choose another person or change the minimum in Rules.",
+                              "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
             }
             if model.plan.paused {
                 note("A saved card could not be verified. Refresh or start over before continuing.", warning: true)
@@ -235,8 +231,8 @@ struct WizardView: View {
                                 Text("Choose Include to match a group to an album member. Nobody we need leaves other matches unchanged. Crops stay on screen.").foregroundStyle(muted)
                                 ForEach(groups.prefix(model.groupsShown)) { person in
                                     HStack {
-                                        if let crop = model.library.crops[person.id] {
-                                            LocalThumbnail(id: crop.id, region: crop.region).id(crop.id + person.id)
+                                        if let crop = model.library.crops.example(for: person.id, since: model.policy.startDate) {
+                                            LocalThumbnail(id: crop.id, region: crop.region, since: nil).id(crop.id + person.id)
                                         } else {
                                             Image(systemName: "person.crop.circle.badge.questionmark").frame(width: 72)
                                         }
@@ -287,20 +283,16 @@ struct WizardView: View {
     private var rules: some View {
         Group {
             title("Choose your rules.", "Apply these settings to this run. Hidden photos stay out.")
+            if model.policy.minimum > model.policy.included.count && model.policy.minimum > 1 {
+                note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
+                              "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
+            }
             Picker("Included people per photo", selection: $model.policy.minimum) {
-                Text("At least one").tag(1)
-                Text("At least two").tag(2).disabled(model.policy.included.count < 2)
+                Text(cardText("At least one", "Принаймні одна")).tag(1)
+                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.policy.included.count < 2)
             }.fixedSize()
             if !model.demo {
-                Toggle("Start on a specific date", isOn: Binding(
-                    get: { model.policy.startDate != nil },
-                    set: { model.policy.startDate = $0 ? Calendar.current.startOfDay(for: Date()) : nil }))
-                if model.policy.startDate != nil {
-                    DatePicker("Photos taken on or after", selection: Binding(
-                        get: { model.policy.startDate ?? Date() },
-                        set: { model.policy.startDate = Calendar.current.startOfDay(for: $0) }),
-                        displayedComponents: .date).fixedSize()
-                }
+                ImportDates(model: model)
             }
             Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
             Toggle("Include dogs and cats", isOn: $model.policy.includePets)
@@ -355,6 +347,7 @@ struct WizardView: View {
             title("\(model.plan.ready.count.formatted()) photos selected.",
                   "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
             VStack(spacing: 9) {
+                if !model.demo { ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {
@@ -378,7 +371,7 @@ struct WizardView: View {
                     Text("A sample of recent matches").font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate) }
                         }
                     }
                 }
@@ -423,7 +416,7 @@ struct WizardView: View {
             case .start:
                 Button("Library check…") { Task { await model.connect(checkOnly: true) } }
                 Button("Try the demo") { model.sample() }
-                Button("Connect Apple Photos…") { Task { await model.connect() } }
+                Button(Locale.preferredLanguages.first?.hasPrefix("uk") == true ? "Використати медіатеку" : "Use this library") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)
             case .result:
                 if model.exporting { Button("Stop") { model.stop() } }
@@ -442,7 +435,7 @@ struct WizardView: View {
                     model.stage = Stage.allCases[model.stage.number]
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.allowed || (model.stage == .privacy && model.needsNaming != false))
+                .disabled(!model.canAdvance || (model.stage == .privacy && model.needsNaming != false))
             }
         }.controlSize(.large)
     }
@@ -491,6 +484,7 @@ private final class Thumbnail: ObservableObject {
 struct LocalThumbnail: View {
     let id: String
     var region: PeopleIndex.Region?
+    let since: Date?
     @StateObject private var thumbnail = Thumbnail()
     var body: some View {
         ZStack {
@@ -502,6 +496,7 @@ struct LocalThumbnail: View {
         .onAppear {
             guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
                   !asset.isHidden else { return }
+            if let since, asset.creationDate.map({ $0 >= since }) != true { return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false
             let size: CGFloat = region == nil ? 160 : 960

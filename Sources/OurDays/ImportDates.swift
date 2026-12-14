@@ -1,0 +1,59 @@
+import AlbumCore
+import SwiftUI
+
+private func datesText(_ en: String, _ uk: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("uk") == true ? uk : en
+}
+
+struct ImportDates: View {
+    @ObservedObject var model: Wizard
+
+    var body: some View {
+        let suggestion = model.album?.suggestedStart(history: model.history)
+        let calendar = Calendar.current
+        let date = Binding<Date>(
+            get: { model.policy.startDate ?? suggestion ?? calendar.startOfDay(for: Date()) },
+            set: { model.policy.startDate = calendar.startOfDay(for: $0) })
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(datesText("Date range", "Період"), selection: Binding(
+                get: { model.policy.startDate != nil },
+                set: { model.policy.startDate = $0 ? date.wrappedValue : nil })) {
+                Text(datesText("Everything", "Усі дати")).tag(false)
+                Text(datesText("Since a date", "Від дати")).tag(true)
+            }.pickerStyle(.segmented).frame(maxWidth: 430)
+            if model.policy.startDate != nil {
+                DatePicker(datesText("Taken on or after", "Знято починаючи з"),
+                           selection: date, displayedComponents: .date).fixedSize()
+                Text(datesText("Earlier photos and photos without a capture date stay out.",
+                               "Раніші фото та фото без дати знімання буде пропущено."))
+                    .foregroundStyle(.secondary)
+            }
+            if let suggestion, model.policy.startDate != suggestion {
+                let day = suggestion.formatted(date: .abbreviated, time: .omitted)
+                Text(datesText("This Mac has no import history for this album, so starting 30 days before its newest photo gives you some overlap.",
+                               "На цьому Mac немає історії імпорту в цей альбом, тому радимо почати за 30 днів до найновішого фото, щоб охопити недавні знімки."))
+                Button(datesText("Start on \(day)", "Почати з \(day)")) { date.wrappedValue = suggestion }
+            }
+        }
+        .disabled(model.history.pending != nil)
+    }
+}
+
+struct ImportYears: View {
+    let plan: Plan
+
+    var body: some View {
+        let counts = plan.selectedByYear()
+        if !counts.isEmpty {
+            DisclosureGroup(datesText("Selected by year", "Вибрано за роками")) {
+                ForEach(counts.keys.sorted(by: >), id: \.self) { year in
+                    HStack {
+                        Text(year == 0 ? datesText("Date unknown", "Дата невідома") : String(year))
+                        Spacer()
+                        Text((counts[year] ?? 0).formatted()).monospacedDigit()
+                    }
+                }
+            }
+        }
+    }
+}

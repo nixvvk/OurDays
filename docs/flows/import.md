@@ -29,13 +29,13 @@ A family member picks, on their own computer, the people whose photos should go 
 
 The numbers follow the Mac app. "Album" means the album service.
 
-1. Person: opens "Our Days" and presses "Connect Apple Photos…". They allow full Photos access and choose the System Photo Library package.
+1. In Our Days, check the suggested System Photo Library. Use **Browse…** or drag the library from Finder to change it. Choose **Use this library** and allow full Photos access.
    System: the app opens the library's database read-only, reads the People and pets, lists the visible still images, and loads the history file kept for that library on the Mac. Photos still missing from the index are skipped and counted. The scan stops if more than 1% of visible stills are missing or no usable match is found.
 2. Person: on "People" sets "Include" on the people whose photos should come in and "Keep out" on anybody whose photos must stay out.
    System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match.
 3. Person: on "Privacy" answers whether somebody to keep out is still unnamed in Photos. If yes, names the person in Photos, refreshes, and marks the new card "Keep out".
    System: "Continue" stays disabled until the answer is "No, continue with my choices". Unnamed faces do not block a photo.
-4. Person: on "Rules" sets the minimum number of included people, an optional start date, favorites and pet matching. They paste the album address, press "Connect", and pick an album member for each included card.
+4. Person: on "Rules" chooses **Everything** or **Since a date**, the minimum number of included people, favorites and pet matching. They paste the album address, press "Connect", and pick an album member for each included card.
    System: the app reads the album name and members (`/api/import/info`). It matches cards to members by name and alias when exactly one member fits. It saves the choices on the Mac.
 5. Person: presses "Preview".
    System: if pet matching is on, the app checks small previews for dogs and cats on the Mac. Then it shows how many photos are selected, how many were blocked, and a sample. "Check this album" asks the album which selected photos this library already sent. No picture is sent.
@@ -177,7 +177,7 @@ When to use which:
 | The certificate is not trusted | "The Mac could not verify the album certificate. Check the address and certificate trust." |
 | The album is not v2 | "The album returned an unexpected response. Check that it supports import version 2." |
 | Uploads are off or still indexing | "This album is not accepting uploads yet. Check the admin page and try again." (Windows: "Uploads are unavailable. Check album indexing, original storage and upload settings.") |
-| A card with a rule vanished from the library | "A saved card could not be verified. Refresh or start over before continuing." and the import pauses |
+| A card with a rule vanished from the library | The Mac pauses at **Review saved choices**. Refresh after restoring the card in Photos or replace it. Only an included choice can be removed |
 | The member list or the selection changed since the preview | "The album, member list or pending selection changed. Reconnect and review your choices." |
 | Photo only in iCloud, downloads off | Counted "Not on this Mac". Offered again next time |
 | A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |

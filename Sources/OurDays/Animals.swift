@@ -16,7 +16,8 @@ extension SourceLibrary {
                 guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
                 else { throw ImportProblem.access }
                 guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject,
-                      !asset.isHidden, asset.modificationDate == item.revision else { throw ImportProblem.changed }
+                      !asset.isHidden, asset.creationDate == item.date,
+                      asset.modificationDate == item.revision else { throw ImportProblem.changed }
                 let options = PHImageRequestOptions()
                 options.version = .current
                 options.deliveryMode = .highQualityFormat

@@ -25,6 +25,14 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let album: String
     public let members: [Member]
 
+    public let photos: Int?
+    public let newest: String?
+
+    // Counts can change during an import without changing who receives it.
+    public func sameDestination(as other: Self) -> Bool {
+        contract == other.contract && album == other.album && members == other.members
+    }
+
     public func choices(for card: Person) -> [Member] {
         members.filter { $0.kind == (card.pet ? "pet" : "person") }
     }

@@ -15,7 +15,7 @@ extension Wizard {
     }
 
     func connectAlbum() async {
-        guard !demo, !connecting, !busy else { return }
+        guard !demo, !connecting, !busy, issues.isEmpty, !plan.paused else { return }
         connecting = true
         album = nil
         defer { connecting = false }
@@ -24,6 +24,7 @@ extension Wizard {
             let info = try await client.info()
             var next = history
             next.policy = policy
+            next.rememberIncluded(in: library)
             if next.pending != nil && next.address != client.address.url.absoluteString {
                 throw TransferError.changed
             }
@@ -71,8 +72,9 @@ struct AlbumConnection: View {
                 }
                 ForEach(model.selectedCards) { card in
                     HStack {
-                        if card.unnamed, let crop = model.library.crops[card.id] {
-                            LocalThumbnail(id: crop.id, region: crop.region)
+                        if card.unnamed, let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {
+                            LocalThumbnail(id: crop.id, region: crop.region, since: nil)
+                                .id(crop.id + card.id)
                         }
                         Text(card.unnamed ? "Group …\(card.id.suffix(5))" : card.name)
                         Spacer()

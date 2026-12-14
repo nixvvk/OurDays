@@ -1,6 +1,6 @@
 # Library check
 
-From a clean checkout, run `bash scripts/library-check.sh`. Grant Photos access if requested and choose the active System Photo Library. The check is also available on the start screen. Choose **Save numbers** for a local JSON file. Never include a household report in an issue or commit.
+From a clean checkout, run `bash scripts/library-check.sh`. This checks the usual library in Pictures. Grant Photos access if requested. If the System Photo Library is elsewhere, start the app normally, choose **Browse…** or drag the library from Finder, then choose **Library check…**. Choose **Save numbers** for a local JSON file. Never include a household report in an issue or commit.
 
 The initial check reads catalog metadata without rendering or exporting images. No report contains a path, library ID, card name, coordinates, image or raw error. An absent optional metric is -1. Layout 1 uses the legacy pair of face keys and layout 2 uses the FORFACE keys. An unsupported or ambiguous layout stops the scan.
 

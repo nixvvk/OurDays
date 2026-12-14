@@ -5,6 +5,15 @@ import SQLite3
 public enum ImportProblem: LocalizedError {
     case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder, notLocal
     public var errorDescription: String? {
+        if Locale.preferredLanguages.first?.hasPrefix("uk") == true {
+            switch self {
+            case .unavailable: return "Не вдалося прочитати медіатеку. Перевірте доступ і закрийте Фото."
+            case .unsupported: return "Індекс людей неповний або має непідтримуваний формат."
+            case .access: return "Потрібен повний доступ до Фото. Перевірте Системні параметри → Приватність і безпека → Фото."
+            case .mismatch: return "Виберіть активну системну медіатеку та дочекайтеся завершення індексації у Фото."
+            default: break
+            }
+        }
         switch self {
         case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
         case .unsupported: return "This People index is incomplete or has an unsupported layout. Import has stopped."
@@ -41,6 +50,7 @@ public struct PeopleIndex {
     public var regions = [String: [String: Region]]()
     public var pets = Set<String>()
     public var assets = Set<String>()
+    public private(set) var savedNames = [String: String]()
     public var names = [String: String]()
     public var membership = [String: Set<String>]()
     public var unnamed = Set<String>()
@@ -53,7 +63,8 @@ public struct PeopleIndex {
     private var named = [String: [String: Observation]]()
 
     /// Only keep a named observation for a requested asset UUID and card ID.
-    public static func read(database: URL, namedCards: [String: Set<String>] = [:]) throws -> PeopleIndex {
+    public static func read(database: URL, namedCards: [String: Set<String>] = [:],
+                            savedCards: Set<String> = []) throws -> PeopleIndex {
         var handle: OpaquePointer?
         let status = sqlite3_open_v2(database.path, &handle, SQLITE_OPEN_READONLY, nil)
         defer { if let handle { sqlite3_close(handle) } }
@@ -138,6 +149,20 @@ public struct PeopleIndex {
             }
         }
         guard result.groups.isDisjoint(with: result.names.keys) else { throw ImportProblem.unsupported }
+        // Old app builds had no display labels. A card can still exist in
+        // Photos after its last indexed face goes away. Never add it to the
+        // available cards, even when its old name can be recovered.
+        let missing = savedCards.subtracting(result.names.keys).subtracting(result.groups)
+        if !missing.isEmpty {
+            var seen = Set<String>()
+            try rows("SELECT ZPERSONUUID, ZFULLNAME, ZDISPLAYNAME FROM ZPERSON") { row in
+                let id = value(row, 0)
+                guard missing.contains(id) else { return }
+                let full = value(row, 1)
+                let label = full.isEmpty ? value(row, 2) : full
+                result.savedNames[id] = seen.insert(id).inserted && !label.isEmpty ? label : nil
+            }
+        }
         return result
     }
 
