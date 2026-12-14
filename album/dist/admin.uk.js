@@ -943,6 +943,12 @@ function renderAccounts(){
 }
 let backup=null;
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+' ГБ':Math.max(1,Math.round(b/1e6))+' МБ';
+function stalledBackup(copy){
+ const started=new Date(copy.startedAt).toLocaleString(Locale.locale);
+ const saved=copy.last?.ok?copy.last.at:copy.last?.lastSuccess;
+ const previous=saved?'Остання успішна резервна копія' + ': ' + new Date(saved).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
+ return 'Копіювання не просувається вже 15 хвилин. Перевірте диск або з’єднання з мережею.'+' '+'Початок копіювання'+' '+started+'. '+previous;
+}
 function backupFailure(last){
  const failed=new Date(last.at).toLocaleString(Locale.locale);
  const previous=last.lastSuccess? 'Остання успішна резервна копія' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
@@ -953,12 +959,13 @@ function renderBackup(){
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
  $('#backup-run').hidden=!b.folder;$('#backup-run').disabled=b.running;
  let text;
- if(b.running)text=b.progress&&b.progress.step==='photos'?`Копіюю файли: ${b.progress.done} з ${b.progress.of}`:'Роблю резервну копію…';
+ if(b.stalled)text=stalledBackup(b);
+ else if(b.running)text=b.progress&&b.progress.step==='photos'?`Копіюю файли: ${b.progress.done} з ${b.progress.of}`:'Роблю резервну копію…';
  else if(!b.folder)text='Тут ще не вказано папку для резервних копій. Якщо копіями опікується хтось інший, спершу уточніть у цієї людини.';
  else if(!last)text='Резервної копії ще не було. Перша почнеться сама за кілька хвилин.';
  else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
  else text=backupFailure(last);
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!b.running&&!!b.folder&&!!last&&!last.ok);
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&!last.ok));
  const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
@@ -1065,6 +1072,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const discover={key:'discover',title:'Знайти родича',description:'Назвіть людину в групі без імені й перевірте інші її фото.',label:'За бажанням'};
  const backupTask={key:'backup',title:'Зберегти резервну копію',description:'Зберігайте другу копію альбому на окремому диску.',action:'Перевірити копію'};
  if(!copy)backupTask.label='Недоступно';
+ else if(copy.stalled){backupTask.label='Копіювання зупинилося';backupTask.description=stalledBackup(copy)}
  else if(copy.running)backupTask.label='Триває';
  else if(!copy.folder)backupTask.label='Налаштувати';
  else if(copy.last && !copy.last.ok){backupTask.label='Не вдалося створити копію';backupTask.description=backupFailure(copy.last)}
@@ -1102,7 +1110,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(inbox.people>0&&inbox.peopleReady!==true)next=people;
  else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Перевірити ще раз'))next=stack;
  else if(!groups||!copy)next=missing;
- else if(!backupTask.done&&!copy.running)next=backupTask;
+ else if(copy.stalled||(!backupTask.done&&!copy.running))next=backupTask;
  return {next,rows,empty};
 }
 function careLink(key){
@@ -1134,7 +1142,7 @@ function drawOverview(library,inbox,groups,copy){
   if(task.amount>0)label=task.key==='series'?'Групи · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
   else if(done&&!label)label=task.key==='series'?'Немає груп для перевірки':'Готово';
   else if('amount' in task&&task.amount==null)label='Недоступно';
-  const urgent=task.amount>0||task===next||task.key==='backup'&&copy?.last?.ok===false;
+  const urgent=task.amount>0||task===next||task.key==='backup'&&(copy?.stalled||copy?.last?.ok===false);
   row.classList.toggle('done',!!done);
   row.classList.toggle('attention',!!urgent);
   row.innerHTML='<span class="care-symbol"></span><span class="care-description"><strong></strong><small></small></span><span class="care-count"></span><span class="care-chevron" aria-hidden="true"></span>';

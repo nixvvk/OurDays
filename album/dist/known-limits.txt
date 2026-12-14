@@ -9,6 +9,12 @@ a second computer before importing a large library. Keep your originals.
   English and Ukrainian cover the web album, uploads and admin. TV and
   desktop apps currently use English. The Samsung launcher was tried on
   one Tizen 10 TV. Other remotes, models and brands remain unverified.
+  That TV rejected the home CA. A publicly trusted certificate worked.
+  A separate home HTTP address worked too, with unencrypted traffic.
+
+• Built-in HTTPS. Check trust on each device. Renew the certificate before
+  its 365-day expiry. Each renewal creates a new home CA. Verify its
+  fingerprint and repeat setup on every device. See /https-guide.txt.
 
 • Privacy. Keep the service on a trusted network. People with access to
   the album can view photos. HTTP sends data and passwords unencrypted.
@@ -45,6 +51,14 @@ Our Days · Обмеження попередньої версії
   англійською та українською. Інтерфейси для ТБ і комп’ютерів поки що
   англійською. Застосунок Samsung перевірено на одному ТБ із Tizen 10.
   Інші моделі, марки та пульти ще потребують перевірки.
+  Цей телевізор відхилив сертифікат домашнього центру сертифікації.
+  Сертифікат від публічного центру спрацював. Окрема домашня адреса
+  HTTP також працювала, але без шифрування.
+
+• Вбудований HTTPS. Перевірте довіру на кожному пристрої. Поновіть
+  сертифікат до завершення строку дії у 365 днів. Після поновлення
+  перевірте відбиток нового кореневого сертифіката й повторіть
+  налаштування на кожному пристрої. Інструкція є в /https-guide.txt.
 
 • Приватність. Використовуйте довірену мережу. Кожен із доступом до
   альбому може переглядати фото. HTTP передає дані та паролі без

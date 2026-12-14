@@ -943,6 +943,12 @@ function renderAccounts(){
 }
 let backup=null;
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':Math.max(1,Math.round(b/1e6))+' MB';
+function stalledBackup(copy){
+ const started=new Date(copy.startedAt).toLocaleString(Locale.locale);
+ const saved=copy.last?.ok?copy.last.at:copy.last?.lastSuccess;
+ const previous=saved?'Last successful backup' + ': ' + new Date(saved).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
+ return 'No backup progress for 15 minutes. Check the drive or network connection.'+' '+'Started at'+' '+started+'. '+previous;
+}
 function backupFailure(last){
  const failed=new Date(last.at).toLocaleString(Locale.locale);
  const previous=last.lastSuccess? 'Last successful backup' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
@@ -953,12 +959,13 @@ function renderBackup(){
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
  $('#backup-run').hidden=!b.folder;$('#backup-run').disabled=b.running;
  let text;
- if(b.running)text=b.progress&&b.progress.step==='photos'?`Copying files: ${b.progress.done} of ${b.progress.of}`:'Backing up…';
+ if(b.stalled)text=stalledBackup(b);
+ else if(b.running)text=b.progress&&b.progress.step==='photos'?`Copying files: ${b.progress.done} of ${b.progress.of}`:'Backing up…';
  else if(!b.folder)text='The album has no backup folder set here. If someone else manages backups, check with them first.';
  else if(!last)text='No backup has ever completed in this folder. The first one starts automatically within a few minutes.';
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
  else text=backupFailure(last);
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!b.running&&!!b.folder&&!!last&&!last.ok);
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&!last.ok));
  const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
@@ -1065,6 +1072,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const discover={key:'discover',title:'Find a relative',description:'Name an unfamiliar group and check more photos of that person.',label:'Optional'};
  const backupTask={key:'backup',title:'Back up the album',description:'Keep a second copy of the album on a separate drive.',action:'Check backup'};
  if(!copy)backupTask.label='Not available';
+ else if(copy.stalled){backupTask.label='Backup stalled';backupTask.description=stalledBackup(copy)}
  else if(copy.running)backupTask.label='In progress';
  else if(!copy.folder)backupTask.label='Set up';
  else if(copy.last && !copy.last.ok){backupTask.label='Backup failed';backupTask.description=backupFailure(copy.last)}
@@ -1102,7 +1110,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(inbox.people>0&&inbox.peopleReady!==true)next=people;
  else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Check again'))next=stack;
  else if(!groups||!copy)next=missing;
- else if(!backupTask.done&&!copy.running)next=backupTask;
+ else if(copy.stalled||(!backupTask.done&&!copy.running))next=backupTask;
  return {next,rows,empty};
 }
 function careLink(key){
@@ -1134,7 +1142,7 @@ function drawOverview(library,inbox,groups,copy){
   if(task.amount>0)label=task.key==='series'?'Groups · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
   else if(done&&!label)label=task.key==='series'?'No groups waiting':'Up to date';
   else if('amount' in task&&task.amount==null)label='Not available';
-  const urgent=task.amount>0||task===next||task.key==='backup'&&copy?.last?.ok===false;
+  const urgent=task.amount>0||task===next||task.key==='backup'&&(copy?.stalled||copy?.last?.ok===false);
   row.classList.toggle('done',!!done);
   row.classList.toggle('attention',!!urgent);
   row.innerHTML='<span class="care-symbol"></span><span class="care-description"><strong></strong><small></small></span><span class="care-count"></span><span class="care-chevron" aria-hidden="true"></span>';

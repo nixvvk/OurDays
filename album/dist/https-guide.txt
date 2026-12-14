@@ -1,31 +1,49 @@
 OUR DAYS — HTTPS ON HOME DEVICES
 
-HTTPS needs to be enabled by the home server administrator first. If {{album_https}}/ is unavailable, the server setup is still pending. Do not click through certificate warnings.
+The configured address is {{album}}/. If it uses plain HTTP, ask the administrator to confirm the HTTPS address and port first. Try {{album_https}}/ on the home network. If your device already trusts the server, bookmark it. You are done. If you see a certificate warning, stop and check the address and certificate with the person who runs your album. Never bypass a warning.
 
-If the device already trusts the server, no further certificate is needed. With built-in HTTPS, get the public https/ca.crt directly from the album computer and compare its fingerprint there. Never transfer server.key. Only use this download link over an already trusted connection:
-{{album}}/api/tls/ca
+Before trusting a home certificate
 
-Before trusting it, compare its SHA-256 fingerprint with the fingerprint provided by the server administrator through a trusted channel. On a Mac:
-openssl x509 -in ~/Downloads/family-album-ca.crt -noout -fingerprint -sha256
+Only the device owner should approve a new root certificate. It can affect trust beyond this album. For built-in HTTPS, get the public https/ca.crt directly from the album computer over a trusted channel. Never transfer server.key or the whole folder. Our Days deletes the authority's signing key after issuing the server certificate. The private key used by the server stays on the album computer.
+
+If another device already trusts the album over HTTPS, it can get the public certificate from the server. Use this link only over an already trusted connection.
+{{album_https}}/api/tls/ca
+
+Compare the public certificate's SHA-256 fingerprint with the one displayed on the album computer. For a managed server, obtain the expected fingerprint separately from its administrator. If you cannot verify a match, stop. For a copy of the built-in ca.crt, run this from its folder on a computer with OpenSSL.
+
+openssl x509 -in ca.crt -noout -fingerprint -sha256
+
+For a binary certificate from the download link use this command.
+
+openssl x509 -inform DER -in family-album-ca.crt -noout -fingerprint -sha256
 
 Mac
-Open the certificate in Keychain Access, add it to the System keychain with administrator approval, then open “Our Days Home CA”, expand Trust and set Secure Sockets Layer (SSL) to Always Trust. Close and confirm with your password. Reopen {{album_https}}/ in your browser.
-
-If Safari's download flow does not offer a certificate profile, save the certificate first and open it from Files/Downloads. This is a certificate, not an app or VPN profile.
+Open the verified certificate in Keychain Access. Add it to the login keychain for your account. Open the certificate, expand Trust and set Secure Sockets Layer (SSL) to Always Trust. Close and confirm with your password.
 
 iPhone / iPad
-Open the certificate link in Safari on the home Wi-Fi. Allow the profile download. In Settings, open Profile Downloaded (or General > VPN & Device Management), review the certificate and install it. Then open Settings > General > About > Certificate Trust Settings and enable full trust for “Our Days Home CA”. Installation alone does not enable SSL trust. Reopen {{album_https}}/.
-Apple's instructions: https://support.apple.com/en-us/102390
+Open the verified certificate on your device. In Settings open Profile Downloaded or General > VPN & Device Management. Review and install the certificate profile. Go to General > About > Certificate Trust Settings and enable full trust for this certificate.
+https://support.apple.com/en-us/102390
 
-Only install the public home CA received from your own server. Trusting a CA allows that CA to authenticate HTTPS sites on the device; the administrator keeps its private key protected on the home server. Never download or share a .key file.
+Windows
+Open the verified .crt file. Choose Install Certificate, then Current User. Select the store manually and choose Trusted Root Certification Authorities. Check the certificate details again before finishing. On a managed computer, contact the administrator if this is unavailable.
+https://learn.microsoft.com/en-us/powershell/module/pki/import-certificate
 
-Use the HTTPS bookmark from then on:
-{{album_https}}/
-Built-in HTTPS serves only encrypted connections on its port. Keep the album on your home network. Replace trust on each device when the home CA changes.
+Android
+In Settings search for “Install a certificate”. Look under Security & privacy > More security settings > Encryption & credentials. Choose CA certificate if offered, then the verified .crt file. Labels vary by device. If the device only offers a Wi-Fi or VPN certificate, stop. Some browsers and apps use separate trust settings.
+https://support.google.com/pixelphone/answer/2844832
+https://developer.android.com/privacy-and-security/security-config
 
-Language preference and unfinished browser-upload selection are stored per address (origin), so switching HTTP to HTTPS may reset those device preferences. Published photos and shared edits remain on the same server. Finish an in-progress upload before changing addresses, or select its batch from “Continue an upload”.
+TV
+Open {{album_https}}/tv.html in the TV browser. In our Samsung Tizen 10 test the TV rejected a private home authority and accepted HTTPS with a publicly trusted certificate. Trust on a phone or Mac does not carry over. Check name resolution and certificate trust on the TV itself. A separate, explicitly enabled home HTTP address also worked, but it exposes photos and traffic to interception. Built-in HTTPS has no HTTP fallback. Never forward a port to the internet.
+
+After installation
+Reopen {{album_https}}/ and check for a clean connection. The built-in server certificate lasts 365 days. Renew it before expiry. Built-in renewal creates a new authority. Verify the new fingerprint, repeat setup on each device and remove the previous certificate by its verified fingerprint. Managed servers can use a different renewal procedure.
+
+Language preference and unfinished browser-upload selection are stored per address. Switching to HTTPS may reset those device preferences. Published photos and shared edits remain on the same server. Finish an active upload first or select its batch from “Continue an upload”.
 
 Python assistant uploads
-Python may use a different trust store. Supply the verified public CA file explicitly:
-python3 agent_upload.py upload '/path/to/photos' --server {{album_https}} --ca-file '/path/to/family-album-ca.crt'
-Do not use an insecure flag or disable certificate checks. Existing HTTP upload-state files must keep their original address until completed; start a separate --state file for a new HTTPS upload.
+Python may use a different trust store. Supply the verified public CA in PEM format explicitly. The built-in https/ca.crt file is already in PEM format.
+
+python3 agent_upload.py upload '/path/to/photos' --server {{album_https}} --ca-file '/path/to/ca.crt'
+
+Keep certificate verification enabled. Existing HTTP upload-state files must keep their original address until completed. Start a separate --state file for a new HTTPS upload.

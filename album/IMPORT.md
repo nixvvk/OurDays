@@ -38,7 +38,7 @@ Measure precision as confirmed documents or screenshots divided by all reviewed 
 
 ### Optional local privacy check
 
-The Linux host can screen new uploads before they reach the album. Start with [installation, recovery and model verification](hosting/README.md#restore-or-install-local-upload-screening). This is opt-in. The family supplies the local runtime and weights. No model is downloaded by the service. Check the licenses and provenance of each dependency and weight before installation. The default check targets explicit exposure and strongly erotic scenes. Ordinary beach photos, shorts, bathing and swimwear alone should pass. A strong explicit detection can still trigger review at a beach. Ambiguous regions need support from the scene model. Both models make mistakes, and this narrower rule can miss private images. Review the selection before sharing it.
+The Linux host can screen new uploads before they reach the album. Start with [installation, recovery and model verification](hosting/README.md#restore-or-install-local-upload-screening). This is opt-in. The family supplies the local runtime and weights. No model is downloaded by the service. Check the licenses and provenance of each dependency and weight before installation. Either a region warning or a sensitive scene can hold a photo for review. A competing label or a beach setting cannot veto a warning. This conservative check can still flag ordinary swimwear and miss private moments. Review the selection before sharing it.
 
 Replacing the worker changes future checks only. It never clears earlier flags or releases held imports. A separate read-only comparison can estimate the change in queue size. That count cannot establish accuracy without human labels.
 

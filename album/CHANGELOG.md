@@ -10,6 +10,27 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Checks** — Synthetic HTTP and combined HTTPS runs, simulated failed migration and disk failure, hidden and visible uploads, original bytes and native job definitions. Live OS registration, reboot and a managed-server migration remain untested.
 - **Deployed** — No.
 
+## 2026-12-14 — Restore conservative screening for new uploads
+
+- **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Disable runtime telemetry before loading the model runtime. Document checks and existing decisions are unchanged.
+- **Why** — A stronger competing label or a swimwear scene could cancel a privacy warning. Ordinary photos can still need review.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
+- **Deployed** — No. The optional worker is installed separately.
+## 2026-12-14 — Warn about stalled backups without polling the network drive
+
+- **What changed** — Keep the current start time and elapsed time since progress locally. After 15 quiet minutes the dashboard, backup view and inbox flag the run. The same worker can finish and the previous result is preserved.
+- **Why** — A network drive can stop responding during a normal copy. Checking the drive from the status page can block that page too.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Simulated blocked storage, resume, single inbox count and duplicate-run prevention, plus dashboard tests in both languages. No live drive or service used.
+## 2026-12-14 — Explain device trust and annual certificate renewal
+
+- **What changed** — Correct the built-in signing key lifecycle, link to the public certificate over HTTPS only and explain Windows, Android and TV setup. Record the tested TV result and annual setup in both preview languages.
+- **Why** — People need to know which certificate to transfer and what to repeat after renewal.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Generated guide for a fictional household and HTTPS with a temporary home authority. TV guidance uses the previously recorded Tizen 10 test. No new device registrations.
+- **Deployed** — No.
+
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
 - **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.
