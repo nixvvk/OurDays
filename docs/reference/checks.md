@@ -95,6 +95,8 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/check-tv-browser.py` | The staged launcher and the TV page in headless Chrome. | `python3 scripts/check-tv-browser.py` | Chrome (`CHROME` env) |
 | `demo/test.mjs` | The generated fictional weekend. | `node demo/test.mjs` | Node |
 | `demo/test_reconnect.py` | A returning computer: request and byte counters against a temporary album. | `python3 -B demo/test_reconnect.py` | album environment |
+| `demo/test_scans.mjs` | The generated fictional scan folder and its PNG `eXIf` chunks. | `node demo/test_scans.mjs` | Node |
+| `demo/test_scans.py` | Album EXIF reading, screenshot check and visual distinctness on the fictional scan folder. | `python3 -B demo/test_scans.py` | Node, album environment |
 | `scripts/check-install.py` | A running album's nine routes. | `python3 scripts/check-install.py ORIGIN` | a running album |
 | `scripts/rehearse-install.py` | Clean install with the example family. | `album/.venv/bin/python scripts/rehearse-install.py` | album environment |
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and rollback. | `album/.venv/bin/python scripts/rehearse-update.py` | album environment, git history with the tag |
@@ -106,7 +108,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `windows/check_service.py` | The .NET engine against a temporary album. | `python3 windows/check_service.py` | .NET, Node, tesseract, album environment |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
-Not run in any workflow: `demo/test.mjs`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
+Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
 
 ## What a check does not prove
 
