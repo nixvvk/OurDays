@@ -15,6 +15,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A network drive can stop responding during a normal copy. Checking the drive from the status page can block that page too.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Simulated blocked storage, resume, single inbox count and duplicate-run prevention, plus dashboard tests in both languages. No live drive or service used.
+## 2026-12-14 — Explain device trust and annual certificate renewal
+
+- **What changed** — Correct the built-in signing key lifecycle, link to the public certificate over HTTPS only and explain Windows, Android and TV setup. Record the tested TV result and annual setup in both preview languages.
+- **Why** — People need to know which certificate to transfer and what to repeat after renewal.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Generated guide for a fictional household and HTTPS with a temporary home authority. TV guidance uses the previously recorded Tizen 10 test. No new device registrations.
 - **Deployed** — No.
 
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
