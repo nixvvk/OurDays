@@ -60,6 +60,13 @@ struct WizardView: View {
                     } else { ProgressView("Reading the local People index…").frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
+                    if (model.stage == .people || model.stage == .preview), model.library.pendingIndexCount > 0 {
+                        let count = model.library.pendingIndexCount
+                        note(previewText(
+                            count == 1 ? "1 photo is still being prepared by Photos. Try again later."
+                                : "\(count) photos are still being prepared by Photos. Try again later.",
+                            "Програма «Фотографії» ще обробляє \(count) фото. Спробуйте пізніше."))
+                    }
                     switch model.stage {
                     case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
                     case .people: people

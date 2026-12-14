@@ -24,14 +24,14 @@ struct SourceLibrary: Sendable {
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
         var crops = [String: (id: String, region: PeopleIndex.Region)]()
-        var unmatched = false
+        var unmatched = 0
         var available = Set<String>()
         var adjusted = Set<String>()
         assets.enumerateObjects { asset, _, _ in
             guard !asset.isHidden else { return }
             let id = asset.localIdentifier
             let key = id.prefix(while: { $0 != "/" }).uppercased()
-            guard index.assets.contains(key) else { unmatched = true; return }
+            guard index.assets.contains(key) else { unmatched += 1; return }
             let cards = index.membership[key] ?? []
             if namedCards[key] != nil, asset.hasAdjustments { adjusted.insert(id) }
             available.formUnion(cards)
@@ -55,14 +55,14 @@ struct SourceLibrary: Sendable {
             shots.append(shot)
         }
         guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }
-        guard !unmatched, !available.isEmpty else { throw ImportProblem.mismatch }
+        guard !available.isEmpty else { throw ImportProblem.mismatch }
         let people = available.compactMap { id in
             index.names[id].map { Person(id: id, name: $0, pet: index.pets.contains(id)) }
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         let groups = available.intersection(index.groups).map {
             Person(id: $0, name: "Unnamed group", pet: index.pets.contains($0), unnamed: true)
         }
-        var result = Catalog(people: people, shots: shots)
+        var result = try Catalog(people: people, indexedShots: shots, unmatched: unmatched)
         let counts = result.counts
         result.people += groups.sorted {
             (-(counts[$0.id] ?? 0), $0.id) < (-(counts[$1.id] ?? 0), $1.id)

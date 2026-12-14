@@ -39,6 +39,25 @@ for test in cases {
 }
 print("\(cases.count) import rules passed")
 
+// The denominator is all visible stills, including those Photos is still indexing.
+func checkCoverage(_ matched: Int, _ missing: Int, accepted: Bool) throws {
+    let shots = (0..<matched).map { Shot(id: "indexed-\($0)", cards: ["family"]) }
+    do {
+        let catalog = try Catalog(people: [], indexedShots: shots, unmatched: missing)
+        precondition(accepted && catalog.pendingIndexCount == missing)
+        precondition(catalog.shots.count == matched && catalog.counts["family"] == matched)
+        precondition(History().applying(to: catalog).pendingIndexCount == missing)
+    } catch ImportProblem.mismatch { precondition(!accepted) }
+}
+try checkCoverage(0, 0, accepted: false)
+try checkCoverage(0, 1, accepted: false)
+try checkCoverage(1, 0, accepted: true)
+try checkCoverage(98, 1, accepted: false)
+try checkCoverage(99, 1, accepted: true)
+try checkCoverage(198, 2, accepted: true)
+try checkCoverage(197, 2, accepted: false)
+try checkCoverage(1200, 12, accepted: true)
+
 let demo = Catalog.example()
 let refreshed = Catalog.example(refreshed: true)
 var policy = Policy()

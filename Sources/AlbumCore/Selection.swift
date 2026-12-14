@@ -49,6 +49,17 @@ public struct Catalog: Sendable {
     public var people: [Person]
     public var shots: [Shot]
     public var counts: [String: Int]
+    public private(set) var pendingIndexCount = 0
+
+    public init(people: [Person], indexedShots: [Shot], unmatched: Int) throws {
+        // At most 1 missing per 100 visible stills means 99 matches per missing still.
+        guard !indexedShots.isEmpty, unmatched >= 0, unmatched <= indexedShots.count / 99 else {
+            throw ImportProblem.mismatch
+        }
+        self.init(people: people, shots: indexedShots)
+        pendingIndexCount = unmatched
+    }
+
     public init(people: [Person], shots: [Shot]) {
         self.people = people
         self.shots = shots

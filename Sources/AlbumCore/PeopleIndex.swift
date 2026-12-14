@@ -9,7 +9,10 @@ public enum ImportProblem: LocalizedError {
         case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
         case .unsupported: return "This People index is incomplete or has an unsupported layout. Import has stopped."
         case .access: return "Full Photos access is required. Check Privacy & Security → Photos in System Settings, or use the demo."
-        case .mismatch: return "No matching assets. Choose the active System Photo Library and check that People has finished indexing."
+        case .mismatch:
+            return Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "Не вдалося зіставити медіатеку з даними про людей. Виберіть системну медіатеку й дочекайтеся завершення обробки у програмі «Фотографії»."
+                : "The People index doesn’t match this library closely enough. Choose the System Photo Library and let Photos finish indexing."
         case .changed: return "Your selection or People cards changed. Refresh the library and review the preview again."
         case .noNames: return "No named people found in visible still photos. Name people in Photos, then try again."
         case .notLocal: return "This photo is not on this Mac."
