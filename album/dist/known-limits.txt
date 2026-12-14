@@ -1,0 +1,73 @@
+Our Days · What to expect in the preview
+English  /  Українська нижче
+
+Start with the fictional demo. A family album needs one computer at home
+running the album service. An importer is optional. Verify the backup on
+a second computer before importing a large library. Keep your originals.
+
+• Album and TV. Browse events, places, people and stacks in a browser.
+  English and Ukrainian cover the web album, uploads and admin. TV and
+  desktop apps currently use English. The Samsung launcher was tried on
+  one Tizen 10 TV. Other remotes, models and brands remain unverified.
+
+• Privacy. Keep the service on a trusted network. People with access to
+  the album can view photos. HTTP sends data and passwords unencrypted.
+  Sign in on the album computer or use trusted HTTPS. Never forward a port.
+
+• Mac. Preview 2 targets Apple Silicon and macOS 14+. It has an ad hoc
+  signature. The reader depends on Apple's internal Photos layout and can
+  stop after system changes. Missing or mistaken People tags affect who
+  gets included. Review a small date range first.
+
+• Windows. Preview 2 for x64 is unsigned. The importer supports extracted
+  Takeout and ordinary folders. Full testing of the desktop interface on
+  a physical PC and of real Takeout variations is pending. Keep sidecar
+  JSON files with the images. Review people and dates before sending.
+
+• Checks. Sending can publish directly. OCR needs a separate text reader.
+  Sensitive-image screening and face suggestions are experimental local
+  options requiring separate setup. They can miss photos or flag safe ones.
+  Only an administrator confirms a face. New photos need a new face index.
+
+• Recovery. A database copy alone omits pictures. Keep settings, originals,
+  archive files, the database and optional worker data together on a second
+  private disk. A demo is temporary. Errors in dates and locations can
+  change grouping. Try a small batch, check the TV, then expand.
+
+Our Days · Обмеження попередньої версії
+
+Почніть із демонстрації з вигаданими даними. Для сімейного альбому
+потрібен один домашній комп’ютер зі службою альбому. Застосунок для
+імпорту необов’язковий. Збережіть оригінали. Перед великим імпортом
+перевірте відновлення копії на іншому комп’ютері.
+
+• Альбом і телевізор. Вебальбом, завантаження й адміністрування доступні
+  англійською та українською. Інтерфейси для ТБ і комп’ютерів поки що
+  англійською. Застосунок Samsung перевірено на одному ТБ із Tizen 10.
+  Інші моделі, марки та пульти ще потребують перевірки.
+
+• Приватність. Використовуйте довірену мережу. Кожен із доступом до
+  альбому може переглядати фото. HTTP передає дані та паролі без
+  шифрування. Входьте на комп’ютері з альбомом або через довірене
+  HTTPS-з’єднання. Не відкривайте порт в інтернет.
+
+• Mac. Preview 2 для Apple Silicon і macOS 14+ має локальний підпис.
+  Оновлення системи може змінити формат бібліотеки Apple Photos.
+  Пропущені або хибні позначки людей впливають на вибір фото.
+  Спочатку перевірте невеликий проміжок часу.
+
+• Windows. Preview 2 для x64 не має цифрового підпису. Можна читати
+  розпакований Takeout і звичайні теки. Інтерфейс на реальному ПК та
+  різні варіанти експорту Takeout ще потребують перевірки. Зберігайте
+  файли JSON поруч із фото. Перевірте імена й дати перед надсиланням.
+
+• Перевірки. Надіслані фото можуть одразу з’явитися в альбомі. Для
+  читання тексту потрібна окрема програма. Перевірка приватних знімків
+  та підказки щодо облич експериментальні. Їх налаштовують окремо.
+  Можливі помилки й пропуски. Імена підтверджує адміністратор. Для нових
+  знімків потрібно оновити індекс облич.
+
+• Відновлення. Окрема копія бази даних не містить знімків. Збережіть
+  на іншому приватному диску налаштування, оригінали, архів, базу даних
+  та дані додаткових модулів. Демонстрація тимчасова. Помилки в датах і
+  місцях впливають на групування. Перевірте кілька знімків на ТБ.
