@@ -8,7 +8,7 @@ import argparse, concurrent.futures, datetime as dt, hashlib, http.client, io, j
 import platform, sqlite3, statistics, sys, tempfile, threading, time
 from contextlib import closing
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 ALBUM = ROOT / 'album'
@@ -44,6 +44,46 @@ def make_jpeg(size, color):
         im = im.resize(size, Image.Resampling.BICUBIC)
     im.save(buf, 'JPEG', quality=86)
     return buf.getvalue()
+
+
+def make_test_photos():
+    """Three distinct 12 MP (4000x3000) made-up JPEGs exercising different OCR workloads."""
+    w, h = 4000, 3000
+    out = {'gradient': make_jpeg((w, h), (240, 20, 90))}
+
+    # 2. Shapes with solid colour areas (sky, meadow, sun, house, trees).
+    im = Image.new('RGB', (w, h), (135, 206, 235))
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((0, 1750, w, h), fill=(88, 152, 74))
+    draw.ellipse((2900, 250, 3550, 900), fill=(255, 224, 102))
+    draw.rectangle((650, 1150, 1950, 2150), fill=(244, 236, 216))
+    draw.polygon([(550, 1150), (1300, 620), (2050, 1150)], fill=(196, 77, 52))
+    draw.rectangle((1150, 1620, 1450, 2150), fill=(72, 52, 42))
+    draw.ellipse((2350, 1120, 2980, 1820), fill=(45, 106, 79))
+    draw.rectangle((2610, 1750, 2720, 2220), fill=(92, 64, 51))
+    buf = io.BytesIO()
+    im.save(buf, 'JPEG', quality=86)
+    out['shapes'] = buf.getvalue()
+
+    # 3. Fine texture across the full 12 MP frame (deterministic foliage-like grain).
+    tile = 250
+    raw = bytearray(tile * tile * 3)
+    state = 0x12345678
+    for i in range(0, len(raw), 3):
+        state = (state * 1103515245 + 12345) & 0x7fffffff
+        v = (state >> 16) & 0xff
+        raw[i] = 60 + (v % 110)
+        raw[i + 1] = 85 + ((v * 3) % 120)
+        raw[i + 2] = 45 + ((v * 7) % 90)
+    patch = Image.frombytes('RGB', (tile, tile), bytes(raw))
+    tex = Image.new('RGB', (w, h))
+    for x in range(0, w, tile):
+        for y in range(0, h, tile):
+            tex.paste(patch, (x, y))
+    buf = io.BytesIO()
+    tex.save(buf, 'JPEG', quality=86)
+    out['texture'] = buf.getvalue()
+    return out
 
 
 def seed_album(folder, count):
@@ -204,32 +244,34 @@ def measure_size(count, *, no_ocr=False):
             admin_page_s, admin_breakdown = run_admin_overview()
             admin_page_warm_s, _ = run_admin_overview()
 
-            # 5. One more photo (upload + check + publish one fresh 12 MP JPEG).
-            fresh_jpg = make_jpeg((4000, 3000), (240, 20, 90))
-            t0 = time.perf_counter()
-            st, _, b_raw = req(port, 'POST', '/api/uploads/batches',
-                               body=json.dumps({'title': 'One more photo', 'place': 'Porto', 'kind': 'day'}).encode(),
+            # 5. One more photo: measure three distinct 12 MP pictures (gradient, shapes, fine texture).
+            one_more = {}
+            for idx, (kind, jpg) in enumerate(make_test_photos().items()):
+                t0 = time.perf_counter()
+                st, _, b_raw = req(port, 'POST', '/api/uploads/batches',
+                                   body=json.dumps({'title': f'One more ({kind})', 'place': 'Porto', 'kind': 'day'}).encode(),
+                                   headers={'Content-Type': 'application/json'})
+                assert st == 201, st
+                bid = json.loads(b_raw)['id']
+                st, _, f_raw = req(port, 'POST', f'/api/uploads/batches/{bid}/files', body=jpg,
+                                   headers={'Content-Type': 'application/octet-stream', 'X-Upload-Id': f'one-more-{kind}', 'X-File-Name': f'one-more-{kind}.jpg'})
+                assert st == 202, st
+                fid = json.loads(f_raw)['id']
+                while True:
+                    st, _, v_raw = req(port, 'GET', f'/api/uploads/batches/{bid}')
+                    assert st == 200
+                    file_view = json.loads(v_raw)['files'][0]
+                    if file_view['status'] not in ('queued', 'processing'):
+                        break
+                    time.sleep(0.01)
+                process_s = time.perf_counter() - t0
+                assert file_view['status'] == 'ready', (kind, file_view)
+                st, _, _ = req(port, 'POST', f'/api/uploads/batches/{bid}/publish',
+                               body=json.dumps({'photos': [{'id': fid, 'members': ['anna'], 'date': f'2026-12-{10 + idx:02d}'}]}).encode(),
                                headers={'Content-Type': 'application/json'})
-            assert st == 201, st
-            bid = json.loads(b_raw)['id']
-            st, _, f_raw = req(port, 'POST', f'/api/uploads/batches/{bid}/files', body=fresh_jpg,
-                               headers={'Content-Type': 'application/octet-stream', 'X-Upload-Id': 'one-more-1', 'X-File-Name': 'one-more.jpg'})
-            assert st == 202, st
-            fid = json.loads(f_raw)['id']
-            while True:
-                st, _, v_raw = req(port, 'GET', f'/api/uploads/batches/{bid}')
-                assert st == 200
-                file_view = json.loads(v_raw)['files'][0]
-                if file_view['status'] not in ('queued', 'processing'):
-                    break
-                time.sleep(0.01)
-            process_s = time.perf_counter() - t0
-            assert file_view['status'] == 'ready', file_view
-            st, _, _ = req(port, 'POST', f'/api/uploads/batches/{bid}/publish',
-                           body=json.dumps({'photos': [{'id': fid, 'members': ['anna'], 'date': '2026-12-10'}]}).encode(),
-                           headers={'Content-Type': 'application/json'})
-            assert st == 200, st
-            one_more_total_s = time.perf_counter() - t0
+                assert st == 200, st
+                total_s = time.perf_counter() - t0
+                one_more[kind] = {'check_s': round(process_s, 3), 'total_s': round(total_s, 3)}
 
             # 6. Backup run (initial full copy + second incremental run).
             server.backup.set_folder(str(backup_dir))
@@ -246,7 +288,7 @@ def measure_size(count, *, no_ocr=False):
                 'photos': count, 'events': lib['totalEvents'], 'years': len(lib['years']),
                 'document_check': facts['documentCheck'],
                 'seed_s': round(seed_s, 2), 'startup_s': round(startup_s, 3),
-                'one_more_process_s': round(process_s, 3), 'one_more_photo_s': round(one_more_total_s, 3),
+                'one_more_photos': one_more,
                 'open_year_cold_s': round(year_times[0], 3), 'open_year_s': round(statistics.median(year_times), 3),
                 'tv_first_picture_s': round(tv_first_s, 3), 'tv_all_years_s': round(tv_all_years_s, 3),
                 'admin_page_s': round(admin_page_s, 3), 'admin_page_warm_s': round(admin_page_warm_s, 3),
@@ -261,13 +303,14 @@ def measure_size(count, *, no_ocr=False):
 
 
 def format_table(rows):
-    headers = ['Photos', 'One more photo (check / total)', 'Open a year (med)',
+    headers = ['Photos', 'One more: shapes / texture / gradient (total)', 'Open a year (med)',
                'TV first picture', 'TV All years', 'Admin overview (cold / warm)', 'Backup (initial / incremental)']
     lines = ['| ' + ' | '.join(headers) + ' |', '| ' + ' | '.join(['---'] * len(headers)) + ' |']
     for r in rows:
+        om = r['one_more_photos']
         lines.append('| ' + ' | '.join([
             f"{r['photos']:,}",
-            f"{r['one_more_process_s']:.3f}s / {r['one_more_photo_s']:.3f}s",
+            f"{om['shapes']['total_s']:.3f}s / {om['texture']['total_s']:.3f}s / {om['gradient']['total_s']:.3f}s",
             f"{r['open_year_s']:.3f}s", f"{r['tv_first_picture_s']:.3f}s", f"{r['tv_all_years_s']:.3f}s",
             f"{r['admin_page_s']:.3f}s / {r['admin_page_warm_s']:.3f}s",
             f"{r['backup_initial_s']:.2f}s / {r['backup_incremental_s']:.2f}s",
@@ -299,9 +342,13 @@ def main():
         print(format_table(rows))
         print()
         for r in rows:
+            print(f"{r['photos']:,} one more photo:", json.dumps(r['one_more_photos']))
             print(f"{r['photos']:,} admin breakdown:", json.dumps(r['admin_breakdown_s']))
             if r['photos'] == 10000:
-                misses = [k for k, lim in LIMITS_10K.items() if r[k] > lim]
+                misses = [f'one_more:{k}' for k, v in r['one_more_photos'].items() if v['total_s'] > LIMITS_10K['one_more_photo_s']]
+                for k in ('open_year_s', 'tv_first_picture_s'):
+                    if r[k] > LIMITS_10K[k]:
+                        misses.append(k)
                 print('10,000-photo limit check:', 'ALL PASS' if not misses else 'MISSED ' + ', '.join(misses))
     return 0
 
