@@ -9,7 +9,7 @@ This folder was moved here from the private repository where the album was first
 | Part | Files |
 |---|---|
 | The service: shared edits, uploads and their checks, the admin page's data, backups, downloads | `hosting/shared_edits.py`, `hosting/uploads.py` (see `hosting/README.md`) |
-| The pages: album, upload, admin and TV view, in English with a generated Ukrainian copy | `dist/`, `locales/`, `build_locales.py` |
+| Album, upload and admin in English and Ukrainian. TV controls in English | `dist/`, `locales/`, `build_locales.py` |
 | Family settings: members, homes, grouping distances, the album's address | `config/` (see `config/README.md`) |
 | Building the pages for a server | `refresh_static_frontend.py` |
 | An upload helper an assistant can run on a family member's computer | `hosting/agent_upload.py`, guide in `dist/upload-guide.txt` |
@@ -22,7 +22,7 @@ This folder was moved here from the private repository where the album was first
 
 ## Set up the album for your family
 
-[`SETUP.md`](SETUP.md) goes from nothing to a running album in about ten minutes: get the code, describe your family in one file, run `home_album.py`. It answers devices on the home network only, over plain HTTP; the guide says where that stops being enough.
+Follow [the setup guide](SETUP.md) to create a persistent album. Describe your family in one private file, then run `home_album.py`. It answers devices on the home network only, over plain HTTP; the guide says where that stops being enough.
 
 ## Try the album on your computer
 
@@ -31,7 +31,7 @@ python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt
 .venv/bin/python local_album.py
 ```
 
-It prints an address on `127.0.0.1`. Open it in a browser: an album of a made-up family with two weeks at home, a trip, a series of three frames and a paper that waits on the admin page (the name and a fresh password for the admin page are printed too). Connect an import app to the same address. Nothing real is involved and nothing leaves the computer; by default the album lives in a temporary folder that is removed when you stop it. `--empty` starts without photos, `--family FILE` uses another made-up family, `--folder DIR` keeps the album between runs. The document check needs `tesseract`; without it nothing is held back as a document.
+It prints an address on `127.0.0.1`. Open it in a browser: an album of a made-up family with two weeks at home, a trip, a series of three frames and a sample document for testing local checks (the name and a fresh password for the admin page are printed too). Connect an import app to the same address. Nothing real is involved and nothing leaves the computer; by default the album lives in a temporary folder that is removed when you stop it. `--empty` starts without photos, `--family FILE` uses another made-up family, `--folder DIR` keeps the album between runs. The document check needs `tesseract`; without it nothing is held back as a document.
 
 ## Try the tests
 
