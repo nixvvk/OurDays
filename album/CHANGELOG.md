@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — A large import no longer slows down
+
+Every new photo was compared with the stored data of all known photos, so each check took about 0.3 s longer with 10,000 photos in the album. The service now keeps photo IDs and small image hashes in memory and reads the stored data only for the few photos that can be alike. State, batch and privacy are still read fresh from the database for every check, and a photo deleted for good leaves the memory at once. If the memory cannot be built, the old full comparison runs. A slow phone also no longer holds up everyone else: the service receives a file first and takes its lock afterwards. Checked: the old and the new way give the same answers on 440 made-up records in 11 states, before and after hiding, undo, moving and deleting; two senders of the same file leave one photo; a batch that closes while a file arrives refuses it. Not checked: real phones and a real library. No database change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Speed measured with up to 50,000 made-up photos
 
 Nobody knew how the album behaves when it grows. `scripts/measure-speed.py` builds made-up albums with 1,000, 10,000 and 50,000 photos and times everyday work; the results are in `docs/reference/speed.md`. With 10,000 photos on a Mac, opening a year takes 0.03 s and the first TV picture 0.07 s without Wi-Fi and television. Adding one photo takes 0.7 to 1.3 s, depending on the picture. About 0.3 s of that grows with the album, because each new photo is compared with all known ones; a repair is being built. The album itself does not change. Checked: the reviewer repeated the runs with 1,000 and 10,000 photos and got similar numbers. Not checked: a slower home server, Wi-Fi and a real television. No deployment.

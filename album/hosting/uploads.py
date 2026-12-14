@@ -96,7 +96,8 @@ def same_rendering(left,right):
  grid=delta.resize(tuple(max(1,n//8) for n in size),Image.Resampling.BOX)
  return max(b for _,b in grid.getextrema())<=12
 
-def similarity(a,b,*,max_hash_distance=8,max_colour_rms=24):
+MATCH_BITS=8
+def similarity(a,b,*,max_hash_distance=MATCH_BITS,max_colour_rms=24):
  if abs(math.log(a['ratio']/b['ratio']))>.06:return None
  distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
  if distance>max_hash_distance:return None
@@ -691,6 +692,7 @@ class UploadStore:
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
+  self.match_hashes=None
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
@@ -725,11 +727,15 @@ class UploadStore:
   self.stop.set();self.wake.set()
   if self.thread:self.thread.join(timeout=70)
   if self.screening:self.screening.close()
+  self.match_hashes=None
  def read(self,url):
   p=(self.webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
   return json.loads(p.read_text(encoding='utf-8'))
  def load_base(self):
+  return copy.deepcopy(self._base_events())
+ def _base_events(self):
+  # The worker only reads this snapshot. External callers of load_base still get a copy.
   archive_key,archive_load=archive_readers()
   with self.lock:
    with self.connect() as con:
@@ -737,7 +743,7 @@ class UploadStore:
     if key!=self.base_key:m,base=archive_load(self.webroot,con,key)
    if key!=self.base_key:
     self.manifest=m;self.base=base;self.base_key=key;self.index_ready=False;self.wake.set()
-   return copy.deepcopy(self.base)
+   return self.base
  def status(self):
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
@@ -764,11 +770,15 @@ class UploadStore:
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
     with self.connect() as con:con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
   with self.lock:
-   if key==self.base_key:self.index_ready=True;self.index_error=''
+   if key==self.base_key:
+    self.match_hashes=None
+    if self.thread:
+     with closing(self.connect()) as con:self.prepare_matches(con)
+    self.index_ready=True;self.index_error=''
  def worker(self):
   while not self.stop.is_set():
    try:
-    self.load_base()
+    self._base_events()
     if not self.index_ready:self.rebuild_index()
     if self.available and self.index_ready and self.process_one():continue
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
@@ -798,51 +808,57 @@ class UploadStore:
    files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
   for f in files:f.pop('fingerprint',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
+ def receive_slot(self,con,batch,client):
+  item=con.execute('SELECT published FROM upload_batches WHERE id=?',(batch,)).fetchone()
+  if not item:raise LookupError('Batch not found')
+  if item[0]:raise ValueError('This batch has already been published. Create a new one.')
+  prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+  if not prior and con.execute('SELECT count(*) FROM upload_files WHERE batch=?',(batch,)).fetchone()[0]>=MAX_BATCH:
+   raise ValueError('A batch can contain up to 300 photos')
+  return prior
  def receive(self,batch,client,name,reader,size,hints=None):
   if not self.available:raise ValueError('Document checks unavailable')
   if not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',client):raise ValueError('Invalid file ID')
   if not 0<size<=MAX_FILE:raise ValueError('Files must not exceed 40 MB')
   if shutil.disk_usage(self.root).free < size+512*1024*1024:raise ValueError('The server is running low on free space')
-  with self.lock:
-   b=self.batch(batch)
-   if b['published']:raise ValueError('This batch has already been published. Create a new one.')
-   with self.connect() as con:
-    prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+  with closing(self.connect()) as con:
+   prior=self.receive_slot(con,batch,client)
+   if prior and prior['status']!='error':return {'id':prior['id'],'alreadyReceived':True}
+  # Neither the queue nor a database connection waits for a phone. Each
+  # sender owns its partial file, including simultaneous retries of one key.
+  ident=uuid.uuid4().hex;digest=hashlib.sha256()
+  incoming=self.root/'raw'/(ident+'.part')
+  installed=None
+  try:
+   with incoming.open('xb') as dst:
+    remaining=size
+    while remaining:
+     chunk=reader.read(min(1024*1024,remaining))
+     if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
+     dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
+   with self.lock,closing(self.connect()) as con,con:
+    con.execute('BEGIN IMMEDIATE')
+    prior=self.receive_slot(con,batch,client)
     if prior:
+     ident=prior['id']
      retry=prior['status']=='error' and json.loads(prior['payload']).get('retryStorage')
-     if not retry:return {'id':prior['id'],'alreadyReceived':True}
-     if (self.root/'raw'/prior['id']).is_file():
-      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=? AND status='error'",(prior['id'],))
-      self.wake.set()
-      return {'id':prior['id'],'alreadyReceived':True}
-   # A newer failed upload may hold the one waiting copy. Accept an earlier
-   # sender's own retransmission only when its digest matches their receipt.
-   if not prior and len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
-   ident=prior['id'] if prior else uuid.uuid4().hex
-   path=self.root/'raw'/ident;digest=hashlib.sha256()
-   # A crash while retransmitting must leave the retryable row without
-   # a final file until the incoming bytes have been verified.
-   incoming=path.with_suffix('.part') if prior else path
-   try:
-    if prior:incoming.unlink(missing_ok=True)
-    with incoming.open('xb') as dst:
-     remaining=size
-     while remaining:
-      chunk=reader.read(min(1024*1024,remaining))
-      if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
-      dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
-    if prior:
-     if digest.hexdigest()!=prior['sha']:raise ValueError('Upload interrupted. Please send the file again.')
+     if not retry:return {'id':ident,'alreadyReceived':True}
+    path=self.root/'raw'/ident
+    reuse=bool(prior and path.is_file())
+    if not reuse:
+     if prior and digest.hexdigest()!=prior['sha']:raise ValueError('Upload interrupted. Please send the file again.')
      incoming.replace(path)
-    with self.connect() as con:
-     if prior:
-      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=?",(ident,))
-      self.wake.set()
-      return {'id':ident}
+     if not prior:installed=path
+    if prior:con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=?",(ident,))
+    else:
      con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
      if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
-   except Exception:incoming.unlink(missing_ok=True);raise
-  self.wake.set();return {'id':ident}
+  except Exception:
+   if installed:installed.unlink(missing_ok=True)
+   raise
+  finally:incoming.unlink(missing_ok=True)
+  self.wake.set()
+  return {'id':ident,'alreadyReceived':True} if reuse else {'id':ident}
  def matching_renditions(self,ident,candidates,base):
   """Outside the write transaction, verify at most four likely source images."""
   matches=[];seen=set()
@@ -910,6 +926,65 @@ class UploadStore:
     with suppress(OSError):file.unlink(missing_ok=True)
    raise
 
+ def build_match_hashes(self,con):
+  # The same assets may be moved, dismissed, restored or published at any
+  # time. Only an immutable image hash belongs in this optional shortcut.
+  def hashes(sql):
+   return {key:int(value,16) for key,value in con.execute(sql) if value}
+  archive=hashes("SELECT id,json_extract(payload,'$.hash') FROM photo_fingerprints WHERE id NOT IN (SELECT id FROM removed_photos)")
+  uploads=hashes("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status NOT IN ('deleted','removed','duplicate','error')")
+  return archive,uploads
+
+ def prepare_matches(self,con):
+  if self.match_hashes is None:
+   try:self.match_hashes=self.build_match_hashes(con)
+   except (sqlite3.Error,ValueError,TypeError,MemoryError):return None
+  return self.match_hashes
+
+ def match_candidates(self,fp,row,active,*,indexed=True):
+  """Use the exact same hash cutoff as similarity(). Keep archive-first tie order."""
+  def select(db,upload,hashes):
+   if upload:
+    query=" FROM upload_files WHERE id!=? AND status IN ('ready','document','similar','published')"
+    args=(row['id'],)
+   else:
+    query=" FROM photo_fingerprints WHERE id NOT IN (SELECT id FROM removed_photos)"
+    args=()
+   fields='id,batch,status,payload' if upload else 'id,payload'
+   if hashes is not None:
+    # Read eligible IDs again, including records that first became usable
+    # after warmup. A missing key always takes the full comparison path.
+    known=hashes[upload];bits=int(fp['hash'],16)
+    ids=[key for key, in db.execute('SELECT id'+query,args)
+         if key not in known or (known[key]^bits).bit_count()<=MATCH_BITS]
+    if not ids:return []
+    query+=' AND id IN (SELECT value FROM json_each(?))'
+    args+=(json.dumps(ids),)
+   return db.execute('SELECT '+fields+query+' ORDER BY rowid',args)
+  with closing(self.connect()) as con:
+   with self.lock:
+    con.execute('BEGIN')
+    hashes=self.prepare_matches(con) if indexed else None
+    try:rows=[select(con,i,hashes) for i in (0,1)]
+    except (MemoryError,sqlite3.Error):
+     self.match_hashes=hashes=None
+     rows=[select(con,i,None) for i in (0,1)]
+   # Iterate the full fallback without retaining the whole album's payloads.
+   candidates=[]
+   for upload,items in enumerate(rows):
+    for r in items:
+     if not upload and r['id'] not in active:continue
+     data=json.loads(r['payload'])
+     candidate=data.get('fingerprint') if upload else data
+     if not candidate:continue
+     score=similarity(fp,candidate)
+     if score is None:continue
+     if upload:
+      candidate={**candidate,'id':r['id'],'src':data['thumb'],'batch':r['batch'],'date':data.get('date',''),
+       'canCompare':r['status']=='published' or (r['status']=='ready' and r['batch']==row['batch'] and data.get('privacy')=='clear')}
+     candidates.append((score,candidate))
+  return candidates
+
  def process_one(self):
   with self.connect() as con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
@@ -952,19 +1027,8 @@ class UploadStore:
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
     doc=screenshot_hold() if screen else (self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
     data['document']=doc
-    candidates=[];active={p['id']:p for e in self.load_base() for p in e['photos']}
-    with self.connect() as con:
-     for r in con.execute('SELECT payload FROM photo_fingerprints'):
-      candidate=json.loads(r['payload'])
-      if candidate['id'] not in active:continue
-      score=similarity(fp,candidate)
-      if score is not None:candidates.append((score,candidate))
-     for r in con.execute("SELECT id,batch,status,payload FROM upload_files WHERE id!=? AND status IN ('ready','document','similar','published')",(ident,)):
-      other=json.loads(r['payload']);candidate=other.get('fingerprint')
-      if not candidate:continue
-      score=similarity(fp,candidate)
-      if score is not None:candidates.append((score,{**candidate,'id':r['id'],'src':other['thumb'],'batch':r['batch'],'date':other.get('date',''),
-       'canCompare':r['status']=='published' or (r['status']=='ready' and r['batch']==row['batch'] and other.get('privacy')=='clear')}))
+    active={p['id']:p for e in self._base_events() for p in e['photos']}
+    candidates=self.match_candidates(fp,row,active)
     data['similar']=[{k:c[k] for k in ('id','src','eventId','date','batch') if k in c} for _,c in sorted(candidates,key=lambda x:x[0])[:3]]
     exact=next((c for _,c in candidates if c['pixels']==fp['pixels']),None)
     removed=self.removed_match(fp)
@@ -1022,6 +1086,9 @@ class UploadStore:
       for old in prior:
        con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
        con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
+   if self.match_hashes is not None and status in ('ready','document','similar'):
+    try:self.match_hashes[1][ident]=int(data['fingerprint']['hash'],16)
+    except MemoryError:self.match_hashes=None
    if verified is False:prior.append(ident)
    for old in prior:
     with suppress(OSError):(self.root/'raw'/old).unlink(missing_ok=True)
@@ -1322,6 +1389,8 @@ class UploadStore:
     ident=None
     row=con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(photo_id,)).fetchone()
     self.remember_removed(con,photo_id,None,json.loads(row['payload']) if row else None)
+   if self.match_hashes is not None:
+    self.match_hashes[1 if ident else 0].pop(ident or photo_id,None)
   if ident:
    for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
    for kept in (self.root/'originals').glob(ident+'.*'):kept.unlink(missing_ok=True)
