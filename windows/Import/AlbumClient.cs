@@ -103,8 +103,17 @@ public sealed class AlbumClient : IDisposable
         return new Destination(url, info, limits);
     }
 
-    public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
+    // Check import records without creating a batch or opening an original.
+    public async Task Compare(Selection review, string localKey, CancellationToken stop = default)
     {
+        var (total, _, pending) = await Preflight(review, localKey, null, stop);
+        review.Known = total - pending.Count;
+    }
+
+    private async Task<(int Total, string Key, List<Item> Pending)> Preflight(
+        Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
+    {
+        review.ClearComparison();
         var selected = review.Reviewed();
         var library = review.Library;
         progress?.Report("Checking the folder for changes…");
@@ -126,13 +135,24 @@ public sealed class AlbumClient : IDisposable
             var prior = await Request<KnownFiles>(new(url, "api/import/known"),
                 Body(new { source, library = key, photos }), HttpStatusCode.OK, stop);
             var known = prior.Known.ToHashSet();
-            if (known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
+            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
             pending.AddRange(files.Where(f => !known.Contains(f.Id)));
         }
 
-        int done = selected.Length - pending.Count;
+        stop.ThrowIfCancellationRequested();
+        if (!selected.SequenceEqual(review.Reviewed())) throw Library.Changed();
+        return (selected.Length, key, pending);
+    }
+
+    public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
+    {
+        // An optional preview is never authority to skip a transfer. Ask the album again.
+        var (count, key, pending) = await Preflight(review, localKey, progress, stop);
+        var url = review.Album.Address;
+        var source = review.Library.Source;
+        int done = count - pending.Count;
         var total = new Summary(0, done, 0, 0);
-        foreach (var items in pending.Chunk(Math.Min(100, current.Limits.MaxBatch)))
+        foreach (var items in pending.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();
             string signature = Library.Digest(url.AbsoluteUri + JsonSerializer.Serialize(items));
@@ -155,11 +175,11 @@ public sealed class AlbumClient : IDisposable
             foreach (var item in items)
             {
                 stop.ThrowIfCancellationRequested();
-                progress?.Report($"Sending photo {++done:N0} of {selected.Length:N0}…");
+                progress?.Report($"Sending photo {++done:N0} of {count:N0}…");
                 if (!received.Contains(item.Id)) await Upload(endpoint, item, stop);
             }
 
-            progress?.Report($"Album checking photos · {done:N0} of {selected.Length:N0}");
+            progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
             var deadline = DateTime.UtcNow.AddMinutes(30);
             while (true)
             {

@@ -131,6 +131,7 @@ A change to the file takes effect after the album is stopped and started again.
 | `PORT` | `tv_preview.py` | Listening port. Default `8769`. |
 | `HOST` | `tv_preview.py` | Listening address. Default `127.0.0.1`. |
 | `OURDAYS_DRILL_DIR` | `Backup.drill_status` | Absolute private local directory holding the optional restore report. Defaults to the database directory. Choose a directory outside the web root and off the backup share. |
+| `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
 | `OURDAYS_BACKUP_FAMILY` | `Backup.private_config` | Absolute path of the private family file that a managed server copies into its backups. `home_album.py` does not need it: it sets the path itself. |
 | `FAMILY_ALBUM_ADMIN_PASSWORD_FILE` | `shared_edits.py` | Path of the shared setup password file of older installations. Default `/etc/family-album/admin-password`. |
 | `CHROME` | `check-tv-browser.py`, `check-weekend-service.py` | Path of the Chrome program. Default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. |
