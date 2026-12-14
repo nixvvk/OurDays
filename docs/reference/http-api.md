@@ -373,11 +373,14 @@ All routes below need a signed-in administrator, except the three in "Sign-in". 
 
 ### Sign-in
 
-| Route | Request | Response |
-|---|---|---|
-| `GET /api/admin/session` | none | `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in. |
-| `POST /api/admin/login` | `{"password", "name"?}`. `name` is needed once named administrators exist. | `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`. |
-| `POST /api/admin/logout` | `{}` | `{"ok": true}` and an expired cookie. |
+#### GET /api/admin/session
+Response `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in.
+
+#### POST /api/admin/login
+Request `{"password", "name"?}`. `name` is needed once named administrators exist. Response `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`.
+
+#### POST /api/admin/logout
+Request `{}`. Response `{"ok": true}` and an expired cookie.
 
 ### Accounts and settings
 

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — One restore guide that a test follows
+
+The short restore instructions left out the two site folders, and an album restored that way refused to start. There is now one full guide, in `docs/flows/backup-and-restore.md`; the setup and server guides link to it and keep only what differs. It also says what to do when a folder is not in the backup, as with a brand-new album. A test copies exactly what the table in the guide names and starts the restored album in both archive modes; leaving out a row fails the test. Four wrong statements in the documentation are corrected: the upload page does not ask for a plan, the names route only adds people, a home album without Tesseract still accepts photos, and birth dates in the family file are not used. The documentation check is stricter: a route needs its own heading, the named revision must exist, and every page needs a header or a place on the list of exceptions. It needs the full git history. Checked: the new tests, and three made-up albums restored by hand with the guide after the originals were erased. Not checked: a managed server. GitHub does not run the documentation check or the new tests yet. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — The upload page shows only the uploads of this browser
 
 "Continue an upload" listed the unfinished uploads of everybody at home. The page now remembers the uploads started in this browser, up to 50, and no longer asks the service for the whole list. An upload leaves the list when its photos are added or when the album no longer has it; it stays when the service cannot be reached. Several open tabs share the list without erasing each other's entries. While photos are being checked, only the cards that changed are drawn again, so a date being typed is not lost. An unfinished upload started in another browser, or before this change, can no longer be opened from this page unless it was the last one opened here; a list for administrators is planned. The service still answers requests for the whole list until its own part of this work is done. Checked: page tests in both languages, and a made-up album in a browser with two tabs, a half-typed date, switching between uploads and uploads that no longer exist. Not checked: a phone. No deployment.

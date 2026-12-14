@@ -79,6 +79,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_import.py` | The import contract: what an app is told and may send, which photos are known, how new photos are placed. | `python3 -m unittest test_import` | Pillow packages |
 | `album/test_local_album.py` | `local_album.py`: starts with placed events, serves pages, takes another family, can start empty. | `python3 -m unittest test_local_album` | Pillow packages |
 | `album/test_home_album.py` | `home_album.py`: first start, restart, who it answers, backup and restore rehearsal, catalog choice, HTTPS, missing family file, Python version. | `python3 -m unittest test_home_album` | Pillow packages; openssl for the HTTPS tests |
+| `album/test_restore_guide.py` | Follows the restore table in `docs/flows/backup-and-restore.md` in files and database modes and proves omitting any row or site folder fails. | `python3 -m unittest test_restore_guide` in `album/` | Pillow packages |
 | `album/test_https_client.py` | HTTPS client of `agent_upload.py`: valid authority, untrusted certificate, name mismatch, outside host. | `python3 -m unittest test_https_client` | openssl |
 | `album/test_config.py` | The family settings file, upload service and pages built from it, scripts, site settings, Ukrainian pages, service messages, map file. | `python3 -m unittest test_config` | Pillow packages |
 | `album/test_album_core.js` | Browser logic of the album page: URL state, filters. | `node --test test_album_core.js` in `album/` | Node |
@@ -87,6 +88,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_tv.cjs` | The TV view logic: hidden photos and removed events never shown, grid movement, dates, keys. | `node --test test_tv.cjs` | Node |
 | `album/recognition/test_*.py` (16 files) | Optional recognition: indexer, matcher, planning, readers, parity, near copies, models, made-up trials. | `python -B -m unittest discover -s recognition -t .` in `album/` | `numpy`, `opencv-python-headless` (tests skip without them) |
 | `scripts/test-support-report.py` | `support-report.py` prints no user text and does not write. | `python3 scripts/test-support-report.py` | none |
+| `scripts/test_check_docs.py` | `check-docs.py` rules: route headings with method and path, existing `verified` git revisions, and front matter headers/exceptions. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
 | `scripts/test-tv-launch.cjs` | `tv/launch.js`: launch request, retry, failed HTTPS, Back. | `node --test scripts/test-tv-launch.cjs` | Node |
