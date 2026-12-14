@@ -94,7 +94,7 @@ There is no limit on the number of requests, uploads or downloads.
 |---|---|
 | JSON answers, downloads, `/api/tls/ca` | `no-store` |
 | `/api/settings.js` | `no-cache` |
-| `/api/upload-media/...` photos | `private, max-age=2592000` (30 days) |
+| `/api/upload-media/...` photos | `private, no-store` |
 | `/api/admin/media/...`, `/api/admin/held-media/...`, `/api/admin/people/<n>/crop`, `/api/admin/people/<n>/picture` | `private, no-store` |
 | Static files from `local_album.py` and `home_album.py` | `no-store` |
 
@@ -165,7 +165,11 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 - Response: `{"events": [<event>, ...]}` for the events that start in that year. Each event is the merged album event (see [the data model](data-model.md#event-and-photo-shapes)). Hidden photos and photos deleted for good are removed from `photos`. A photo may carry `focus: [x, y]`. An event may carry `stacks: [{"id", "cover", "alternate", "photos": [ids]}]` and a `cover` chosen on the admin page. A removed event is still listed, with `deleted: true`.
 - Codes: `200`; `503` for any failure other than a missing item.
 
+Removed events in viewer years have only `id`, `deleted` and an empty `photos` list. Removed edits retain the deletion flag and revision for synchronization.
+
 ### GET /api/upload-media/<id>/<size>
+
+Shared access requires a visible, published picture. Only the sending browser or app can use its unfinished batch's supplied URLs, subject to private screening. The `print` size returns a metadata-stripped print attachment under the same policy.
 
 - Who: anyone. Needs uploads. `<id>` is 32 hex digits, `<size>` is `full` (up to 2000 px), `preview` (800) or `thumb` (400).
 - Response: a JPEG without metadata.
@@ -238,12 +242,12 @@ These routes serve the upload page (`/upload.html`) and the helper `agent_upload
 
 ### GET /api/uploads/batches
 
-- Who: anyone.
-- Response: `{"batches": [{"id", "created", "published", "title", "place", "notes", "target", "kind"}]}`: the 100 newest batches that were not opened by an import app.
+- Requires an administrator. Browser clients use only their own saved continuation IDs. The admin page uses the cookie-scoped route below.
+- Response: `{"batches": [{"id", "created", "published", "title", "place", "notes", "target", "kind"}]}`: the 100 newest unfinished browser batches.
 
 ### GET /api/uploads/batches/<batch>
 
-- Who: anyone. `<batch>` is 32 hex digits.
+The sender keeps the random ID private. Use returned picture URLs as supplied. Completion closes preview access to the batch. The remaining file receipts carry status and identifiers. Earlier browser drafts are reserved for administrators. Other senders' batch IDs are never included.
 - Response: the batch as its sender sees it: `{"id", "created", "published", ...batch fields, "files": [...]}`. Each file has `id`, `upload` (the sender's file id), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`.
 - With the privacy check on, a file that is not cleared shows status `private` (or `undated` for a cleared look-alike without a date) and has its images and details removed.
 - In a batch opened by an import app, `id` is the id the app gave the file, `file` is the album's id, and the batch has an `import` object (`source`, `library`, `newEvents`).
@@ -270,9 +274,13 @@ Receives one file. This is the same route import apps use.
 - The service waits at most 45 seconds for the sender to send data. Bytes go to a private folder. The file is checked later by a background worker.
 - `Content-Type` is not checked, although IMPORT.md lists `application/octet-stream` as required.
 
+### POST /api/uploads/batches/<batch>/discard
+
+Send an empty JSON object with the private ID of an unfinished browser upload. Wait until checks finish. Returns `{"ok":true}` and sets the pictures aside privately. It does not publish or permanently erase files. App imports are excluded.
+
 ### GET /api/uploads/batches/<batch>/plan
 
-- Who: anyone.
+- Requires the sender's open batch.
 - Response: `{"groups": [{"target", "title", "place", "kind", "notes", "photoIds", "start", "end"}], "unresolved": [{"id", "status", "reason"}], "notice": "..."}`: proposed events for the files that passed the checks. A group joins an existing event that holds photos of that day within 35 km, else starts a new one. Files that are not `ready`, or have no date, or need a private review, are listed in `unresolved`.
 
 ### POST /api/uploads/batches/<batch>/publish
@@ -467,6 +475,18 @@ Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "
 
 #### GET /api/admin/held
 Query `offset`, `limit` (24, 48 or 96), `category` (`all`, `match`, `document`, `unmatched`; with the privacy check on, `sensitive` instead of `match`). Response `{"available", "exact", "counts": {"copy", "frame", "unsure"}, "total", "offset", "page", "category", "totals", "compared", "filtered", "ticket", "unsure": [<cards>], "last"}`. Each card has `id`, `date`, `document`, `thumb`, `preview`, `full`, `category`, `suggested`, `unmapped`, and `twin` when a look-alike is in the album.
+
+#### GET /api/admin/uploads/batches
+
+The administrator's list of unfinished browser uploads, newest first. Identical fields and limit to the protected batch list.
+
+#### POST /api/admin/uploads/batches/<batch>/discard
+
+Same body and result as the sender's discard. Administrators may also close older browser drafts.
+
+#### GET /api/admin/upload-media/<id>/<size>
+
+Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
 #### GET /api/admin/held-media/<file id>/<size>
 A JPEG of a held upload, for an administrator. `404` unless the file is `ready`, `similar` or `document`.

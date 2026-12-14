@@ -308,7 +308,7 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
   self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[p['id'] for p in ask['photos']]}))
   self.assertEqual([len(e['photos']) for e in self.get('/api/library/year/2016')[1]['events']],[3])
-  self.assertEqual(self.get('/api/uploads/batches')[1]['batches'],[])        # the upload page does not list an app's batches
+  self.assertEqual(self.get('/api/uploads/batches')[0],401)  # history is private
   # Refusals are plain sentences with 400, 403 or 404.
   self.assertEqual(self.get('/api/import/batches/'+'0'*32+'/finish',finish)[0],404)
   status,answer=self.put(b,'LATE',base.photo_at(23,'2016-03-11T10:00:00',self.HOME));self.assertEqual((status,sorted(answer)),(400,['error']))      # the batch is finished

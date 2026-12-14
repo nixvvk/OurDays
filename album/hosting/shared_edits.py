@@ -1729,7 +1729,11 @@ class Admin:
   key=self.fingerprint()
   if key!=self.cache_key:
    ids=set(self.store.purged())
-   for e in self.store.events():ids.update(e.get('hiddenPhotos',[]))
+   live=set()
+   for e in self.store.events():
+    ids.update(e.get('hiddenPhotos',[]))
+    if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
+   self.live_photos=frozenset(live-ids)
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
  def cover_stamp(self,db):
@@ -1816,6 +1820,9 @@ class Admin:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
    selected=dict(db.execute('SELECT event,photo FROM event_cover_vote'))
   for e in events:
+   if e.get('deleted'):
+    out.append({'id':e['id'],'deleted':True,'photos':[]})
+    continue
    # `focus`: where a crop of the photo should stay, so that cards and tiles keep the faces.
    e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
    e.pop('stacks',None)
@@ -2201,10 +2208,9 @@ class Admin:
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
-   card={'id':i['id'],'date':i['date'],'document':i['status']=='document','thumb':f"/api/upload-media/{i['id']}/thumb",'preview':f"/api/upload-media/{i['id']}/preview",'full':f"/api/upload-media/{i['id']}/full"}
-   if gated:
-    card.update(private=i['private'],unavailable=i['unavailable'])
-    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
+   card={'id':i['id'],'date':i['date'],'document':i['status']=='document'}
+   if gated:card.update(private=i['private'],unavailable=i['unavailable'])
+   for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    raw=source[i['id']]
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
@@ -3037,7 +3043,11 @@ class Handler(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
   if path=='/api/settings':return self.reply(200,self.server.store.site_settings())
   if path=='/api/health':return self.reply(200,{'ok':True,'version':ALBUM_VERSION,'schema':SCHEMA_VERSION,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
-  if path=='/api/album-edits':return self.reply(200,{'edits':self.server.store.all(),'photoRemoval':True,'eventRemoval':True,'downloads':True})
+  if path=='/api/album-edits':
+   edits=self.server.store.all()
+   for ident,edit in edits.items():
+    if edit.get('deleted'):edits[ident]={'deleted':True,'revision':edit['revision']}
+   return self.reply(200,{'edits':edits,'photoRemoval':True,'eventRemoval':True,'downloads':True})
   if path=='/api/favourites':return self.reply(200,{'photos':self.server.admin.favourites()})
   if path.startswith('/api/download/'):
    # Photos as files, for printing: only what the album shows, and without any descriptive data inside the files.
@@ -3060,7 +3070,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      return self.reply(200,{**self.server.store.import_dates(),'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
-    if path=='/api/uploads/batches':return self.reply(200,{'batches':uploads.list_batches()})
+    if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
     if path=='/api/uploads/trips/review':return self.reply(200,uploads.trip_review())
@@ -3071,10 +3081,8 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/library':return self.reply(200,uploads.catalog(self.server.admin.hidden_ids()))
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
     if re.fullmatch('/api/library/year/[0-9]{4}',path):return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if e['start'].startswith(path.rsplit('/',1)[1])])})
-    match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb)',path)
-    if match:
-     if 'upload-'+match[1] in self.server.admin.hidden_ids():raise LookupError('Photo not found')
-     return self.send_jpeg(uploads.upload_media(*match.groups()),'private, max-age=2592000')
+    match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
+    if match:return self.send_upload(*match.groups())
    except LookupError as e:return self.reply(404,{'error':str(e)})
    except Exception:return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
   self.reply(404,{'error':'Not found'})
@@ -3099,7 +3107,9 @@ class Handler(BaseHTTPRequestHandler):
   try:
    size=int(self.headers.get('Content-Length','0'))
    if not 0<size<=131072:raise ValueError('Request too large')
-   payload=json.loads(self.rfile.read(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload);self.reply(200,answer)
+   payload=json.loads(self.rfile.read(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload)
+   if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
+   self.reply(200,answer)
   except FileExistsError as e:self.reply(409,{'error':str(e)})
   except PermissionError as e:self.reply(403,{'error':str(e)})
   except LookupError as e:self.reply(404,{'error':str(e)})
@@ -3110,6 +3120,13 @@ class Handler(BaseHTTPRequestHandler):
   values=[self.headers.get('X-Real-IP','')]+self.headers.get('X-Forwarded-For','').split(',')
   try:return all(ipaddress.ip_address(v.strip()).is_private for v in values if v.strip())
   except ValueError:return False
+ def send_upload(self,ident,size,admin=False,held=False):
+  viewer=self.server.admin
+  viewer.hidden_ids()
+  batch=parse_qs(urlsplit(self.path).query).get('batch',[None])[0]
+  image=self.server.uploads.upload_media(ident,size,admin=admin,held=held,batch=batch,visible='upload-'+ident in viewer.live_photos)
+  if size=='print':return self.send_download('image/jpeg','photo.jpg','photo.jpg',print_copy(image))
+  return self.send_jpeg(image,'private, no-store')
  def admin_token(self):
   cookie=SimpleCookie()
   try:cookie.load(self.headers.get('Cookie',''))
@@ -3135,9 +3152,17 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
-   held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb)',path)
+   if method=='GET' and path=='/api/admin/uploads/batches' and getattr(self.server,'uploads',None):
+    return self.reply(200,{'batches':self.server.uploads.list_batches(unfinished=True)},robots)
+   discard=re.fullmatch('/api/admin/uploads/batches/([a-f0-9]{32})/discard',path)
+   if method=='POST' and discard and getattr(self.server,'uploads',None):
+    return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
+   held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    return self.send_jpeg(self.server.uploads.upload_media(*held_media.groups(),admin=True),'private, no-store')
+    return self.send_upload(*held_media.groups(),admin=True,held=True)
+   upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
+   if method=='GET' and upload and getattr(self.server,'uploads',None):
+    return self.send_upload(*upload.groups(),admin=True)
    if method in ('GET','POST') and path=='/api/admin/event-covers':
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
@@ -3247,6 +3272,8 @@ class Handler(BaseHTTPRequestHandler):
    match=re.fullmatch('/api/import/batches/([a-f0-9]{32})/finish',path)
    if match:return self.reply(200,self.server.admin.import_finish(match[1],payload))
    if path=='/api/uploads/batches':return self.reply(201,uploads.create(payload))
+   match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/discard',path)
+   if match:return self.reply(200,uploads.discard(match[1]))
    if path=='/api/uploads/people':return self.reply(200,uploads.add_people(payload.get('photos')))
    match=re.fullmatch('/api/uploads/events/(uploaded-event-[a-z0-9-]{1,120})/merge',path)
    if match:return self.reply(200,uploads.merge_event(match[1],payload.get('into',''),payload.get('onTrip') is True))
@@ -3255,7 +3282,7 @@ class Handler(BaseHTTPRequestHandler):
    match=re.fullmatch('/api/uploads/events/([a-z0-9-]{1,160})/move',path)
    if match:return self.reply(200,uploads.move_photos(match[1],payload.get('into',''),payload.get('photos'),payload.get('title',''),payload.get('place',''),payload.get('kind','day'),payload.get('onTrip') is True))
    match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/publish',path)
-   if match:return self.reply(200,uploads.publish(match[1],payload))
+   if match:return self.reply(200,uploads.publish(match[1],payload,browser=True))
    return self.reply(404,{'error':'Not found'})
   except LookupError as e:self.reply(404,{'error':str(e)})
   # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
