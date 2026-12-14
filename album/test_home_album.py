@@ -133,6 +133,47 @@ class HomeAlbumTests(unittest.TestCase):
   with self.assertRaises(rc.DrillFailure):rc.archive_choice({'version':2,'archive':{'mode':'database'}},'/assets/other.json')
   with self.assertRaises(rc.DrillFailure):rc.archive_choice({'counts':{}},'/assets/other.json')
 
+ def test_resume_first_start_at_each_boundary(self):
+  from unittest.mock import patch
+  def after(action):
+   def stop(*args,**kwargs):
+    action(*args,**kwargs)
+    raise RuntimeError('interrupted')
+   return stop
+  for step,owner,method,done in (
+    ('before settings',home_album,'family_for_home',False),
+    ('settings saved',home_album,'family_for_home',True),
+    ('before catalog',home_album,'select_catalog',False),
+    ('catalog saved',home_album,'select_catalog',True),
+    ('building pages',local_album,'build_pages',False),
+    ('pages saved',local_album,'build_pages',True)):
+   with self.subTest(step=step):
+    self.folder=Path(self.tmp.name)/step
+    stop=after(getattr(owner,method)) if done else RuntimeError('interrupted')
+    with patch.object(owner,method,side_effect=stop):
+     with self.assertRaisesRegex(RuntimeError,'interrupted'):self.start()
+    _,facts=self.start()
+    self.assertEqual((facts['photos'],facts['events']),(0,0))
+    self.assertFalse((self.folder/'.creating-album').exists())
+    self.stop(*self.servers.pop())
+
+ def test_restart_after_database_creation_clears_only_the_setup_marker(self):
+  self.start();self.stop(*self.servers.pop())
+  marker=self.folder/'.creating-album'
+  marker.write_bytes(home_album.SETUP_TOKEN)
+  self.start();self.stop(*self.servers.pop())
+  self.assertFalse(marker.exists())
+  marker.write_bytes(b'other')
+  self.start()
+  self.assertEqual(marker.read_bytes(),b'other')
+
+ def test_missing_first_catalog_cannot_admit_existing_media_or_another_catalog(self):
+  self.folder.mkdir();(self.folder/'.creating-album').write_bytes(home_album.SETUP_TOKEN)
+  for relative in ('web/media/one.jpg','web/assets/years.json','web/other','unrelated'):
+   item=self.folder/relative;item.parent.mkdir(parents=True,exist_ok=True);item.write_bytes(b'keep')
+   with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+   self.assertEqual(item.read_bytes(),b'keep');item.unlink()
+
  def test_retry_after_interrupted_first_page_build(self):
   from unittest.mock import patch
   with patch.object(local_album,'build_pages',side_effect=RuntimeError('interrupted')):

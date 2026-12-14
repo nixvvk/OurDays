@@ -131,14 +131,14 @@ sequenceDiagram
 | 6 | | Copies the database and the private family file into a fresh folder under the scratch folder and checks both digests against the marker. Runs the integrity check. Deletes the `backup.*` settings in the copy so the copy never schedules backups. Refuses a database with queued or processing uploads. |
 | 7 | | Copies the four photo and album folders. Counts files and bytes and compares with `files` and `bytes`. Checks the catalog and every year file by digest. The marker must be unchanged at the end. |
 | 8 | | Starts a separate Python process that builds the pages and starts a loopback-only album on a spare port with the copy. It reads the totals from the copy's database and the library. The process ends before the copy is deleted. |
-| 9 | | Compares the six counts and the two digests with the marker. On success prints the six counts as JSON and exits 0. Removes the scratch copy. |
+| 9 | | Compares the six counts and the two digests with the marker. Prints the six counts as JSON. Exits 0 for a verified match or 3 for an older copy without recorded counts. Removes the scratch copy. |
 | 10 | Compares the counts of step 9 with those of step 2. | Nothing. |
 
 Only counts are printed on success. The program never prints file names, photo ids or marker contents.
 
 ## What a mismatch means
 
-On a mismatch the program exits with code 1 and prints one fixed message. Nothing was changed in the backup.
+Exit 3 means the copy opened but could not be verified against a versioned record. Compare the six counts independently and keep the source. Never treat this as a verified recovery. On a mismatch the program exits with code 1 and prints one fixed message. Nothing was changed in the backup.
 
 | Message | Meaning |
 |---|---|

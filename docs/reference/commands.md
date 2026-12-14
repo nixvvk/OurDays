@@ -95,7 +95,7 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 
 - Changes data: no. It writes a temporary copy in the scratch folder and removes it.
 - Dry run: the command is itself a rehearsal. Undo: nothing to undo.
-- Exit codes: 0 with a JSON line of counts; 1 with a fixed message; 2 for a wrong option combination.
+- Exit codes are 0 for live counts or a verified restore, 1 for a failed check, 2 for invalid options and 3 for counts from an older, unverified backup with an explicit catalog. Do not treat 3 as a verified restore.
 
 ## Server commands
 

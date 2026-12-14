@@ -119,9 +119,14 @@ def interrupted_setup(folder):
         web = folder / 'web'
         if any(f.is_symlink() for f in web.rglob('*')):
             return False
-        if any((web / 'media').iterdir()):
-            return False
-        return (web / 'assets/manifest.json').read_bytes() == EMPTY_CATALOG
+        catalog = web / 'assets/manifest.json'
+        if not catalog.exists():
+            # No pages are built before the catalog. Only the two empty
+            # directories of a new album can be present at this point.
+            return (not web.exists() or (web.is_dir() and all(
+                item.is_dir() and item.name in {'assets', 'media'} and not any(item.iterdir())
+                for item in web.iterdir())))
+        return not any((web / 'media').iterdir()) and catalog.read_bytes() == EMPTY_CATALOG
     except OSError:
         return False
 
@@ -193,16 +198,16 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
         except (OSError, ValueError) as exc:
             raise SystemExit(f'HTTPS setup failed. {exc}') from exc
 
-    settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
-    (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     if first_start and not marker.exists():
         with marker.open('xb') as out:
             out.write(SETUP_TOKEN)
+    settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+    (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
-    if first_start:
+    if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == len(SETUP_TOKEN) and marker.read_bytes() == SETUP_TOKEN:
         marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
     if https:
