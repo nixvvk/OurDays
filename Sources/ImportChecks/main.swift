@@ -473,8 +473,8 @@ do { _ = try await resumeTest(sendHistory, input: selected); fatalError("missing
 catch is CancellationError {}
 let interrupted = try storage.load()
 precondition(interrupted.pending != nil)
-do { _ = try await resumeTest(interrupted, input: Array(selected.dropFirst())); fatalError("changed selection resumed") }
-catch TransferError.changed {}
+try await checkChangedBatch(interrupted, store: storage, shots: selected, file: received,
+                            expected: album, info: infoPayload, limits: statusPayload)
 let done = try await resumeTest(interrupted, input: selected)
 let wireBatches = await fakeWire.creates
 let wireItems = await fakeWire.uploads

@@ -157,11 +157,11 @@ Mac app:
 1. Before any bytes leave, the app saves the batch ID, the list of photos in it, and the member IDs per photo.
 2. While sending, the app records each received photo (after the first, every 16th, and after each skipped photo). It records unavailable and failed photos too.
 3. After a stop, a crash or a quit, opening the app and the same library shows "Resume import" on the preview. Pressing it:
-   - rechecks the album, the rules, the People index and that the selected photos match the saved batch (else "The album, member list or pending selection changed. Reconnect and review your choices.");
-   - sends the files that were not received, using the same upload IDs. A file the album already has under that ID is not stored twice;
-   - then asks the album to finish the batch. Asking again changes nothing: each photo is placed once;
-   - then asks `known` for the other photos and sends new batches.
-4. The result adds the counts of the resumed batch and the new ones.
+   - checks the album, rules and People index against the current preview
+   - keeps only unchanged items with the same members and checks server receipts when anything dropped out
+   - resumes the remaining files under the same upload IDs unless a dropped file reached the server. In that case the app reports it, leaves the old batch unfinished and checks the current selection afresh
+   - asks `known` about the remaining choices, including edits, before sending new batches. New exclusions are never sent.
+4. The result adds the counts of the resumed batch and the new ones. To abandon a checkpoint, even with nothing left selected, choose “Set aside this import…”. Earlier receipts stay on the Mac. Server copies remain for an administrator to check.
 
 A finish that was interrupted is safe to repeat: the album answers the same counts.
 

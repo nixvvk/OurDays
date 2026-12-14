@@ -6,6 +6,14 @@ extension Transfer {
         let files: [File]
     }
 
+    func receivedIDs(_ batchID: String) async throws -> Set<String> {
+        let data = try await client.request("uploads/batches/\(batchID)")
+        let files = try client.decode(BatchState.self, data).files
+        let ids = Set(files.map(\.id))
+        guard ids.count == files.count else { throw TransferError.contract }
+        return ids
+    }
+
     private struct Finish: Encodable {
         struct Photo: Encodable {
             let id: String
