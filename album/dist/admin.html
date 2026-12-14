@@ -87,10 +87,10 @@
 <p>Organize</p>
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Sort imports</span></a>
 <a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
-<a href="?people=1" data-tool="people"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
+<a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Event covers</span></a>
-<a href="?people=discover" data-tool="discover"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M2 21v-3a6 6 0 0 1 12 0v3 M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 7v8 M14 11h8"/></svg><span>Find a relative</span></a>
+<a href="?people=discover" data-tool="discover" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M2 21v-3a6 6 0 0 1 12 0v3 M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 7v8 M14 11h8"/></svg><span>Find a relative</span></a>
 
 <p>Restore</p>
 <a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Hidden photos</span></a>
@@ -180,6 +180,13 @@
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Group similar photos</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>
 <section class="admin-removed" id="admin-removed" hidden><h2>Removed events</h2><p class="muted">Restore an event to show it in the album again. Any hidden photos inside it stay hidden.</p><div id="admin-removed-list"></div></section>
 <section class="admin-settings" id="admin-settings"><h2>Album settings</h2><p class="muted">Your changes appear for everyone when you save. Leave a translation blank to use the main language.</p>
+<details class="experimental-tools" open>
+ <summary>Experimental tools</summary>
+ <p><strong>People suggestions</strong> · <span id="people-capability"></span></p>
+ <p class="muted">Needs a private face index on this computer. Rebuild it after adding photos. You confirm every name.</p>
+ <p><strong>Sensitive photo screening</strong> · <span id="screen-capability"></span></p>
+ <p class="muted">Needs a local screening worker and models. Check private photos yourself before sending.</p>
+</details>
 <form id="settings-form"><div id="settings-languages"></div><label class="settings-check"><input type="checkbox" name="festive"> Festive decoration of the pages (snowflakes, holiday colours)</label><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form></section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>
