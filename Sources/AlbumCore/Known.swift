@@ -24,3 +24,25 @@ extension AlbumClient {
         return result
     }
 }
+
+/// A complete V2 response concerns source revisions, not visible album contents.
+public struct LibraryComparison: Sendable {
+    private let destination: String
+    private let matches: Int
+
+    public func count(at address: String) -> Int? {
+        destination == address ? matches : nil
+    }
+
+    public static func check(_ shots: [Shot], history: History,
+                             client: AlbumClient) async throws -> LibraryComparison {
+        guard !shots.isEmpty, history.address == client.address.url.absoluteString else {
+            throw TransferError.changed
+        }
+        let items = try shots.map { try ImportItem($0, policy: history.policy) }
+        guard Set(items.map(\.sourceID)).count == items.count else { throw TransferError.changed }
+        // Never expose a zero or partial result if a later page fails.
+        let known = try await client.known(history.library, items)
+        return Self(destination: history.address, matches: known.count)
+    }
+}
