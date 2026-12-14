@@ -25,8 +25,9 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
+ const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
  $('#sign-in-hint').open=false;
@@ -1219,16 +1220,88 @@ function drawOverview(library,inbox,groups,copy){
   list.append(row);
  }
 }
+const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
+const READY_KNOWN=new Set(READY_ORDER);
+const READY_STATES=new Set(['done','needs','off','unknown']);
+function normalizeReady(payload){
+ if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
+ const byId=new Map();
+ for(const raw of payload.points){
+  if(!raw||typeof raw!=='object'||typeof raw.id!=='string'||!READY_KNOWN.has(raw.id))continue;
+  const state=typeof raw.state==='string'&&READY_STATES.has(raw.state)?raw.state:'unknown';
+  const item={id:raw.id,state};
+  if((raw.id==='waiting'||raw.id==='originals')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
+  if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
+  byId.set(raw.id,item);
+ }
+ return READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+}
+function readyInfo(point){
+ const n=value=>value.toLocaleString(Locale.locale);
+ const fmtDate=iso=>{const ms=Date.parse(iso);return Number.isNaN(ms)?iso:new Date(ms).toLocaleString(Locale.locale,{dateStyle:'medium',timeStyle:'short'})};
+ const entries={
+  signIn:{title:'Administrator sign-in',href:'#admin-accounts',action:'Open Administrators',done:'Protected by an administrator password.',needs:'Set up an administrator password.',off:'Off',unknown:'Could not check right now.'},
+  secure:{title:'Secure connection',href:'/https-guide.txt',external:true,action:'Open HTTPS guide',done:'Encrypted HTTPS is in use.',needs:'Open the album over HTTPS to keep passwords private.',off:'Not using HTTPS on this connection.',unknown:'Could not check right now.'},
+  space:{title:'Free disk space',href:'#admin-backup',action:'Open Backup',done:'Enough free space for photos and backups.',needs:'Disk space is running low.',off:'Off',unknown:'Could not check right now.'},
+  backupDisk:{title:'Backup on another disk',href:'#admin-backup',action:'Open Backup',done:'Backups are stored on a separate disk.',needs:'Choose a backup folder on another disk.',off:'Backups are switched off.',unknown:'Could not check right now.'},
+  restoreCheck:{title:'Last restore check',href:'#admin-backup',action:'Open Backup',done:point.at?`Last checked: ${fmtDate(point.at)}`:'The latest backup passed its restore check.',needs:point.at?`Check needed. Last checked: ${fmtDate(point.at)}`:'Run a restore check on the latest backup.',off:'No backup to check yet.',unknown:'Could not check right now.'},
+  waiting:{title:'Files still waiting',href:'#admin-held',action:'Open Sort imports',done:'No uploaded files are waiting to finish.',needs:typeof point.count==='number'?`Files not safely in the album yet: ${n(point.count)}`:'Some uploaded files have not finished yet.',off:'Off',unknown:'Could not check right now.'},
+  originals:{title:'Missing originals',href:'#admin-backup',action:'Open Backup',done:'Every published upload has its original stored.',needs:typeof point.count==='number'?`Published uploads missing an original: ${n(point.count)}`:'Some published uploads are missing their original file.',off:'Off',unknown:'Could not check right now.'},
+  documents:{title:'Document and screenshot check',href:'#admin-settings',action:'Open Album settings',done:'Checks new uploads for documents and screenshots.',needs:'Document check failed or needs attention.',off:'Off. Check uploads for private papers yourself.',unknown:'Could not check right now.'},
+  privacy:{title:'Optional privacy check',href:'#admin-settings',action:'Open Album settings',done:'Checks new uploads for private content.',needs:'Privacy check failed or needs attention.',off:'Off. Optional — check uploads yourself.',unknown:'Could not check right now.'}
+ };
+ return entries[point.id];
+}
+function drawReady(payload){
+ const section=$('#care-ready'),list=$('#care-ready-list');
+ if(!section||!list)return;
+ const points=normalizeReady(payload);
+ list.replaceChildren();
+ if(!points){section.hidden=true;return}
+ const badges={done:'Done',needs:'Needs you',off:'Off',unknown:'Unknown'};
+ for(const point of points){
+  const info=readyInfo(point);
+  const li=document.createElement('li');
+  li.className='ready-item ready-'+point.state;
+  li.dataset.readyId=point.id;
+  li.dataset.readyState=point.state;
+  const text=document.createElement('div');
+  text.className='ready-text';
+  const title=document.createElement('strong');
+  title.textContent=info.title;
+  const detail=document.createElement('small');
+  detail.textContent=info[point.state];
+  text.append(title,detail);
+  const meta=document.createElement('div');
+  meta.className='ready-meta';
+  const badge=document.createElement('span');
+  badge.className='ready-badge';
+  badge.textContent=badges[point.state];
+  meta.append(badge);
+  if(point.state==='needs'&&info.href){
+   const link=document.createElement('a');
+   link.className='ready-link';
+   link.href=info.href;
+   link.textContent=info.action;
+   if(info.external){link.target='_blank';link.rel='noopener noreferrer'}
+   meta.append(link);
+  }
+  li.append(text,meta);
+  list.append(li);
+ }
+ section.hidden=false;
+}
 async function overview(version){
  const optional=async path=>{try{return await api(path)}catch{return null}};
- const [album,inbox,groups,copy]=await Promise.all([
-  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup')
+ const [album,inbox,groups,copy,ready]=await Promise.all([
+  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready')
  ]);
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
  const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
  const readyGroups=groups?.available===false || (groups?.available===true && Number.isInteger(groups.open));
  drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
+ drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
 let coverState=null,coverOpen=0;

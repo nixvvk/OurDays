@@ -136,6 +136,15 @@
  --coast-hill-dark:#234f43;
  --coast-hill-deep:#143f36;
  --coast-bird:#254b40;
+ --ready-surface:#fffefa;
+ --ready-done-bg:#e5efe8;
+ --ready-done-ink:#1f5745;
+ --ready-needs-bg:#faead8;
+ --ready-needs-ink:#874321;
+ --ready-off-bg:#edf1eb;
+ --ready-off-ink:#4c5d56;
+ --ready-unknown-bg:#f2eee4;
+ --ready-unknown-ink:#5c584c;
 }
 .admin-main{max-width:1100px;padding-bottom:60px}.admin-main h1{margin-bottom:20px}.admin-page .topbar{gap:20px}
 .admin-login{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:24px 0}.admin-login label{display:flex;flex-direction:column;gap:6px;font-size:14px}.admin-login input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;min-width:260px}.admin-login p{width:100%;color:var(--danger-login);margin:0}
@@ -635,3 +644,18 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .held-drafts h3{font:normal 22px/1.3 var(--serif);margin:0 0 6px}
 .held-drafts>p{margin:0 0 12px}
 .held-discard-btn{background:var(--danger-hide-bg);color:var(--danger-hide-ink);font-weight:600}
+#care-ready{margin-top:28px}
+.care-ready-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--ready-surface)}
+.ready-item{display:flex;align-items:center;justify-content:space-between;gap:14px 18px;padding:15px 22px;flex-wrap:wrap}
+.ready-item+.ready-item{border-top:1px solid var(--line)}
+.ready-text{display:grid;gap:3px;min-width:0;flex:1 1 240px}
+.ready-text strong{font-weight:600;font-size:15px;color:var(--ink)}
+.ready-text small{font-size:13px;line-height:1.4;color:var(--muted)}
+.ready-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ready-badge{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:13px;font-weight:600}
+.ready-done .ready-badge{background:var(--ready-done-bg);color:var(--ready-done-ink)}
+.ready-needs .ready-badge{background:var(--ready-needs-bg);color:var(--ready-needs-ink)}
+.ready-off .ready-badge{background:var(--ready-off-bg);color:var(--ready-off-ink)}
+.ready-unknown .ready-badge{background:var(--ready-unknown-bg);color:var(--ready-unknown-ink)}
+.ready-link{font-size:14px;font-weight:600;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:620px){.ready-item{padding:14px 16px}}
