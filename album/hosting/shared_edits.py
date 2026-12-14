@@ -2873,6 +2873,7 @@ class Handler(BaseHTTPRequestHandler):
   host=urlsplit('http://'+self.headers.get('Host','')).hostname
   if host not in self.server.hosts:self.reply(403,{'error':'Invalid site address'});return False
   origin=self.headers.get('Origin')
+  if origin and getattr(self.server,'home_tls',None) and urlsplit(origin).scheme!='https':self.reply(403,{'error':'Invalid request origin'});return False
   if origin and (urlsplit(origin).scheme not in ('http','https') or urlsplit(origin).netloc!=self.headers.get('Host')):self.reply(403,{'error':'Invalid request origin'});return False
   return True
  def do_GET(self):
@@ -2880,9 +2881,11 @@ class Handler(BaseHTTPRequestHandler):
   path=urlsplit(self.path).path
   if path.startswith('/api/admin/'):return self.admin_request('GET',path)
   if path=='/api/tls/ca':
-   certificate=PUBLIC_CA
-   if not certificate.is_file():return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
-   body=certificate.read_bytes();self.send_response(200);self.send_header('Content-Type','application/x-x509-ca-cert');self.send_header('Content-Disposition','attachment; filename="family-album-ca.crt"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+   body=getattr(self.server,'public_ca',None)
+   if body is None:
+    if not PUBLIC_CA.is_file():return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
+    body=PUBLIC_CA.read_bytes()
+   self.send_response(200);self.send_header('Content-Type','application/x-x509-ca-cert');self.send_header('Content-Disposition','attachment; filename="family-album-ca.crt"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
   if path=='/api/settings.js':
    # Loaded by every page as a script, before it draws: the album's current name, caption, decoration and members.
    body=('window.AlbumSettings='+json.dumps(self.server.store.site_settings())+';\n').encode()
@@ -2981,7 +2984,7 @@ class Handler(BaseHTTPRequestHandler):
     payload=json.loads(self.rfile.read(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path=='/api/admin/login':
-    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.headers.get('X-Forwarded-Proto')=='https' else ''
+    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if getattr(self.server,'home_tls',None) or self.headers.get('X-Forwarded-Proto')=='https' else ''
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
    if method=='POST' and path=='/api/admin/logout':
     if signed_in:admin.logout(token)

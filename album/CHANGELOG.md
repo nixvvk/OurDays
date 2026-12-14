@@ -8,6 +8,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A network share can accept file writes but stall SQLite locking. A first failure also left it unclear whether any backup existed.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Simulated blocked SQLite connections on the share, failed flushes, retry, restore and both admin languages. No real network share or family database used.
+## 2026-12-14 — Serve the standalone album over HTTPS
+
+- **What changed** — An opt-in HTTPS listener creates an album-specific issuer, discards its signing key, serves only its public certificate and uses Secure admin cookies. The setup guide covers trust, a stable address and manual replacement. The checker accepts a verified CA file for one run.
+- **Why** — Families using the direct server need encrypted connections without adding a separate web server or opening a public port.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Temporary certificates on loopback, trusted and unknown CA, HTTP refusal, login cookie, repeated start, renewal and a missing OpenSSL tool. No device trust store or real installation changed.
 - **Deployed** — No.
 
 ## 2026-12-13 — Rehearse recovery on an isolated computer

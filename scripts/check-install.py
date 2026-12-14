@@ -33,8 +33,18 @@ def origin(value):
             "Use the album HTTPS origin or an HTTP loopback/private IPv4 address without a path.") from None
 
 
-def check(base):
-    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+def check(base, ca_file=None):
+    handlers = [urllib.request.ProxyHandler({}), NoRedirect()]
+    if ca_file:
+        if not base.startswith('https://'):
+            print('A certificate requires an HTTPS address.')
+            return 1
+        try:
+            handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca_file)))
+        except (ValueError, OSError):
+            print('Cannot load the public certificate.')
+            return 1
+    client = urllib.request.build_opener(*handlers)
     checks = [
         ("/api/health", lambda d: d.get("ok") is True and d.get("service") == "family-album-edits"),
         ("/api/import/info", lambda d: d.get("contract") == 2 and bool(d.get("members"))),
@@ -70,4 +80,6 @@ def check(base):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", type=origin, help="Family-approved album origin without path")
-    sys.exit(check(parser.parse_args().origin))
+    parser.add_argument('--ca-file', help='Verified public home CA for this check only')
+    args = parser.parse_args()
+    sys.exit(check(args.origin, args.ca_file))
