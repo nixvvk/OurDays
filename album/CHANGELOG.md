@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — The builder proposes the change record, the reviewer writes it
+
+Two branches that both added a line to this file collided each time. The builder now puts one sentence, "Change record:", in the pull request, and the reviewer adds the entry here when merging. The pull request form, both guides and the recording skill say the same. Rule 7 also says when a hosted Mac job on `main` that GitHub cancelled before it started counts as waiting: no step ran, GitHub names the missing runner, and the same checks passed locally on that commit. It never applies to a pull request, to a job that ran and failed, or before a tag. Checked: the documentation check and its tests, and a line-by-line read. Not checked: nothing else, because only text changed. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Colours of iPhone photos are right
 
 Pictures in a wide colour range, such as photos from recent iPhones, looked dull in the album: the display copies lost the colour profile without converting the colours. New copies are converted to sRGB first. The originals stay as they are, and duplicates and photos deleted for good are still recognised, because the comparison uses the unconverted picture as before. Copies made before this change stay as they are. A picture without a usable profile, or in CMYK, is kept as it was. Also: when an original cannot be stored several times, the album keeps one verified waiting copy of the same file instead of one per attempt, and an earlier sender can still retry with the same file. Checked: service and page tests, and made-up Display P3 and Adobe RGB pictures, also as HEIC, compared with the macOS converter. Not checked: a physical display and a family's own album. No deployment.
