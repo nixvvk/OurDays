@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Keep the choices of each upload apart on the upload page
+
+Switching to another unfinished upload, or starting a new one, carried the choices of the previous upload along, and adding the photos then failed. The upload page now keeps the choices of each upload separately while the page is open and shows them again on return. If an upload cannot be opened, the page says why. Checked: page tests in both languages and several uploads in a browser, with fictional data. Not checked: the optional privacy check and a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Accept a photo only when its original is stored
 
 When the original of an uploaded photo could not be stored, the album still accepted the photo and the sender saw success. The album now reads the stored original back and compares it with what arrived. If that fails, the photo counts as failed, stays out of the album and can be sent again. The received file is kept until then. Checked: a refused and an interrupted write, damaged bytes, missing write permission, restarts, and the full tests, all with fictional data. Not checked: a failing disk or a real loss of power. Originals missing from earlier uploads are not found by this change. No deployment.
