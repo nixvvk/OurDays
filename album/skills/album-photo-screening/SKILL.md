@@ -33,7 +33,7 @@ Holding back means: leave it out of the publish plan. Never delete or edit the o
 
 ## Not a reason to hold
 
-The automated privacy check targets explicit exposure and erotic images. This checklist covers additional reasons for a human to pause before sharing. Swimwear, shorts or the location alone are not reasons for a hold.
+When enabled, the optional check can flag ordinary swimwear. Swimwear, shorts or the location alone are not reasons for a person to reject a photo. Only an administrator should resolve a private hold.
 
 Ordinary beach and pool photos of dressed family members in normal swimwear, a baby's face, a messy room, a family photo with a sign or poster in the background, a slide at a school event. The server's document check sometimes flags these; mark them not-a-document only after looking.
 
@@ -63,4 +63,4 @@ Remove it in the site's event editor (removal is reversible and takes effect for
 
 ## Limits
 
-No automatic check is complete. The server detects probable documents by reading text in the image; it does not detect nudity or anything else in the table. That part is this procedure, done by you and confirmed by the owner.
+No automatic check is complete. Document checks are separate. The optional [private worker](../../IMPORT.md#optional-local-privacy-check) can hold suspected exposure or intimate scenes. It is off on fresh installations. Ask the owner to check sensitive cases privately.
