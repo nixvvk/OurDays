@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Propose checking existing photos without uploading files
+
+The contract proposal separates administrator approval of names and links from sending photos. It describes exact evidence, retries, Undo and a separate offline archive tool. Contract 2 stays unchanged. Checked the examples and cross-references against the current intake and Family code. No new routes or clients were run.
+
 ## 2026-12-14 — Preserve both import receipts when the second sender finishes first
 
 Finishing a duplicate used to remove the first sender’s record. Keep a duplicate receipt and the correct library revision for each sender while retaining one original. The fictional replacement-computer test counts incoming image bytes, repeats both finish orders and retries both replies. No real library was used.
