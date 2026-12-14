@@ -56,6 +56,20 @@ def family(photo):
  return sorted({ALIASES.get(unicodedata.normalize('NFC',str(s)).strip().lower()) for s in
   photo.get('people',[])+photo.get('selections',[])} - {None})
 
+def screen_rgb(im,profile):
+ """Map tagged RGB samples to sRGB before making untagged display JPEGs."""
+ if not isinstance(profile,bytes) or not profile:return im
+ try:
+  from PIL import ImageCms
+ except ImportError:
+  return im  # Pillow can be built without LittleCMS.
+ try:
+  source=ImageCms.ImageCmsProfile(io.BytesIO(profile))
+  return ImageCms.profileToProfile(im,source,ImageCms.createProfile('sRGB'),outputMode='RGB')
+ except (ImageCms.PyCMSError,ImportError,ValueError,TypeError,OSError,OverflowError):
+  # A malformed or incompatible profile must not reject a readable photo.
+  return im
+
 def fingerprint(im):
  rgb=im.resize((16,16)).convert('RGB');gray=im.resize((9,8)).convert('L')
  vals=list(gray.tobytes());bits=0
@@ -793,25 +807,41 @@ class UploadStore:
    b=self.batch(batch)
    if b['published']:raise ValueError('This batch has already been published. Create a new one.')
    with self.connect() as con:
-    prior=con.execute('SELECT id,status,payload FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
-    if prior and prior['status']=='error' and json.loads(prior['payload']).get('retryStorage'):
-     # Same client key in an open batch retries the staged bytes, never a second file.
-     con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=? AND status='error'",(prior['id'],))
-     self.wake.set()
-   if prior:return {'id':prior['id'],'alreadyReceived':True}
-   if len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
-   ident=uuid.uuid4().hex;path=self.root/'raw'/ident;digest=hashlib.sha256()
+    prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+    if prior:
+     retry=prior['status']=='error' and json.loads(prior['payload']).get('retryStorage')
+     if not retry:return {'id':prior['id'],'alreadyReceived':True}
+     if (self.root/'raw'/prior['id']).is_file():
+      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=? AND status='error'",(prior['id'],))
+      self.wake.set()
+      return {'id':prior['id'],'alreadyReceived':True}
+   # A newer failed upload may hold the one waiting copy. Accept an earlier
+   # sender's own retransmission only when its digest matches their receipt.
+   if not prior and len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
+   ident=prior['id'] if prior else uuid.uuid4().hex
+   path=self.root/'raw'/ident;digest=hashlib.sha256()
+   # A crash while retransmitting must leave the retryable row without
+   # a final file until the incoming bytes have been verified.
+   incoming=path.with_suffix('.part') if prior else path
    try:
-    with path.open('xb') as dst:
+    if prior:incoming.unlink(missing_ok=True)
+    with incoming.open('xb') as dst:
      remaining=size
      while remaining:
       chunk=reader.read(min(1024*1024,remaining))
       if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
       dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
+    if prior:
+     if digest.hexdigest()!=prior['sha']:raise ValueError('Upload interrupted. Please send the file again.')
+     incoming.replace(path)
     with self.connect() as con:
+     if prior:
+      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=?",(ident,))
+      self.wake.set()
+      return {'id':ident}
      con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
      if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
-   except Exception:path.unlink(missing_ok=True);raise
+   except Exception:incoming.unlink(missing_ok=True);raise
   self.wake.set();return {'id':ident}
  def matching_renditions(self,ident,candidates,base):
   """Outside the write transaction, verify at most four likely source images."""
@@ -904,12 +934,16 @@ class UploadStore:
       if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
       kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
       screen=capture_marker(original,row['name'])
+      profile=original.info.get('icc_profile')
       data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
     if hint and hint['lat'] is not None and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
+    # Keep duplicate and removal matches compatible with previous albums.
+    # Only the display copies use the colour conversion.
+    im=screen_rgb(im,profile)
     # Fresh RGB images, no inherited EXIF/XMP/IPTC/profile/comment.
     for label,limit in [('full',2000),('preview',800),('thumb',400)]:
      resized=im.copy();resized.thumbnail((limit,limit),Image.Resampling.LANCZOS)
@@ -968,19 +1002,29 @@ class UploadStore:
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
     for size in ('full','preview','thumb'):
      with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
-  with self.connect() as con:
-   con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
-   if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
-   # A successful resend also supersedes any failed staging of these exact bytes.
+  # Before replacing any waiting bytes, verify the newer staging file too.
+  # A failed disk write can leave a readable but damaged image behind.
+  verified=False
+  if retry:
+   try:
+    with path.open('rb') as staged:verified=hashlib.file_digest(staged,'sha256').hexdigest()==row['sha']
+   except OSError:verified=None  # The only received copy may be temporarily unreadable.
+  # Serialize removal with receive() so it cannot requeue a vanishing file.
+  # Hashing and all file operations stay outside the write transaction.
+  with self.lock:
    prior=[]
-   if data.get('original') or status=='removed':
-    prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],))]
-    for old in prior:
-     con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
-     con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
-  if not retry:
-   for staged in [path]+[self.root/'raw'/old for old in prior]:
-    with suppress(OSError):staged.unlink(missing_ok=True)
+   with self.connect() as con:
+    con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+    if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+    if verified or data.get('original') or status=='removed':
+     prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND id!=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],ident))]
+     if not retry:
+      for old in prior:
+       con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
+       con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
+   if verified is False:prior.append(ident)
+   for old in prior:
+    with suppress(OSError):(self.root/'raw'/old).unlink(missing_ok=True)
   return True
  def publish(self,ident,payload):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
@@ -1738,7 +1782,7 @@ class UploadStore:
  def import_summary(self,ident,asked):
   """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
   behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
-  `waiting`: on the parents' list. `failed`: unreadable, undated, or never received."""
+  `waiting`: on the parents' list. `failed`: unreadable, original storage failed, undated, or never received."""
   state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
   for u in asked:
    status=files.get(u,{}).get('status')

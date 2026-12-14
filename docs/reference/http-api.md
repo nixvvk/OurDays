@@ -373,11 +373,14 @@ All routes below need a signed-in administrator, except the three in "Sign-in". 
 
 ### Sign-in
 
-| Route | Request | Response |
-|---|---|---|
-| `GET /api/admin/session` | none | `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in. |
-| `POST /api/admin/login` | `{"password", "name"?}`. `name` is needed once named administrators exist. | `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`. |
-| `POST /api/admin/logout` | `{}` | `{"ok": true}` and an expired cookie. |
+#### GET /api/admin/session
+Response `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in.
+
+#### POST /api/admin/login
+Request `{"password", "name"?}`. `name` is needed once named administrators exist. Response `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`.
+
+#### POST /api/admin/logout
+Request `{}`. Response `{"ok": true}` and an expired cookie.
 
 ### Accounts and settings
 
@@ -412,7 +415,9 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?
 Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
 #### GET /api/admin/backup
-Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the folder, so a stuck network drive cannot block it.
+Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "drill", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
+
+`drill` is null without a readable, valid private report or a configured backup folder. Otherwise it contains the check time `at`, `state` (passed, failed, incomplete or unverified), a list of mismatched categories `checks`, and `current`. Only a passed result with `current` true verifies this copy. The private digest stays on the server.
 
 #### POST /api/admin/backup
 Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.

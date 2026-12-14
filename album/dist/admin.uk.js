@@ -954,6 +954,19 @@ function backupFailure(last){
  const previous=last.lastSuccess? 'Остання успішна резервна копія' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
  return `Остання резервна копія не вдалася, ${failed}: ${Locale.error(last.error)} ${previous}`;
 }
+function drillFailed(b){return b?.drill?.current && b.drill.state==='failed'}
+function drillSummary(b){
+ const report=b.drill;
+ const pending='Відновлення з останньої копії ще не перевіряли.';
+ if(!report)return pending;
+ const labels={totalPhotos:'Кількість фото',totalEvents:'Кількість подій',stacks:'Кількість серій',answers:'Підтвердження людей',
+  administrators:'Адміністратори',birthdays:'Дні народження','visible photos':'Видимі фото','hidden photos':'Приховані фото'};
+ const state=report.state==='incomplete'?'Перевірку не завершено. Запустіть її ще раз.':
+  report.state==='passed'?'Успішно':report.state==='failed'?'Помилка':'Не перевірено';
+ const details=report.checks.map(key=>labels[key]).filter(Boolean).join(', ');
+ const last='Остання перевірка відновлення'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'')+(report.state==='incomplete'?'':'.');
+ return report.current?last:pending+' '+last;
+}
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
@@ -965,8 +978,10 @@ function renderBackup(){
  else if(!last)text='Резервної копії ще не було. Перша почнеться сама за кілька хвилин.';
  else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
  else text=backupFailure(last);
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&!last.ok));
- const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
+ if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
+ if(!b.running&&drillFailed(b))text+=' '+'Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.';
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
+ const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.':b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
@@ -1076,11 +1091,14 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(copy.running)backupTask.label='Триває';
  else if(!copy.folder)backupTask.label='Налаштувати';
  else if(copy.last && !copy.last.ok){backupTask.label='Не вдалося створити копію';backupTask.description=backupFailure(copy.last)}
+ else if(drillFailed(copy)){backupTask.label='Помилка перевірки відновлення';backupTask.description=drillSummary(copy)}
+ else if(copy.drill?.current&&copy.drill.state==='incomplete'){backupTask.label='Перевірку не завершено';backupTask.description=drillSummary(copy)}
+ else if(copy.sameDisk==null)backupTask.label='Стан невідомий';
  else if(copy.sameDisk)backupTask.label='Той самий диск';
  else if(copy.last?.heldRemovals)backupTask.label='Перевірити файли';
  else if(!copy.last)backupTask.label='Очікування';
  else backupTask.label='Копію збережено';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&!copy.sameDisk&&!copy.running&&!copy.last.heldRemovals;
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;

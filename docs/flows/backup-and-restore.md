@@ -101,7 +101,7 @@ A run stops with a message on the admin page and writes nothing more. The overvi
 | The disk or network folder fails | The folder could not be read or written. |
 | The service is stopping | The backup was stopped. |
 
-After 15 minutes without progress the page shows "Backup stalled". The run keeps its lock, so two runs never overlap. The page also warns when the folder is on the same disk as the album.
+After 15 minutes without progress the page shows "Backup stalled". The run keeps its lock, so two runs never overlap. Saving the folder and running a backup compare the backup volume with the database, uploaded photos and site data. A warning still lets you back up. Choose another physical disk for protection against a drive failure. Two volumes on one drive can look separate.
 
 ## Rehearse a restore
 
@@ -136,6 +136,16 @@ sequenceDiagram
 
 Only counts are printed on success. The program never prints file names, photo ids or marker contents.
 
+### Show the result in Backup
+
+This step is optional. On the test computer, add `--report-dir DIR` to the backup check. Use a private local folder outside the backup and web root. The command replaces `.ourdays-drill.json` there. It contains the time, outcome, mismatched categories and a digest of the completion record. It contains no photo IDs, file names or paths.
+
+On a separate test computer, copy just this report back through a private channel, including after a failed check. Put it beside the running album database or in the service's [private report directory](../reference/settings.md). Allow only the service account to read or replace it. Open Backup again. The page shows the last recorded result, so check the date. If the command could not read the marker or write the report, a previous result may still be there.
+
+Before copying, the command tests access and free space in the scratch folder and any report folder. Allow room for the files, database, private settings and 50 MiB of working space. If a folder is missing, full or unwritable, fix the folder and retry. The previous report stays in place. If the check is interrupted later, the result is **incomplete**. Run it again. A **failed** result means the check found missing files, damage or a mismatch.
+
+A pass applies only to the exact backup tested. A newer backup needs another restore check. Old installations without a saved marker digest need a new backup first. An older unverified copy never receives a pass. If any count or visibility check fails, keep the original and the last working copy.
+
 ## What a mismatch means
 
 Exit 3 means the copy opened but could not be verified against a versioned record. Compare the six counts independently and keep the source. Never treat this as a verified recovery. On a mismatch the program exits with code 1 and prints one fixed message. Nothing was changed in the backup.
@@ -166,14 +176,24 @@ A marker without `version` was written before counts and digests were recorded.
 
 ## Restore for real
 
-Restoring for real is a manual copy into a new folder. The drill is not the restore. Follow the steps in [`album/SETUP.md`](../../album/SETUP.md#where-everything-is-kept) for a home album and [`album/hosting/README.md`](../../album/hosting/README.md#rehearse-a-restore-on-another-computer) ("For real recovery") for a managed server. In short:
+Restoring for real is a manual copy from `album-backup/` into a new, empty private folder. The drill (`restore_check.py`) is not the restore. Never overlay a running database, reuse its WAL files, or edit `ALBUM-BACKUP.json`.
 
-1. Stop the album. Use a new, empty private folder. Never overlay a running database.
-2. Copy the marked database as `album.sqlite3` (managed servers: `edits.sqlite3`), and `uploads/images` and `uploads/originals` into `uploads/`.
-3. Copy `private/family.json` to a private path outside the web folder and start with `--family` pointing there.
-4. Disconnect the backup destination before the first start.
-5. In files mode, start with `home_album.py --catalog PATH` using the path from `archive.path`. In database mode, give no `--catalog`.
-6. Check counts, visibility, access and a sample original. Then reconnect the backup destination.
+| In the backup | In the new album folder |
+| --- | --- |
+| `database/<name from ALBUM-BACKUP.json>` | `album.sqlite3` (managed server: `edits.sqlite3`) |
+| `uploads/images`, `uploads/originals` | `uploads/images`, `uploads/originals` |
+| `site/assets`, `site/media` | `web/assets`, `web/media` |
+| `private/family.json` | a private folder outside the album; start with `--family` |
+
+1. Stop the album and create a new, empty private folder. Rehearse first with `restore_check.py` (exit 0 confirms a verified version 2 copy; exit 3 on an older unversioned copy is unverified and needs independent count and visibility checks).
+2. Copy every row in the table above from `album-backup/`: the database named in `ALBUM-BACKUP.json`, both upload folders (`uploads/images` and `uploads/originals`), both site folders (`site/assets` and `site/media` into `web/assets` and `web/media`, or into the site root on a managed server), and `private/family.json` to a separate private folder outside the album. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in a files-mode album `site/assets` must also be there.
+3. Disconnect the backup destination before the first start so restored backup settings cannot write to it.
+4. Start the album pointing `--folder` at the new folder and `--family` at the restored private `family.json`:
+   - **Files mode** (`archive.mode` is `"files"` in `ALBUM-BACKUP.json`): pass `home_album.py --catalog PATH` using the recorded `archive.path` (managed server: pass that path to `refresh_static_frontend.frontend` with the restored site as `OUT`). Later restarts keep the catalog choice without `--catalog`.
+   - **Database mode** (`archive.mode` is `"database"`): omit `--catalog` (managed server: use `/api/library`).
+5. With no original installation available, compare the six counts (`restore_check.py --live-db`), check photo visibility, open a sample photo and a sample original download, and restore optional helpers if used. Only then reconnect the backup destination or configure an empty folder for a new backup.
+
+Short setup-specific notes: [`album/SETUP.md`](../../album/SETUP.md#where-everything-is-kept) (home album) and [`album/hosting/README.md`](../../album/hosting/README.md#rehearse-a-restore-on-another-computer) (managed server).
 
 ## What can go wrong
 
@@ -202,6 +222,6 @@ A backup is a copy and changes nothing in the album. A removed file can be copie
 - Routes: `GET /api/admin/backup` (status), `POST /api/admin/backup` (set or clear the folder), `POST /api/admin/backup/run` (back up now; body `removals`: true also removes held files). All need an administrator.
 - `archive_choice`, `check_catalog`, `compare`, `visibility`, `rehearse`, `inspect_copy`, `totals` in `album/restore_check.py`.
 - `home_album.build`, `select_catalog` and the `--catalog` option in `album/home_album.py`.
-- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `BackupTests` and `RestoreFromBackupTests` in `album/test_admin.py`.
+- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `album/test_restore_guide.py` (follows the restore table above in files and database modes); `BackupTests` and `RestoreFromBackupTests` in `album/test_admin.py`.
 
 Related: [setup](setup.md), [commands](../reference/commands.md#albumrestore_checkpy), [settings](../reference/settings.md), [checks](../reference/checks.md).
