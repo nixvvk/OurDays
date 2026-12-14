@@ -943,6 +943,11 @@ function renderAccounts(){
 }
 let backup=null;
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+' ГБ':Math.max(1,Math.round(b/1e6))+' МБ';
+function backupFailure(last){
+ const failed=new Date(last.at).toLocaleString(Locale.locale);
+ const previous=last.lastSuccess? 'Остання успішна резервна копія' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
+ return `Остання резервна копія не вдалася, ${failed}: ${Locale.error(last.error)} ${previous}`;
+}
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
@@ -952,7 +957,7 @@ function renderBackup(){
  else if(!b.folder)text='Тут ще не вказано папку для резервних копій. Якщо копіями опікується хтось інший, спершу уточніть у цієї людини.';
  else if(!last)text='Резервної копії ще не було. Перша почнеться сама за кілька хвилин.';
  else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
- else text=`Остання резервна копія не вдалася, ${at}: ${Locale.error(last.error)}`;
+ else text=backupFailure(last);
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!b.running&&!!b.folder&&!!last&&!last.ok);
  const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
@@ -1062,7 +1067,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!copy)backupTask.label='Недоступно';
  else if(copy.running)backupTask.label='Триває';
  else if(!copy.folder)backupTask.label='Налаштувати';
- else if(copy.last && !copy.last.ok)backupTask.label='Не вдалося створити копію';
+ else if(copy.last && !copy.last.ok){backupTask.label='Не вдалося створити копію';backupTask.description=backupFailure(copy.last)}
  else if(copy.sameDisk)backupTask.label='Той самий диск';
  else if(copy.last?.heldRemovals)backupTask.label='Перевірити файли';
  else if(!copy.last)backupTask.label='Очікування';

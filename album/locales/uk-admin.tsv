@@ -246,7 +246,9 @@ Backup started by hand	Резервне копіювання запущено в
 Copying files: 	Копіюю файли: 
  of 	 з 
 Backing up…	Роблю резервну копію…
-No backup has been made yet. The first one starts by itself within a few minutes.	Резервної копії ще не було. Перша почнеться сама за кілька хвилин.
+Last successful backup	Остання успішна резервна копія
+No backup has ever completed in this folder.	У цій теці ще не було жодної успішної резервної копії.
+No backup has ever completed in this folder. The first one starts automatically within a few minutes.	Резервної копії ще не було. Перша почнеться сама за кілька хвилин.
 Last backup: 	Остання резервна копія: 
 . Files in the backup: 	. Файлів у копії: 
 ), checked against the album. Copied this time: 	), звірено з альбомом. Скопійовано цього разу: 

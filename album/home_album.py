@@ -7,13 +7,13 @@ Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the p
     .venv/bin/python home_album.py --family FILE         your family settings (default: config/family.json)
     .venv/bin/python home_album.py --folder DIR          where the album is kept (default: OurDaysAlbum in your home folder)
     .venv/bin/python home_album.py --port 8770
+    .venv/bin/python home_album.py --https               enable HTTPS and print the public CA fingerprint
     .venv/bin/python home_album.py --this-computer-only  answer this computer only, not the home network
     .venv/bin/python home_album.py --address URL         the address the family types, once this computer has a name of its own
     .venv/bin/python home_album.py add-admin NAME        add an administrator, or set a new password for one
                                                          (asked in the terminal; without one, give it twice on standard input)
 
-It answers devices on the home network and nobody else. The connection is plain HTTP: fine for a first trial at home,
-and hosting/README.md describes the web server and HTTPS set-up a lasting installation should have.
+It answers devices on the home network only. Plain HTTP is unencrypted. Use --https for a standalone TLS listener.
 Stop with Ctrl+C; start it again with the same command. Everything is kept in the album folder.
 """
 import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
@@ -57,13 +57,28 @@ def own_names():
 def home_handler(base, client_check=home_address):
     class Home(base):
         """The album as local_album.py serves it, for callers on the home network only."""
+        def __init__(self, request, address, server):
+            # Each handshake runs on a separate client thread with a bounded wait.
+            context = getattr(server, 'home_tls', None)
+            if not context:
+                super().__init__(request, address, server)
+                return
+            request.settimeout(15)
+            try:
+                connection = context.wrap_socket(request, server_side=True)
+            except OSError:
+                return
+            with connection:
+                connection.settimeout(120)
+                super().__init__(connection, address, server)
+
         def allowed(self):
             if not client_check(self.client_address[0]): self.reply(403, {'error': 'The album answers on the home network only'}); return False
             return super().allowed()
     return Home
 
 
-def family_for_home(source, folder, address):
+def family_for_home(source, folder, address, prepare=None):
     """The family's settings as this album uses them: the same file with this computer's address as the album's
     address. Kept in the album folder, outside anything a browser can download, and readable by its owner only."""
     try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
@@ -78,11 +93,17 @@ def family_for_home(source, folder, address):
     draft.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.chmod(draft, 0o600)
     try: settings = album_config.load(draft)
     except album_config.ConfigError as e: draft.unlink(); raise SystemExit(str(e).replace(str(draft), str(source)))
+    if prepare:
+        try:
+            prepare()
+        except BaseException:
+            draft.unlink(missing_ok=True)
+            raise
     os.replace(draft, target)
     return target, raw, settings
 
 
-def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None):
+def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
@@ -97,13 +118,35 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == 'nt' else socket.SO_REUSEADDR, 1)
         probe.bind((bind, port)); port = probe.getsockname()[1]
     folder.mkdir(parents=True, exist_ok=True); os.chmod(folder, 0o700)      # family photos: for the owner of the folder only
-    settings_file, raw, settings = family_for_home(family, folder, address or f'http://{network}:{port}')
+    if not https and (renew_https or (folder / 'https').exists() or any(folder.glob('https-previous-*'))):
+        raise SystemExit('This album uses HTTPS. Start it with --https')
+    scheme = 'https' if https else 'http'
+    address = address or f'{scheme}://{network}:{port}'
+    if https:
+        import home_tls
+        try:
+            host = home_tls.host_for(address, port, home_address)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+    context = public = details = None
+
+    def prepare_tls():
+        nonlocal context, public, details
+        try:
+            context, public, details = home_tls.prepare(folder, host, renew_https)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f'HTTPS setup failed. {exc}') from exc
+
+    settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
     local.build_pages(folder / 'pages-build', web, settings_file)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
     server.backup.family_path = settings_file.resolve()
+    if https:
+        server.home_tls = context
+        server.public_ca = public
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
     store = server.uploads; uploads.save_homes(db, raw)
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
@@ -113,11 +156,13 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     totals = store.catalog(); port = server.server_address[1]
     # The album's name and members as they are now: what was changed on the admin page replaces what the file says.
     live = server.store.site_settings(); source = settings.source_language; name = lambda labels: labels.get(source) or next(iter(labels.values()), '')
-    facts = {'address': address or f'http://{network}:{port}', 'numbers': f'http://{network}:{port}', 'here': f'http://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
+    facts = {'address': address, 'numbers': address if https else f'http://{network}:{port}', 'here': f'{scheme}://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
              'album': ' · '.join(filter(None, (name(live['site']['title']), name(live['site']['caption'])))),
              'members': [name(m['name']) for m in live['members']], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
              'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks,
              'admins': [a['name'] for a in server.admin.accounts()], 'folder': str(folder), 'db': str(db)}
+    if https:
+        facts['tls'] = details
     return server, facts
 
 
@@ -136,6 +181,8 @@ def main():
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
     p.add_argument('--port', type=int, default=PORT)
     p.add_argument('--this-computer-only', action='store_true', help='answer this computer only, not the home network')
+    p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
+    p.add_argument('--renew-https', action='store_true', help='replace the local certificate and CA, requiring new trust on devices')
     p.add_argument('--address', help='the address the family types, such as http://album.local:8770')
     a = p.parse_args()
     folder = Path(a.folder).expanduser().resolve(); db = folder / 'album.sqlite3'
@@ -146,11 +193,12 @@ def main():
         if not a.name: p.error(f'add-admin needs a name: {add}')
         if not db.is_file(): sys.exit(f'No album in {folder} yet. Start it once first: {me}{where}')
         sys.exit(0 if add_admin(db, a.name) else 1)
+    if a.renew_https and not a.https: p.error('Only use --renew-https with --https')
     if a.address: a.address = a.address.rstrip('/')
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
-    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only)
+    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https)
     except OSError as e:
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise
@@ -165,6 +213,13 @@ def main():
             if not facts['admins']: print(f'No administrator was made. Add one later: {add}')
         address = facts['address']
         print(f"\n{facts['album']} is running.")
+        if a.https:
+            print(f"  Public certificate for your devices  {folder / 'https/ca.crt'}")
+            print(f"  Verify its SHA-256 fingerprint       {facts['tls']['fingerprint']}")
+            print(f"  Renew before                         {facts['tls']['expires']}")
+            print("  Only share ca.crt. Keep server.key private. See SETUP.md for device trust.")
+        else:
+            print("  HTTP is unencrypted. Use loopback for local setup or --https before sharing on the LAN.")
         if facts['homeNetwork']: print(f"  Open it on any device at home:   {address}/\n  On this computer:                {facts['here']}/")
         else: print(f"  Open it on this computer:        {facts['here']}/\n  It answers this computer only" + ('.' if a.this_computer_only else ': no home network was found.'))
         print(f"  Family:                          {', '.join(facts['members'])}")
@@ -176,9 +231,13 @@ def main():
         print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'off: tesseract is not installed, so photos of documents are not held back (SETUP.md, step 1)'))
         print(f"  Kept in:                         {facts['folder']}   (set a backup folder on the admin page)")
         print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
+        server.backup.watch()
         try: server.serve_forever()
         except KeyboardInterrupt: print()
-    finally: server.server_close(); server.uploads.close()
+    finally:
+        server.backup.stop.set()
+        server.server_close()
+        server.uploads.close()
 
 
 if __name__ == '__main__':
