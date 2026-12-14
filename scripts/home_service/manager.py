@@ -67,7 +67,7 @@ def snapshot(folder, target):
     """Only on a stopped album. No links to outside data or mounted subtrees."""
     def inspect(path):
         if (path.is_symlink() or (getattr(path.lstat(), "st_file_attributes", 0) & 1024)
-                or path.is_mount() or not (path.is_dir() or path.is_file())):
+                or os.path.ismount(path) or not (path.is_dir() or path.is_file())):
             raise RuntimeError("Use a local album folder without links or nested mounts")
 
     def verify(path, names):
@@ -151,9 +151,15 @@ class Manager:
         job = self.request("test", release)
         deadline = time.monotonic() + self.timeout
         failure = self.root / "failure.json"
+        ready = self.root / "ready.json"
         while time.monotonic() < deadline:
             if failure.exists() and read(failure)["nonce"] == job["nonce"]:
                 raise RuntimeError("Staged service could not start")
+            # The socket can be bound long before index loading finishes.
+            # Do not fill its backlog or mistake a prior process for the new one.
+            if not ready.exists() or read(ready) != job["nonce"]:
+                time.sleep(.25)
+                continue
             try:
                 totals = probe(self.config, release)
             except (OSError, http.client.HTTPException):

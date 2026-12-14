@@ -57,6 +57,12 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Stop unconfirmed"):
             manager.Manager(self.root, timeout=.1).pause()
 
+    def test_refuse_mount_before_touching_data(self):
+        self.folder.mkdir()
+        with patch.object(manager.os.path, "ismount", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "nested mounts"):
+                manager.snapshot(self.folder, self.base / "copy")
+
     def test_reject_bad_database(self):
         self.folder.mkdir()
         (self.folder / "album.sqlite3").write_bytes(b"not SQLite")
@@ -125,7 +131,9 @@ def build(*args, **kwargs):
 
     def exercise(self):
         manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
-        service = manager.Manager(self.root, timeout=30)
+        # Use the same startup budget as the installed service. The index
+        # may be prepared for up to 180 seconds before HTTP is available.
+        service = manager.Manager(self.root)
         self.assertEqual(service.active(), "first")
         self.assertEqual(manager.probe(self.config, "first"), (1, 1))
         originals = self.folder / "uploads/originals"
@@ -136,7 +144,9 @@ def build(*args, **kwargs):
         service.stop()
         with self.assertRaises(RuntimeError):
             service.active()
+        previous = read(self.root / "ready.json")
         service.start()
+        self.assertNotEqual(read(self.root / "ready.json"), previous)
         self.assertEqual(service.active(), "first")
         with self.assertRaisesRegex(RuntimeError, "Unexpected service"):
             manager.probe(self.config, "wrong")

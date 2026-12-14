@@ -1,17 +1,18 @@
 """Run a staged build with the same home-network and TLS rules as home_album."""
-import json
 from pathlib import Path
 import sys
 import time
 
 RELEASE = Path(__file__).resolve().parents[2]
 ROOT = RELEASE.parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from host import read, write
 sys.path.insert(0, str(RELEASE / "album"))
 import home_album
 
 
 def load(name):
-    return json.loads((ROOT / name).read_text(encoding="utf-8"))
+    return read(ROOT / name)
 
 
 def run():
@@ -61,7 +62,11 @@ def run():
         server.daemon_threads = False  # let in-flight requests finish before a snapshot
         server.timeout = .25
         watching = False
+        ready = None
         while (job := current()).get("release") == RELEASE.name:
+            if job["mode"] == "test" and job["nonce"] != ready:
+                ready = job["nonce"]
+                write(ROOT / "ready.json", ready)
             if job["mode"] == "active" and not watching:
                 server.backup.watch()
                 watching = True
