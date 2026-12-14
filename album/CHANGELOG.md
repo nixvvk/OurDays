@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Rehearse the recorded archive and check visibility
+
+The restore checker verifies the catalog and its year files, rebuilds both language pages with the saved choice and reports differences without printing IDs. Existing albums no longer start with a silently created empty archive. Both restore guides explain how to handle an older record. Checked synthetic counts, digest mismatches, missing files and restart behaviour. A real recovery requires a separate drill.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## Unreleased — Keep the archive choice in every backup
 
 The backup service records the source catalog and verifies the files needed to open it. Saving totals and digests of both visible and hidden photo IDs with the database snapshot lets a restore catch swapped photos even when totals agree. Checked synthetic backups, stale files, unsafe paths and concurrent edits. Full media hashing remains separate.

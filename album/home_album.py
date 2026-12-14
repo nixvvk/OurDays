@@ -103,7 +103,42 @@ def family_for_home(source, folder, address, prepare=None):
     return target, raw, settings
 
 
-def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False):
+def catalog_file(web, url):
+    """Restrict paths used in generated HTML and in the local archive reader."""
+    if not isinstance(url, str) or not re.fullmatch(r'/assets/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json', url):
+        raise ValueError('Invalid catalog path')
+    path = web.resolve() / url[1:]
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError('Invalid catalog file')
+    return path
+
+
+def select_catalog(web, db, catalog):
+    from hosting import shared_edits
+    if not db.exists():
+        if catalog is not None:
+            raise SystemExit('A restored catalog requires its database.')
+        url = '/assets/manifest.json'
+        with (web / url[1:]).open('x', encoding='utf-8') as out:
+            json.dump({'schema': 2, 'years': []}, out)
+        return url
+    # Keep the choice on the next restart. Never create an empty first
+    # archive to make an existing database open.
+    try:
+        with shared_edits.opened(db.resolve().as_uri() + '?mode=ro', uri=True) as con:
+            if con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone():
+                return '/api/library'
+            if catalog is None:
+                catalog = shared_edits.archive_key(web, con)
+        path = catalog_file(web, catalog)
+        for year in json.loads(path.read_text(encoding='utf-8'))['years']:
+            catalog_file(web, year['url'])
+        return catalog
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit('Check the recorded album catalog and year files before starting.') from None
+
+
+def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
@@ -139,8 +174,8 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
 
     settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
-    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
-    local.build_pages(folder / 'pages-build', web, settings_file)
+    catalog = select_catalog(web, db, catalog)
+    local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
     server.backup.family_path = settings_file.resolve()
@@ -179,6 +214,7 @@ def main():
     p.add_argument('name', nargs='?')
     p.add_argument('--family', default=str(ROOT / 'config/family.json'), help='your family settings file (default: config/family.json)')
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
+    p.add_argument('--catalog', help='recorded /assets/ catalog path for a restored album')
     p.add_argument('--port', type=int, default=PORT)
     p.add_argument('--this-computer-only', action='store_true', help='answer this computer only, not the home network')
     p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
@@ -198,7 +234,7 @@ def main():
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
-    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https)
+    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog)
     except OSError as e:
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise

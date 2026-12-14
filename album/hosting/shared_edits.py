@@ -597,11 +597,17 @@ site/assets/     the album files of the first archive
 
 To restore on the computer that runs the album:
 1. Stop the album service.
-2. Follow the restore drill in hosting/README.md. Use the database named in ALBUM-BACKUP.json.
-   Restore private/family.json to the private config location. For managed service use edits.sqlite3.
-3. Copy uploads/images/ and uploads/originals/ into the album's data folder under the same names.
-4. Copy site/media/ and site/assets/ into the album's site folder.
-5. Start the album service and open the album.
+2. Keep the backup read-only and use separate private scratch storage. Follow hosting/README.md.
+   From album/ run python restore_check.py --backup "/path/to/album-backup" --scratch "/path/to/scratch"
+   Use the archive choice in ALBUM-BACKUP.json. In files mode, rebuild both pages with archive.path. In database mode, keep the archive in the database and ignore stale catalog files. For an older record, supply the independently verified original path to the drill with --catalog /assets/book.json (example only). Never guess from a file name, size or date. If the path is unknown, stop.
+3. Stop on any mismatch. The drill checks six counts and visible and hidden photo IDs by digest.
+   Older records need an independent comparison of counts and visibility before recovery.
+4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
+   Restore private/family.json outside the web folder. Disconnect the backup before startup.
+   Copy uploads/images/ and uploads/originals/ into the data folder under the same names.
+   Copy site/media/ and site/assets/ into the site folder.
+5. Rebuild with the verified path in files mode. Quick start accepts --catalog PATH on the first launch.
+   Check the isolated album, access controls and media before reopening it. Verify the backup destination.
 
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
