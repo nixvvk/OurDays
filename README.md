@@ -8,6 +8,8 @@ Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for
 
 **Setting up with an AI assistant?** [Copy the setup prompt and follow the playbook](docs/Agent-setup.md) for a demo, the home server, importers, checks and your own Samsung TV launcher. For a manual installation, start with [home setup](album/SETUP.md).
 
+**Documentation** — [What the product does, how its parts work together and every flow](docs/README.md). Assistants can start from [docs/llms.txt](docs/llms.txt).
+
 ## See an album before sharing photos
 
 Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.

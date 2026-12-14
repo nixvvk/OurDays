@@ -2,12 +2,6 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-14 — Replace superseded main checks
-
-A slow hosted runner could hold up later checks. A new push to main now replaces an older run of the same workflow, including any jobs already running. A manually started check keeps its own place. The tests and the files that trigger them stay the same. Checked all four workflow groups locally. A live replacement needs successive pushes after merge.
-
-Requested by the maintainer. Updated by the coding agent on a development computer. No deployment.
-
 ## 2026-12-14 — Release the fictional source database before a restore test
 
 On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.

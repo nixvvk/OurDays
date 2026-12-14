@@ -7,5 +7,5 @@ Our Days is a family album that people run at home, with their own photos in it.
 3. **Work on a branch or a fork and open a pull request.** Say what changed and why, what you checked and what you did not. Keep it to one thing.
 4. **Every pull request is reviewed before it is merged**, and the owner approves each merge. See "Review and merging" in [AGENTS.md](AGENTS.md) for what the review covers. Reviews come in rounds, so a ready pull request can wait a little.
 5. **Try changes on the fictional demo**, never on a family's own album: `python3 scripts/try-demo.py`.
-6. **Until the Preview 3 tag only fixes and the release tasks are merged.** See [the release checklist](docs/Preview-3.md).
+6. **Keep the documentation true.** A change in behavior updates its page in [docs](docs/README.md) in the same pull request. `main` keeps being built; releases wait for the maintainer: see [the release checklist](docs/Preview-3.md).
 7. **Security or privacy problems** do not belong in a public issue. See [SECURITY.md](SECURITY.md).

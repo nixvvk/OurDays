@@ -1,0 +1,46 @@
+# Our Days
+
+> A family photo album that one household runs at home. Import apps send chosen photos; the album service checks, groups and serves them to phones, computers and the TV on the home network.
+
+Rules for changing this repository: ../AGENTS.md. Setting up an album for a family: Agent-setup.md.
+
+## Start here
+
+- [Architecture](architecture.md): The components of Our Days, how data moves between them, where it is stored and where the trust boundaries are.
+- [Decisions](decisions.md): The design decisions that shape Our Days, why they were made and what follows from them.
+- [Function catalogue](features.md): Every function of the product on one page, who uses it, where it is, and which page and route explain it.
+- [Glossary](glossary.md): The words this documentation, the code and the pages use, with one meaning each.
+- [Product overview](overview.md): What Our Days is, who uses it, what its parts are and what it promises a family.
+
+## Flows
+
+- [Backup and restore](flows/backup-and-restore.md): What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore starts.
+- [Events and trips flow](flows/events-and-trips.md): How uploaded photos become events, week groups and trips, how a late photo joins an event, how event names are made, how merge, move, absorb and rename work, and where home places and distances are set.
+- [Hide, restore and delete](flows/hide-restore-delete.md): What happens, and who may do it, when a photo is hidden, an event is removed, either is restored, or a photo is deleted for good, including what it does to files, series, covers, the TV and later imports.
+- [Importing again](flows/import-again.md): What happens when a library is imported a second time, from another computer, by another family member with the same photos, or after an interrupted import, and exactly how "already in the album" is decided.
+- [First import from a photo library](flows/import.md): What happens from choosing people in a photo library to seeing new events in the album, including every check the album runs, what is held, and the two other ways to add photos.
+- [People flow](flows/people.md): How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
+- [Review the inbox](flows/review-inbox.md): How an administrator works through "Sort imports" and the other lists that wait on the admin page, and how to take each step back.
+- [Series flow](flows/series.md): How the album finds near-identical photos, groups them into stacks, chooses the photo shown, asks the administrator about doubtful groups, and what it never hides by itself.
+- [Set up a family album](flows/setup.md): How to go from nothing to a working family album, by hand or with a coding agent, and which steps only a person can do.
+- [Watch and share](flows/watch-and-share.md): How a family member browses the album on a phone or computer, watches it on the TV, marks favourites, and downloads photos for printing, and what the downloaded files contain.
+
+## Parts
+
+- [Admin page](parts/admin-page.md): Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
+- [Album pages](parts/album-pages.md): What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
+- [The album service](parts/album-service.md): What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
+- [Mac import app](parts/mac-app.md): What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+- [Privacy check (picture screening)](parts/privacy-check.md): What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
+- [People recognition worker](parts/recognition.md): What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
+- [Scripts and the demo household](parts/scripts-and-demo.md): What the scripts folder and the made-up demo households do, grouped by purpose, and how they connect to the album and the apps.
+- [TV page and Samsung launcher](parts/tv.md): What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
+- [Windows import app](parts/windows-app.md): What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
+
+## Reference
+
+- [Checks reference](reference/checks.md): Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
+- [Commands reference](reference/commands.md): Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
+- [Data model of the album service](reference/data-model.md): The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
+- [HTTP API of the album service](reference/http-api.md): Every route the album service answers, who may call it, what it takes and returns, and the rules that apply to all routes.
+- [Settings reference](reference/settings.md): Every key of the family settings file, every environment variable, which settings can also be changed on the admin page, and which value wins.

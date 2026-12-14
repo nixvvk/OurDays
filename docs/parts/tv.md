@@ -1,0 +1,181 @@
+---
+title: TV page and Samsung launcher
+summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
+type: part
+audience: [family, developer, agent]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, docs/TV-platforms.md, docs/TV-testing.md]
+verified: f4e97d8
+---
+
+# TV page and Samsung launcher
+
+The TV page (`/tv.html` on the home album) is a read-only view made for a remote control: browse events by year, filter by trips and people, and play a slideshow. The Samsung launcher is a small app that checks the home server can be reached and then opens that page full screen. Everything on screen comes from the album service. The TV changes nothing.
+
+## What it does
+
+- Lists events as cards, newest first, for one year or for all years.
+- Filters to trips only, and to one or more family members, with "Any selected" or "Only together".
+- Plays a slideshow of an event and the events after it, with a title card at the start of each event.
+- Offers "Surprise me", which picks an event and plays it.
+- Reloads the album when the person presses "Refresh" or when the TV wakes.
+- Keeps the screen awake during a slideshow on a Samsung TV (it asks the TV to turn the screen saver off, and on again at the end).
+
+## What it does not do
+
+- It has no sign-in, no editing, no favourites, no downloads and no search.
+- It never shows a hidden photo, a photo deleted for good, or a removed event. See "What never appears".
+- It is not translated. Titles and places are shown as stored (English) and the interface is English. It shows no Ukrainian.
+- It does not show the other photos of a series (see below).
+- It does not cache photos on the TV. Each view reads the home server.
+- It does not work away from home. The launcher shows a message and offers a retry.
+- Only the Samsung launcher exists. Other platforms are proposals ([Bringing Our Days to another TV](../TV-platforms.md)).
+
+## How it works
+
+### Data
+
+The page calls only these addresses on the album origin, with no cookies and no caching (`cache: 'no-store'`):
+
+| Address | Used for |
+|---|---|
+| `/api/library` | The list of years with photo and event counts and the address of each year's data. Years with no photos are dropped. |
+| each year's address (`/api/library/year/YYYY`) | The events of a year. Up to three years load at the same time. |
+| `/api/album-edits` | The latest edits: titles, hidden photos, removed events. One snapshot is applied to every year. |
+| `/api/settings` | The album name, family members and their library names, so a settings change shows after "Refresh". |
+| photo addresses in the data | Covers use the preview, then the thumbnail, then the full image; slides use the full image. |
+
+The year data is cached in the page for 10 minutes and dropped on "Refresh", on waking, or after 10 minutes of use.
+
+### What never appears
+
+Three rules, applied in this order:
+
+1. The service leaves hidden photos and photos deleted for good out of the year data.
+2. The page applies the edits snapshot again: an event with `deleted` is skipped, and photos listed in `hiddenPhotos` are removed. A photo hidden after the page loaded disappears at the next refresh or wake.
+3. The page filters by people first, then picks the photo that stands for each series (the shown photo), so a matching alternate can replace a cover that was hidden or shows someone else.
+
+An event with no photo left is not listed. If an event's chosen cover is no longer visible, the first visible photo is the cover.
+
+### Series on the TV
+
+Photos behind a series' shown photo are not played. The slideshow shows one photo per series. A series whose shown photo is hidden is not drawn by the service; its remaining photos show as separate pictures (see [Hide, restore and delete](../flows/hide-restore-delete.md)).
+
+### Screens
+
+The page has two screens. The browse screen has three zones, from top to bottom: the filter row, the year row, and the event grid. The slideshow screen covers everything.
+
+- Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per family member, and "Any selected" or "Only together".
+- Year row: "★ Surprise me", "All years", then one button per year.
+- A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
+- A hint bar shows the keys that work in the current zone.
+
+### Remote keys
+
+| Key | In the browse screen | In the slideshow |
+|---|---|---|
+| Left, Right | Move along the row or the grid. In the year row they also change the year, so the grid follows. | Previous or next photo |
+| Up | In the grid, up one row; from the first row to the year row. From the year row to the filter row. | Nothing |
+| Down | In the grid, down one row (the last row's key goes to the last card). From the filter row to the year row; from the year row to the grid. | Nothing |
+| OK (Enter, Space) | Filter row: apply the filter. Year row: open the grid, or on "★ Surprise me" start one; on a failed load, retry. Grid: play from that event. | Pause or continue |
+| Back | Grid to year row; filter row to year row; year row exits the app on a Samsung TV | Stop and return to the grid |
+| Play/Pause key | Nothing | Pause or continue |
+
+The Back key is recognised as the Samsung back key (`10009`), `XF86Back`, Escape, Backspace and key code `461`. The play/pause key is recognised as `10252`, `415`, `19` and `MediaPlayPause`; the page registers these media keys with the TV. A mouse or touch also works: clicking a filter, year or card does what OK does, and in the slideshow the left quarter of the screen goes back, the right quarter forward and the middle pauses.
+
+### Filters
+
+| Button | Effect |
+|---|---|
+| "All events" | Every event, including days at home. Brings back the year you had before "Trips". |
+| "Trips" | Only events of kind trip, across all years. |
+| "Everyone" | Clears the people filter. |
+| A name | Adds or removes that person. Selecting several shows photos with at least one of them. |
+| "Any selected" / "Only together" | Switches the mode. "Only together" needs the people in the photo to be exactly the selected people, with no other tagged family member. Choosing it before any name selects the whole family. |
+
+The filters apply to the cards, the counts, the covers, the slideshow and "Surprise me". Reloading the page forgets them. People come from the tags in the album; a photo without tags shows only under "Everyone".
+
+### Slideshow
+
+- Each photo shows for 6 seconds. At the start of each event a title card (title, dates, place) shows for 3.5 seconds and the first photo waits 1.5 seconds longer.
+- A caption shows the title, the date and "n / total". A progress bar runs under the photo. Paused shows "Paused · press OK to continue".
+- Photos cross-fade. The next photo is loaded ahead. A photo that fails to load is skipped.
+- After the last photo of the last listed event the slideshow stops and returns to the grid. It continues into the following events of the grid otherwise.
+- "Surprise me": with no filter and a single year open, picks a year weighted by its number of events, then an event with at least five photos if there is one. With a filter, or with "All years" open, it picks from the events that are shown.
+
+### Wake and refresh
+
+When the page becomes visible again (the TV wakes, or the person returns from another app), a slideshow stops and the album reloads. The chosen year and people stay selected when they still exist. A failed load shows "Could not load the album. Check the home server and press OK on the year to retry." or "Could not reach the album. Check that the home server is on, then press OK."
+
+### The Samsung launcher
+
+The launcher is a small web app packaged for Samsung TVs (`tv/`, widget version 1.0.3, Tizen 6.0 or newer, landscape). It holds no photos and no data.
+
+1. On start it shows "Opening the album…".
+2. It sends a `HEAD` request without cookies to the album's TV page. The response is opaque (it cannot be read across origins), so success only proves the server answered.
+3. On an answer it replaces itself with the TV page. After that the TV page runs the remote keys.
+4. After 8 seconds without an answer, or on an error, it shows "The album is not reachable" with "Press OK to retry or Back to exit." OK retries; Back exits. It never switches from HTTPS to HTTP.
+
+The package is built for one album address. `scripts/stage-tv.py <origin>` writes a private staging folder (`build/samsung/stage-…`, mode 0700) with the address written into the widget (`access origin`, `allow-navigation`, the launcher's content-security policy and the page address). The address must be one of:
+
+- `https://` with a full DNS name (at least two labels);
+- `http://` with a private IPv4 address (10/8, 172.16/12, 192.168/16) or a two-label `.local` name;
+- `https://` with a private IPv4 address.
+
+Any other address is refused. `--unsigned` also writes an inspectable archive that cannot be installed. The staged folder must be signed with a Samsung certificate for the target TV. The commands for developer mode, signing, installing and running are in [tv/README.md](../../tv/README.md). Desktop checks are in [TV testing](../TV-testing.md).
+
+The widget asks for two privileges: `internet` and `tv.inputdevice`. Background support is off.
+
+## Its functions
+
+| Function | Key or control | What it does |
+|---|---|---|
+| Choose a year | Left or Right on the year row | Loads that year |
+| All years | "All years" | Loads every year |
+| Surprise me | "★ Surprise me" | Plays a random event |
+| Trips only | "Trips" | Keeps trips, across all years |
+| All events | "All events" | Returns to everything and the previous year |
+| Filter by person | A name | Adds or removes the person |
+| Everyone | "Everyone" | Clears people |
+| Match mode | "Any selected" or "Only together" | Switches the match rule |
+| Refresh | "↻ Refresh" | Reloads years, edits and people |
+| Play | OK on an event card | Starts the slideshow at that event |
+| Pause or continue | OK or the play/pause key | Toggles |
+| Step | Left or Right | Previous or next photo |
+| Stop | Back | Returns to the grid |
+| Exit | Back on the year row | Closes the app (Samsung TV) |
+| Retry | OK on the launcher or the failed year | Tries again |
+
+## How it connects to other parts
+
+- It reads the [album service](album-service.md) through the public read routes (see the [HTTP API reference](../reference/http-api.md)). It uses the same year data and edits as the [album pages](album-pages.md), and the same `album-core.js` and `family-filter.js` code.
+- Decisions on the [admin page](admin-page.md) reach the TV through the edits and the year data: hide, remove, restore and stack choices.
+- `refresh_static_frontend.py` builds `tv.html`, `tv.js` and `tv.css` into the site (see [Album pages](album-pages.md)).
+- `album/tv_preview.py` serves `dist/` on a computer and passes only read routes to the home server, so the page can be tried without a TV.
+- [Watch and share](../flows/watch-and-share.md) follows a family through the TV.
+
+## Limits
+
+- Tested on one Samsung TV running Tizen 10.0. The physical remote was checked on version 1.0.2. Other models, other brands and other remotes are untested.
+- That TV rejected a home certificate authority and a `.local` name. A certificate from a public authority worked, and so did a plain HTTP address on the home network (which is unencrypted).
+- A TV that cannot resolve or trust the album address cannot open it. The Mac's trust does not carry over.
+- The launcher's reachability check cannot tell that the page loaded.
+- A large album loads year by year. "All years" and "Trips" load every year.
+- The TV page and the launcher each use English only.
+
+## Where the code is
+
+| Item | Path and names |
+|---|---|
+| Page | `album/dist/tv.html`, `album/dist/tv.css`, `album/dist/tv.js` |
+| Pure logic | `tv.js` exports `visibleEvents`, `moveInGrid`, `dateRange`, `keyName` (as `TvCore`) |
+| Screens and keys | `tv.js`: `browseKey`, `playerKey`, `play`, `show`, `surprise`, `changeFilter`, `start`, `resume` |
+| Launcher | `tv/index.html`, `tv/launch.js`, `tv/launch.css`, `tv/config.xml` |
+| Staging | `scripts/stage-tv.py`: `album_origin`, `stage`, `unsigned` |
+| Desktop preview | `album/tv_preview.py` |
+
+## Tests that cover it
+
+- `album/test_tv.cjs`: removed events and hidden photos never shown, newest first, grid movement, date ranges, key mapping, trips and people filters, filter before stacking, untagged photos.
+- `scripts/test-tv-stage.py`: the accepted and refused origins, the single origin in the package, only widget files.
+- `scripts/test-tv-launch.cjs`: the launcher's navigation, retry, failure message and Back.
+- `scripts/check-tv-browser.py`: a browser run of the launcher and the TV page against a fictional album (see [TV testing](../TV-testing.md)).

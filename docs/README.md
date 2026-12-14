@@ -1,0 +1,99 @@
+---
+title: Documentation
+summary: The index of all product documentation, by question and by role.
+type: index
+audience: [family, developer, agent]
+sources: [README.md, AGENTS.md]
+verified: f4e97d8
+---
+
+# Our Days documentation
+
+New here? Read the [product overview](overview.md), then the flow that matches what you want to do.
+
+| I want to | Read |
+| --- | --- |
+| Know what the product is | [Product overview](overview.md) |
+| Find out whether it can do something | [Function catalogue](features.md) |
+| Install it for a family | [Set up](flows/setup.md), then [Agent setup](Agent-setup.md) |
+| Understand how it is built | [Architecture](architecture.md), then the part you need |
+| Change the code | [AGENTS.md](../AGENTS.md), [album/AGENTS.md](../album/AGENTS.md), [Checks](reference/checks.md) |
+| Look up a route, table, setting or command | [Reference](#reference) |
+| Know why something is the way it is | [Decisions](decisions.md) |
+| Understand a word | [Glossary](glossary.md) |
+
+## Flows
+
+What people do from beginning to end.
+
+1. [Set up a family album](flows/setup.md)
+2. [First import](flows/import.md)
+3. [Review the inbox](flows/review-inbox.md)
+4. [Events and trips](flows/events-and-trips.md)
+5. [Series of similar photos](flows/series.md)
+6. [People](flows/people.md)
+7. [Watch and share](flows/watch-and-share.md)
+8. [Importing again](flows/import-again.md)
+9. [Hide, restore and delete](flows/hide-restore-delete.md)
+10. [Backup and restore](flows/backup-and-restore.md)
+
+## Parts
+
+What each component does, what it does not do, and how it works inside.
+
+- [Album service](parts/album-service.md)
+- [Album pages](parts/album-pages.md)
+- [Admin page](parts/admin-page.md)
+- [TV page and Samsung launcher](parts/tv.md)
+- [Mac app](parts/mac-app.md)
+- [Windows app](parts/windows-app.md)
+- [People recognition](parts/recognition.md)
+- [Privacy check](parts/privacy-check.md)
+- [Scripts and demo](parts/scripts-and-demo.md)
+
+## Reference
+
+Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table, setting or command is missing here.
+
+- [HTTP API](reference/http-api.md)
+- [Data model](reference/data-model.md)
+- [Settings](reference/settings.md)
+- [Commands](reference/commands.md)
+- [Checks](reference/checks.md)
+
+## Guides and plans written earlier
+
+These stay where they are. Where one describes a plan, the page itself says so.
+
+| Page | What it is |
+| --- | --- |
+| [Agent setup](Agent-setup.md) | The playbook an assistant follows to install the album |
+| [First install](First-install.md) | Rehearsing the first installation |
+| [Update drill](Update-drill.md) | Rehearsing an upgrade |
+| [Package preview](Package-preview.md) | Preparing the app downloads |
+| [Preview 3](Preview-3.md) | Release checklist |
+| [Library check](LibraryCheck.md) | Counting a Mac library without exporting |
+| [Selective import](Import.md) | Import and privacy design, with planned work |
+| [Series](Series.md) | Design for learning from series decisions, with planned work |
+| [TV platforms](TV-platforms.md) | Plan for other TVs |
+| [TV testing](TV-testing.md) | Test steps for the Samsung launcher |
+
+The [import contract](../album/IMPORT.md) is the agreement every import app follows. The [change record](../album/CHANGELOG.md) says what changed and why.
+
+## For assistants
+
+- [llms.txt](llms.txt) lists every page with one line about it. Load only the pages you need.
+- Each page starts with the same front matter: `title`, `summary`, `type`, `audience`, `sources` (the code it describes) and `verified` (the commit it was checked against).
+- The code wins. If a page and the code disagree, fix the page in the same pull request.
+
+## Keeping it true
+
+1. A change to behaviour changes its page in the same pull request. Find the page with `grep -rl <file name> docs`, because `sources` names the code.
+2. Update `verified` only on pages you compared with the code.
+3. Run the check. It reads files only.
+
+```sh
+python3 scripts/check-docs.py --write
+```
+
+4. Cite code by file and function name, never by line number. Use made-up names and places.
