@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Preserve both import receipts when the second sender finishes first
+
+Finishing a duplicate used to remove the first sender’s record. Keep a duplicate receipt and the correct library revision for each sender while retaining one original. The fictional replacement-computer test counts incoming image bytes, repeats both finish orders and retries both replies. No real library was used.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.
