@@ -33,6 +33,8 @@ Holding back means: leave it out of the publish plan. Never delete or edit the o
 
 ## Not a reason to hold
 
+The automated privacy check targets explicit exposure and erotic images. This checklist covers additional reasons for a human to pause before sharing. Swimwear, shorts or the location alone are not reasons for a hold.
+
 Ordinary beach and pool photos of dressed family members in normal swimwear, a baby's face, a messy room, a family photo with a sign or poster in the background, a slide at a school event. The server's document check sometimes flags these; mark them not-a-document only after looking.
 
 ## Procedure
