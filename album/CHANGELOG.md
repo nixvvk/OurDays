@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
+
+- **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.
+- **Why** — A network share can accept file writes but stall SQLite locking. A first failure also left it unclear whether any backup existed.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Simulated blocked SQLite connections on the share, failed flushes, retry, restore and both admin languages. No real network share or family database used.
+- **Deployed** — No.
+
 ## 2026-12-13 — Rehearse recovery on an isolated computer
 
 - **What changed** — Include private settings with a completed backup and run a loopback restore from a scratch copy.

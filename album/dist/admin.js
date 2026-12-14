@@ -943,6 +943,11 @@ function renderAccounts(){
 }
 let backup=null;
 const size=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':Math.max(1,Math.round(b/1e6))+' MB';
+function backupFailure(last){
+ const failed=new Date(last.at).toLocaleString(Locale.locale);
+ const previous=last.lastSuccess? 'Last successful backup' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
+ return `The last backup failed, ${failed}: ${Locale.error(last.error)} ${previous}`;
+}
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
@@ -950,9 +955,9 @@ function renderBackup(){
  let text;
  if(b.running)text=b.progress&&b.progress.step==='photos'?`Copying files: ${b.progress.done} of ${b.progress.of}`:'Backing up…';
  else if(!b.folder)text='The album has no backup folder set here. If someone else manages backups, check with them first.';
- else if(!last)text='No backup has been made yet. The first one starts by itself within a few minutes.';
+ else if(!last)text='No backup has ever completed in this folder. The first one starts automatically within a few minutes.';
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
- else text=`The last backup failed, ${at}: ${Locale.error(last.error)}`;
+ else text=backupFailure(last);
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!b.running&&!!b.folder&&!!last&&!last.ok);
  const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
@@ -1062,7 +1067,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!copy)backupTask.label='Not available';
  else if(copy.running)backupTask.label='In progress';
  else if(!copy.folder)backupTask.label='Set up';
- else if(copy.last && !copy.last.ok)backupTask.label='Backup failed';
+ else if(copy.last && !copy.last.ok){backupTask.label='Backup failed';backupTask.description=backupFailure(copy.last)}
  else if(copy.sameDisk)backupTask.label='Same drive';
  else if(copy.last?.heldRemovals)backupTask.label='Check files';
  else if(!copy.last)backupTask.label='Waiting';

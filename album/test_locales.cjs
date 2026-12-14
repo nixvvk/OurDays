@@ -35,7 +35,7 @@ function adminPage(lang,search=''){
   addEventListener(){},querySelector(){return {addEventListener(){}}},
   querySelectorAll(selector){return selector==='[data-tool]'?links:[]}
  };
- const ctx={document,window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
+ const ctx={document,Locale:load(lang).L,window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
  return {ctx,html,links};
@@ -107,8 +107,11 @@ for(const lang of ['en','uk']){
   assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
   assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
   assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
-  copy.last.ok=false;
+  copy.last={ok:false,at:'2026-03-01T10:00:00Z',error:'The backup was stopped'};
   assert.equal(plan().next.key,'backup');
+  assert.match(plan().next.description,lang==='uk'?/жодної успішної/:/No backup has ever completed/);
+  copy.last.lastSuccess='2025-03-01T10:00:00Z';
+  assert.match(plan().next.description,/2025/);
   groups.compact=null;
   assert.equal(plan().next.key,'series');
   library.totalPhotos=0;

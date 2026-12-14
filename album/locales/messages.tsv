@@ -169,3 +169,7 @@ Cannot back up the private family settings. Check the configured file	Не вд�
 The private settings path must be absolute	Укажіть повний шлях до файлу приватних налаштувань
 Use a private backup folder without symbolic links	Виберіть приватну теку для резервної копії без символічних посилань
 Unsupported album database version {}. This album supports up to {}. Use a compatible release or restore a matching backup in a new folder.	Непідтримувана версія бази даних альбому {}. Цей альбом підтримує версії до {}. Скористайтеся сумісним випуском або відновіть відповідну копію в новій теці.
+Free space on the album computer is too low to make a local database copy	На комп’ютері з альбомом замало вільного місця для локальної копії бази даних
+The saved database differs from its local copy. Check the backup drive and try again	Збережена база даних відрізняється від локальної копії. Перевірте диск для резервних копій і повторіть спробу
+The local database copy failed. Check free space and retry when the album is idle	Не вдалося створити локальну копію бази даних. Перевірте вільне місце й повторіть спробу, коли альбом не використовується
+Backup stopped unexpectedly. Check the album computer and try again	Резервне копіювання несподівано зупинилось. Перевірте комп’ютер з альбомом і повторіть спробу
