@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Accept a photo only when its original is stored
+
+When the original of an uploaded photo could not be stored, the album still accepted the photo and the sender saw success. The album now reads the stored original back and compares it with what arrived. If that fails, the photo counts as failed, stays out of the album and can be sent again. The received file is kept until then. Checked: a refused and an interrupted write, damaged bytes, missing write permission, restarts, and the full tests, all with fictional data. Not checked: a failing disk or a real loss of power. Originals missing from earlier uploads are not found by this change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Resume an interrupted first setup, and name an unverified restore check
 
 A first setup that stopped early could not be started again in the same folder. The album now marks the folder before it writes anything else and continues an empty, marked setup. Any other content is still refused and stays untouched. The restore check exits with code 3 when an older backup has no recorded counts, so it can no longer be taken for a verified restore. Checked: setups stopped at seven moments, four folders that must be refused, and the full tests, all with fictional data. Not checked: a real loss of power. No deployment.

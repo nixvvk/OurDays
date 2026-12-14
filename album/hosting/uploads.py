@@ -1,7 +1,7 @@
 """Private, persistent upload staging and album overlay; no cloud image services."""
 import copy, datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, suppress
 from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
@@ -793,7 +793,11 @@ class UploadStore:
    b=self.batch(batch)
    if b['published']:raise ValueError('This batch has already been published. Create a new one.')
    with self.connect() as con:
-    prior=con.execute('SELECT id FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+    prior=con.execute('SELECT id,status,payload FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+    if prior and prior['status']=='error' and json.loads(prior['payload']).get('retryStorage'):
+     # Same client key in an open batch retries the staged bytes, never a second file.
+     con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=? AND status='error'",(prior['id'],))
+     self.wake.set()
    if prior:return {'id':prior['id'],'alreadyReceived':True}
    if len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
    ident=uuid.uuid4().hex;path=self.root/'raw'/ident;digest=hashlib.sha256()
@@ -858,6 +862,23 @@ class UploadStore:
    stack=hashlib.sha256('|'.join(sorted(ids)).encode()).hexdigest()[:24]
    con.execute('INSERT OR IGNORE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',
     (stack,eid,cover,ids[1],'rendition-'+stack,json.dumps(ids),0.,dt.datetime.now(dt.timezone.utc).isoformat(),cover))
+
+ def store_original(self,path,kind,sha):
+  # Keep the received bytes until the database commits. A restart can safely
+  # replay a claimed row even after the rename has already happened.
+  target=self.root/'originals'/f'{path.name}.{kind}'
+  pending=path.with_suffix('.part')
+  try:
+   with path.open('rb') as src,pending.open('wb') as dst:
+    shutil.copyfileobj(src,dst)
+    dst.flush();os.fsync(dst.fileno())
+   pending.replace(target)
+   with target.open('rb') as stored:
+    if hashlib.file_digest(stored,'sha256').hexdigest()!=sha:raise OSError()
+  except OSError:
+   for file in (pending,target):
+    with suppress(OSError):file.unlink(missing_ok=True)
+   raise
 
  def process_one(self):
   with self.connect() as con:
@@ -937,19 +958,29 @@ class UploadStore:
        data['renditions']=self.matching_renditions(ident,candidates,active)
   except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
   except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
-  finally:
-   # The file as it was uploaded stays as the original of a photo the album may show: prints are made from it.
-   # It is never served as it is. A duplicate, a removed photo and a file that could not be read leave nothing behind.
-   kept=False
-   if kind and status in ('ready','document','similar'):
-    try:path.replace(self.root/'originals'/f'{ident}.{kind}');kept=True
-    except OSError:pass
-   if kept:data['original']=kind
-   else:path.unlink(missing_ok=True)
+  retry=False
+  if kind and status in ('ready','document','similar'):
+   try:
+    self.store_original(path,kind,row['sha'])
+    data['original']=kind
+   except OSError:
+    retry=True;status='error'
+    data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
+    for size in ('full','preview','thumb'):
+     with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
   with self.connect() as con:
    con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
-   # Time and place now live with the photo, or nowhere when the album does not keep it. Only the source id stays.
-   con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+   if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+   # A successful resend also supersedes any failed staging of these exact bytes.
+   prior=[]
+   if data.get('original') or status=='removed':
+    prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],))]
+    for old in prior:
+     con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
+     con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
+  if not retry:
+   for staged in [path]+[self.root/'raw'/old for old in prior]:
+    with suppress(OSError):staged.unlink(missing_ok=True)
   return True
  def publish(self,ident,payload):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')

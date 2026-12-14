@@ -98,6 +98,8 @@ A background worker handles one file at a time in the order received. The checks
 | 11 | Look-alike check: a close fingerprint (similar hash, similar proportions, small colour difference) to a picture in the album or in another upload | `similar` (held). Up to three look-alikes are remembered |
 | 12 | None of the above | `ready` |
 
+Before a photo can be ready or held, the service saves its original and compares the stored SHA-256 with the digest it recorded on arrival. If storage or verification fails, the photo counts as failed and stays out of the album and the list of known photos. Check free space and write access, then try again. The private staging file remains available for retry. A successful resend of the same bytes clears it. Staging is outside the backup. Keep the source library until a restore check succeeds.
+
 The album also has an optional local privacy check, which an administrator installs separately (see [album/IMPORT.md](../../album/IMPORT.md#optional-local-privacy-check)). It is off in a standard installation. When it is on, a worker reads each 2000 pixel copy and can add a hold for private content, a document or a screenshot, and it changes the last rows as described below. The service never sends a picture outside the machine.
 
 Private holds: the Mac app does not screen documents or private content. The album's checks do, as far as the text checker and the optional worker can. They can miss things. The Windows app says the same: "Review before sending."
