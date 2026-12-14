@@ -206,6 +206,14 @@ do {
     precondition(!rules.resolve(issues[1], using: nil, in: changed, previous: previous))
     precondition(!rules.resolve(issues[1], using: replacement, in: changed, previous: previous))
     precondition(rules.plan(changed).paused)
+    var optedOut = rules
+    precondition(!optedOut.resolve(issues[1], using: nil, in: changed, previous: previous, confirmedRemoval: false))
+    precondition(optedOut == rules)
+    precondition(optedOut.resolve(issues[1], using: nil, in: changed, previous: previous, confirmedRemoval: true))
+    precondition(optedOut.blocked.isEmpty && optedOut.included == rules.included && optedOut.minimum == rules.minimum)
+    let knownB = ["B": Person(id: "B", name: "Old label")]
+    let changedB = rules.cardIssues(in: visible, previous: knownB).first { $0.id == "B" }!
+    precondition(!rules.resolve(changedB, using: nil, in: visible, previous: knownB, confirmedRemoval: true))
     precondition(rules.resolve(issues[1], using: stale, in: changed, previous: previous))
     precondition(rules.blocked == ["old"])
     precondition(rules.resolve(issues[0], using: renamed, in: changed, previous: previous))

@@ -53,6 +53,28 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(!wizard.allowed && wizard.policy.included.contains(new.id))
     wizard.acceptScan(catalog)
     precondition(wizard.issues.isEmpty && wizard.policy.blocked == [excluded.id])
+    let question = exclusionQuestion()
+    precondition(question.buttons.first?.keyEquivalent == "\r" && question.buttons.last?.keyEquivalent == "")
+    precondition(question.buttons.first?.title == cardText("Go back", "Назад"))
+    wizard.role(old).wrappedValue = .exclude
+    wizard.policy.minimum = 2
+    wizard.policy.aliases[new.id] = "sample-alias"
+    var saved = Shot(id: "kept", cards: [new.id])
+    saved.revision = Date()
+    wizard.history.record(saved, as: .confirmed)
+    wizard.acceptScan(partial)
+    let candidate = wizard.issues.first { $0.id == excluded.id }!
+    wizard.resolve(candidate, using: nil)
+    precondition(wizard.policy.blocked == [old.id, excluded.id])
+    wizard.needsNaming = false
+    wizard.resolve(candidate, using: nil, confirmedRemoval: true)
+    precondition(wizard.policy.blocked == [old.id] && wizard.issues.count == 1 && !wizard.allowed)
+    precondition(wizard.policy.minimum == 2 && wizard.policy.aliases[new.id] == "sample-alias")
+    precondition(wizard.history.receipts["kept"]?.result == .confirmed && wizard.needsNaming == nil)
+    wizard.resolve(wizard.issues[0], using: nil, confirmedRemoval: true)
+    precondition(wizard.allowed && wizard.needsNaming == nil)
+    wizard.startExport()
+    precondition(!wizard.exporting)
     // Dropping a missing inclusion must not relax the threshold later, even
     // when the user edits another card or pet matching is switched on.
     wizard.reset()

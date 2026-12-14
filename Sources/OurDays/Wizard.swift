@@ -234,10 +234,10 @@ final class Wizard: ObservableObject {
         stage = .people
     }
 
-    func resolve(_ issue: CardIssue, using card: Person?) {
+    func resolve(_ issue: CardIssue, using card: Person?, confirmedRemoval: Bool = false) {
         guard !busy, !connecting, stage == .people, issues.contains(issue) else { return }
         var revised = policy
-        guard revised.resolve(issue, using: card, in: library, previous: expected) else { return }
+        guard revised.resolve(issue, using: card, in: library, previous: expected, confirmedRemoval: confirmedRemoval) else { return }
         expected[issue.id] = nil
         if let card { expected[card.id] = card }
         policy = revised
