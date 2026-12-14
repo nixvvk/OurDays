@@ -25,7 +25,7 @@ Rules that go with it:
 - Name the encoding in every text read and write (`encoding='utf-8'`). The GitHub run turns a missing encoding into an error.
 - Close a database before its file is moved or removed. Use `opened()` of `hosting/shared_edits.py`.
 - A test must not need tesseract, the font of one system or file permissions. It skips where they are missing.
-- Wait for a green run on `main` before the next merge. If it fails, merges pause.
+- Read each job on `main`, even if the run still shows as queued. The next merge requires passing Linux and Windows jobs on `main` and a passing full local Mac run on the exact combined result. Only the hosted Mac jobs on `main` may still be pending. Any failure, including a later Mac failure, pauses all merges except an owner-approved repair for that failure. Before a tag, every applicable job must pass on the exact commit.
 - A pull request that changes only Markdown has no scheduled checks.
 
 For the documentation, run `python3 scripts/check-docs.py` from the repository root. It reads files only and runs in no workflow. The repository rules do not name other commands. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
