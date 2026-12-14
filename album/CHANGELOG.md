@@ -44,6 +44,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Give testers the actual scope of the preview and the checks to do before sending real pictures.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Localized admin pages, local hosting and setup tests. No new platform claims.
+## 2026-12-13 — Help testers report setup problems privately
+
+- **What changed** — The troubleshooting guide links to a local support report, privacy guidance and a separate route for security concerns.
+- **Why** — Command output and error messages can include private details. The report emits fixed fields and optional counts.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — A fictional database with private markers in its path and error payloads stayed byte-identical. Missing files and bad arguments returned fixed codes. No household data used.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers
