@@ -2044,6 +2044,53 @@ class BackupTests(AdminBase):
   self.assertEqual(record['hiddenSHA256'],ids(['photo-c']))
   for key in ('photo-a','photo-c',extra):self.assertNotIn(key,marker)
   self.assertNotIn('visibleSHA256',json.dumps(self.keeper.status()))
+ def test_private_drill_report_is_bound_to_one_completion_record(self):
+  import os,restore_check as rc
+  private=self.folder/'local';private.mkdir()
+  path=private/'.ourdays-drill.json'
+  self.keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+  self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json'
+  with patch.dict(os.environ,OURDAYS_DRILL_DIR=str(private)):
+   self.assertEqual(self.request('/api/admin/backup')[0],401)
+   self.login()
+   def read():return self.request('/api/admin/backup')[1]['drill']
+   self.assertIsNone(read())
+   with self.assertRaises(rc.DrillFailure):rc.rehearse(self.copy(),private,report_dir=self.copy())
+   rc.rehearse(self.copy(),private,report_dir=private)
+   passed=read();self.assertEqual((passed['current'],passed['state']),(True,'passed'))
+   result=json.loads(path.read_bytes())
+   self.assertEqual(set(result),{'at','state','checks','proof'})
+   self.assertNotIn('proof',passed)
+   self.assertNotIn(result['proof'],json.dumps(self.keeper.status()))
+   with patch.object(rc,'check_copy',side_effect=rc.Mismatch(['totalPhotos','hidden photos'])):
+    with self.assertRaises(rc.Mismatch):rc.rehearse(self.copy(),private,report_dir=private)
+   self.assertEqual((read()['current'],read()['state'],read()['checks']),(True,'failed',['totalPhotos','hidden photos']))
+   with patch('os.replace',side_effect=OSError('unavailable')):
+    with self.assertRaises(OSError):rc.save_report(private,marker.read_bytes(),'passed')
+   self.assertEqual(read()['state'],'failed')
+   self.assertEqual(list(private.iterdir()),[path])
+   path.write_bytes(json.dumps(result).encode())
+   with patch.dict(os.environ,OURDAYS_DRILL_DIR=str(self.root)):
+    self.assertIsNone(read())
+   with patch.object(self.keeper,'disk_check',side_effect=AssertionError):
+    self.assertTrue(read()['current'])
+   if os.name!='nt':self.assertEqual(path.stat().st_mode&0o077,0)
+   self.assertTrue(self.keeper.run()['ok'])
+   self.assertFalse(read()['current'])
+   rec=json.loads(marker.read_bytes());rec['counts']['totalEvents']+=1
+   marker.write_text(json.dumps(rec),encoding='utf-8')
+   with self.assertRaises(rc.Mismatch):rc.rehearse(self.copy(),private,report_dir=private)
+   self.assertEqual(read()['checks'],['totalEvents'])
+   self.assertEqual(read()['state'],'failed')
+   self.assertNotIn('photo-a',path.read_text(encoding='utf-8'))
+   self.assertNotIn(rec['database'],path.read_text(encoding='utf-8'))
+   for broken in (b'{',b'[]',b' '*5000,json.dumps({**result,'checks':['private example']}).encode()):
+    path.write_bytes(broken);self.assertIsNone(read())
+   path.write_bytes(b'old');rc.save_report(private,b'legacy','unverified')
+   self.assertEqual(read()['state'],'unverified')
+   self.keeper.set_folder('')
+   self.assertIsNone(read())
  def test_mixed_year_projection_matches_the_running_album(self):
   import hashlib
   from hosting.shared_edits import recovery_record
@@ -2449,7 +2496,8 @@ class RestoreFromBackupTests(unittest.TestCase):
   for key in ('version','archive','counts','visibleSHA256','hiddenSHA256'):self.record.pop(key)
   self.write(self.mark,self.record)
   self.drill(errors=(b'--catalog',))
-  self.assertIn(b'Older backup',self.drill('--catalog','/assets/book.json',exit_code=3))
+  self.assertIn(b'Older backup',self.drill('--catalog','/assets/book.json','--report-dir',str(self.base),exit_code=3))
+  self.assertEqual(json.loads((self.base/'.ourdays-drill.json').read_bytes())['state'],'unverified')
 
 class FavouritesTests(AdminBase):
  """A heart on a photo: one list for the whole family, set without signing in, never showing a hidden photo."""

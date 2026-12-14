@@ -89,12 +89,12 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 |---|---|
 | `--live-db FILE` | Read the six counts of a running album: its database (read-only) and `/api/library` on 127.0.0.1. One of `--live-db` and `--backup` is required. |
 | `--backup PATH` | The `album-backup` folder to rehearse. |
+| `--report-dir DIR` | With `--backup`, save the optional result in `.ourdays-drill.json` in an existing private directory outside the backup and site. See [how to display it](../flows/backup-and-restore.md#show-the-result-in-backup). |
 | `--scratch DIR` | An existing private folder outside the backup for the temporary copy. Required with `--backup`. |
 | `--port N` | Port of the running album for `--live-db`. Default 8770. |
 | `--catalog /assets/PATH.json` | The verified catalog path of an older backup that has no version. Only with `--backup`; refused with a version 2 backup. |
 
-- Changes data: no. It writes a temporary copy in the scratch folder and removes it.
-- Dry run: the command is itself a rehearsal. Undo: nothing to undo.
+- The command rehearses the restore in scratch space and removes the temporary copy. It leaves the backup and live album unchanged. With `--report-dir` it replaces the previous report. Remove only that report to clear the display.
 - Exit codes are 0 for live counts or a verified restore, 1 for a failed check, 2 for invalid options and 3 for counts from an older, unverified backup with an explicit catalog. Do not treat 3 as a verified restore.
 
 ## Server commands

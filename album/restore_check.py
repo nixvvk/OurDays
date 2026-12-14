@@ -1,6 +1,8 @@
 """Rehearse a restore on loopback. Standard output contains counts only."""
 import argparse
 import contextlib
+import datetime
+import os
 import hashlib
 import http.client
 import json
@@ -48,6 +50,31 @@ SETS = ('visibleSHA256', 'hiddenSHA256')
 
 class DrillFailure(ValueError):
     """Fixed messages only. Never echo marker contents, file names or photo IDs."""
+
+
+class Mismatch(DrillFailure):
+    def __init__(self, checks):
+        self.checks = checks
+        super().__init__('Restore mismatch in ' + ', '.join(checks) + '.')
+
+
+def save_report(directory, raw, state, checks=()):
+    """Write a small private result atomically. The digest binds it to this exact backup."""
+    data = {'at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'proof': hashlib.sha256(raw).hexdigest(), 'state': state, 'checks': list(checks)}
+    target = directory / '.ourdays-drill.json'
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise DrillFailure('Choose a private report folder.')
+    stream = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+    draft = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json.dumps(data).encode('ascii'))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(draft, target)
+    finally:
+        draft.unlink(missing_ok=True)
 
 
 def archive_choice(record, explicit):
@@ -104,7 +131,7 @@ def compare(record, result):
         if record.get(key) != result[key]:
             different.append('visible photos' if key == 'visibleSHA256' else 'hidden photos')
     if different:
-        raise DrillFailure('Restore mismatch in ' + ', '.join(different) + '.')
+        raise Mismatch(different)
 
 
 def visibility(server):
@@ -122,7 +149,7 @@ def visibility(server):
     return {'visibleSHA256': ids(visible), 'hiddenSHA256': ids(hidden | (removed - visible))}
 
 
-def rehearse(source, scratch, catalog=None):
+def rehearse(source, scratch, catalog=None, report_dir=None):
     root = source.resolve(strict=True)
     if scratch.resolve().is_relative_to(root):
         raise ValueError('Use another disk')
@@ -130,6 +157,22 @@ def rehearse(source, scratch, catalog=None):
     if mark.is_symlink():
         raise ValueError('Linked marker')
     raw = mark.read_bytes()
+    if report_dir is not None:
+        report_dir = report_dir.resolve(strict=True)
+        if not report_dir.is_dir() or report_dir.is_relative_to(root):
+            raise DrillFailure('Choose a private report folder outside the backup.')
+    try:
+        counts = check_copy(root, scratch, catalog, mark, raw)
+    except Exception as exc:
+        if report_dir is not None:
+            save_report(report_dir, raw, 'failed', exc.checks if isinstance(exc, Mismatch) else ())
+        raise
+    if report_dir is not None:
+        save_report(report_dir, raw, 'passed' if catalog is None else 'unverified')
+    return counts
+
+
+def check_copy(root, scratch, catalog, mark, raw):
     record = json.loads(raw)
     archive = archive_choice(record, catalog)
     name = record['database']
@@ -217,13 +260,16 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8770)
     parser.add_argument('--scratch', type=Path)
     parser.add_argument('--catalog', help='verified original /assets/ path for older backups only')
+    parser.add_argument('--report-dir', type=Path, help='save a private drill result outside the backup')
     args = parser.parse_args()
+    if args.report_dir and not args.backup:
+        parser.error('--report-dir requires --backup')
     if args.catalog and not args.backup:
         parser.error('--catalog requires --backup')
     try:
         if args.backup and not args.scratch:
             parser.error('Choose an existing private scratch directory with --scratch')
-        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog)
+        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog, args.report_dir)
     except DrillFailure as exc:
         raise SystemExit(str(exc)) from None
     except (Exception, SystemExit):

@@ -81,6 +81,18 @@ for(const lang of ['en','uk']){
   assert.equal(calls,2);
   assert.equal(node('#confirm-error').textContent,'');
  });
+ test(lang+' the latest backup requires its own completed drill',()=>{
+  const {drillSummary}=adminPage(lang).ctx;
+  const drill={at:'2025-03-01T10:00:00Z',current:true,state:'passed',checks:[]};
+  const pending=drillSummary({});
+  assert.match(pending,lang==='uk'?/ще не перевіряли/:/not rehearsed/);
+  assert.match(drillSummary({drill}),/2025/);
+  assert.ok(!drillSummary({drill}).includes(pending));
+  drill.current=false;
+  assert.ok(drillSummary({drill}).startsWith(pending));
+  drill.current=true;drill.state='failed';drill.checks=['totalEvents','hidden photos'];
+  assert.match(drillSummary({drill}),lang==='uk'?/Кількість подій, Приховані фото/:/Event count, Hidden photos/);
+ });
  test(lang+' admin prioritizes privacy and unpublished photos before routine tasks',()=>{
   const {carePlan}=adminPage(lang).ctx;
   const library={totalPhotos:4}, inbox={review:1,held:{copy:0,frame:1,unsure:2},people:9000};
@@ -107,6 +119,12 @@ for(const lang of ['en','uk']){
   assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
   assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
   assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
+  copy.drill={at:'2025-03-01T10:00:00Z',current:true,state:'failed',checks:['totalEvents']};
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Помилка перевірки відновлення':'Restore check failed');
+  copy.drill.current=false;
+  assert.equal(plan().next.key,'album');
+  delete copy.drill;
   copy.sameDisk=true;
   assert.equal(plan().next.key,'backup');
   assert.equal(plan().next.label,lang==='uk'?'Той самий диск':'Same drive');
