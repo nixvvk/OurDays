@@ -24,9 +24,9 @@ MEMBERS = ['Anna', 'Ben', 'Mia', 'Leo', 'Zoe']
 PLACES = [
     ('Porto', 'Portugal', 41.15, -8.61),
     ('Braga', 'Portugal', 41.55, -8.42),
-    ('Lisbon', 'Portugal', 38.72, -9.14),
+    ('Faro', 'Portugal', 37.02, -7.93),
     ('Girona', 'Spain', 41.98, 2.82),
-    ('Bath', 'United Kingdom', 51.38, -2.36),
+    ('Bristol', 'United Kingdom', 51.45, -2.59),
 ]
 LIMITS_10K = {'one_more_photo_s': 1.0, 'open_year_s': 1.0, 'tv_first_picture_s': 3.0}
 
