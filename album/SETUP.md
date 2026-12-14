@@ -74,7 +74,7 @@ Git ignores `config/family.json`, so your family stays out of the repository.
 
 ## 3. Start the album
 
-For a new installation that starts at sign-in or boot, follow [the service installer](../docs/Home-service.md) from the repository root. Choose that path before starting a foreground album. Keep existing installations on their current startup procedure.
+For a new installation that starts at sign-in or boot, use CPython 3.11 or later and follow [the service installer](../docs/Home-service.md) from the repository root. Choose that path before starting a foreground album. Keep existing installations on their current startup procedure.
 
 ```sh
 .venv/bin/python home_album.py

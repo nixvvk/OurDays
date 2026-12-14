@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ['3.10', '3.13', '3.15']
+        python: ['3.10', '3.11', '3.13', '3.15']
     defaults:
       run:
         working-directory: album
@@ -37,8 +37,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - name: Install what SETUP.md installs
+      - name: Test the foreground launcher on its oldest supported Python
+        if: matrix.python == '3.10'
         run: python -m pip install -r hosting/requirements.txt
+      - name: Install the exact packages used by the standalone service
+        if: matrix.python != '3.10'
+        run: python -m pip install --only-binary=:all: --require-hashes -r ../scripts/home_service/requirements.lock
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
@@ -52,9 +56,14 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
-        run: |
-          python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
-          python ../scripts/test-album-service.py
+        run: python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+      - name: Standalone installation and rollback
+        if: matrix.python != '3.10'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning
+        run: python ../scripts/test-album-service.py
 
   recognition:
     name: ${{ matrix.os }} · recognition

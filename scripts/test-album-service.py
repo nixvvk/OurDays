@@ -34,6 +34,23 @@ class ServiceTests(unittest.TestCase):
         self.config = dict(folder=str(self.folder), port=self.port, https=False,
                            address=None, this_computer_only=True)
 
+    def test_installer_requires_supported_python_before_writing(self):
+        with patch.object(manager.sys, "version_info", (3, 10, 0)):
+            with self.assertRaisesRegex(RuntimeError, "CPython 3.11"):
+                manager.install(self.root, self.config, FAMILY, False)
+        self.assertFalse(self.root.exists())
+        self.assertFalse(self.folder.exists())
+
+    def test_only_hashed_wheels_from_staged_release(self):
+        with patch.object(manager.subprocess, "run") as process:
+            manager.install_images(Path(sys.executable), self.base)
+        command = process.call_args.args[0]
+        self.assertIn("--only-binary=:all:", command)
+        self.assertIn("--require-hashes", command)
+        self.assertEqual(command[-1], str(self.base / "scripts/home_service/requirements.lock"))
+        self.assertTrue(process.call_args.kwargs["check"])
+        self.assertNotIn("--no-deps", command)
+
     def test_native_specifications(self):
         command = ["/opt/a path/python", "-I", "-B", "/x/$home%/host.py"]
         self.assertEqual(plistlib.loads(native.plist(command))["ProgramArguments"], command)
@@ -120,12 +137,14 @@ def build(*args, **kwargs):
                     self.fail("Supervisor failed to exit")
         self.addCleanup(stop)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "Standalone service requires 3.11")
     @unittest.skipUnless((ROOT / "album/home_tls.py").is_file() and shutil.which("openssl"),
                          "Requires the optional built-in HTTPS module and OpenSSL")
     def test_verified_https_rollback(self):
         self.config["https"] = True
         self.exercise()
 
+    @unittest.skipIf(sys.version_info < (3, 11), "Standalone service requires 3.11")
     def test_healthy_update_then_failed_upgrade(self):
         self.exercise()
 

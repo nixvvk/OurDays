@@ -4,7 +4,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 ## 2026-12-14 — Preview a private home service installer
 
-- **What changed** — Stage the reviewed local Git revision, register a user-owned startup job and verify new releases behind a maintenance gate. Roll back a failed upgrade from a verified stopped copy. Add an installation and recovery guide.
+- **What changed** — Stage the reviewed local Git revision with pinned, hash-checked image packages on CPython 3.11+, register a user-owned startup job and verify new releases behind a maintenance gate. Roll back a failed upgrade from a verified stopped copy. Add an installation and recovery guide.
 - **Why** — Families need a restartable installation and an update path that protects existing edits.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic HTTP and combined HTTPS runs, simulated failed migration and disk failure, hidden and visible uploads, original bytes and native job definitions. Live OS registration, reboot and a managed-server migration remain untested.

@@ -32,7 +32,19 @@ def exclusive(root):
         lock.rmdir()
 
 
+def check_python():
+    if sys.version_info < (3, 11) or sys.implementation.name != "cpython":
+        raise RuntimeError("The service installer needs CPython 3.11 or newer for its pinned image packages")
+
+
+def install_images(python, release):
+    lock = release / "scripts/home_service/requirements.lock"
+    subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:",
+                    "--require-hashes", "-r", str(lock)], check=True)
+
+
 def stage(root, https):
+    check_python()
     def git(*args):
         return subprocess.check_output(["git", "-C", str(SOURCE), *args])
     revision = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
@@ -50,8 +62,7 @@ def stage(root, https):
     env = release / "runtime"
     venv.EnvBuilder(with_pip=True).create(env)
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:",
-                    "-r", str(release / "album/hosting/requirements.txt")], check=True)
+    install_images(python, release)
     write(release / "python.json", str(python))
     return release
 
@@ -228,6 +239,7 @@ class Manager:
 
 
 def install(root, config, family, boot, prepare=stage, register=native.register):
+    check_python()
     folder = Path(config["folder"])
     if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
             or root == folder or SOURCE in folder.parents or folder == SOURCE):
