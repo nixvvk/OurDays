@@ -15,6 +15,24 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(!LibraryChoice.accepts(URL(string: "https://album.invalid/Sample.photoslibrary")!))
     try! Data().write(to: database.appendingPathComponent("Photos.sqlite"))
     precondition(LibraryChoice.accepts(package) && LibraryChoice.readable(package))
+    let file = database.appendingPathComponent("Photos.sqlite")
+    try! Data("Not a database".utf8).write(to: file)
+    precondition(FileManager.default.isReadableFile(atPath: file.path))
+    precondition(!LibraryChoice.readable(package), "A readable path does not prove that SQLite can read it")
+    var offered = 0
+    let cancelled = try! await LibraryChoice.resolve(suggestion: package, chosen: nil) { offered += 1; return nil }
+    precondition(cancelled == nil && offered == 1)
+    do {
+        _ = try await LibraryChoice.resolve(suggestion: package, chosen: nil) { offered += 1; return package }
+        preconditionFailure("An unreadable manual choice must stop")
+    } catch { precondition(offered == 2) }
+    do {
+        _ = try await LibraryChoice.resolve(suggestion: package, chosen: package) { offered += 1; return nil }
+        preconditionFailure("A manual choice must never loop")
+    } catch { precondition(offered == 2) }
+    try! Data().write(to: file)
+    let opened = try! await LibraryChoice.resolve(suggestion: package, chosen: nil) { offered += 1; return nil }
+    precondition(opened == package && offered == 2)
     wizard.chosenLibrary = package
     wizard.reset()
     precondition(wizard.chosenLibrary == package)

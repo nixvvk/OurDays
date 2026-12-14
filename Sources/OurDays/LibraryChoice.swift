@@ -1,4 +1,6 @@
 import AppKit
+import SQLite3
+import AlbumCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -18,8 +20,24 @@ enum LibraryChoice {
     }
 
     static func readable(_ url: URL) -> Bool {
-        accepts(url) && FileManager.default.isReadableFile(atPath:
-            url.appendingPathComponent("database/Photos.sqlite", isDirectory: false).path)
+        guard accepts(url) else { return false }
+        let path = url.appendingPathComponent("database/Photos.sqlite", isDirectory: false).path
+        var db: OpaquePointer?
+        defer { if let db { sqlite3_close(db) } }
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              let db, sqlite3_db_readonly(db, "main") == 1 else { return false }
+        sqlite3_busy_timeout(db, 1500)
+        return sqlite3_exec(db, "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA schema_version",
+                            nil, nil, nil) == SQLITE_OK
+    }
+
+    @MainActor static func resolve(suggestion: URL, chosen: URL?, pick: () -> URL?) async throws -> URL? {
+        let first = chosen ?? suggestion
+        if await Task.detached(operation: { readable(first) }).value { return first }
+        guard chosen == nil else { throw ImportProblem.unavailable }
+        guard let manual = pick() else { return nil }
+        guard await Task.detached(operation: { readable(manual) }).value else { throw ImportProblem.unavailable }
+        return manual
     }
 
     @MainActor static func browse(from location: URL, needsAccess: Bool = false) -> URL? {
@@ -52,16 +70,22 @@ struct LibraryChoiceView: View {
     var body: some View {
         let file = model.chosenLibrary ?? LibraryChoice.usual
         let folder = file.deletingLastPathComponent()
+        let missing = model.chosenLibrary == nil && !FileManager.default.fileExists(atPath: file.path)
         VStack(alignment: .leading, spacing: 15) {
             HStack(spacing: 16) {
                 Image(systemName: "photo.on.rectangle.angled")
                     .font(.system(size: 36)).foregroundStyle(green)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.chosenLibrary == nil ? chooserText("Usual location", "Типове розташування") : chooserText("Selected library", "Вибрана медіатека"))
-                        .font(.callout.weight(.medium)).foregroundStyle(green)
-                    Text(file.deletingPathExtension().lastPathComponent).font(.title2.bold()).lineLimit(1)
-                    Text(folder.lastPathComponent + "  ›  " + file.lastPathComponent)
-                        .lineLimit(1).truncationMode(.middle).help(file.path)
+                    if missing {
+                        Text(chooserText("Choose your library", "Виберіть медіатеку")).font(.title2.bold())
+                        Text(chooserText("Browse or drag the System Photo Library here.", "Виберіть системну медіатеку або перетягніть її сюди."))
+                    } else {
+                        Text(model.chosenLibrary == nil ? chooserText("Usual location", "Типове розташування") : chooserText("Selected library", "Вибрана медіатека"))
+                            .font(.callout.weight(.medium)).foregroundStyle(green)
+                        Text(file.deletingPathExtension().lastPathComponent).font(.title2.bold()).lineLimit(1)
+                        Text(folder.lastPathComponent + "  ›  " + file.lastPathComponent)
+                            .lineLimit(1).truncationMode(.middle).help(file.path)
+                    }
                 }
                 Spacer(minLength: 8)
                 Button(chooserText("Browse…", "Вибрати…")) {
