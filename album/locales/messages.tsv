@@ -165,3 +165,6 @@ Looks like a screenshot	Схоже на знімок екрана
 Document check returned no page	Не вдалося прочитати сторінку під час перевірки документів
 A title write needs a transaction	Щоб зберегти назву, потрібна транзакція
 Invalid suggestion	Некоректна пропозиція назви
+Cannot back up the private family settings. Check the configured file	Не вдалося зберегти приватні налаштування родини. Перевірте вказаний файл
+The private settings path must be absolute	Укажіть повний шлях до файлу приватних налаштувань
+Use a private backup folder without symbolic links	Виберіть приватну теку для резервної копії без символічних посилань
