@@ -113,7 +113,7 @@ def interrupted_setup(folder):
     try:
         if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != SETUP_TOKEN:
             return False
-        allowed = {marker.name, 'web', 'family.json', 'pages-build', 'https'}
+        allowed = {marker.name, 'web', 'family.json', 'family.json.new', 'pages-build', 'https'}
         if any(f.name not in allowed or f.is_symlink() for f in folder.iterdir()):
             return False
         web = folder / 'web'
@@ -201,7 +201,13 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     if first_start and not marker.exists():
         with marker.open('xb') as out:
             out.write(SETUP_TOKEN)
-    settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+    try:
+        settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+    except SystemExit:
+        # A refused settings file or TLS configuration has not started an album.
+        if first_start and list(folder.iterdir()) == [marker]:
+            marker.unlink()
+        raise
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)

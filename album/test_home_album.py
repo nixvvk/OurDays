@@ -157,6 +157,12 @@ class HomeAlbumTests(unittest.TestCase):
     self.assertFalse((self.folder/'.creating-album').exists())
     self.stop(*self.servers.pop())
 
+ def test_resume_while_writing_first_settings(self):
+  self.folder.mkdir();(self.folder/'.creating-album').write_bytes(home_album.SETUP_TOKEN)
+  (self.folder/'family.json.new').write_bytes(b'{')
+  self.start()
+  self.assertFalse((self.folder/'family.json.new').exists())
+
  def test_restart_after_database_creation_clears_only_the_setup_marker(self):
   self.start();self.stop(*self.servers.pop())
   marker=self.folder/'.creating-album'
