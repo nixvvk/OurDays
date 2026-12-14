@@ -686,6 +686,10 @@ class PrivacyGate:
 
 class UploadStore:
  screening=None
+ upload_room=MAX_FILE+512*1024**2
+ @property
+ def checking_documents(self):
+  return bool(self.available and self.document_check and self.ocr_function is None and not self.document_failed)
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
@@ -701,6 +705,10 @@ class UploadStore:
     langs=[l for l in ['eng','rus','por'] if l in out.split()]
     self.available=bool(langs);self.languages='+'.join(langs)
    except (OSError,subprocess.SubprocessError):pass
+  # The standalone launcher can allow uploads without OCR. Its no-op
+  # fallback (or a demo callback) is not evidence that Tesseract runs.
+  self.document_check=self.available and ocr_function is None
+  self.document_failed=False;self.privacy_ok=None
   with self.connect() as con:
    con.executescript('''
     CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
@@ -747,6 +755,7 @@ class UploadStore:
  def status(self):
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
+   'documentCheck':self.checking_documents,
    'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening)}
  def trip_settings(self,con=None):
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
@@ -1059,7 +1068,13 @@ class UploadStore:
      clean=Image.new('RGB',resized.size);clean.paste(resized)
      clean.save(self.root/'images'/f'{ident}-{label}.jpg','JPEG',quality=84,optimize=True,exif=b'',icc_profile=None)
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
-    doc=screenshot_hold() if screen else (self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
+    if screen:doc=screenshot_hold()
+    else:
+     try:doc=(self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
+     except Exception:
+      self.document_failed=True
+      raise
+     self.document_failed=False
     data['document']=doc
     active={p['id']:p for e in self._base_events() for p in e['photos']}
     candidates=self.match_candidates(fp,row,active)
@@ -1076,6 +1091,7 @@ class UploadStore:
     if self.screening and status in ('document','similar','ready'):
      try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
      except Exception:verdict='unavailable'
+     self.privacy_ok=verdict in ('clear','hold','document','screenshot')
      # The local visual reader has already passed the privacy check when
      # it returns a document type. Its verdict can only add to OCR holds.
      if verdict in ('document','screenshot'):

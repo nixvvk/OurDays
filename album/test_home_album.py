@@ -287,6 +287,10 @@ class HomeAlbumTests(unittest.TestCase):
   self.assertEqual(request('/api/health',Host='elsewhere.invalid')[0],403)
   status,_,cookie=request('/api/admin/login',json.dumps({'name':'Tester','password':'made-up password 1'}),**{'Content-Type':'application/json'})
   self.assertEqual(status,200);self.assertIn('; Secure',cookie)
+  self.assertFalse(json.loads(request('/api/uploads/status')[1])['documentCheck'])
+  status,body,_=request('/api/admin/ready',Cookie=cookie.split(';')[0])
+  self.assertEqual(status,200)
+  self.assertEqual(json.loads(body)['points'][1],{'id':'secure','state':'done'})
   with self.assertRaises((OSError,http.client.HTTPException)):self.get(server,'/api/health')
   checker=[sys.executable,str(home_album.ROOT.parent/'scripts/check-install.py'),facts['here']]
   self.assertEqual(subprocess.run(checker+['--ca-file',str(certs/'ca.crt')],capture_output=True,timeout=60).returncode,0)

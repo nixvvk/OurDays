@@ -2125,6 +2125,71 @@ class BackupTests(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_ready_is_private_ordered_and_does_not_probe_the_backup_drive(self):
+  path='/api/admin/ready'
+  self.assertEqual(self.request(path)[0],401)
+  self.login()
+  def points():
+   code,body=self.request(path);self.assertEqual(code,200,body)
+   self.assertEqual(set(body),{'points'})
+   self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy'.split())
+   for r in body['points']:
+    self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else set()))
+   self.assertNotIn(str(self.root),str(body))
+   return {r['id']:r for r in body['points']}
+  u=self.server.uploads
+  u.document_check=False
+  rows=points()
+  self.assertEqual(rows['signIn']['state'],'done')
+  self.assertEqual(rows['secure']['state'],'needs')
+  self.assertEqual(rows['backupDisk']['state'],'off')
+  self.assertEqual(rows['restoreCheck']['state'],'off')
+  self.assertEqual(rows['privacy']['state'],'off')
+  self.assertEqual(rows['documents']['state'],'off')
+  self.assertFalse(self.request('/api/uploads/status')[1]['documentCheck'])
+  u.document_check=True;u.ocr_function=None
+  self.assertTrue(self.request('/api/uploads/status')[1]['documentCheck'])
+  self.keeper.set_folder(str(self.folder))
+  self.keeper.write('backup.last',{'ok':True,'drillProof':'a'*64})
+  report={'at':'2026-03-20T14:00:00+00:00','state':'passed','current':True}
+  with patch.object(self.keeper,'disk_check',side_effect=AssertionError),patch.object(self.keeper,'connected',side_effect=AssertionError),patch.object(self.keeper,'drill_status',return_value=report):
+   rows=points()
+   self.assertEqual(rows['documents']['state'],'done')
+   self.assertEqual(rows['backupDisk']['state'],'needs')
+   self.assertEqual(rows['restoreCheck'],{'id':'restoreCheck','state':'done','at':report['at']})
+   self.keeper.write('backup.home',False);self.keeper.write('backup.shared',False)
+   report['current']=False
+   rows=points()
+   self.assertEqual(rows['backupDisk']['state'],'done')
+   self.assertEqual(rows['restoreCheck']['state'],'needs')
+  from hosting.uploads import PrivacyGate
+  u.screening=PrivacyGate(self.root/'disabled')
+  u.document_failed=True
+  self.assertFalse(self.request('/api/uploads/status')[1]['documentCheck'])
+  rows=points()
+  self.assertEqual([rows[k]['state'] for k in ('documents','privacy')],['needs','needs'])
+  base=u.screening.root;(base/'venv/bin').mkdir(parents=True)
+  (base/'venv/bin/python').touch();(base/'privacy_worker.py').touch();(base/'clip').mkdir()
+  self.assertEqual(points()['privacy']['state'],'unknown')
+  u.privacy_ok=True;self.assertEqual(points()['privacy']['state'],'done')
+  u.privacy_ok=False;self.assertEqual(points()['privacy']['state'],'needs')
+  with patch('shutil.disk_usage',side_effect=OSError):
+   self.assertEqual(points()['space']['state'],'unknown')
+  with patch('shutil.disk_usage') as disk:
+   disk.return_value.free=8192
+   self.assertEqual(points()['space']['state'],'needs')
+
+ def test_ready_counts_live_gaps_without_exposing_metadata(self):
+  self.login()
+  _,photo=self.new_event(22)
+  u=self.server.uploads
+  with u.connect() as con:
+   con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.original') WHERE id=?",(photo.removeprefix('upload-'),))
+   con.execute("INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)",('sample','batch','key','file.jpg','sha','error',json.dumps({'retryStorage':True})))
+  rows={r['id']:r for r in self.request('/api/admin/ready')[1]['points']}
+  for key in ('waiting','originals'):self.assertEqual(rows[key],{'id':key,'state':'needs','count':1})
+  self.assertNotIn('file.jpg',json.dumps(rows))
+
  def test_backup_during_checks_allows_resend_without_duplicate_receipts(self):
   import shutil,restore_check
   from hosting.uploads import UploadStore,clean_hints

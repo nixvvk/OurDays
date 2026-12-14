@@ -231,7 +231,7 @@ These routes serve the upload page (`/upload.html`) and the helper `agent_upload
 
 - Who: anyone. Needs uploads.
 - Response: `{"enabled", "indexReady", "error", "maxFileBytes": 41943040, "maxBatch": 300, "formats": ["JPEG","PNG","HEIC","HEIF","WebP"], "tripRule": <true when homes are stored>, "keepsOriginals": true, "privacyGate": <true when the local privacy check is on>}`.
-- `enabled` is false until a text-recognition program (Tesseract) is available. `indexReady` is false while the service prepares the fingerprints of the archive. Files are not checked before then.
+- `documentCheck` is true when Tesseract runs and its last attempt has not failed. The standalone service can accept uploads with `enabled` true and `documentCheck` false. A demo callback does not count as OCR. `indexReady` is false while the service prepares the fingerprints of the archive. Files are not checked before then.
 
 ### POST /api/uploads/batches
 
@@ -421,6 +421,19 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?
 
 #### POST /api/admin/people/relative
 Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
+
+#### GET /api/admin/ready
+
+Requires an administrator session. Returns nine points in the order shown. An older service can return 404.
+
+```json
+{"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"off"}]}
+```
+
+- States are `done`, `needs`, `off` and `unknown`. Only counts and the last local drill timestamp are included. The service does not access the backup disk. Only a passing check of the current backup counts as done.
+- Built-in HTTPS is verified locally. A forwarded HTTPS header alone gives unknown. Space covers the database and upload folders with room for one maximum-size upload and the reserve.
+- `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue.
+- An absent check is off. A failed check needs attention. Privacy stays unknown until a working reader has given a result since startup. Opening this page runs no recognition.
 
 #### GET /api/admin/backup
 Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "drill", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
