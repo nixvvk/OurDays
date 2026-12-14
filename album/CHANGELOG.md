@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Report visible album size and latest capture day to import apps
+
+A returning importer can offer a recent date range even on a new computer. The two optional fields keep contract 2. Fictional HTTP checks cover visible, hidden, removed, held and empty results. No real library was used.
+
 ## Unreleased — Test recovery from a backup alone
 
 The managed recovery test reads the marked database and rebuilds its selector without borrowing the live page. A separate fictional drill checks a nonstandard file, an empty archive, database mode, a missing year and the legacy path requirement. Two catalogs with equal totals but different visibility must fail the comparison. The full drill needs the versioned writer and reader together. No household data was used.
