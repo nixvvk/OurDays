@@ -8,6 +8,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — The public settings omit homes and a database copy alone cannot recover the album.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fictional imports, admin records, answers, birthdays, stacks, modified settings and missing media. The scratch service exits before cleanup so Windows releases SQLite handles. A household drill still requires an off-host backup.
+## 2026-12-13 — Separate test runs from family albums
+
+- **What changed** — Add a disposable loopback staging launcher, host isolation guide and smoke test. Keep the sample invoice off the TV even when text detection misses it.
+- **Why** — Testing a branch must never require the production database or real photos.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional launcher and local service tests. Host isolation requires an administrator.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers
