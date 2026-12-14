@@ -242,7 +242,7 @@ def check_copy(root, scratch, catalog, mark, raw, record):
             identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
             if identity or 'albumId' in record:
                 if not identity or json.loads(identity[0]) != record.get('albumId'):
-                    raise DrillFailure('Backup and database belong to different albums.')
+                    raise BackupFault('Backup and database belong to different albums.')
             con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
             if con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
                 raise BackupFault('Unfinished uploads')

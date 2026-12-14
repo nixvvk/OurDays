@@ -2126,7 +2126,7 @@ class BackupTests(AdminBase):
    self.assertEqual(self.files('site/media'),['a.jpg','b.jpg','c.jpg'])
    self.assertEqual((self.copy()/'ALBUM-BACKUP.json').read_bytes(),marker)
  def test_other_album_marker_refused_even_after_folder_was_saved(self):
-  import restore_check
+  import hashlib,restore_check
   self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
   marker=self.copy()/'ALBUM-BACKUP.json'
   before=json.loads(marker.read_text(encoding='utf-8'))
@@ -2137,7 +2137,10 @@ class BackupTests(AdminBase):
    self.assertFalse(self.keeper.run()['ok'])
    self.assertEqual(json.loads(marker.read_text(encoding='utf-8')),other)
    with self.assertRaisesRegex(restore_check.DrillFailure,'different albums'):
-    restore_check.rehearse(self.copy(),self.folder)
+    restore_check.rehearse(self.copy(),self.folder,report_dir=self.folder)
+   report=json.loads((self.folder/'.ourdays-drill.json').read_text(encoding='ascii'))
+   self.assertEqual(report['state'],'failed')
+   self.assertEqual(report['proof'],hashlib.sha256(marker.read_bytes()).hexdigest())
 
  def test_missing_archive_picture_or_private_settings_cannot_complete(self):
   self.keeper.set_folder(str(self.folder))
