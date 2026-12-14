@@ -30,6 +30,11 @@ class LocalAlbumTests(unittest.TestCase):
    con.request('GET',path);r=con.getresponse();return r.status,r.getheader('Content-Type') or '',r.read()
   finally:con.close()
 
+ def test_invoice_never_becomes_a_demo_cover_without_text_detection(self):
+  server,facts=self.start(document_check=lambda _:dict(suspected=False,reason=''))
+  self.assertEqual((facts['photos'],facts['events']),(15,4))
+  self.assertEqual(json.loads(self.get(server,'/api/library')[2])['totalPhotos'],15)
+
  def test_it_starts_with_events_the_album_placed_and_hands_out_its_pages(self):
   server,facts=self.start(document_check=looks_like_paper)
   self.assertEqual((facts['photos'],facts['events'],facts['waiting'],len(facts['members'])),(15,4,1,5))
