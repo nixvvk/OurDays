@@ -1,6 +1,6 @@
 # Offline privacy comparison
 
-This experimental reader estimates how many privacy decisions an administrator would have to make. It cannot change an album. It has **no database connector, no publishing endpoint and no connection to the upload worker**. Keep the [existing upload gate](../IMPORT.md#optional-local-privacy-check) in place. Never use a comparison result to release an upload or override a decision.
+This experimental reader estimates how many privacy decisions an administrator would have to make. It cannot change an album. It has **no database connector or publishing endpoint**. It shares the runtime opt-out helper with the upload worker and never starts that worker. Keep the [existing upload gate](../IMPORT.md#optional-local-privacy-check) in place. Never use a comparison result to release an upload or override a decision.
 
 ## Rehearse without photos or models
 
@@ -30,7 +30,9 @@ py="$trial/venv/bin/python"
 "$py" -B -m screening "$trial/models" --self-test
 ```
 
-Only `--fetch` contacts the model host. With the dependencies already installed, omit the installation and download steps for an offline test. [Pinned revisions](models.py), sizes and SHA-256 digests are checked before model startup. A missing or mismatched file stops the run. The smoke test uses synthetic colour fields. It exercises preprocessing and real inference without opening a photo.
+Only `--fetch` contacts the model host. With the dependencies already installed, omit the installation and download steps for an offline test. [Pinned revisions](models.py), sizes and SHA-256 digests are checked before model startup. A missing or mismatched file stops the run. The smoke test uses synthetic patterns in three aspect ratios. It checks for distinct prompt vectors, image embeddings and changes across all six signals without opening a photo.
+
+Run in a fresh process. The reader sets `ORT_DISABLE_TELEMETRY=1` before importing ONNX Runtime and calls its opt-out API. Importing the runtime earlier can initialize diagnostics before the API can run. See [Microsoft's telemetry controls](https://github.com/microsoft/onnxruntime/blob/main/docs/Privacy.md#disabling-telemetry). Keep network access blocked during comparison.
 
 ## What the comparison does
 

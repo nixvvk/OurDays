@@ -44,6 +44,21 @@ def run(reader, stream):
     return compare(rows)
 
 
+def smoke_test(reader):
+    """Check that the models respond to changing inputs, without photos."""
+    import numpy as np
+    random = np.random.default_rng(42)
+    samples = []
+    for height, width in ((192, 192), (192, 320), (320, 192)):
+        grid = random.integers(0, 256, (12, 10, 3), dtype=np.uint8)
+        sample = reader.cv.resize(grid, (width, height))
+        samples.append(reader.read(sample))
+    cues = np.stack([r.features()[:6] for r in samples])
+    vectors = np.stack([r.picture for r in samples])
+    if np.any(np.ptp(cues, axis=0) == 0) or np.unique(vectors, axis=0).shape[0] != len(samples):
+        raise ValueError("Constant model output")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", type=Path)
@@ -57,10 +72,7 @@ def main():
     try:
         reader = Reader(args.models)
         if args.self_test:
-            import numpy as np
-            for shape in ((192, 192, 3), (192, 320, 3), (320, 192, 3)):
-                sample = np.full(shape, (48, 96, 128), dtype=np.uint8)
-                reader.read(sample).features()
+            smoke_test(reader)
             print("Synthetic inference passed. No accuracy measured.")
         else:
             print(json.dumps(run(reader, sys.stdin.buffer), sort_keys=True))

@@ -220,6 +220,10 @@ class CalibrationTests(unittest.TestCase):
 
 
 class StreamTests(unittest.TestCase):
+    def test_constant_model_output_fails_smoke_test(self):
+        with self.assertRaisesRegex(ValueError, "Constant model output"):
+            cli.smoke_test(fake_reader())
+
     def test_only_aggregate_counts_and_preserve_missing_reasons(self):
         ok, data = cv2.imencode(".jpg", np.full((50, 90, 3), 128, np.uint8))
         self.assertTrue(ok)

@@ -4,6 +4,7 @@ import os
 
 import numpy as np
 
+from privacy_worker import _offline_runtime
 from .models import verify
 
 
@@ -130,8 +131,8 @@ class Reader:
     def __init__(self, models):
         paths = verify(models)
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
+        ort = _offline_runtime()
         import cv2
-        import onnxruntime as ort
         from tokenizers import Tokenizer
         cv2.setNumThreads(1)
         self.cv = cv2
@@ -148,6 +149,8 @@ class Reader:
         tokens = _tokens(tokenizer)
         text = load("text")
         self.prompts = np.vstack([_pooled(text, ids[None]) for ids in tokens])
+        if np.unique(self.prompts, axis=0).shape[0] != len(PROMPTS):
+            raise ValueError("Duplicate prompt vectors")
         del text, tokenizer
         self.vision = load("vision")
         self.swift = load("swift")
