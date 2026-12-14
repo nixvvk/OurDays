@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Test recovery from a backup alone
+
+The managed recovery test reads the marked database and rebuilds its selector without borrowing the live page. A separate fictional drill checks a nonstandard file, an empty archive, database mode, a missing year and the legacy path requirement. Two catalogs with equal totals but different visibility must fail the comparison. The full drill needs the versioned writer and reader together. No household data was used.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — No feature freeze; a release waits for the maintainer's green light
 
 - **What changed** — The Preview 3 checklist no longer freezes features. `main` keeps being built, fixes and features alike, each as a reviewed pull request. Nothing becomes public from it (no tag, no release, no new download, no invitation to another family) until the maintainer has tested `main` on the household album and gives the green light. The six conditions before inviting an outside family stay; the green light is added as the seventh.
