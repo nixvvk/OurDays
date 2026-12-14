@@ -4,6 +4,24 @@ from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
 class PrivacyModelTests(unittest.TestCase):
+ def test_offline_runtime_opts_out_before_import(self):
+  import builtins, os, sys, privacy_worker as worker
+  from unittest.mock import Mock, patch
+  runtime=Mock()
+  real_import=builtins.__import__
+  def observe(name,*args,**kwargs):
+   if name=='onnxruntime':
+    self.assertEqual(os.environ.get('ORT_DISABLE_TELEMETRY'),'1')
+    return runtime
+   return real_import(name,*args,**kwargs)
+  with patch.dict(os.environ,ORT_DISABLE_TELEMETRY='0'), patch.dict(sys.modules):
+   sys.modules['onnxruntime']=runtime
+   with self.assertRaises(RuntimeError):worker._offline_runtime()
+   del sys.modules['onnxruntime']
+   with patch('builtins.__import__',observe):
+    self.assertIs(worker._offline_runtime(),runtime)
+   runtime.disable_telemetry_events.assert_called_once_with()
+
  def test_verify_rejects_missing_wrong_size_corrupt_and_linked_models(self):
   import sys, privacy_worker as worker
   with tempfile.TemporaryDirectory() as folder:

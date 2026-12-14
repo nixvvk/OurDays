@@ -4,10 +4,10 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 ## 2026-12-14 — Restore conservative screening for new uploads
 
-- **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Document checks and existing decisions are unchanged.
+- **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Disable runtime telemetry before loading the model runtime. Document checks and existing decisions are unchanged.
 - **Why** — A stronger competing label or a swimwear scene could cancel a privacy warning. Ordinary photos can still need review.
 - **Requested by the owner.** Codex on macOS.
-- **Checks** — Synthetic boundary scores, missing worker and mixed imports. No new photographic accuracy claim.
+- **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
 - **Deployed** — No. The optional worker is installed separately.
 
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
