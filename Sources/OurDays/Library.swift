@@ -7,31 +7,31 @@ struct SourceLibrary: Sendable {
 
     // PhotoKit identifiers are opaque. Support only libraries whose asset
     // UUIDs can actually be matched to the local identifiers on this Mac.
-    func scan() throws -> Catalog {
-        try scan(namedCards: [:]).catalog
+    func scan(savedCards: Set<String> = []) throws -> Catalog {
+        try scan(namedCards: [:], savedCards: savedCards).catalog
     }
 
-    private func scan(namedCards: [String: Set<String>]) throws
+    private func scan(namedCards: [String: Set<String>], savedCards: Set<String> = []) throws
         -> (catalog: Catalog, index: PeopleIndex, adjusted: Set<String>) {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard package.pathExtension.lowercased() == "photoslibrary" else { throw ImportProblem.unavailable }
         let db = package.appendingPathComponent("database/Photos.sqlite")
-        let index = try PeopleIndex.read(database: db, namedCards: namedCards)
+        let index = try PeopleIndex.read(database: db, namedCards: namedCards, savedCards: savedCards)
         let options = PHFetchOptions()
         options.includeHiddenAssets = false
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
-        var crops = [String: (id: String, region: PeopleIndex.Region)]()
-        var unmatched = false
+        var crops = FaceExamples()
+        var unmatched = 0
         var available = Set<String>()
         var adjusted = Set<String>()
         assets.enumerateObjects { asset, _, _ in
             guard !asset.isHidden else { return }
             let id = asset.localIdentifier
             let key = id.prefix(while: { $0 != "/" }).uppercased()
-            guard index.assets.contains(key) else { unmatched = true; return }
+            guard index.assets.contains(key) else { unmatched += 1; return }
             let cards = index.membership[key] ?? []
             if namedCards[key] != nil, asset.hasAdjustments { adjusted.insert(id) }
             available.formUnion(cards)
@@ -47,25 +47,24 @@ struct SourceLibrary: Sendable {
             }
             shot.favorite = asset.isFavorite
             shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
-            if !shot.screenshot, let regions = index.regions[key] {
-                for (card, region) in regions where region.size > (crops[card]?.region.size ?? 0) {
-                    crops[card] = (id, region)
-                }
-            }
+            if let regions = index.regions[key] { crops.add(shot, regions: regions) }
             shots.append(shot)
         }
         guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }
-        guard !unmatched, !available.isEmpty else { throw ImportProblem.mismatch }
+        guard !available.isEmpty else { throw ImportProblem.mismatch }
         let people = available.compactMap { id in
             index.names[id].map { Person(id: id, name: $0, pet: index.pets.contains(id)) }
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         let groups = available.intersection(index.groups).map {
             Person(id: $0, name: "Unnamed group", pet: index.pets.contains($0), unnamed: true)
         }
-        var result = Catalog(people: people, shots: shots)
+        var result = try Catalog(people: people, indexedShots: shots, unmatched: unmatched)
         let counts = result.counts
         result.people += groups.sorted {
             (-(counts[$0.id] ?? 0), $0.id) < (-(counts[$1.id] ?? 0), $1.id)
+        }
+        for id in savedCards.subtracting(available) {
+            result.unavailableNames[id] = index.names[id] ?? index.savedNames[id]
         }
         result.crops = crops
         return (result, index, adjusted)
@@ -75,7 +74,8 @@ struct SourceLibrary: Sendable {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
-              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot), asset.modificationDate == shot.revision
+              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot),
+              asset.creationDate == shot.date, asset.modificationDate == shot.revision
         else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
         options.isSynchronous = true
@@ -103,6 +103,7 @@ struct SourceLibrary: Sendable {
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
                 positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
         throws -> [String: [String: PeopleIndex.Region]] {
+        guard selection.allSatisfy({ policy.includesDate($0.date) }) else { throw ImportProblem.changed }
         var requests = [String: Set<String>]()
         if let album {
             let included = policy.included

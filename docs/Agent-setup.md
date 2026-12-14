@@ -104,7 +104,7 @@ Open the site from a second device on home Wi-Fi. Have the owner verify the disp
 
 Use the [release page](https://github.com/nixvvk/OurDays/releases) for available previews. Check the release notes, architecture and checksums. If building locally, work from a clean checkout of the intended revision. A preview may be unsigned or ad hoc signed. Keep platform protections enabled. A family can also start with **Add photos** in the browser.
 
-**Apple Photos on macOS** — Follow the [Mac build and privacy notes](../README.md#build-on-another-mac). On macOS 14+ with Apple Command Line Tools installed, run `bash scripts/build-app.sh` from the repository root. Open `build/Our Days.app` and choose **Try the demo**. For a real import have the owner grant access, select their System Photo Library and review People privately. Include the intended people and check duplicate cards, unnamed groups and **Keep out**. Avoid taking screenshots of the library.
+**Apple Photos on macOS** — Follow the [Mac build and privacy notes](../README.md#build-on-another-mac). On macOS 14+ with Apple Command Line Tools installed, run `bash scripts/build-app.sh` from the repository root. Open `build/Our Days.app` and choose **Try the demo**. For a real import have the owner check the suggested location, use **Browse…** if needed, choose **Use this library**, grant access and review People privately. Include the intended people and check duplicate cards, unnamed groups and **Keep out**. Avoid taking screenshots of the library.
 
 **Google Takeout or folders on Windows** — Follow the [Windows guide](../windows/README.md). For a source build, use the .NET 10 SDK from the repository root.
 

@@ -14,12 +14,15 @@ final class Wizard: ObservableObject {
     @Published var stage: Stage = .start {
         didSet { if stage != .preview { clearComparison() } }
     }
+    @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
     @Published var source: SourceLibrary?
     @Published var policy = Policy() {
         didSet { plan = policy.plan(library) }
     }
     @Published var plan = Plan()
+    @Published var issues: [CardIssue] = []
+    private var expected: [String: Person] = [:]
     @Published var album: AlbumInfo? { didSet { clearComparison() } }
     @Published var connecting = false
     @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
@@ -45,7 +48,7 @@ final class Wizard: ObservableObject {
         comparisonTask = Task {
             let work = Task.detached(priority: .userInitiated) {
                 let client = try AlbumClient(saved.address)
-                guard try await client.info() == album else { throw TransferError.changed }
+                guard try await client.info().sameDestination(as: album) else { throw TransferError.changed }
                 try Task.checkCancellation()
                 _ = try source.verify(selection: shots, people: people, policy: saved.policy, history: saved)
                 return try await LibraryComparison.check(shots, history: saved, client: client)
@@ -89,7 +92,18 @@ final class Wizard: ObservableObject {
         library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
     var allowed: Bool {
-        !plan.paused && ((!demo && policy.includePets) || (!policy.included.isEmpty && policy.included.count >= policy.minimum))
+        guard issues.isEmpty, !plan.paused else { return false }
+        if policy.minimum > 1 { return policy.included.count >= policy.minimum }
+        return !policy.included.isEmpty || (!demo && policy.includePets)
+    }
+
+    // After repairing an inclusion, let the owner reach Rules to adjust a
+    // two-person minimum. Keep the saved threshold in force until then.
+    var canAdvance: Bool {
+        if stage == .people || stage == .privacy {
+            return issues.isEmpty && !plan.paused && (!policy.included.isEmpty || (!demo && policy.includePets))
+        }
+        return allowed
     }
 
     func reset() {
@@ -97,6 +111,8 @@ final class Wizard: ObservableObject {
         library = Catalog(people: [], shots: [])
         source = nil
         store = nil
+        expected = [:]
+        issues = []
         sending = nil
         sendStopped = false
         history = History()
@@ -117,7 +133,6 @@ final class Wizard: ObservableObject {
         Binding(get: { self.policy.rules[person.id] ?? .neutral }, set: { rule in
             var value = self.policy
             value.rules[person.id] = rule
-            if value.included.count < 2 { value.minimum = 1 }
             self.policy = value
         })
     }
@@ -150,15 +165,20 @@ final class Wizard: ObservableObject {
             else { message = ImportProblem.access.localizedDescription }
             return
         }
-        let panel = NSOpenPanel()
-        panel.title = "Choose your System Photo Library"
-        panel.message = "Select the active .photoslibrary package so Our Days can read its People index locally."
-        panel.prompt = checkOnly ? "Check library" : "Read People"
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
-        panel.canChooseDirectories = false
-        panel.treatsFilePackagesAsDirectories = false
-        if let type = UTType(filenameExtension: "photoslibrary") { panel.allowedContentTypes = [type] }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let url: URL
+        do {
+            guard let selected = try await LibraryChoice.resolve(suggestion: LibraryChoice.usual, chosen: chosenLibrary, pick: {
+                let manual = LibraryChoice.browse(from: LibraryChoice.usual, needsAccess: true)
+                chosenLibrary = manual
+                return manual
+            }) else { return }
+            url = selected
+        } catch {
+            message = Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "Не вдалося прочитати медіатеку. У Фото виберіть Параметри → Загальні → Показати у Finder і перетягніть медіатеку сюди."
+                : "We couldn’t read this library. Open Photos → Settings → General → Show in Finder, then drag the highlighted library into Our Days."
+            return
+        }
         if checkOnly {
             checkPackage = url
             check = await Task.detached { LibraryCheck.run(package: url) }.value
@@ -170,6 +190,7 @@ final class Wizard: ObservableObject {
             store = storage
             address = history.address
             policy = history.policy
+            expected = history.includedCards ?? [:]
         } catch {
             message = "Could not read the private settings for this library. Check Application Support before continuing."
             return
@@ -187,29 +208,50 @@ final class Wizard: ObservableObject {
     private func load() async {
         let adapter = source
         do {
+            let ids = policy.included.union(policy.blocked)
             let catalog = try await Task.detached(priority: .userInitiated) {
-                try adapter?.scan() ?? Catalog.example(refreshed: true)
+                try adapter?.scan(savedCards: ids) ?? Catalog.example(refreshed: true)
             }.value
-            let previous = Set(library.people.filter { policy.rules[$0.id, default: .neutral] != .neutral })
-            guard previous.isSubset(of: Set(catalog.people)) else {
-                throw ImportProblem.changed
-            }
-            refreshed = !library.people.isEmpty
-            library = history.applying(to: catalog)
-            policy.indexAvailable = true
-            if plan.paused { message = "A saved People card is missing. Refresh after checking Photos. Import is paused." }
-            needsNaming = nil
-            query = ""
-            stage = .people
+            acceptScan(catalog)
         } catch {
             policy.indexAvailable = false
             message = error.localizedDescription
         }
     }
 
+    func acceptScan(_ catalog: Catalog) {
+        let active = policy.included.union(policy.blocked)
+        expected = expected.filter { active.contains($0.key) }
+        for card in library.people where active.contains(card.id) && expected[card.id] == nil {
+            expected[card.id] = card
+        }
+        refreshed = !library.people.isEmpty
+        library = history.applying(to: catalog)
+        policy.indexAvailable = true
+        issues = policy.cardIssues(in: library, previous: expected)
+        needsNaming = nil
+        query = ""
+        stage = .people
+    }
+
+    func resolve(_ issue: CardIssue, using card: Person?, confirmedRemoval: Bool = false) {
+        guard !busy, !connecting, stage == .people, issues.contains(issue) else { return }
+        var revised = policy
+        guard revised.resolve(issue, using: card, in: library, previous: expected, confirmedRemoval: confirmedRemoval) else { return }
+        expected[issue.id] = nil
+        if let card { expected[card.id] = card }
+        policy = revised
+        issues = policy.cardIssues(in: library, previous: expected)
+        needsNaming = nil
+        refreshed = false
+        // New choices must go through the ordinary Rules and Preview steps.
+        album = nil
+    }
+
     func preview() async {
         guard allowed, needsNaming == false else { return }
         history.policy = policy
+        history.rememberIncluded(in: library)
         do { try store?.save(history) }
         catch { message = "Your settings could not be saved. Check Application Support and try again."; return }
         if let source, policy.includePets {
