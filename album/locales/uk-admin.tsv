@@ -382,6 +382,9 @@ Check backup	Перевірити копію
 Not available	Недоступно
 Set up	Налаштувати
 Backup failed	Не вдалося створити копію
+Backup stalled	Копіювання зупинилося
+No backup progress for 15 minutes. Check the drive or network connection.	Копіювання не просувається вже 15 хвилин. Перевірте диск або з’єднання з мережею.
+Started at	Початок копіювання
 Same drive	Той самий диск
 Check files	Перевірити файли
 Waiting	Очікування

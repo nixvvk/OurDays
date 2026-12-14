@@ -107,6 +107,17 @@ for(const lang of ['en','uk']){
   assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
   assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
   assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
+  copy.running=true;
+  copy.startedAt='2026-02-01T10:00:00Z';
+  copy.last={ok:true,at:'2025-03-01T10:00:00Z'};
+  copy.stalled=true;
+  assert.equal(plan().next.key,'backup');
+  assert.match(plan().next.description,lang==='uk'?/15 хвилин/:/15 minutes/);
+  assert.match(plan().next.description,/2026/);
+  assert.match(plan().next.description,/2025/);
+  copy.stalled=false;
+  assert.equal(plan().next.key,'album');
+  copy.running=false;
   copy.last={ok:false,at:'2026-03-01T10:00:00Z',error:'The backup was stopped'};
   assert.equal(plan().next.key,'backup');
   assert.match(plan().next.description,lang==='uk'?/жодної успішної/:/No backup has ever completed/);
