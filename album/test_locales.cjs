@@ -265,7 +265,7 @@ for(const lang of ['en','uk']){
 
 // Exercise the upload page with a minimal DOM model for review cards and batch controls.
 function uploadPage(lang,handlers,opts={}){
- const fields=new Map(),storage=new Map(Object.entries(opts.storage||{}));
+ const fields=new Map(),storage=opts.storageMap||new Map(Object.entries(opts.storage||{}));
  const flush=()=>new Promise(r=>setImmediate(r));
  function parseInputs(html){
   const inputs=[];
@@ -277,34 +277,39 @@ function uploadPage(lang,handlers,opts={}){
  }
  function parseCards(html){
   const cards=[];
-  for(const m of html.matchAll(/<article class="upload-photo [^"]*" data-id="([^"]+)">([\s\S]*?)<\/article>/g)){
-   const [,id,body]=m;
+  for(const m of html.matchAll(/<article class="upload-photo [^"]*" data-id="([^"]+)"(?: data-state="([^"]*)")?>([\s\S]*?)<\/article>/g)){
+   const [,id,state='',body]=m;
    const membersMatch=body.match(/<div class="upload-members">([\s\S]*?)<\/div>/);
    const memberInputs=membersMatch?parseInputs(membersMatch[1]).map(x=>x.el):[];
    const attrInput=name=>{const hit=body.match(new RegExp(`<input\\b[^>]*\\b${name}\\b[^>]*>`));if(!hit)return null;const val=hit[0].match(/\bvalue="([^"]*)"/);return {checked:/\bchecked\b/.test(hit[0]),value:val?val[1]:''}};
    const byAttr={'[data-select]':attrInput('data-select'),'[data-date]':attrInput('data-date'),'[data-document]':attrInput('data-document'),'[data-similar]':attrInput('data-similar'),'[data-trip]':attrInput('data-trip')};
-   cards.push({dataset:{id},querySelector:s=>byAttr[s]||null,querySelectorAll:s=>s==='.upload-members input:checked'?memberInputs.filter(i=>i.checked):s==='.upload-members input'?memberInputs:[]});
+   const card={dataset:{id,state},querySelector:s=>byAttr[s]||null,querySelectorAll:s=>s==='.upload-members input:checked'?memberInputs.filter(i=>i.checked):s==='.upload-members input'?memberInputs:[],contains:el=>el===card||Object.values(byAttr).includes(el)||memberInputs.includes(el)};
+   card.replaceWith=next=>{const list=node('#review-photos')._cards,i=list.indexOf(card);if(i>=0)list[i]=next};
+   card.remove=()=>{const list=node('#review-photos')._cards,i=list.indexOf(card);if(i>=0)list.splice(i,1)};
+   cards.push(card);
   }
   return cards;
  }
  function node(key){
   if(!fields.has(key)){
    const el={value:'',textContent:'',hidden:false,disabled:false,files:[],_html:'',_cards:[],_inputs:[]};
+   Object.defineProperty(el,'children',{get(){return el._cards}});
+   el.append=child=>{if(child)el._cards.push(child)};
    Object.defineProperty(el,'innerHTML',{configurable:true,get(){return el._html},set(v){el._html=String(v);el.textContent=el._html.replace(/<[^>]+>/g,'');if(key==='#review-photos')el._cards=parseCards(el._html);if(key==='#batch-members .upload-members')el._inputs=parseInputs(el._html).map(x=>x.el)}});
    el.querySelectorAll=s=>{const list=key==='#batch-members'?node('#batch-members .upload-members')._inputs:el._inputs;return s.endsWith(':checked')?list.filter(i=>i.checked):list};
    fields.set(key,el);
   }
   return fields.get(key);
  }
- const document={querySelector:node,querySelectorAll:s=>s==='.upload-photo'?node('#review-photos')._cards:[]};
+ const document={activeElement:null,querySelector:node,querySelectorAll:s=>s==='.upload-photo'?node('#review-photos')._cards:[],createElement(){const box={_html:''};Object.defineProperty(box,'innerHTML',{set(v){box._html=String(v);box.firstElementChild=parseCards(box._html)[0]||null}});return box}};
  const filterCtx={window:{}};vm.createContext(filterCtx);
  vm.runInContext(fs.readFileSync('dist/family-filter.js','utf8'),filterCtx);
- const timers=[];
+ const timers=[],listeners={};
  const store=opts.brokenStorage?{getItem(){throw Error('blocked')},setItem(){throw Error('blocked')},removeItem(){throw Error('blocked')}}:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
- const ctx={document,Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:store,setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){timers.length=0},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
+ const ctx={document,window:{addEventListener:(ev,fn)=>{(listeners[ev]||=[]).push(fn)}},Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:store,setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){timers.length=0},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
  vm.createContext(ctx);
  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),ctx);
- return {node,cards:()=>node('#review-photos')._cards,storage,flush,tick:async()=>{const fn=timers.shift();if(fn){await fn();await flush()}}};
+ return {node,document,cards:()=>node('#review-photos')._cards,storage,flush,tick:async()=>{const fn=timers.shift();if(fn){await fn();await flush()}}};
 }
 
 for(const lang of ['en','uk']){
@@ -506,12 +511,21 @@ for(const lang of ['en','uk']){
   assert.ok(JSON.parse(p1.storage.get('family-upload-batches')).some(x=>x.id==='batchB'));
   assert.equal(p1.node('#transfer-status').textContent,'Network down');
   failB=false;
-  // Definite 404 forgets the batch and points to an administrator for older uploads.
+  // Definite 404 forgets the batch and shows a clear message without promising an admin list yet.
   delete batches.batchB;
   p1.node('#upload-history').value='batchB';
   await p1.node('#upload-history').onchange();
   assert.ok(!JSON.parse(p1.storage.get('family-upload-batches')).some(x=>x.id==='batchB'));
-  assert.match(p1.node('#transfer-status').textContent,lang==='uk'?/адміністратор/i:/administrator/i);
+  assert.equal(p1.node('#transfer-status').textContent,lang==='uk'?'Це завантаження більше не можна продовжити тут.':'This upload is no longer available to continue here.');
+  assert.doesNotMatch(p1.node('#transfer-status').textContent,lang==='uk'?/адміністратор/i:/administrator/i);
+  // Opening the page when the last remembered batch no longer exists forgets it quietly without a message.
+  const stale=uploadPage(lang,server,{storage:{
+   'family-upload-batches':JSON.stringify([{id:'batchMissing',title:'Old',created:'2026-05-01T10:00:00Z'}]),
+   'family-upload-batch':'batchMissing'
+  }});
+  await stale.flush();
+  assert.deepEqual(JSON.parse(stale.storage.get('family-upload-batches')),[]);
+  assert.equal(stale.node('#transfer-status').textContent,'');
   // Late reply after switching batches is ignored.
   batches.batchB={id:'batchB',title:'Browser One B',created:'2026-06-02T10:00:00Z',published:false,files:[{id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben']}]};
   p1.node('#upload-history').value='batchSlowA';
@@ -538,5 +552,74 @@ for(const lang of ['en','uk']){
   await corrupt.flush();
   assert.equal(listCalls,0);
   assert.equal(corrupt.node('#upload-workspace').hidden,false);
+ });
+
+ test(lang+' two open tabs sharing storage do not erase each other when one finishes',async()=>{
+  const batches={
+   batchA:{id:'batchA',title:'Tab One A',created:'2026-06-01T10:00:00Z',published:false,files:[
+    {id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}
+   ]}
+  };
+  const server=(path,opts={})=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches'&&opts.method==='POST'){
+    batches.batchB={id:'batchB',title:'Tab Two B',created:'2026-06-02T10:00:00Z',published:false,files:[]};
+    return {status:201,body:batches.batchB};
+   }
+   const fm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/files$/);
+   if(fm){batches[fm[1]].files.push({id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben']});return {status:202,body:{ok:true}}}
+   const pm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/publish$/);
+   if(pm){batches[pm[1]].published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev1'}}}
+   const m=path.match(/^\/api\/uploads\/batches\/([^/]+)$/);
+   if(m&&batches[m[1]])return {status:200,body:batches[m[1]]};
+   return {status:404,body:{error:'Not found'}};
+  };
+  const shared=new Map([['family-upload-batches',JSON.stringify([{id:'batchA',title:'Tab One A',created:'2026-06-01T10:00:00Z'}])]]);
+  const tab1=uploadPage(lang,server,{storageMap:shared});
+  const tab2=uploadPage(lang,server,{storageMap:shared});
+  await tab1.flush();await tab2.flush();
+  // 1. Tab 1 opens upload A.
+  tab1.node('#upload-history').value='batchA';
+  await tab1.node('#upload-history').onchange();
+  // 2. Tab 2 starts upload B; storage now holds B and A.
+  tab2.node('#upload-files').files=[{name:'b1.jpg',size:512}];
+  await tab2.node('#new-upload').onsubmit({preventDefault(){}});
+  assert.deepEqual(JSON.parse(shared.get('family-upload-batches')).map(x=>x.id),['batchB','batchA']);
+  // 3. Tab 1 publishes A; B must stay in storage and appear after reload.
+  await tab1.node('#publish-upload').onclick();
+  assert.deepEqual(JSON.parse(shared.get('family-upload-batches')).map(x=>x.id),['batchB']);
+  const reloaded=uploadPage(lang,server,{storageMap:shared});
+  await reloaded.flush();
+  assert.match(reloaded.node('#upload-history').innerHTML,/batchB/);
+ });
+
+ test(lang+' background check updates other cards without replacing a card the person is typing in',async()=>{
+  let polls=0;
+  const {node,document,cards,flush,tick}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches/batchA'){
+    polls++;
+    return {status:200,body:{id:'batchA',title:'Mixed',created:'2026-06-01T10:00:00Z',published:false,files:[
+     {id:'a1',name:'a1.jpg',status:'ready',date:'',people:['Anna']},
+     {id:'a2',name:'a2.jpg',status:polls===1?'processing':'ready',date:'2026-06-01T10:00:00Z',people:['Ben']}
+    ]}};
+   }
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const cardA1=cards().find(c=>c.dataset.id==='a1'),dateInput=cardA1.querySelector('[data-date]');
+  let dateWrites=0,draft='14/06';
+  Object.defineProperty(dateInput,'value',{get(){return ''},set(v){dateWrites++;draft=v}});
+  document.activeElement=dateInput;
+  await tick();
+  assert.equal(polls,2);
+  assert.strictEqual(cards().find(c=>c.dataset.id==='a1'),cardA1);
+  assert.equal(dateWrites,0);
+  assert.equal(draft,'14/06');
+  assert.ok(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]'));
  });
 }

@@ -8,13 +8,15 @@ function stateFor(id){if(!batchStates.has(id))batchStates.set(id,{choices:new Ma
 function readStore(key){try{return localStorage.getItem(key)}catch{return null}}
 function writeStore(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStore(key){try{localStorage.removeItem(key)}catch{}}
-function loadSaved(){
+function readSavedList(includeLegacy=false){
+ let raw;try{raw=localStorage.getItem(STORAGE_LIST)}catch{return null}
  const seen=new Set(),out=[];
  const add=item=>{if(!item||typeof item.id!=='string'||!VALID_ID.test(item.id)||seen.has(item.id))return;seen.add(item.id);out.push({id:item.id,title:typeof item.title==='string'?item.title:'',created:typeof item.created==='string'?item.created:''})};
- try{const raw=readStore(STORAGE_LIST);if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))for(const item of parsed)add(item)}}catch{}
- const legacy=readStore(STORAGE_LAST);if(legacy)add({id:legacy,title:'',created:''});
- savedBatches=out.slice(0,50);
+ try{if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))for(const item of parsed)add(item)}}catch{}
+ if(includeLegacy){const legacy=readStore(STORAGE_LAST);if(legacy)add({id:legacy,title:'',created:''})}
+ return out.slice(0,50);
 }
+function loadSaved(){const stored=readSavedList(true);if(stored!==null)savedBatches=stored}
 function persistSaved(){
  writeStore(STORAGE_LIST,JSON.stringify(savedBatches));
  const last=readStore(STORAGE_LAST);
@@ -22,15 +24,20 @@ function persistSaved(){
 }
 function rememberBatch(info,keepOrder=false){
  if(!info||typeof info.id!=='string'||!VALID_ID.test(info.id))return;
- const idx=savedBatches.findIndex(b=>b.id===info.id);
- const entry={id:info.id,title:typeof info.title==='string'?info.title:(idx>=0?savedBatches[idx].title:''),created:typeof info.created==='string'&&info.created?info.created:(idx>=0?savedBatches[idx].created:new Date().toISOString())};
- if(keepOrder&&idx>=0)savedBatches[idx]=entry;
- else{if(idx>=0)savedBatches.splice(idx,1);savedBatches.unshift(entry);if(savedBatches.length>50)savedBatches.length=50}
+ const list=readSavedList()??[...savedBatches];
+ const idx=list.findIndex(b=>b.id===info.id);
+ const entry={id:info.id,title:typeof info.title==='string'?info.title:(idx>=0?list[idx].title:''),created:typeof info.created==='string'&&info.created?info.created:(idx>=0?list[idx].created:new Date().toISOString())};
+ if(keepOrder&&idx>=0)list[idx]=entry;
+ else{if(idx>=0)list.splice(idx,1);list.unshift(entry);if(list.length>50)list.length=50}
+ savedBatches=list;
  persistSaved();renderHistory();
 }
 function forgetBatch(id){
- const next=savedBatches.filter(b=>b.id!==id);
- if(next.length!==savedBatches.length){savedBatches=next;persistSaved();renderHistory()}
+ const stored=readSavedList(),base=stored??savedBatches;
+ const next=base.filter(b=>b.id!==id);
+ const changed=next.length!==base.length||next.length!==savedBatches.length;
+ savedBatches=next;
+ if(changed){persistSaved();renderHistory()}
  else if(readStore(STORAGE_LAST)===id)removeStore(STORAGE_LAST);
 }
 function renderHistory(){
@@ -54,7 +61,7 @@ function captureChoices(){
  }
 }
 function resetView(){clearTimeout(poll);refreshVersion++;shownBatch=null;U('#review-photos').innerHTML='';U('#upload-review').hidden=true;U('#publish-error').textContent='';U('#publish-result').textContent=''}
-function renderReview(){
+function renderReview(force=false){
  const s=stateFor(batch.id),tripDoubt=s.tripDoubt,switching=shownBatch!==batch.id;
  shownBatch=batch.id;
  if(switching){U('#batch-members .upload-members').innerHTML=memberInputs(s.members);U('#batch-date').value=s.date}
@@ -62,7 +69,22 @@ function renderReview(){
  U('#review-counts').textContent=`Files: ${batch.files.length}. Ready: ${counts.ready||0}. Waiting: ${(counts.similar||0)+(counts.private||0)+(counts.undated||0)}. Documents and screenshots: ${counts.document||0}. Duplicates: ${counts.duplicate||0}. Errors: ${counts.error||0}. Processing: ${(counts.queued||0)+(counts.processing||0)}.`;
  const doubt={home:'Taken at home, not on this trip.',nobody:'Shows nobody who was on this trip.'};
  const names={queued:'Queued',processing:'Checking',ready:'Ready',document:'Document or screenshot',private:'Private review',undated:'Needs a date',similar:'Similar photo',duplicate:'Duplicate — skipped',error:'Error',published:'In the album',deleted:'Deleted for good',removed:'Deleted earlier — not added',dismissed:'Set aside by an administrator'};
- U('#review-photos').innerHTML=batch.files.map(p=>{const edit=EDITABLE.has(p.status)&&!batch.published;let c=s.choices.get(p.id);if(!c){c={selected:p.status==='ready',members:[...FamilyFilter.people(p)],date:p.date?.slice(0,10)||'',notDocument:false,differentPhoto:false,onTrip:false};if(edit)s.choices.set(p.id,c)}return `<article class="upload-photo ${p.status}" data-id="${p.id}">${p.thumb?`<a href="${esc(p.preview)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(p.thumb)}" alt="${esc(p.name)}"></a>`:'<div class="upload-placeholder">'+names[p.status]+'</div>'}<div class="upload-photo-body"><span class="upload-badge">${names[p.status]}</span><p class="upload-filename">${esc(p.name)}</p>${p.reason?`<p>${esc(Locale.error(p.reason))}</p>`:''}${p.similar?.length?`<div class="upload-similar"><p>Similar photos already exist:</p>${p.similar.map(x=>`<a href="${esc(x.src)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.src)}" alt="Similar photo"></a>`).join('')}</div>`:''}${edit?`<label class="upload-choose"><input type="checkbox" data-select ${c.selected?'checked':''}>Include this photo</label><label>Capture date<input type="date" data-date value="${esc(c.date)}"></label><div class="upload-members">${memberInputs(c.members,p.name)}</div>${p.document?.suspected?`<label class="upload-confirm"><input data-document type="checkbox" ${c.notDocument?'checked':''}>I checked: this is a photo I want to share</label>`:''}${p.similar?.length?`<label class="upload-confirm"><input data-similar type="checkbox" ${c.differentPhoto?'checked':''}>This is a different photo worth keeping too</label>`:''}${doubt[tripDoubt[p.id]]?`<p>${doubt[tripDoubt[p.id]]}</p><label class="upload-confirm"><input data-trip type="checkbox" ${c.onTrip?'checked':''}>I checked: this photo was taken on the trip</label>`:''}`:''}</div></article>`}).join('');
+ const stateKey=p=>`${p.status}|${batch.published?1:0}|${tripDoubt[p.id]||''}|${p.reason||''}|${p.similar?.length||0}`;
+ const cardHTML=p=>{const edit=EDITABLE.has(p.status)&&!batch.published;let c=s.choices.get(p.id);if(!c){c={selected:p.status==='ready',members:[...FamilyFilter.people(p)],date:p.date?.slice(0,10)||'',notDocument:false,differentPhoto:false,onTrip:false};if(edit)s.choices.set(p.id,c)}return `<article class="upload-photo ${p.status}" data-id="${p.id}" data-state="${esc(stateKey(p))}">${p.thumb?`<a href="${esc(p.preview)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(p.thumb)}" alt="${esc(p.name)}"></a>`:'<div class="upload-placeholder">'+names[p.status]+'</div>'}<div class="upload-photo-body"><span class="upload-badge">${names[p.status]}</span><p class="upload-filename">${esc(p.name)}</p>${p.reason?`<p>${esc(Locale.error(p.reason))}</p>`:''}${p.similar?.length?`<div class="upload-similar"><p>Similar photos already exist:</p>${p.similar.map(x=>`<a href="${esc(x.src)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.src)}" alt="Similar photo"></a>`).join('')}</div>`:''}${edit?`<label class="upload-choose"><input type="checkbox" data-select ${c.selected?'checked':''}>Include this photo</label><label>Capture date<input type="date" data-date value="${esc(c.date)}"></label><div class="upload-members">${memberInputs(c.members,p.name)}</div>${p.document?.suspected?`<label class="upload-confirm"><input data-document type="checkbox" ${c.notDocument?'checked':''}>I checked: this is a photo I want to share</label>`:''}${p.similar?.length?`<label class="upload-confirm"><input data-similar type="checkbox" ${c.differentPhoto?'checked':''}>This is a different photo worth keeping too</label>`:''}${doubt[tripDoubt[p.id]]?`<p>${doubt[tripDoubt[p.id]]}</p><label class="upload-confirm"><input data-trip type="checkbox" ${c.onTrip?'checked':''}>I checked: this photo was taken on the trip</label>`:''}`:''}</div></article>`};
+ const container=U('#review-photos');
+ if(switching||force||!container.children?.length){
+  container.innerHTML=batch.files.map(cardHTML).join('');
+ }else{
+  const existing=new Map([...document.querySelectorAll('.upload-photo')].map(el=>[el.dataset.id,el])),present=new Set();
+  for(const p of batch.files){
+   present.add(p.id);
+   const cur=existing.get(p.id),key=stateKey(p);
+   if(cur&&(cur.dataset.state===key||cur.contains?.(document.activeElement)))continue;
+   const box=document.createElement('div');box.innerHTML=cardHTML(p);const fresh=box.firstElementChild;
+   if(fresh){if(cur)cur.replaceWith(fresh);else container.append(fresh)}
+  }
+  for(const [id,el] of existing)if(!present.has(id))el.remove();
+ }
  U('#publish-upload').disabled=batch.published||sending||!!(counts.queued||counts.processing);if(batch.published&&!U('#publish-result').textContent)U('#publish-result').textContent='This batch is already in the album. Open the album or upload another batch.';
 }
 async function refreshBatch(){
@@ -76,7 +98,7 @@ async function refreshBatch(){
    forgetBatch(id);
    if(version===refreshVersion&&batch?.id===id){
     batch=null;resetView();
-    throw Object.assign(Error('This upload can no longer be resumed here. An administrator can check older uploads on the admin page.'),{status:404});
+    throw Object.assign(Error('This upload is no longer available to continue here.'),{status:404});
    }
   }
   throw e;
@@ -88,7 +110,6 @@ async function refreshBatch(){
  if(batch.files.some(p=>['queued','processing'].includes(p.status))&&!batch.published){clearTimeout(poll);poll=setTimeout(()=>refreshBatch().catch(e=>{if(batch?.id===id)U(U('#upload-review').hidden?'#transfer-status':'#publish-error').textContent=e.message}),2500)}
 }
 async function syncHistory(){
- let lastMissing=false;
  const last=readStore(STORAGE_LAST);
  await Promise.all([...savedBatches].map(async entry=>{
   try{
@@ -96,19 +117,20 @@ async function syncHistory(){
    if(d.published)forgetBatch(entry.id);
    else rememberBatch(d,true);
   }catch(e){
-   if(e.status===404){forgetBatch(entry.id);if(entry.id===last)lastMissing=true}
+   if(e.status===404)forgetBatch(entry.id);
   }
  }));
  renderHistory();
- return {last,lastMissing};
+ return last;
 }
 async function transfer(){sending=true;U('#language').disabled=true;U('#upload-send').disabled=true;U('#retry-upload').hidden=true;U('#upload-progress').hidden=false;let failed=false;try{for(let i=0;i<pending.length;i++){const f=pending[i];if(f.done)continue;U('#transfer-status').textContent=`Uploading ${i+1} of ${pending.length}: ${f.file.name}`;await api('/api/uploads/batches/'+batch.id+'/files',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Upload-Id':f.id,'X-File-Name':encodeURIComponent(f.file.name)},body:f.file});f.done=true;U('#upload-progress').value=Math.round((i+1)/pending.length*100)}U('#transfer-status').textContent='Transfer complete. The server is checking your photos.'}catch(e){failed=true;U('#transfer-status').textContent=e.message;U('#retry-upload').hidden=false}finally{sending=false;U('#language').disabled=false;U('#upload-send').disabled=false;await refreshBatch();renderHistory();if(!failed)pending=[]}}
 U('#new-upload').onsubmit=async e=>{e.preventDefault();U('#publish-error').textContent='';try{const files=[...U('#upload-files').files];if(!files.length||files.length>limits.maxBatch)throw Error('Select between 1 and 300 photos');if(files.some(f=>f.size>limits.maxFileBytes))throw Error('A file exceeds 40 MB. Resize it or remove it from this batch.');if(sending||pending.some(f=>!f.done))throw Error('Finish the current transfer first.');const created=await post('/api/uploads/batches',Object.fromEntries(new FormData(e.target)));captureChoices();resetView();batch=created;batchStates.delete(batch.id);rememberBatch(created);writeStore(STORAGE_LAST,batch.id);pending=files.map((file,i)=>({file,id:Date.now().toString(36)+'-'+i,done:false}));await transfer()}catch(err){U('#transfer-status').textContent=err.message}};
 U('#retry-upload').onclick=()=>transfer().catch(e=>U('#transfer-status').textContent=e.message);
 U('#upload-target').onchange=()=>U('#new-event-fields').hidden=!!U('#upload-target').value;
 U('#batch-members .upload-members').innerHTML=memberInputs();
-U('#apply-members').onclick=()=>{if(!batch)return;captureChoices();const s=stateFor(batch.id);for(const c of s.choices.values())if(c.selected)c.members=[...s.members];renderReview()};
-U('#apply-date').onclick=()=>{if(!batch)return;captureChoices();const s=stateFor(batch.id);for(const c of s.choices.values())if(c.selected&&!c.date)c.date=s.date;renderReview()};
+U('#apply-members').onclick=()=>{if(!batch)return;captureChoices();const s=stateFor(batch.id);for(const c of s.choices.values())if(c.selected)c.members=[...s.members];renderReview(true)};
+U('#apply-date').onclick=()=>{if(!batch)return;captureChoices();const s=stateFor(batch.id);for(const c of s.choices.values())if(c.selected&&!c.date)c.date=s.date;renderReview(true)};
 U('#upload-history').onchange=async()=>{if(sending||pending.some(f=>!f.done)){U('#transfer-status').textContent='Finish the current transfer first.';return}const id=U('#upload-history').value;if(!id)return;captureChoices();resetView();U('#transfer-status').textContent='';batch={id};writeStore(STORAGE_LAST,id);try{await refreshBatch()}catch(e){if(!batch||batch.id===id)U('#transfer-status').textContent=e.message}};
-U('#publish-upload').onclick=async()=>{if(!batch)return;captureChoices();const activeId=batch.id,s=stateFor(activeId),editable=new Set(batch.files.filter(p=>EDITABLE.has(p.status)).map(p=>p.id));U('#publish-error').textContent='';const photos=[...s.choices].filter(([id,c])=>editable.has(id)&&c.selected).map(([id,c])=>({id,members:c.members,date:c.date,notDocument:c.notDocument,differentPhoto:c.differentPhoto,onTrip:c.onTrip}));try{U('#publish-upload').disabled=true;const d=await post('/api/uploads/batches/'+activeId+'/publish',{photos});forgetBatch(activeId);if(batch?.id===activeId){U('#publish-result').innerHTML=`Added ${d.photos||photos.length} photos. <a href="/?year=${esc(d.year||photos[0]?.date.slice(0,4)||'2026')}#event=${encodeURIComponent(d.eventId||'')}">Open in album</a>`;await refreshBatch()}renderHistory()}catch(e){if(e.tripDoubt)s.tripDoubt=e.tripDoubt;if(batch?.id!==activeId)return;U('#publish-error').textContent=e.message;U('#publish-upload').disabled=false;if(e.tripDoubt)renderReview()}};
-(async()=>{try{limits=await api('/api/uploads/status');if(!limits.enabled)throw Error('Uploads are unavailable. Ask your administrator to check the album service.');U('#upload-status').textContent=limits.indexReady?'Ready to upload to your home album.':'The server is indexing existing photos. You can upload now; checks will start when the index is ready.';U('#upload-workspace').hidden=false;const d=await api('/api/uploads/events');U('#upload-target').innerHTML='<option value="">New event</option>'+d.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.content(e.title))} · ${esc(e.start)}</option>`).join('');loadSaved();renderHistory();const {last,lastMissing}=await syncHistory();if(!batch&&last&&savedBatches.some(b=>b.id===last)){batch={id:last};try{await refreshBatch();U('#upload-history').value=last}catch(e){if(!batch||batch.id===last)U('#transfer-status').textContent=e.message}}else if(!batch&&lastMissing){U('#transfer-status').textContent='This upload can no longer be resumed here. An administrator can check older uploads on the admin page.'}}catch(e){U('#upload-status').textContent=e.message==='Not found'?'Uploads will be available after the home server service is updated.':e.message}})();
+U('#publish-upload').onclick=async()=>{if(!batch)return;captureChoices();const activeId=batch.id,s=stateFor(activeId),editable=new Set(batch.files.filter(p=>EDITABLE.has(p.status)).map(p=>p.id));U('#publish-error').textContent='';const photos=[...s.choices].filter(([id,c])=>editable.has(id)&&c.selected).map(([id,c])=>({id,members:c.members,date:c.date,notDocument:c.notDocument,differentPhoto:c.differentPhoto,onTrip:c.onTrip}));try{U('#publish-upload').disabled=true;const d=await post('/api/uploads/batches/'+activeId+'/publish',{photos});forgetBatch(activeId);if(batch?.id===activeId){U('#publish-result').innerHTML=`Added ${d.photos||photos.length} photos. <a href="/?year=${esc(d.year||photos[0]?.date.slice(0,4)||'2026')}#event=${encodeURIComponent(d.eventId||'')}">Open in album</a>`;await refreshBatch()}renderHistory()}catch(e){if(e.tripDoubt)s.tripDoubt=e.tripDoubt;if(batch?.id!==activeId)return;U('#publish-error').textContent=e.message;U('#publish-upload').disabled=false;if(e.tripDoubt)renderReview(true)}};
+if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('storage',e=>{if(e.key===STORAGE_LIST){loadSaved();renderHistory()}});
+(async()=>{try{limits=await api('/api/uploads/status');if(!limits.enabled)throw Error('Uploads are unavailable. Ask your administrator to check the album service.');U('#upload-status').textContent=limits.indexReady?'Ready to upload to your home album.':'The server is indexing existing photos. You can upload now; checks will start when the index is ready.';U('#upload-workspace').hidden=false;const d=await api('/api/uploads/events');U('#upload-target').innerHTML='<option value="">New event</option>'+d.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.content(e.title))} · ${esc(e.start)}</option>`).join('');loadSaved();renderHistory();const last=await syncHistory();if(!batch&&last&&savedBatches.some(b=>b.id===last)){batch={id:last};try{await refreshBatch();U('#upload-history').value=last}catch(e){if(!batch||batch.id===last)U('#transfer-status').textContent=e.message}}}catch(e){U('#upload-status').textContent=e.message==='Not found'?'Uploads will be available after the home server service is updated.':e.message}})();
