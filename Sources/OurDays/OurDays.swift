@@ -194,10 +194,22 @@ struct WizardView: View {
         }
     }
 
+    private var petOption: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(previewText("Include dogs and cats", "Додавати собак і котів"), isOn: $model.policy.includePets)
+            Text(previewText(
+                "Adds photos of any dog or cat, even someone else’s, when no selected person is in the photo. Keep out still applies.",
+                "Додає фото будь-яких собак і котів, навіть чужих, якщо в кадрі немає вибраних людей. Правило виключення діє й далі."))
+                .font(.callout).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var people: some View {
         Group {
             title("Who should be in the album?",
-                  "Include someone to select their photos. Pet matching is on by default. Keep out blocks the entire picture, even when someone included is in it. No rule is neutral.")
+                  previewText("Choose Include to select someone’s photos. Keep out skips the whole picture. No rule leaves the choice to the other cards.",
+                              "Виберіть Include, щоб додати фото людини. Keep out виключає весь знімок. No rule залишає вибір за іншими картками."))
+            if !model.demo { petOption }
             HStack {
                 TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 260)
@@ -296,7 +308,7 @@ struct WizardView: View {
                 }
             }
             Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
-            Toggle("Include dogs and cats", isOn: $model.policy.includePets)
+            petOption
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo {
                 Toggle("Allow iCloud downloads for pet checks, local copies and sending", isOn: $model.download)

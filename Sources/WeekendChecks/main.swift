@@ -36,6 +36,7 @@ for (camera, late) in [("a", false), ("b", false), ("b", true)] {
         state.policy.rules[card.id] = .include
         state.policy.aliases[card.id] = album.match(card, previous: nil)
     }
+    state.policy.includePets = true
     state.policy.rules["excluded"] = .exclude
     let frames = fixture.photos.filter { $0.camera == camera && $0.late == late }
     let shots = frames.map { frame -> Shot in
