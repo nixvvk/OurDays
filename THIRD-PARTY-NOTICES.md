@@ -1,0 +1,42 @@
+# Third-party components
+
+Our Days source is [MIT licensed](LICENSE). Each dependency and model keeps its own terms. This repository includes setup instructions and checks, with no server wheels, OCR data or learned model files. Households install the software they choose. The standalone Windows download includes Microsoft runtime components.
+
+## Home album
+
+The [base requirements](album/hosting/requirements.txt) install the two Python packages below. The temporary demo installs the same two if you choose `--install`. Python packaging tools may fetch additional dependencies. Review the notices included in the versions you install.
+
+| Component | Purpose | Publisher terms |
+| --- | --- | --- |
+| [Pillow](https://pypi.org/project/pillow/) | Reading, resizing and exporting pictures | MIT-CMU |
+| [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. The underlying [libheif library](https://github.com/strukturag/libheif/blob/master/COPYING) uses the LGPL. Codecs can have separate terms. |
+| [Tesseract](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) and [tessdata](https://github.com/tesseract-ocr/tessdata/blob/main/LICENSE) | Optional local document checks | Apache-2.0 for the linked projects. Check any additional language data you obtain. |
+
+## Optional People and screening tools
+
+Before activating either tool, review the following sources and obtain the household's permission. The [People guide](album/recognition/README.md) and [screening guide](album/hosting/README.md#restore-or-install-local-upload-screening) describe the separate environments. Model integrity checks establish which bytes are loaded. They cannot establish redistribution rights.
+
+| Component | Used by | Publisher terms |
+| --- | --- | --- |
+| [NumPy](https://github.com/numpy/numpy/blob/main/LICENSE.txt) | Both tools | BSD-3-Clause for the core. The [distribution](https://pypi.org/project/numpy/) also lists other licenses. |
+| [opencv-python-headless](https://github.com/opencv/opencv-python#licensing) | Both tools | MIT packaging, [OpenCV](https://github.com/opencv/opencv/blob/4.x/LICENSE) Apache-2.0 for current versions. The wheels include FFmpeg under LGPL-2.1. |
+| [OpenCV YuNet](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) | Face detector, March 2023 export | MIT |
+| [OpenCV SFace](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/README.md#license) | Face comparison, December 2021 export | Apache-2.0 |
+| [ONNX Runtime](https://pypi.org/project/onnxruntime/) | Screening inference | MIT |
+| [Hugging Face Tokenizers](https://github.com/huggingface/tokenizers/blob/main/LICENSE) | Screening text input | Apache-2.0 |
+| [Xenova CLIP export](https://huggingface.co/Xenova/clip-vit-base-patch32) | Vision and text ONNX models and tokenizer | The model card lists MIT. See also [OpenAI CLIP](https://github.com/openai/CLIP/blob/main/LICENSE). |
+| [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) | Screening detector and its packaged 320n model | **Conflicting declarations.** Read the note below before choosing this component. |
+
+### Screening detector
+
+The publisher's [3.4.2 packaging file](https://github.com/notAI-tech/NudeNet/blob/v3/setup.py) states MIT, while its [v3 license file](https://github.com/notAI-tech/NudeNet/blob/v3/LICENSE) contains GNU AGPL version 3. The [model description](https://github.com/notAI-tech/NudeNet/blob/v3/README.md) identifies 320n as based on Ultralytics YOLOv8n. See [Ultralytics' licensing information](https://www.ultralytics.com/license). We have no separate verified permissive grant for the bundled weights.
+
+For a household, screening is optional. Leave it off on a new installation if you do not accept the terms. The AGPL permits running an unmodified program. Section 13 addresses providing source to network users of a modified program. Redistribution and integration into a service require separate review. Do not bundle this detector or assume it is covered by the album's MIT license. Seek clarification from the publisher before shipping it or offering hosted screening.
+
+For the LGPL libraries above, a household can use the installed libraries locally. Repackaging or modifying them may require notices, corresponding source and a way to replace or relink libraries. Check the actual distribution before sharing a bundle. Keep all upstream licenses and notices when redistributing.
+
+## Importers and television
+
+The standalone Windows importer uses the [Microsoft .NET runtime](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT) and [WPF](https://github.com/dotnet/wpf/blob/main/LICENSE.TXT), both MIT, plus the runtime's [third-party components](https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT). Release maintainers should include the license and notice files from the exact published runtime packs in the Windows ZIP.
+
+The Mac importer uses system frameworks on the owner's Mac. The optional [Samsung launcher](tv/README.md) uses the developer's separately installed Tizen and Samsung tools. These tools, accounts and signing certificates are outside this repository. Review the vendor terms during installation.
