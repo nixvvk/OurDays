@@ -18,4 +18,5 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install -r album/hosting/requirements.txt
       - run: command -v tesseract || brew install tesseract
+      - run: python3 -B demo/test_reconnect.py
       - run: bash scripts/check-journey.sh

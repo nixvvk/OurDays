@@ -205,7 +205,10 @@ class ImportTests(unittest.TestCase):
   a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME);first=self.open();self.send(first,'x',a)    # read by the album; then the app was removed
   b=self.open();self.assertEqual(self.send(b,'again',a)['status'],'duplicate')
   answer=self.finish(b,{'again':[self.ids[1]]});self.assertEqual(self.counts(answer),(1,0,0,0))
-  self.assertEqual(self.store.sender_view(first)['files'],[]);self.assertEqual([f['status'] for f in self.store.sender_view(b)['files']],['published'])
+  self.assertEqual([(f['id'],f['status']) for f in self.store.sender_view(first)['files']],[('x','duplicate')])
+  self.assertEqual([f['status'] for f in self.store.sender_view(b)['files']],['published'])
+  self.assertEqual(self.counts(self.finish(first,{'x':[self.ids[1]]})),(0,1,0,0))
+  self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'x/L0/001','rev':'2021-05-05T10:00:00Z' } ]})['known'],['x/L0/001'])
   self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'again/L0/001','rev':'2021-05-05T10:00:00Z'}]})['known'],['again/L0/001'])
 
  def test_a_pet_photo_needs_no_person_and_everything_else_is_checked(self):
@@ -360,7 +363,9 @@ class ImportHTTPTests(unittest.TestCase):
   second=send('b-');self.assertEqual({f['status'] for f in self.checked(second)},{'duplicate'})
   status,answer=finish(second,'b-');self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(2,1,1,0)))
   files={f['id']:f for f in self.checked(second)};self.assertEqual({k:f['status'] for k,f in files.items()},{'b-shot':'published','b-frame':'published','b-copy':'dismissed','b-paper':'document'})
-  self.assertEqual(self.checked(first),[])
+  # No original or held media remains on the first batch. Keep only duplicate receipts.
+  self.assertEqual({f['id']:f['status'] for f in self.checked(first)},{'a-'+n:'duplicate' for n in names})
+  self.assertEqual(tuple(finish(first,'a-')[1][k] for k in COUNTS),(0,4,0,0))
   event=next(e for e in self.store.events() if e['id']==week)
   self.assertEqual({p['id']:p['people'] for p in event['photos']},{'upload-'+files['b-shot']['file']:[self.names[1]],'upload-'+files['b-frame']['file']:[self.names[2]]})
   with self.server.store.connect() as db:stacks=[json.loads(m) for m, in db.execute('SELECT members FROM photo_stacks')]

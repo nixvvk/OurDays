@@ -1634,10 +1634,19 @@ class UploadStore:
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
    for f in files:
-    first=con.execute("SELECT f.id FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND (f.status='ready' OR (f.status IN ('similar','document') AND b.published=0)) AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
+    first=con.execute("SELECT f.id,f.batch,f.client,f.name FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND (f.status='ready' OR (f.status IN ('similar','document') AND b.published=0)) AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
     if not first:continue
-    con.execute('DELETE FROM upload_files WHERE id=?',(f['id'],));con.execute('UPDATE upload_files SET batch=?,client=?,name=? WHERE id=?',(ident,f['upload'],f['name'],first['id']))
-    con.execute('DELETE FROM upload_hints WHERE file=?',(first['id'],));con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
+    # Transfer the verified original, but keep a duplicate receipt under the
+    # other sender's original client key. They can still be finishing in parallel.
+    # Empty keys are never valid IDs. They exist only inside this transaction.
+    con.execute("UPDATE upload_files SET client='' WHERE id=?",(f['id'],))
+    con.execute('UPDATE upload_files SET batch=?,client=?,name=? WHERE id=?',(ident,f['upload'],f['name'],first['id']))
+    receipt=json.dumps({'duplicateOf':first['id'],'reason':'This file has already been uploaded'})
+    con.execute('UPDATE upload_files SET batch=?,client=?,name=?,payload=? WHERE id=?',
+                (first['batch'],first['client'],first['name'],receipt,f['id']))
+    con.execute("UPDATE upload_hints SET file='' WHERE file=?",(first['id'],))
+    con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
+    con.execute("UPDATE upload_hints SET file=? WHERE file=''",(f['id'],))
  def import_finish(self,ident,payload,settle=None):
   """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
   Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it

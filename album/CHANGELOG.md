@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Preserve both import receipts when the second sender finishes first
+
+Finishing a duplicate used to remove the first sender’s record. Keep a duplicate receipt and the correct library revision for each sender while retaining one original. The fictional replacement-computer test counts incoming image bytes, repeats both finish orders and retries both replies. No real library was used.
+
 ## 2026-12-14 — Report visible album size and latest capture day to import apps
 
 A returning importer can offer a recent date range even on a new computer. The two optional fields keep contract 2. Fictional HTTP checks cover visible, hidden, removed, held and empty results. No real library was used.
