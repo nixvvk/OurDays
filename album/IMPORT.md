@@ -161,3 +161,78 @@ For the drawn weekend in `../demo`, start it with that weekend's family: `python
 - People travelling to different places on the same days end up in one trip.
 - An edited photo arrives as a second picture; the earlier one stays until a parent removes it.
 - A member's `kind` is set in the family settings file; the admin page keeps it but cannot change it yet.
+
+## Contract 3 proposal for reconnecting a library
+
+**Design for review only.** Implement the contract 2 exchange above in current clients. The routes below do not exist on the current service. Sending new photos stays a separate choice. An import still finishes using the rules above, including the usual holds for photos requiring review.
+
+### What the album can prove today
+
+`UploadStore.receive` stores the SHA-256 of the bytes received in `upload_files.sha` for new files accepted by `POST /api/uploads/batches/{batch}/files`. This includes the web uploader and import apps that use that route. A digest covers exactly the file submitted, which may be an exported version. The album might have a hash even if the image was subsequently held or dismissed.
+
+A source receipt from `known` alone does not establish a visible match. A record without a verified source link or an eligible received-file digest answers `unverified`. This includes ordinary first-archive files with no verified links. Pixel fingerprints, similar scenes, filenames, capture times and matching people cannot substitute for a digest. A missing match gives no permission to send bytes.
+
+### Discovery and authorization
+
+Keep `GET /api/import/info` at `"contract":2`. A server that implements this extension also advertises these optional fields. Values in examples are fictional. Opaque identifiers are abbreviated.
+
+```json
+{"update":1,"updateModes":["names","exact"],"albumId":"demo","generation":4,"catalogRevision":8,"pageSize":2000}
+```
+
+- `albumId` is stable for the album. A verified restore raises the integer `generation` before serving clients. Ordinary edits change `catalogRevision`. Clients discard any outstanding selection on a generation or album change. The counter alone cannot prove freshness following a rollback.
+- Without support for this exchange, stop the names flow. Continue to offer ordinary contract 2 imports only as a separate user choice. Never turn a failed check into a file transfer.
+- Changing existing photos requires the album administrator's session over direct HTTPS. Use same-origin JSON POST under `/api/admin/import/update/` so the administrator cookie stays within `/api/admin/`. A sender label grants no rights. Limit each request to 2 MiB and at most the advertised page size, capped at 2,000 rows. Reject malformed requests with 400, an absent session with 401, a forbidden origin with 403 and a stale or conflicting selection with 409. Errors disclose no protected photo, hidden name or other administrator’s choices.
+
+### Check for changes
+
+Resolve local exclusions first. A Keep out match excludes the whole photo. Confirm those decisions before sharing identifiers. Include only permitted names and pets. Local receipts must not remove possible updates. On a replacement computer, display **Not checked yet** until there is an answer.
+
+`preview` is read-only. It writes no records, profiles, links, job or progress. A short-lived authenticated token binds the returned choices to this session, the album, generation, request and current target versions. A lost session or an expired token requires checking again. No durable resume. Example request and reply follow.
+
+```json
+{
+  "albumId":"demo","generation":4,"catalogRevision":8,"source":"apple-photos","library":"library1",
+  "photos":[{"id":"B","rev":"2025-01-03T10:00:00Z","members":["p","new-1"],
+             "sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+  "newMembers":[{"ref":"new-1","name":"Biscuit","kind":"pet"}]
+}
+```
+
+```json
+{"token":"page1","lifetime":1800,"results":[{"index":0,"status":"add","ref":"r1","members":["new-1"],"link":true}]}
+```
+
+Return one result per input, in order. With `names`, accept an unchanged, verified source link to a unique eligible visible photo. With `exact` and separate consent, the client can also supply `sha`, the lowercase SHA-256 of a locally available file. Avoid downloading an original just to check. A unique, eligible byte match can propose a new source link. Never accept a link based only on a client assertion.
+
+- `add` lists only missing members and indicates whether approval also creates a link. Show the proposed link and the names together. A verified match needing only a link can return an empty member list with `link:true`.
+- `unchanged` needs no action. `review` means an ambiguous match, changed revision or disputed identification needs an administrator's decision. Never override an explicit rejection.
+- `unverified` also covers unavailable, private, deleted, dismissed or otherwise protected targets. Do not return their identifiers, rejection history or details. Only `add` supplies an actionable reference.
+
+Treat each proposed member as a page-local reference. The server generates an ID and validates the whole proposed family with the **same validator as Admin → Family**, both when checking and immediately before applying. This includes the member limit, language, name length, characters, kind, alias collisions and protection of existing names and birthdays. Reject duplicate references or collisions with existing IDs. Only create a member when an approved addition needs it. Use the returned real ID on subsequent pages.
+
+### Approve names and links together
+
+After explicit administrator approval, POST to `apply` with the selected references and a unique operation ID. The client must retain the exact approved request in memory for retries.
+
+```json
+{"albumId":"demo","generation":4,"token":"page1","refs":["r1"],"operation":"op1"}
+```
+
+```json
+{"operation":"op1","photos":1,"names":1,"links":1,"created":[{"ref":"new-1","id":"pet-b","name":"Biscuit","kind":"pet"}]}
+```
+
+Authenticate and check the album and generation first. For an identical committed operation in that scope by the same administrator return the original receipt, including the created member, even if the original preview has since expired. Reject a changed request reusing that ID. A new operation needs an unexpired selection (30 minutes), fresh authorization and revalidation of all affected inputs, targets, versions and vetoes. Reject the entire page on any conflict. Save additions, verified links and the receipt atomically. Never publish or unhide a photo, change source tags, or add training examples in this operation.
+
+A second check proposes only changes still missing. Successful pages remain independently undoable if a later page fails. `history` lists that administrator's recent operations and their current state. After a lost response check history before starting again. No image route is used in this exchange.
+
+### Undo and separate approvals
+
+```json
+{"albumId":"demo","generation":4,"operation":"op1"}
+```
+
+Post this request to `undo`. Return the actual changes, for example `{"names":1,"links":1,"undone":true}`. Remove only names and source links created together by this operation. Preserve pre-existing links, later independent confirmations, profiles, and original library tags. Repeated Undo removes nothing further. Retrying an already undone apply must never recreate its effects. The [offline archive check](ARCHIVE-LINKS.md) has its own approval and Undo.
+
+Before implementation, test replay after interrupted responses, simultaneous administrators, family edits, restores, protected targets, link ownership, old clients and zero calls to image intake. A new-file send always needs its own explicit choice.
