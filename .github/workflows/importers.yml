@@ -1,7 +1,8 @@
 name: Import apps
 on:
   pull_request:
-    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/package-preview.sh', '.github/workflows/importers.yml']
+    # Test native app changes here. Changes to this workflow itself run on main and by hand.
+    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/package-preview.sh', '!**/*.md']
   push:
     branches: [main]
     paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/package-preview.sh', '.github/workflows/importers.yml']
@@ -16,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - run: python3 -m pip install -r album/hosting/requirements.txt
       - run: swift run ImportChecks
       - run: bash scripts/build-app.sh

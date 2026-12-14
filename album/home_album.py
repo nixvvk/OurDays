@@ -19,8 +19,8 @@ Stop with Ctrl+C; start it again with the same command. Everything is kept in th
 import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
 from pathlib import Path
 
-if sys.version_info < (3, 10):
-    sys.exit(f'Our Days needs Python 3.10 or newer; this one is {sys.version_info[0]}.{sys.version_info[1]}. Install a current Python and make the environment of SETUP.md, step 1, with it.')
+if sys.version_info < (3, 12):
+    sys.exit(f'Our Days needs Python 3.12 or newer. You are using {sys.version_info[0]}.{sys.version_info[1]}. Install a supported Python and recreate the environment in step 1 of SETUP.md.')
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))

@@ -1,10 +1,9 @@
 name: Clean install rehearsal
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*install.py', 'scripts/try-demo.py', 'docs/Agent-setup.md', '.github/workflows/installation.yml']
+    paths: ['album/**', 'scripts/*install.py', 'scripts/try-demo.py', '.github/workflows/installation.yml', '!**/*.md']
   push:
     branches: [main]
-    paths: ['album/**', 'scripts/*install.py', 'scripts/try-demo.py', 'docs/Agent-setup.md', '.github/workflows/installation.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+            && '["ubuntu-latest"]'
+            || '["macos-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -22,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - name: Follow SETUP.md in a fresh checkout
         working-directory: album
         run: |

@@ -12,7 +12,7 @@ Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for
 
 Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.
 
-With Git and Python 3.10+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
+With Git and Python 3.12+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
 
 ```sh
 git clone https://github.com/nixvvk/OurDays.git

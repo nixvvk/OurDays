@@ -31,7 +31,7 @@ Keep photos without confirmed family tags separate. Do not guess participants. P
 Export every family member's selection before running the helper for that collection, so it can combine their tags before publication. Later exports do not automatically correct family tags on photos already published.
 
 4. If local Python and file access are available, use the upload helper
-Download {{album}}/agent_upload.py and read it. This helper belongs to our family album, uses the Python 3.10+ standard library, and sends files to the specified home server. If local code execution is unavailable, use the browser workflow in section 5.
+Download {{album}}/agent_upload.py and read it. This helper belongs to our family album, uses the Python 3.12+ standard library, and sends files to the specified home server. If local code execution is unavailable, use the browser workflow in section 5.
 Run from the folder where you saved agent_upload.py, replacing the example path:
 python3 agent_upload.py upload '/path/to/Album-Export/photos'
 
