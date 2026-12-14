@@ -27,7 +27,7 @@ Changes must keep these true. Each has tests; do not weaken them.
 ## How to change things
 
 1. Work on a branch, run the tests, open a pull request. Say what changed and why, what you checked and what you did not.
-2. Changes to the service (`hosting/`), the admin page and sign-in, anything that hides, deletes or serves photos, upload checks and these rules are reviewed by the repository owner before merge.
+2. Every pull request is reviewed before merge and the owner approves each merge: see "Review and merging" in [the repository rules](../AGENTS.md). Changes to the service (`hosting/`), the admin page and sign-in, anything that hides, deletes or serves photos, upload checks and these rules get a line-by-line read.
 3. Never commit photos, `deploy/`, anything in `data/`, SQLite files, certificates or keys.
 
 ## Layout
