@@ -9,6 +9,7 @@ let package = Package(
         .target(name: "AlbumCore"),
         .executableTarget(name: "OurDays", dependencies: ["AlbumCore"]),
         .executableTarget(name: "WeekendChecks", dependencies: ["AlbumCore"]),
+        .executableTarget(name: "ResumeChecks", dependencies: ["AlbumCore"]),
         .executableTarget(name: "ImportChecks", dependencies: ["AlbumCore"])
     ]
 )
