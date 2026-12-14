@@ -61,9 +61,9 @@ struct WizardView: View {
                     Spacer()
                 } else {
                     switch model.stage {
-                    case .start: start
+                    case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
                     case .people: people
-                    case .privacy: privacy
+                    case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
                     case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
                     case .result:
@@ -174,8 +174,8 @@ struct WizardView: View {
 
     private var start: some View {
         Group {
-            title("Make room for the family moments.",
-                  "Keep your personal library. Pick who belongs in the album and who should stay out.")
+            title("Choose which photos to share.",
+                  "Pick people in Apple Photos, set exclusions and preview matches. Your library stays intact.")
             HStack(spacing: 22) {
                 Image(systemName: "photo.on.rectangle.angled")
                     .font(.system(size: 54)).foregroundStyle(pine)
@@ -187,10 +187,10 @@ struct WizardView: View {
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
             .background(pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-            Label("Scan names and metadata first. Your originals stay untouched.", systemImage: "person.2")
-            Label("Preview the selection before making any local copies.", systemImage: "photo.stack")
-            Label("Prepare local copies or send selected photos to your family album.", systemImage: "folder")
-            note("The demo uses fictional records and never requests Photos access. The Apple Photos reader is experimental and may stop on unsupported libraries.")
+            Label("Try the demo to practice without library access.", systemImage: "sparkles")
+            Label("For a first import, choose a short date range in Rules.", systemImage: "calendar")
+            Label("Connect your home album in Rules, or save private copies on this Mac.", systemImage: "folder")
+            note("The Apple Photos reader is experimental. Library check tests whether your People cards can be read on this Mac.")
         }
     }
 
@@ -333,15 +333,20 @@ struct WizardView: View {
             if model.demo {
                 note("Run a simulation with synthetic records. No Photos access, files or uploads.")
             } else {
-                Text("Recent matches · local previews only").font(.headline)
-                HStack(spacing: 6) {
+                Text("A sample of recent matches").font(.headline)
+                ScrollView(.horizontal) {
+                 HStack(spacing: 6) {
                     ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                 }
                 }
                 if let album = model.album {
                     note("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", warning: true)
                     if !model.mapped { Text("Go back to Rules and match each included card to an album member.") }
                 }
-                note("Choose a private, unsynced folder. Full-size copies keep embedded metadata. The manifest includes dates, locations, identifiers and included names. Preparing files does not publish them.", warning: true)
+                if model.album == nil {
+                    note("To send photos, go back to Rules and connect your home album. You can also save local copies without a server.")
+                }
+                note("Local copies stay in the folder you choose. Use a private, unsynced folder. Files keep metadata and the manifest includes dates, locations, identifiers and included names.", warning: model.album == nil)
             }
         }
     }

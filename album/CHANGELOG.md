@@ -20,6 +20,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Avoid accidental downgrades and give support a verifiable version.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Legacy data, rollback on interrupted upgrade, restart, future database refusal and API checks. No production upgrade.
+## 2026-12-13 — Keep essential controls visible on small screens
+
+- **What changed** — Restore mobile admin access. Explain uploads, mark unencrypted sign-in, enlarge TV focus cues and improve the desktop preview and keyboard controls.
+- **Why** — Families should know when pictures leave their device and find the next step from any screen.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fictional browser flow, localized pages, TV controls and importer builds. No TV access or real Windows desktop confirmation.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers

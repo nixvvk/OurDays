@@ -47,7 +47,8 @@
                                 <TextBlock Margin="20,7,0,0">Browse photos in the folder and its subfolders. Choose pictures and tag family members or pets by hand.</TextBlock>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource Section}">Before you start</TextBlock>
+                        <TextBlock Style="{StaticResource Section}">Try one small folder first</TextBlock>
+                        <TextBlock Margin="0,0,0,8">You can check the scan here. To share photos later, you’ll need the address of the computer running your home album.</TextBlock>
                         <TextBlock>Use a local copy outside cloud sync. We skip links, offline files, hidden items and common screenshot names. Check the pictures yourself for private content.</TextBlock>
                         <TextBlock Margin="0,12,0,0" Foreground="{StaticResource Muted}">JPEG, PNG, HEIC, HEIF and WebP · You can scan without an album.</TextBlock>
                     </StackPanel>
@@ -59,8 +60,12 @@
                             </StackPanel>
                         </Border>
                         <TextBlock Style="{StaticResource Section}">Your home album address</TextBlock>
-                        <TextBox Name="Address" AutomationProperties.Name="Our Days server address" MaxLength="512"/>
-                        <TextBlock Margin="0,9,0,10">Enter the HTTPS address of your Our Days v2 server. HTTP with a private IPv4 address is unencrypted. Connect reads the album name, members and upload limits.</TextBlock>
+                        <TextBox Name="Address" AutomationProperties.Name="Home album address" MaxLength="512" MinHeight="40" VerticalContentAlignment="Center"
+                                 ToolTip="Paste the full address, including the port if shown."/>
+                        <TextBlock Margin="0,9,0,10">Paste the address printed by the computer running your album. Connect looks up family names and upload limits. No pictures are sent yet.</TextBlock>
+                        <Border Background="#FFF1DF" Padding="12" CornerRadius="8" Margin="0,2,0,14">
+                            <TextBlock Foreground="#793C1B">Prefer HTTPS. A local HTTP address sends photos and locations unencrypted on your network.</TextBlock>
+                        </Border>
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
                     <StackPanel Name="PeoplePage" Visibility="Collapsed">

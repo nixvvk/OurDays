@@ -28,10 +28,12 @@ function showLogin(message=''){
  for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
- $('#sign-in-hint').open=location.protocol==='http:'&&!['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+ $('#sign-in-hint').open=false;
  $('#login-name').hidden=!byName;
  const login=$('#admin-login');
  login.elements.name.required=byName;
+ const unprotected=location.protocol==='http:' && !['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+ $('#insecure-login').hidden=!unprotected;
  $('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;
  document.body.classList.remove('signed-in');
  login.hidden=false;
@@ -1273,6 +1275,7 @@ async function openTool(move=false){
 }
 
 async function load(){
+ $('#insecure-login').hidden=true;
  document.body.classList.add('signed-in');
  if(peopleMode){
   $('#sign-in-hint').hidden=true;

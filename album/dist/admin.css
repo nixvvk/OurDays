@@ -477,3 +477,13 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .event-review .group-tabs{display:none}
 #guided-person-field{font-size:.92rem;color:var(--muted);max-width:100%}
 #guided-person{max-width:100%}
+
+#insecure-login{background:#fff1df;color:#793c1b;border-left:3px solid #b75a27;padding:12px 15px;line-height:1.5}
+.admin-page .care-task:focus-visible,.admin-page .care-add:focus-visible{outline:3px solid #97612d;outline-offset:-4px}
+@media(max-width:580px){
+ .admin-page .admin-gate{margin-top:26px}
+ .admin-page .admin-login input{font-size:16px}
+ .admin-page .care-mobile :is(button,a){display:inline-flex;align-items:center;min-height:44px}
+ .admin-page .care-feature .care-coast{max-height:85px}
+ .admin-page .care-suggestion h3{overflow-wrap:anywhere}
+}
