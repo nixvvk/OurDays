@@ -66,6 +66,39 @@ class HomeAlbumTests(unittest.TestCase):
   self.stop(*self.servers.pop());server,facts=self.start()
   self.assertEqual((facts['photos'],facts['events'],facts['admins'],facts['album']),(1,1,['Ivy'],'Renamed Bay · a made-up family for import checks'))
   self.assertTrue(json.loads(self.get(server,'/api/admin/session')[1])['configured'])
+  import restore_check
+  drive=Path(self.tmp.name)/'disk';drive.mkdir()
+  server.backup.set_folder(str(drive));self.assertTrue(server.backup.run()['ok'])
+  before=restore_check.totals(self.folder/'album.sqlite3',server.server_port)
+  self.stop(*self.servers.pop())
+  self.assertEqual(restore_check.rehearse(drive/'album-backup',drive.parent),before)
+  next((drive/'album-backup'/'uploads'/'images').iterdir()).unlink()
+  with self.assertRaises(ValueError):restore_check.rehearse(drive/'album-backup',drive.parent)
+
+ def test_automatic_backup_and_private_rehearsal(self):
+  import restore_check
+  server,_=self.start()
+  with server.store.connect() as db:
+   db.execute("INSERT INTO person_birthday VALUES('ivy','2000')")
+   db.execute("INSERT INTO admins VALUES('test','test','placeholder','now','now')")
+   db.execute("INSERT INTO person_choice VALUES(1,'photo','later','',1,'','now','')")
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('s','e','a','b','b')")
+  drive=Path(self.tmp.name)/'drive';drive.mkdir()
+  keeper=server.backup;keeper.set_folder(str(drive));self.assertTrue(keeper.run()['ok'])
+  root=drive/'album-backup';config=root/'private/family.json'
+  self.assertEqual(config.read_bytes(),(self.folder/'family.json').read_bytes())
+  self.assertEqual(self.get(server,'/private/family.json')[0],404)
+  before=restore_check.totals(self.folder/'album.sqlite3',server.server_port)
+  self.assertEqual([before[k] for k in ('stacks','answers','administrators','birthdays')],[1,1,1,1])
+  self.stop(*self.servers.pop())
+  scratch=drive.parent/'scratch';scratch.mkdir()
+  self.assertEqual(restore_check.rehearse(root,scratch),before)
+  self.assertEqual(list(scratch.iterdir()),[])
+  with self.assertRaises(ValueError):restore_check.rehearse(root,root)
+  config.write_bytes(b'{}')
+  with self.assertRaises(ValueError):restore_check.rehearse(root,scratch)
+  keeper.family_path=drive/'missing.json'
+  self.assertFalse(keeper.run()['ok'])
 
  def test_callers_from_outside_the_home_network_get_nothing(self):
   server,_=self.start(client_check=lambda address:False)
