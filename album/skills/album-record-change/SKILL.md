@@ -1,6 +1,6 @@
 ---
 name: album-record-change
-description: Write the required record of a change to the family album: a CHANGELOG.md entry for code, frontend, translation, settings or server changes, or a CONTENT-LOG.md entry for uploads and reorganization done by an agent. Use at the end of any session that changed the site or its content.
+description: Propose a change record in a pull request or write a private CONTENT-LOG.md entry for uploads and reorganization done by an agent.
 ---
 
 # Recording what changed and why
@@ -9,27 +9,27 @@ Nothing about a family's album changes without a record. The record must let som
 
 ## Which file
 
-- Changed code, pages, styles, translations, settings, build scripts, docs, or the server setup: **`CHANGELOG.md`**, in the same commit as the change.
+- For changes to code, pages, styles, translations, settings, build scripts, docs or server setup, put one sentence starting with `Change record:` in the pull request description. The reviewer writes the `CHANGELOG.md` entry at merge. Leave that file unchanged on the branch.
 - Changed what is in the album (uploaded, merged, moved, retagged, removed) as an agent: **`CONTENT-LOG.md`**, at the end of the session.
-- Both happened: both files.
+- If both happened, propose the public change record and write the private content log separately.
 
 `CONTENT-LOG.md` names a family's events, so it is that family's own file: keep it with the family's settings, in a private place. It never goes into a public repository.
 
-## CHANGELOG.md entry
+## CHANGELOG.md entry for the reviewer
 
-Newest first, under the file's heading:
+Follow the [repository rule](../../../AGENTS.md#change-record). Add the newest entry under the heading at merge. Use only public project details.
 
 ```markdown
 ## YYYY-MM-DD — Short title of the change
 - **What:** what is different now, in plain words, with the main files.
 - **Why:** the problem or request that led to it.
-- **Requested by:** name. **Done by:** person or agent, and on whose device.
+- **Requested by:** project role. **Done by:** public handle or agent.
 - **Deployed:** yes with date / not yet / not applicable.
 ```
 
 "Why" is the part people skip and the part that matters. "Fix bug" is not a why. "HDR photos from recent iPhones were rejected as animations, so one family member's uploads failed" is.
 
-When a change is deployed later, edit its **Deployed** line in the commit that follows the deploy.
+For a later deployment, propose the status update in a pull request. The reviewer updates the **Deployed** line at merge.
 
 ## CONTENT-LOG.md entry
 
