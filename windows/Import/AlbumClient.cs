@@ -27,6 +27,10 @@ public sealed class AlbumClient : IDisposable
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
     private sealed record Item(Choice Choice, string Id, string? DateHint);
+    private sealed class StatusProblem(HttpStatusCode code, string message) : Exception(message)
+    {
+        public HttpStatusCode Code { get; } = code;
+    }
     private static ImportProblem Unexpected() => new("Unexpected response from the album. Check its address and import version.");
 
     public AlbumClient(HttpMessageHandler? testHandler = null, TimeSpan? requestTimeout = null,
@@ -72,7 +76,8 @@ public sealed class AlbumClient : IDisposable
             {
                 if ((int)response.StatusCode is >= 300 and < 400)
                     throw new ImportProblem("The album redirected the request. Enter the final address directly.");
-                throw new ImportProblem($"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
+                throw new StatusProblem(response.StatusCode,
+                    $"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
             }
             var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
             return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw Unexpected();
@@ -86,17 +91,23 @@ public sealed class AlbumClient : IDisposable
         catch (JsonException) { throw Unexpected(); }
     }
 
+    private async Task<T> CheckedRequest<T>(Uri url, HttpContent? body, HttpStatusCode expected, CancellationToken stop)
+    {
+        try { return await Request<T>(url, body, expected, stop).ConfigureAwait(false); }
+        catch (StatusProblem problem) { throw new ImportProblem(problem.Message); }
+    }
+
     private static StringContent Body(object obj) => new(JsonSerializer.Serialize(obj, Json), Encoding.UTF8, "application/json");
 
     public async Task<Destination> Connect(string address, CancellationToken stop = default)
     {
         var url = Origin(address);
-        var info = await Request<AlbumInfo>(new(url, "api/import/info"), null, HttpStatusCode.OK, stop);
+        var info = await CheckedRequest<AlbumInfo>(new(url, "api/import/info"), null, HttpStatusCode.OK, stop);
         if (info.Contract != 2 || string.IsNullOrWhiteSpace(info.Album) || info.Members.Length == 0 ||
             info.Members.Any(m => m == null || string.IsNullOrWhiteSpace(m.Id) || string.IsNullOrWhiteSpace(m.Name) ||
                 m.Kind is not ("pet" or "person")) || info.Members.DistinctBy(m => m.Id).Count() != info.Members.Length)
             throw new ImportProblem("Connect to an Our Days v2 album with at least one family member.");
-        var limits = await Request<Limits>(new(url, "api/uploads/status"), null, HttpStatusCode.OK, stop);
+        var limits = await CheckedRequest<Limits>(new(url, "api/uploads/status"), null, HttpStatusCode.OK, stop);
         if (!limits.Enabled || !limits.IndexReady || !limits.KeepsOriginals || limits.MaxFileBytes <= 0 ||
             limits.MaxBatch <= 0 || limits.Formats.Length == 0)
             throw new ImportProblem("Uploads are unavailable. Check album indexing, original storage and upload settings.");
@@ -110,29 +121,37 @@ public sealed class AlbumClient : IDisposable
         review.Known = total - pending.Count;
     }
 
+    private async Task VerifyAlbum(Selection review, CancellationToken stop)
+    {
+        var current = await Connect(review.Album.Address.AbsoluteUri, stop);
+        if (current.Address != review.Album.Address || JsonSerializer.Serialize(current.Info) != JsonSerializer.Serialize(review.Album.Info) ||
+            JsonSerializer.Serialize(current.Limits) != JsonSerializer.Serialize(review.Album.Limits))
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+    }
+
     private async Task<(int Total, string Key, List<Item> Pending)> Preflight(
-        Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
+        Selection review, string localKey, IProgress<string>? progress, CancellationToken stop,
+        HashSet<string>? alreadyFinished = null)
     {
         review.ClearComparison();
         var selected = review.Reviewed();
         var library = review.Library;
         progress?.Report("Checking the folder for changes…");
         await Task.Run(() => library.Recheck(selected, stop), stop);
-        var current = await Connect(review.Album.Address.AbsoluteUri, stop);
-        if (current.Address != review.Album.Address || JsonSerializer.Serialize(current.Info) != JsonSerializer.Serialize(review.Album.Info) ||
-            JsonSerializer.Serialize(current.Limits) != JsonSerializer.Serialize(review.Album.Limits))
-            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
-        var url = current.Address;
+        await VerifyAlbum(review, stop);
+        var url = review.Album.Address;
         var source = library.Source;
         string key = library.LibraryId(localKey);
+        var toAsk = selected
+            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+            .Where(f => alreadyFinished == null || !alreadyFinished.Contains(f.Id))
+            .ToArray();
         var pending = new List<Item>();
         progress?.Report("Checking for earlier imports…");
-        foreach (var group in selected.Chunk(2000))
+        foreach (var files in toAsk.Chunk(2000))
         {
-            var files = group.Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative),
-                review.DateHint(c.Photo))).ToArray();
             var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
-            var prior = await Request<KnownFiles>(new(url, "api/import/known"),
+            var prior = await CheckedRequest<KnownFiles>(new(url, "api/import/known"),
                 Body(new { source, library = key, photos }), HttpStatusCode.OK, stop);
             var known = prior.Known.ToHashSet();
             if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
@@ -141,7 +160,239 @@ public sealed class AlbumClient : IDisposable
 
         stop.ThrowIfCancellationRequested();
         if (!selected.SequenceEqual(review.Reviewed())) throw Library.Changed();
-        return (selected.Length, key, pending);
+        return (toAsk.Length, key, pending);
+    }
+
+    private async Task<State> PollBatch(Uri endpoint, IReadOnlyCollection<string> requiredIds, bool allowExtraFiles, CancellationToken stop)
+    {
+        var deadline = DateTime.UtcNow.AddMinutes(30);
+        while (true)
+        {
+            var state = await CheckedRequest<State>(endpoint, null, HttpStatusCode.OK, stop);
+            var ids = state.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+            bool idsOk = allowExtraFiles ? requiredIds.All(ids.Contains) : ids.SetEquals(requiredIds);
+            if (!idsOk) throw Unexpected();
+            if (state.Files.Any(f => f.Status is not ("queued" or "processing" or "ready" or "duplicate"
+                or "similar" or "document" or "removed" or "error" or "published" or "dismissed"))) throw Unexpected();
+            if (state.Files.All(f => f.Status is not ("queued" or "processing"))) return state;
+            if (DateTime.UtcNow > deadline) throw new ImportProblem("Checks are taking longer than expected. Retry later.");
+            await Task.Delay(750, stop);
+        }
+    }
+
+    private async Task<Summary> FinishBatch(Uri url, string batch, IReadOnlyList<Item> items, CancellationToken stop)
+    {
+        var photos = items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false });
+        var result = await CheckedRequest<Summary>(new(url, $"api/import/batches/{batch}/finish"),
+            Body(new { photos }), HttpStatusCode.OK, stop);
+        if (result.Added < 0 || result.AlreadyInAlbum < 0 || result.Waiting < 0 || result.Failed < 0 ||
+            (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Count)
+            throw Unexpected();
+        return result;
+    }
+
+    private static (List<Item> Keep, ResumeReport Report) ReconcilePending(
+        PendingBatch pending, Selection review, IReadOnlySet<string> receivedByAlbum)
+    {
+        var freshByRelative = review.Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
+        var validMembers = review.Album.Info.Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var acknowledged = pending.Acknowledged.ToHashSet(StringComparer.Ordinal);
+        var keep = new List<Item>();
+        int edited = 0, deleted = 0, changed = 0, blocked = 0, blockedReceived = 0;
+
+        foreach (var item in pending.Items)
+        {
+            if (!freshByRelative.TryGetValue(item.Relative, out var fresh))
+            {
+                deleted++;
+                continue;
+            }
+            if (review.IsBlocked(fresh))
+            {
+                blocked++;
+                if (receivedByAlbum.Contains(item.Id) || acknowledged.Contains(item.Id))
+                    blockedReceived++;
+                continue;
+            }
+            if (fresh.Bytes != item.Bytes || fresh.Modified != item.Modified
+                || !fresh.Data.People.SequenceEqual(item.People) || fresh.Data.Location != item.Location)
+            {
+                edited++;
+                continue;
+            }
+            var currentChoice = review.Get(fresh);
+            if (currentChoice == null
+                || !currentChoice.Members.SequenceEqual(item.Members)
+                || item.Members.Any(id => !validMembers.Contains(id))
+                || review.DateHint(fresh) != item.DateHint)
+            {
+                changed++;
+                continue;
+            }
+            keep.Add(new Item(currentChoice, item.Id, item.DateHint));
+        }
+
+        return (keep, new ResumeReport(keep.Count, edited, deleted, changed, blocked, blockedReceived));
+    }
+
+    private static void RecordReceipts(Dictionary<string, SavedReceipt> receipts, IReadOnlyList<Item> items, State settled)
+    {
+        var statuses = settled.Files.ToDictionary(f => f.Id, f => f.Status, StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            string status = statuses.GetValueOrDefault(item.Id, "ready");
+            string outcome = status switch
+            {
+                "similar" or "document" => "waiting",
+                "error" => "failed",
+                _ => "confirmed"
+            };
+            receipts[item.Id] = new SavedReceipt(item.Choice.Photo.Revision, outcome);
+        }
+    }
+
+    private static PendingBatch BuildPending(string batchId, string source, string libraryId, string root, IReadOnlyList<Item> items, IEnumerable<string> acknowledged) =>
+        new(
+            batchId,
+            source,
+            libraryId,
+            root,
+            items.Select(i => new PendingItem(
+                i.Id, i.Choice.Photo.Relative, i.Choice.Photo.Bytes, i.Choice.Photo.Modified,
+                [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People])).ToArray(),
+            acknowledged.Distinct(StringComparer.Ordinal).ToArray());
+
+    public async Task<SendOutcome> SendWithState(
+        Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop)
+    {
+        review.ClearComparison();
+        var url = review.Album.Address;
+        var source = review.Library.Source;
+        string key = review.Library.LibraryId(localKey);
+        var saved = store.Load(url);
+        var receipts = saved != null
+            ? new Dictionary<string, SavedReceipt>(saved.Receipts, StringComparer.Ordinal)
+            : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
+
+        void SaveCheckpoint(PendingBatch? currentPending)
+        {
+            var exported = review.ExportState(saved) with { Pending = currentPending, Receipts = new Dictionary<string, SavedReceipt>(receipts, StringComparer.Ordinal) };
+            store.Save(exported);
+            saved = exported;
+        }
+
+        await VerifyAlbum(review, stop);
+
+        var total = new Summary(0, 0, 0, 0);
+        var resumeReport = ResumeReport.Empty;
+        var handledInPending = new HashSet<string>(StringComparer.Ordinal);
+        bool hadPending = false;
+
+        if (saved?.Pending is { } pending
+            && string.Equals(pending.Source, source, StringComparison.Ordinal)
+            && string.Equals(pending.LibraryId, key, StringComparison.Ordinal)
+            && string.Equals(pending.Root, review.Library.Root, StringComparison.OrdinalIgnoreCase))
+        {
+            hadPending = true;
+            var endpoint = new Uri(url, $"api/uploads/batches/{pending.BatchId}");
+            State? remote = null;
+            try
+            {
+                remote = await Request<State>(endpoint, null, HttpStatusCode.OK, stop);
+            }
+            catch (StatusProblem problem) when (problem.Code == HttpStatusCode.NotFound)
+            {
+                SaveCheckpoint(null);
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+
+            if (remote != null)
+            {
+                if (remote.Published)
+                {
+                    SaveCheckpoint(null);
+                }
+                else
+                {
+                    var received = remote.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+                    var (keepItems, report) = ReconcilePending(pending, review, received);
+                    resumeReport = report;
+                    if (keepItems.Count == 0)
+                    {
+                        // Leave the old batch unfinished so removed or now-blocked photos are never published.
+                        SaveCheckpoint(null);
+                    }
+                    else
+                    {
+                        var ack = pending.Acknowledged.ToHashSet(StringComparer.Ordinal);
+                        ack.UnionWith(received);
+                        int sent = 0;
+                        foreach (var item in keepItems)
+                        {
+                            stop.ThrowIfCancellationRequested();
+                            progress?.Report($"Resuming batch · photo {++sent:N0} of {keepItems.Count:N0}…");
+                            if (!received.Contains(item.Id))
+                            {
+                                await Upload(endpoint, item, stop);
+                                ack.Add(item.Id);
+                                SaveCheckpoint(pending with { Acknowledged = [.. ack] });
+                            }
+                        }
+
+                        progress?.Report($"Album checking resumed batch · {keepItems.Count:N0} photos");
+                        var settled = await PollBatch(endpoint, keepItems.Select(i => i.Id).ToArray(), allowExtraFiles: true, stop);
+                        var result = await FinishBatch(url, pending.BatchId, keepItems, stop);
+                        total = total.Plus(result);
+                        RecordReceipts(receipts, keepItems, settled);
+                        foreach (var item in keepItems) handledInPending.Add(item.Id);
+                        SaveCheckpoint(null);
+                    }
+                }
+            }
+        }
+
+        if (review.Count == 0)
+        {
+            if (hadPending) return new SendOutcome(total, resumeReport);
+            review.Reviewed(); // preserves standard error when nothing was ever selected
+        }
+
+        var (count, _, remaining) = await Preflight(review, localKey, progress, stop, handledInPending);
+        int done = count - remaining.Count;
+        total = total.Plus(new Summary(0, done, 0, 0));
+
+        foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
+        {
+            stop.ThrowIfCancellationRequested();
+            var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), Body(new { source, library = key }),
+                HttpStatusCode.Created, stop);
+            if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
+            string batch = created.Id;
+            var ack = new HashSet<string>(StringComparer.Ordinal);
+            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, ack));
+
+            var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
+            foreach (var item in items)
+            {
+                stop.ThrowIfCancellationRequested();
+                progress?.Report($"Sending photo {++done:N0} of {count:N0}…");
+                await Upload(endpoint, item, stop);
+                ack.Add(item.Id);
+                SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, ack));
+            }
+
+            progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
+            var settled = await PollBatch(endpoint, items.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
+            var result = await FinishBatch(url, batch, items, stop);
+            total = total.Plus(result);
+            RecordReceipts(receipts, items, settled);
+            SaveCheckpoint(null);
+        }
+
+        return new SendOutcome(total, resumeReport);
     }
 
     public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
@@ -158,14 +409,14 @@ public sealed class AlbumClient : IDisposable
             string signature = Library.Digest(url.AbsoluteUri + JsonSerializer.Serialize(items));
             if (!unfinished.TryGetValue(signature, out var batch))
             {
-                var created = await Request<Batch>(new(url, "api/import/batches"), Body(new { source, library = key }),
+                var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), Body(new { source, library = key }),
                     HttpStatusCode.Created, stop);
                 if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
                 batch = unfinished[signature] = created.Id;
             }
 
             var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
-            var state = await Request<State>(endpoint, null, HttpStatusCode.OK, stop);
+            var state = await CheckedRequest<State>(endpoint, null, HttpStatusCode.OK, stop);
             var received = state.Files.Select(f => f.Id).ToHashSet();
             if (state.Published || received.Except(items.Select(f => f.Id)).Any())
             {
@@ -180,25 +431,9 @@ public sealed class AlbumClient : IDisposable
             }
 
             progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
-            var deadline = DateTime.UtcNow.AddMinutes(30);
-            while (true)
-            {
-                state = await Request<State>(endpoint, null, HttpStatusCode.OK, stop);
-                if (!state.Files.Select(f => f.Id).ToHashSet().SetEquals(items.Select(i => i.Id))) throw Unexpected();
-                if (state.Files.Any(f => f.Status is not ("queued" or "processing" or "ready" or "duplicate"
-                    or "similar" or "document" or "removed" or "error" or "published" or "dismissed"))) throw Unexpected();
-                if (state.Files.All(f => f.Status is not ("queued" or "processing"))) break;
-                if (DateTime.UtcNow > deadline) throw new ImportProblem("Checks are taking longer than expected. Retry later.");
-                await Task.Delay(750, stop);
-            }
-
-            var photos = items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false });
-            var result = await Request<Summary>(new(url, $"api/import/batches/{batch}/finish"),
-                Body(new { photos }), HttpStatusCode.OK, stop);
+            await PollBatch(endpoint, items.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
+            var result = await FinishBatch(url, batch, items, stop);
             unfinished.Remove(signature);
-            if (result.Added < 0 || result.AlreadyInAlbum < 0 || result.Waiting < 0 || result.Failed < 0 ||
-                (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Length)
-                throw Unexpected();
             total = total.Plus(result);
         }
         return total;
@@ -217,6 +452,6 @@ public sealed class AlbumClient : IDisposable
         headers.Add("X-File-Name", item.Id + photo.Extension);
         if (item.DateHint is string time) headers.Add("X-Taken-At", time);
         if (photo.Data.Location is string location) headers.Add("X-Location", location);
-        await Request<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
+        await CheckedRequest<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
     }
 }

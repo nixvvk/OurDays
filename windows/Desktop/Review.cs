@@ -171,6 +171,7 @@ public partial class MainWindow
         foreach (var (photo, label) in dateLabels)
             if (selection.DateHint(photo) is { } stamp) ShowDate(label, stamp);
         Feedback.Text = all ? "Updated all Takeout times." : "Updated the checked Takeout times.";
+        SaveChoices();
     }
 
     private void TagClick(object sender, RoutedEventArgs e)
@@ -188,6 +189,7 @@ public partial class MainWindow
         var items = marked.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToArray();
         if (items.Length == 0) { Feedback.Text = "Check at least one photo on this page."; return; }
         foreach (var p in items) apply(p);
+        SaveChoices();
         RefreshPhotos(false);
     }
 

@@ -33,6 +33,16 @@
             <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid Name="Pages" Margin="0,0,10,0">
                     <StackPanel Name="SourcePage">
+                        <Border x:Name="ResumeBanner" Background="#FFF1DF" Padding="18" CornerRadius="12" Margin="0,8,0,12" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="ResumeTitle" FontWeight="SemiBold" FontSize="17" Foreground="#793C1B"/>
+                                <TextBlock x:Name="ResumeDetail" Margin="0,5,0,10" Foreground="#793C1B"/>
+                                <WrapPanel>
+                                    <Button x:Name="ResumeSaved" Style="{StaticResource Primary}" Click="ResumeSavedClick" Margin="0,0,10,0"/>
+                                    <Button x:Name="DiscardSaved" Click="DiscardSavedClick"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <Border Background="#EEF4ED" Padding="22" CornerRadius="12" Margin="0,12,0,12">
                             <StackPanel>
                                 <RadioButton x:Name="Google" IsChecked="True" GroupName="Source" FontSize="19"

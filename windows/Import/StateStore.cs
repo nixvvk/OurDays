@@ -1,0 +1,201 @@
+using System.Text;
+using System.Text.Json;
+
+namespace OurDays.Import;
+
+public sealed record SavedRule(string Label, string? MemberId, bool KeepOut);
+public sealed record SavedChoice(string Relative, string[] Members, string? FallbackDate);
+public sealed record SavedZone(string Relative, string ZoneId);
+
+public sealed record PendingItem(
+    string Id,
+    string Relative,
+    long Bytes,
+    DateTime Modified,
+    string[] Members,
+    string? DateHint,
+    string? Location,
+    string[] People);
+
+public sealed record PendingBatch(
+    string BatchId,
+    string Source,
+    string LibraryId,
+    string Root,
+    PendingItem[] Items,
+    string[] Acknowledged);
+
+public sealed record SavedReceipt(string Revision, string Outcome);
+
+public sealed record SavedAlbumState(
+    int Version,
+    string Address,
+    string? Source,
+    string? Root,
+    string? DefaultZoneId,
+    SavedRule[] Rules,
+    SavedChoice[] Choices,
+    SavedZone[] TripZones,
+    PendingBatch? Pending,
+    Dictionary<string, SavedReceipt> Receipts)
+{
+    public const int CurrentVersion = 1;
+}
+
+public sealed record ResumeReport(
+    int Kept,
+    int DroppedEdited,
+    int DroppedDeleted,
+    int DroppedChanged,
+    int DroppedBlocked,
+    int BlockedAlreadyReceived)
+{
+    public static readonly ResumeReport Empty = new(0, 0, 0, 0, 0, 0);
+    public bool HasChanges => DroppedEdited > 0 || DroppedDeleted > 0 || DroppedChanged > 0 || DroppedBlocked > 0;
+
+    public string Note(bool ukrainian = false)
+    {
+        if (!HasChanges) return "";
+        var parts = new List<string>();
+        if (DroppedEdited > 0)
+            parts.Add(ukrainian
+                ? $"Змінено на ПК (перенесено в наступну партію): {DroppedEdited:N0}"
+                : $"Edited on this PC (moved to the next batch): {DroppedEdited:N0}");
+        if (DroppedDeleted > 0)
+            parts.Add(ukrainian
+                ? $"Зникли з папки (пропущено): {DroppedDeleted:N0}"
+                : $"Missing from the folder (skipped): {DroppedDeleted:N0}");
+        if (DroppedChanged > 0)
+            parts.Add(ukrainian
+                ? $"Більше не відповідають вибору (пропущено в старій партії): {DroppedChanged:N0}"
+                : $"No longer match your choices (left out of the old batch): {DroppedChanged:N0}");
+        if (DroppedBlocked > 0)
+            parts.Add(ukrainian
+                ? $"Позначено «Не додавати» (не надіслано): {DroppedBlocked:N0}"
+                : $"Now set to Keep out (not sent): {DroppedBlocked:N0}");
+        if (BlockedAlreadyReceived > 0)
+            parts.Add(ukrainian
+                ? $"Із них уже надійшли в незавершену партію альбому й не були завершені: {BlockedAlreadyReceived:N0}"
+                : $"Of those, {BlockedAlreadyReceived:N0} had already reached the album in the unfinished batch and were not finished with it");
+        return string.Join("\n", parts);
+    }
+}
+
+public sealed record SendOutcome(Summary Summary, ResumeReport Resume);
+
+public sealed class StateStore
+{
+    private readonly string directory;
+    private readonly Action<string>? protectFile;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
+    };
+
+    public StateStore(string? directory = null, Action<string>? protectFile = null)
+    {
+        this.directory = directory ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
+        this.protectFile = protectFile;
+    }
+
+    public string PathFor(Uri address)
+    {
+        string normalized = AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri;
+        string hash = Library.Digest(normalized)[..24].ToLowerInvariant();
+        return Path.Combine(directory, $"album-{hash}.json");
+    }
+
+    public SavedAlbumState? Load(Uri address)
+    {
+        string path = PathFor(address);
+        if (!File.Exists(path)) return null;
+        return ReadFile(path, AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri);
+    }
+
+    public SavedAlbumState? LoadLatestPending()
+    {
+        if (!Directory.Exists(directory)) return null;
+        SavedAlbumState? best = null;
+        DateTime bestTime = DateTime.MinValue;
+        foreach (string file in Directory.EnumerateFiles(directory, "album-*.json"))
+        {
+            try
+            {
+                var state = ReadFile(file, null);
+                if (state.Pending == null) continue;
+                var stamp = File.GetLastWriteTimeUtc(file);
+                if (stamp >= bestTime) { best = state; bestTime = stamp; }
+            }
+            catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable or unrelated state files when scanning for a pending import.
+            }
+        }
+        return best;
+    }
+
+    public void Save(SavedAlbumState state)
+    {
+        var origin = AlbumClient.Origin(state.Address);
+        var normalized = state with { Version = SavedAlbumState.CurrentVersion, Address = origin.AbsoluteUri };
+        byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalized, Json));
+
+        Directory.CreateDirectory(directory);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        else
+            protectFile?.Invoke(directory);
+
+        string target = PathFor(origin);
+        string temp = Path.Combine(directory, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                4096, FileOptions.WriteThrough))
+            {
+                stream.Write(payload);
+                stream.Flush(flushToDisk: true);
+            }
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            else
+                protectFile?.Invoke(temp);
+            File.Move(temp, target, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            throw;
+        }
+    }
+
+    public void ClearPending(Uri address)
+    {
+        var existing = Load(address);
+        if (existing?.Pending == null) return;
+        Save(existing with { Pending = null });
+    }
+
+    private static SavedAlbumState ReadFile(string path, string? expectedAddress)
+    {
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            var parsed = JsonSerializer.Deserialize<SavedAlbumState>(bytes, Json)
+                ?? throw new ImportProblem("Saved import state could not be read. Review your choices again.");
+            if (parsed.Version != SavedAlbumState.CurrentVersion || string.IsNullOrWhiteSpace(parsed.Address))
+                throw new ImportProblem("Saved import state has an unsupported version. Review your choices again.");
+            string actual = AlbumClient.Origin(parsed.Address).AbsoluteUri;
+            if (expectedAddress != null && !string.Equals(actual, expectedAddress, StringComparison.OrdinalIgnoreCase))
+                throw new ImportProblem("Saved import state belongs to a different album address.");
+            return parsed with { Address = actual };
+        }
+        catch (JsonException)
+        {
+            throw new ImportProblem("Saved import state could not be read. Review your choices again.");
+        }
+    }
+}

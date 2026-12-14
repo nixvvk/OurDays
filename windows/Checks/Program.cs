@@ -230,8 +230,262 @@ try
     Console.WriteLine("Windows preview distinguishes zero, matched, stale, malformed, interrupted and offline checks.");
     Console.WriteLine("Separate control and file deadlines, upload timeout and retry passed.");
     Console.WriteLine("Local scan, Takeout time zones, privacy, stale review, batching, stop and resume passed.");
+
+    // P1: atomic per-album state persistence and cross-restart resume (all 6 D3 cases).
+    await CheckPersistentResume(root.FullName);
+    Console.WriteLine("Persistent per-album state and all six D3 resume cases passed.");
 }
 finally { root.Delete(true); }
+
+static async Task CheckPersistentResume(string parentRoot)
+{
+    var stateDir = Path.Combine(parentRoot, "state-store");
+    var store = new StateStore(stateDir);
+    var albumA = new Uri("https://album-a.test/");
+    var albumB = new Uri("https://album-b.test/");
+    Check(store.PathFor(albumA) != store.PathFor(albumB), "separate state files per album");
+    Check(store.Load(albumA) == null && store.LoadLatestPending() == null, "empty store");
+
+    var seedState = new SavedAlbumState(
+        SavedAlbumState.CurrentVersion, albumA.AbsoluteUri, "windows-folder", parentRoot, TimeZoneInfo.Utc.Id,
+        [new SavedRule("Sky", "ivy", false)], [new SavedChoice("p1.jpg", ["ivy"], null)], [],
+        null, new Dictionary<string, SavedReceipt> { ["old-id"] = new("2026-01-01T00:00:00.000000Z", "confirmed") });
+    store.Save(seedState);
+    Check(!Directory.EnumerateFiles(stateDir, "*.tmp").Any(), "atomic write leaves no temp files");
+    var loaded = store.Load(albumA);
+    Check(loaded != null && loaded.Receipts["old-id"].Outcome == "confirmed", "state round-trip");
+
+    File.WriteAllText(store.PathFor(albumB), "{bad json");
+    await Refused(() => { store.Load(albumB); return Task.CompletedTask; }, "corrupt state refused");
+    File.Delete(store.PathFor(albumB));
+
+    async Task<(string Folder, string StoreDir, ResumeSimulated Server, string[] Ids)> StartInterrupted(
+        string name, bool takeout = false)
+    {
+        var folder = Path.Combine(parentRoot, "p1-" + name);
+        var sdir = Path.Combine(parentRoot, "p1-state-" + name);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "p1.jpg"), "img-1");
+        File.WriteAllText(Path.Combine(folder, "p2.jpg"), "img-2");
+        File.WriteAllText(Path.Combine(folder, "p3.jpg"), "img-3");
+        if (takeout)
+        {
+            File.WriteAllText(Path.Combine(folder, "p1.jpg.json"), """{"people":[{"name":"Sky"},{"name":"Oak"}]}""");
+            File.WriteAllText(Path.Combine(folder, "p2.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+            File.WriteAllText(Path.Combine(folder, "p3.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+        }
+        var server = new ResumeSimulated();
+        var st = new StateStore(sdir);
+        using var firstClient = new AlbumClient(server);
+        var dest = await firstClient.Connect("https://resume.test");
+        var lib = Library.Scan(folder, takeout);
+        var sel = new Selection(lib, dest);
+        var ivy = dest.Info.Members[0];
+        if (takeout) { sel.Rules["Sky"].Include = ivy; sel.ApplyRules(); }
+        else foreach (var p in lib.Photos) sel.Assign(p, [ivy]);
+        // Seed an earlier receipt so we verify history survives every resume case.
+        var initial = sel.ExportState() with
+        {
+            Receipts = new Dictionary<string, SavedReceipt> { ["earlier-photo"] = new("2025-01-01T00:00:00.000000Z", "confirmed") }
+        };
+        st.Save(initial);
+
+        using var cts = new CancellationTokenSource();
+        server.AfterUploads = 1;
+        server.OnHitUpload = cts.Cancel;
+        try { await firstClient.SendWithState(sel, "win-key", st, null, cts.Token); throw new Exception("interrupt missed"); }
+        catch (OperationCanceledException) { }
+
+        var saved = st.Load(dest.Address);
+        Check(saved?.Pending != null && saved.Pending.Acknowledged.Length == 1 && saved.Pending.Items.Length == 3,
+            name + ": pending batch persisted after interrupt");
+        server.OnHitUpload = null;
+        return (folder, sdir, server, saved!.Pending!.Items.Select(i => i.Id).ToArray());
+    }
+
+    // 1. Nothing changed: new AlbumClient reuses exact same batch & upload IDs without resending p1.
+    {
+        var (folder, sdir, server, ids) = await StartInterrupted("unchanged");
+        var st = new StateStore(sdir);
+        Check(st.LoadLatestPending()?.Pending != null, "unchanged: LoadLatestPending finds batch");
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var sel = new Selection(Library.Scan(folder, false), dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Summary == new Summary(3, 0, 0, 0) && !outcome.Resume.HasChanges, "unchanged summary");
+        Check(server.BatchesCreated == 1 && server.TotalUploads == 3, "unchanged reuses batch and skips received file");
+        Check(server.FinishedIds.SetEquals(ids), "unchanged finished exact IDs");
+        var after = st.Load(dest.Address)!;
+        Check(after.Pending == null && after.Receipts.ContainsKey("earlier-photo") && after.Receipts.Count == 4,
+            "unchanged cleared pending and kept history");
+    }
+
+    // 2. Edited file: p2 modified on disk -> left out of old batch, sent in next batch.
+    {
+        var (folder, sdir, server, ids) = await StartInterrupted("edited");
+        File.WriteAllText(Path.Combine(folder, "p2.jpg"), "img-2-edited-version");
+        File.SetLastWriteTimeUtc(Path.Combine(folder, "p2.jpg"), DateTime.UtcNow.AddSeconds(5));
+        var st = new StateStore(sdir);
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var sel = new Selection(Library.Scan(folder, false), dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Resume.DroppedEdited == 1 && outcome.Resume.Kept == 2, "edited report");
+        Check(outcome.Summary == new Summary(3, 0, 0, 0) && server.BatchesCreated == 2, "edited goes into next batch");
+        Check(!server.FirstBatchFinishedIds.Contains(ids[1]), "edited omitted from old batch finish");
+    }
+
+    // 3. Deleted file: p2 removed from disk -> left out of old batch, p1 and p3 finish.
+    {
+        var (folder, sdir, server, ids) = await StartInterrupted("deleted");
+        File.Delete(Path.Combine(folder, "p2.jpg"));
+        var st = new StateStore(sdir);
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var sel = new Selection(Library.Scan(folder, false), dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Resume.DroppedDeleted == 1 && outcome.Resume.Kept == 2, "deleted report");
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && server.BatchesCreated == 1, "deleted finishes remaining");
+        Check(!server.FinishedIds.Contains(ids[1]), "deleted omitted from finish");
+    }
+
+    // 4. Person removed from choices: p2 unselected -> left out of old batch, p1 and p3 finish.
+    {
+        var (folder, sdir, server, ids) = await StartInterrupted("removed-choice");
+        var st = new StateStore(sdir);
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        sel.Remove(lib.Photos.Single(p => p.Relative == "p2.jpg"));
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Resume.DroppedChanged == 1 && outcome.Resume.Kept == 2, "choice removed report");
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && !server.FinishedIds.Contains(ids[1]), "unselected omitted");
+    }
+
+    // 5. Person now kept out (already received in unfinished batch!): never finished, notice reported.
+    {
+        var (folder, sdir, server, ids) = await StartInterrupted("blocked", takeout: true);
+        var st = new StateStore(sdir);
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var lib = Library.Scan(folder, true);
+        var sel = new Selection(lib, dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        sel.Rules["Oak"].KeepOut = true;
+        sel.ApplyRules();
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Resume.DroppedBlocked == 1 && outcome.Resume.BlockedAlreadyReceived == 1, "blocked already received");
+        Check(outcome.Resume.Note().Contains("Keep out") && outcome.Resume.Note().Contains("not finished"), "blocked note");
+        Check(!server.FinishedIds.Contains(ids[0]) && outcome.Summary == new Summary(2, 0, 0, 0),
+            "blocked photo excluded from finish while safe photos finish");
+    }
+
+    // 6. All waiting photos gone: old batch not finished, pending cleared, earlier receipts preserved.
+    {
+        var (folder, sdir, server, _) = await StartInterrupted("all-gone");
+        File.Delete(Path.Combine(folder, "p1.jpg"));
+        File.Delete(Path.Combine(folder, "p2.jpg"));
+        File.Delete(Path.Combine(folder, "p3.jpg"));
+        var st = new StateStore(sdir);
+        using var reopened = new AlbumClient(server);
+        var dest = await reopened.Connect("https://resume.test");
+        var sel = new Selection(Library.Scan(folder, false), dest);
+        sel.RestoreFrom(st.Load(dest.Address)!);
+        var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
+        Check(outcome.Resume.DroppedDeleted == 3 && outcome.Resume.Kept == 0, "all gone report");
+        Check(server.FinishCalls == 0 && outcome.Summary == new Summary(0, 0, 0, 0), "no finish on empty batch");
+        var after = st.Load(dest.Address)!;
+        Check(after.Pending == null && after.Receipts.ContainsKey("earlier-photo"), "history kept when all gone");
+    }
+}
+
+sealed class ResumeSimulated : HttpMessageHandler
+{
+    private sealed class BatchData
+    {
+        public readonly Dictionary<string, string> Received = new(StringComparer.Ordinal);
+        public bool Published;
+    }
+
+    private readonly Dictionary<string, BatchData> batches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
+    public int BatchesCreated, TotalUploads, FinishCalls;
+    public int AfterUploads;
+    public Action? OnHitUpload;
+    public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
+    public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        static HttpResponseMessage Reply(object obj, int status = 200) =>
+            new((HttpStatusCode)status) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
+        var path = req.RequestUri!.AbsolutePath;
+        string body = req.Content == null ? "" : await req.Content.ReadAsStringAsync(stop);
+        switch (path)
+        {
+            case "/api/import/info":
+                return Reply(new AlbumInfo(2, "Resume Demo", [new Member("ivy", "Ivy", [], "person")]));
+            case "/api/uploads/status":
+                return Reply(new Limits(true, true, true, 5000, 3, ["JPEG", "PNG"]));
+            case "/api/import/known":
+                using (var doc = JsonDocument.Parse(body))
+                {
+                    var matched = new List<string>();
+                    foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
+                    {
+                        string id = p.GetProperty("id").GetString()!;
+                        string rev = p.GetProperty("rev").GetString()!;
+                        if (known.TryGetValue(id, out var seenRev) && seenRev == rev) matched.Add(id);
+                    }
+                    return Reply(new { known = matched });
+                }
+            case "/api/import/batches":
+                string bid = (++BatchesCreated).ToString("x32");
+                batches[bid] = new BatchData();
+                return Reply(new { id = bid }, 201);
+        }
+
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string batchId = parts[3];
+        if (!batches.TryGetValue(batchId, out var batch)) return Reply(new { error = "Not found" }, 404);
+
+        if (path.EndsWith("/files"))
+        {
+            string id = req.Content!.Headers.GetValues("X-Upload-Id").Single();
+            string rev = req.Content.Headers.GetValues("X-Source-Rev").Single();
+            batch.Received[id] = rev;
+            TotalUploads++;
+            if (AfterUploads > 0 && TotalUploads == AfterUploads) OnHitUpload?.Invoke();
+            return Reply(new { id }, 202);
+        }
+        if (path.EndsWith("/finish"))
+        {
+            FinishCalls++;
+            batch.Published = true;
+            using var doc = JsonDocument.Parse(body);
+            var ids = doc.RootElement.GetProperty("photos").EnumerateArray()
+                .Select(p => p.GetProperty("id").GetString()!).ToArray();
+            foreach (var id in ids)
+            {
+                FinishedIds.Add(id);
+                if (FinishCalls == 1) FirstBatchFinishedIds.Add(id);
+                if (batch.Received.TryGetValue(id, out var rev)) known[id] = rev;
+            }
+            return Reply(new Summary(ids.Length, 0, 0, 0));
+        }
+        return Reply(new
+        {
+            published = batch.Published,
+            files = batch.Received.Keys.Select(id => new { id, status = "ready" })
+        });
+    }
+}
 
 sealed class Simulated : HttpMessageHandler
 {

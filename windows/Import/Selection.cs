@@ -36,6 +36,8 @@ public sealed class Selection
     public int Unsupported => Library.Photos.Count - available.Count;
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
     public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo);
+    public bool IsBlocked(Photo photo) => excluded.Contains(photo) || Veto(photo);
+    public string DefaultTimeZoneId => defaultZone.Id;
 
     public Selection(Library library, Destination album)
     {
@@ -98,6 +100,89 @@ public sealed class Selection
         var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
         // v2 preserves the wall clock in X-Taken-At. Keep the offset at capture time, including DST.
         return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public SavedAlbumState ExportState(SavedAlbumState? existing = null)
+    {
+        var rules = Rules.Values
+            .Where(r => r.KeepOut || r.Include != null)
+            .Select(r => new SavedRule(r.Label, r.Include?.Id, r.KeepOut))
+            .ToArray();
+        var choices = Library.Photos
+            .Where(chosen.ContainsKey)
+            .Select(p => chosen[p])
+            .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate))
+            .ToArray();
+        var zones = tripZones
+            .Select(kv => new SavedZone(kv.Key.Relative, kv.Value.Id))
+            .OrderBy(z => z.Relative, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var receipts = existing?.Receipts != null
+            ? new Dictionary<string, SavedReceipt>(existing.Receipts, StringComparer.Ordinal)
+            : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
+        return new SavedAlbumState(
+            SavedAlbumState.CurrentVersion,
+            Album.Address.AbsoluteUri,
+            Library.Source,
+            Library.Root,
+            defaultZone.Id,
+            rules,
+            choices,
+            zones,
+            existing?.Pending,
+            receipts);
+    }
+
+    public void RestoreFrom(SavedAlbumState saved)
+    {
+        ClearComparison();
+        var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        foreach (var rule in Rules.Values) { rule.KeepOut = false; rule.Include = null; }
+        foreach (var savedRule in saved.Rules)
+        {
+            if (!Rules.TryGetValue(savedRule.Label, out var rule)) continue;
+            rule.KeepOut = savedRule.KeepOut;
+            rule.Include = !savedRule.KeepOut && savedRule.MemberId != null
+                && membersById.TryGetValue(savedRule.MemberId, out var member) ? member : null;
+        }
+        ApplyRules();
+
+        bool sameLibrary = string.Equals(saved.Source, Library.Source, StringComparison.Ordinal)
+            && string.Equals(saved.Root, Library.Root, StringComparison.OrdinalIgnoreCase);
+        if (!sameLibrary) return;
+
+        var photosByRelative = Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
+        chosen.Clear();
+        foreach (var savedChoice in saved.Choices)
+        {
+            if (!photosByRelative.TryGetValue(savedChoice.Relative, out var photo)) continue;
+            if (!CanChoose(photo) || Veto(photo)) continue;
+            var validMembers = savedChoice.Members
+                .Where(membersById.ContainsKey)
+                .Select(id => membersById[id])
+                .ToArray();
+            if (validMembers.Length == 0 || validMembers.Length != savedChoice.Members.Length) continue;
+            DateOnly? fallback = savedChoice.FallbackDate != null && savedChoice.FallbackDate.Length >= 10
+                && DateOnly.TryParseExact(savedChoice.FallbackDate[..10], "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsedDate)
+                ? parsedDate : null;
+            Assign(photo, validMembers, fallback);
+        }
+
+        if (!string.IsNullOrWhiteSpace(saved.DefaultZoneId))
+        {
+            try { SetTimeZone(TimeZoneInfo.FindSystemTimeZoneById(saved.DefaultZoneId)); }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
+        foreach (var savedZone in saved.TripZones)
+        {
+            if (!photosByRelative.TryGetValue(savedZone.Relative, out var photo)) continue;
+            try { SetTimeZone(photo, TimeZoneInfo.FindSystemTimeZoneById(savedZone.ZoneId)); }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
     }
 
     internal Choice[] Reviewed()
