@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Keep the archive choice in every backup
+
+The backup service records the source catalog and verifies the files needed to open it. Saving totals and digests of both visible and hidden photo IDs with the database snapshot lets a restore catch swapped photos even when totals agree. Checked synthetic backups, stale files, unsafe paths and concurrent edits. Full media hashing remains separate.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.

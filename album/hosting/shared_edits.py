@@ -487,6 +487,99 @@ def archive_fold(webroot,db,apply=False,undo=False):
    target.executemany('INSERT INTO archive_events VALUES(?,?,?)',rows);target.executemany('INSERT INTO settings VALUES(?,?,?)',kept)
   raise ValueError('The album did not come out the same after the change: it was taken back')
  return {**report,'applied':True,'folded':not undo,'databaseCopy':str(copy_to)}
+BACKUP_VERSION=2
+BAD_CATALOG='The album catalog or a year file is missing or unreadable. Check the album files and try again'
+OUTSIDE_ASSETS='The catalog and its year files must be regular JSON files inside the album assets folder'
+CHANGED_CATALOG='The album catalog or a year file changed during backup. Pause updates and try again'
+
+def catalog_file(web,url):
+ # Only local URLs suitable for a generated data-album-url attribute on every platform.
+ if not isinstance(url,str) or not re.fullmatch(r'/assets/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json',url):
+  raise ValueError(OUTSIDE_ASSETS)
+ path=Path(web).resolve()/url[1:]
+ if path.resolve()!=path:raise ValueError(OUTSIDE_ASSETS)
+ if not path.is_file():raise ValueError(BAD_CATALOG)
+ return path
+
+def selected_catalog(web):
+ try:
+  matches=set(re.findall(r'data-album-url="([^"]+)"',(Path(web)/'index.html').read_text(encoding='utf-8')))
+ except (OSError,UnicodeError):raise ValueError(BAD_CATALOG) from None
+ if len(matches)!=1:raise ValueError(BAD_CATALOG)
+ return matches.pop()
+
+def backup_archive(web,db):
+ """Read the exact bytes that supply the snapshot's events. Never infer a selector from a listing."""
+ if db.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone():
+  try:
+   meta=json.loads(db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()[0])
+   manifest,events=archive_load(web,db,'db:'+meta['at'])
+   if not isinstance(manifest,dict) or meta['events']!=len(events) or meta['photos']!=sum(len(e['photos']) for e in events):
+    raise ValueError
+  except (TypeError,KeyError,ValueError):raise ValueError(BAD_CATALOG) from None
+  return {'mode':'database'},events
+ def read(url):
+  path=catalog_file(web,url)
+  try:
+   data=path.read_bytes()
+   return json.loads(data.decode('utf-8')),hashlib.sha256(data).hexdigest()
+  except (OSError,ValueError):raise ValueError(BAD_CATALOG) from None
+ url=selected_catalog(web);manifest,digest=read(url)
+ if not isinstance(manifest,dict) or not isinstance(manifest.get('years'),list):raise ValueError(BAD_CATALOG)
+ years={};events=[]
+ for year in manifest['years']:
+  if not isinstance(year,dict):raise ValueError(BAD_CATALOG)
+  link=year.get('url');part,sha=read(link)
+  if link in years or link==url or not isinstance(part,dict) or not isinstance(part.get('events'),list):
+   raise ValueError(BAD_CATALOG)
+  years[link]=sha;events.extend(part['events'])
+ return {'mode':'files','path':url,'sha256':digest,'years':years},events
+
+def archive_digests(archive):
+ if archive['mode']=='database':return {}
+ return {archive['path']:archive['sha256'],**archive['years']}
+
+def check_archive_copy(web,root,archive):
+ if archive['mode']=='database':return
+ if selected_catalog(web)!=archive['path']:raise ValueError(CHANGED_CATALOG)
+ for url,expected in archive_digests(archive).items():
+  for base in (web,root/'site'):
+   if file_sha256(catalog_file(base,url))!=expected:raise ValueError(CHANGED_CATALOG)
+
+def id_digest(ids):
+ return hashlib.sha256(json.dumps(sorted(ids),separators=(',',':')).encode('ascii')).hexdigest()
+
+def recovery_record(web,db,uploads):
+ """Project only membership from the local snapshot. No server, worker or network SQLite connection."""
+ archive,events=backup_archive(web,db)
+ counts={label:db.execute('SELECT count(*) FROM '+table).fetchone()[0] for label,table in (
+  ('stacks','photo_stacks'),('answers','person_choice'),('administrators','admins'),('birthdays','person_birthday'))}
+ # Mirror UploadStore.events and Admin.hidden_ids. A merged event retains the
+ # hidden lists from both sources. A saved edit can also hide a photo globally.
+ if uploads:events.extend(json.loads(row[0]) for row in db.execute('SELECT payload FROM upload_events'))
+ photos={};hidden_by={};deleted={};hidden={row[0] for row in db.execute('SELECT photo FROM admin_purged')}
+ for e in events:
+  key=e['id']
+  photos.setdefault(key,[]).extend(p['id'] for p in e['photos'])
+  hidden_by.setdefault(key,set()).update(e.get('hiddenPhotos',[]))
+  deleted.setdefault(key,e.get('deleted',False))
+ for key,data in db.execute('SELECT id,payload FROM edits'):
+  if key not in photos:continue
+  edit=json.loads(data)
+  if 'hiddenPhotos' in edit:
+   prior=hidden_by[key].intersection(photos[key]) if uploads else set()
+   hidden_by[key]=prior.union(edit['hiddenPhotos'])
+  deleted[key]=edit.get('deleted',deleted[key])
+ for ids in hidden_by.values():hidden.update(ids)
+ visible=set();removed=set();counts.update(totalPhotos=0,totalEvents=0)
+ for key,ids in photos.items():
+  if deleted[key]:removed.update(ids);continue
+  shown=[i for i in ids if i not in hidden]
+  visible.update(shown);counts['totalPhotos']+=len(shown);counts['totalEvents']+=bool(shown)
+ # A photo moved out of a deleted event can still be visible elsewhere.
+ return {'version':BACKUP_VERSION,'archive':archive,'counts':counts,
+         'visibleSHA256':id_digest(visible),'hiddenSHA256':id_digest(hidden|(removed-visible))}
+
 BACKUP_FOLDER='album-backup'   # the album writes only inside this folder of the place the family chose
 BACKUP_MARK='ALBUM-BACKUP.json'
 BACKUP_DATABASES=7             # dated copies of the database kept
@@ -637,6 +730,9 @@ class Backup:
    with opened(snapshot) as copy:
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
+    try:
+     recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'))
+    except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
    try:
@@ -647,7 +743,7 @@ class Backup:
     if file_sha256(part,self.advance)!=digest:raise ValueError('The saved database differs from its local copy. Check the backup drive and try again')
     os.replace(part,target)
    finally:part.unlink(missing_ok=True)
-   return digest
+   return digest,recovery
  def run(self,removals=False):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
@@ -670,14 +766,21 @@ class Backup:
    for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
-   digest=self.copy_database(target)
+   digest,recovery=self.copy_database(target)
    copies=sorted((root/'database').glob('edits-*.sqlite3'))
    result['databases']=min(len(copies),BACKUP_DATABASES)
    self.advance();self.progress={'step':'compare','done':0,'of':0}
    plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
    for name,source,keep in self.sources():
     have=tree(source,keep,self.advance);there=tree(root/name,advance=self.advance)
-    plan.append((source,root/name,[f for f,info in have.items() if not same_file(f,info,there.get(f))],[f for f in there if f not in have],have,len(there)))
+    todo=[f for f,info in have.items() if not same_file(f,info,there.get(f))]
+    if name=='site/assets':
+     # Repair equal-size stale files even when filesystem timestamps are coarse.
+     for url,expected in archive_digests(recovery['archive']).items():
+      rel=url.removeprefix('/assets/')
+      if rel not in have:raise ValueError(BAD_CATALOG)
+      if rel in there and rel not in todo and file_sha256(catalog_file(root/'site',url))!=expected:todo.append(rel)
+    plan.append((source,root/name,todo,[f for f in there if f not in have],have,len(there)))
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
    total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
@@ -705,6 +808,8 @@ class Backup:
     with tempfile.NamedTemporaryFile(dir=private,delete=False) as out:out.write(config)
     os.replace(out.name,private/'family.json')
     record['familySHA256']=hashlib.sha256(config).hexdigest()
+   check_archive_copy(self.store.webroot,root,recovery['archive'])
+   record.update(recovery)
    mark=root/(BACKUP_MARK+'.part');mark.write_text(json.dumps(record),encoding='utf-8');os.replace(mark,root/BACKUP_MARK)
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()

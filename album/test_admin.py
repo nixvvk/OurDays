@@ -2017,6 +2017,76 @@ class BackupTests(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_completion_record_is_from_one_snapshot_and_contains_no_photo_ids(self):
+  import hashlib
+  from restore_check import totals
+  self.keeper.set_folder(str(self.folder))
+  self.hide(['photo-c'])
+  event,extra=self.new_event(3)
+  before=totals(self.server.store.db,self.server.server_port)
+  # Commit another edit after the local snapshot, before the backup copies the files.
+  original=self.keeper.copy_database
+  def change_after_snapshot(target):
+   saved=original(target)
+   self.hide(['photo-a','photo-c'],revision=1)
+   return saved
+  with patch.object(self.keeper,'copy_database',change_after_snapshot):
+   self.assertTrue(self.keeper.run()['ok'])
+  marker=(self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8')
+  record=json.loads(marker)
+  self.assertEqual(record['version'],2)
+  self.assertEqual(record['counts'],before)
+  self.assertEqual(record['archive'],{'mode':'files','path':'/assets/index.json',
+   'sha256':hashlib.sha256((self.root/'assets/index.json').read_bytes()).hexdigest(),
+   'years':{'/assets/year.json':hashlib.sha256((self.root/'assets/year.json').read_bytes()).hexdigest()}})
+  def ids(items):return hashlib.sha256(json.dumps(sorted(items),separators=(',',':')).encode('ascii')).hexdigest()
+  self.assertEqual(record['visibleSHA256'],ids(['photo-a','photo-b',extra]))
+  self.assertEqual(record['hiddenSHA256'],ids(['photo-c']))
+  for key in ('photo-a','photo-c',extra):self.assertNotIn(key,marker)
+  self.assertNotIn('visibleSHA256',json.dumps(self.keeper.status()))
+ def test_bad_catalog_references_are_refused_without_replacing_the_marker(self):
+  self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json';before=marker.read_bytes()
+  page=self.root/'index.html';manifest=self.root/'assets/index.json'
+  for link,reason in [('/assets/not-found.json','missing'),('/assets/../index.json','inside'),
+                      ('/other/collection.json','inside'),('/assets/C:other.json','inside')]:
+   for main in (True,False):
+    with self.subTest(link=link,main=main):
+     page.write_text('<html data-album-url="'+(link if main else '/assets/index.json')+'">',encoding='utf-8')
+     manifest.write_text(json.dumps({'years':[{'url':link}]}),encoding='utf-8')
+     result=self.keeper.run()
+     self.assertFalse(result['ok'])
+     self.assertIn(reason,result['error'])
+     self.assertNotIn(link,result['error'])
+     self.assertEqual(marker.read_bytes(),before)
+ def test_catalog_must_stay_stable_and_equal_size_stale_copy_is_repaired(self):
+  import os
+  self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json';before=marker.read_bytes()
+  year=self.root/'assets/year.json';old=year.read_bytes();stamp=year.stat()
+  changed=old.replace(b'Summer',b'Autumn')
+  self.assertNotEqual(old,changed)
+  original=self.keeper.copy_database
+  def change_year(target):
+   saved=original(target)
+   year.write_bytes(changed);os.utime(year,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+   return saved
+  with patch.object(self.keeper,'copy_database',change_year):
+   result=self.keeper.run()
+  self.assertFalse(result['ok']);self.assertIn('changed during backup',result['error'])
+  self.assertEqual(marker.read_bytes(),before)
+  self.assertTrue(self.keeper.run()['ok'])
+  self.assertEqual((self.copy()/'site/assets/year.json').read_bytes(),changed)
+ def test_catalog_selector_must_stay_stable(self):
+  self.keeper.set_folder(str(self.folder))
+  original=self.keeper.copy_database
+  def switch(target):
+   saved=original(target)
+   (self.root/'index.html').write_text('<html data-album-url="/assets/next.json">',encoding='utf-8')
+   return saved
+  with patch.object(self.keeper,'copy_database',switch):
+   result=self.keeper.run()
+  self.assertFalse(result['ok']);self.assertIn('changed during backup',result['error'])
  def test_sign_in_is_needed_and_the_folder_is_checked(self):
   for path,payload in (('/api/admin/backup',None),('/api/admin/backup',{'folder':str(self.folder)}),('/api/admin/backup/run',{})):self.assertEqual(self.request(path,payload)[0],401)
   self.login();status,d=self.request('/api/admin/backup');self.assertEqual((status,d['folder'],d['last'],d['running']),(200,'',None,False))
