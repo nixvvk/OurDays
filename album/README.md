@@ -22,7 +22,7 @@ This folder was moved here from the private repository where the album was first
 
 ## Set up the album for your family
 
-Follow [the setup guide](SETUP.md) to create a persistent album. Describe your family in one private file, then run `home_album.py`. It answers devices on the home network only, over plain HTTP; the guide says where that stops being enough.
+Follow [the setup guide](SETUP.md) to create a persistent album. Describe your family in one private file, then run `home_album.py`. It answers devices on the home network. For encrypted connections, follow the [standalone HTTPS instructions](SETUP.md#built-in-https).
 
 ## Try the album on your computer
 

@@ -125,4 +125,55 @@ class HomeAlbumTests(unittest.TestCase):
   with self.assertRaises(SystemExit) as stop:home_album.build(other,FAMILY,port=0,this_computer_only=True)
   self.assertIn('already holds other files',str(stop.exception));self.assertEqual(([p.name for p in other.iterdir()],other.stat().st_mode),(['letter.txt'],mode))
 
+ def test_home_https_on_one_port_and_certificate_renewal(self):
+  import ssl,hashlib,subprocess,sys
+  from hosting import shared_edits
+  server,facts=self.start(https=True)
+  port=server.server_port;certs=self.folder/'https'
+  self.assertEqual(facts['here'],f'https://127.0.0.1:{port}')
+  self.assertEqual({p.name for p in certs.iterdir()},{'ca.crt','server.crt','server.key'})
+  self.assertIn(facts['here']+'/',(self.folder/'web/https-guide.txt').read_text(encoding='utf-8'))
+  if os.name=='posix':self.assertEqual((certs/'server.key').stat().st_mode & 0o077,0)
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('tester','Tester',shared_edits.hash_password('made-up password 1'),shared_edits.now(),shared_edits.now()))
+  context=ssl.create_default_context(cafile=str(certs/'ca.crt'))
+  def request(path,payload=None,**headers):
+   c=http.client.HTTPSConnection('127.0.0.1',port,context=context,timeout=10)
+   try:
+    c.request('POST' if payload else 'GET',path,payload,headers)
+    response=c.getresponse()
+    return response.status,response.read(),response.getheader('Set-Cookie','')
+   finally:c.close()
+  status,public,_=request('/api/tls/ca')
+  self.assertEqual((status,hashlib.sha256(public).hexdigest().upper()),(200,facts['tls']['fingerprint']))
+  self.assertEqual(request('/api/health')[0],200)
+  self.assertEqual(request('/api/health',Origin=f'http://127.0.0.1:{port}')[0],403)
+  self.assertEqual(request('/https/server.key')[0],404)
+  self.assertEqual(request('/api/tls/ca.key')[0],404)
+  self.assertEqual(request('/api/health',Host='elsewhere.invalid')[0],403)
+  status,_,cookie=request('/api/admin/login',json.dumps({'name':'Tester','password':'made-up password 1'}),**{'Content-Type':'application/json'})
+  self.assertEqual(status,200);self.assertIn('; Secure',cookie)
+  with self.assertRaises((OSError,http.client.HTTPException)):self.get(server,'/api/health')
+  checker=[sys.executable,str(home_album.ROOT.parent/'scripts/check-install.py'),facts['here']]
+  self.assertEqual(subprocess.run(checker+['--ca-file',str(certs/'ca.crt')],capture_output=True,timeout=60).returncode,0)
+  self.assertNotEqual(subprocess.run(checker,capture_output=True,timeout=60).returncode,0)
+  self.stop(*self.servers.pop())
+  with self.assertRaisesRegex(SystemExit,'--https'):self.start()
+  again,next_facts=self.start(https=True)
+  self.assertEqual(next_facts['tls'],facts['tls'])
+  self.stop(*self.servers.pop())
+  _,renewed=self.start(https=True,renew_https=True)
+  self.assertNotEqual(renewed['tls']['fingerprint'],facts['tls']['fingerprint'])
+  self.assertEqual(renewed['admins'],['Tester'])
+
+ def test_home_https_refuses_wrong_address_or_missing_tool(self):
+  from unittest.mock import patch
+  import home_tls
+  for candidate in ('https://public.example:8770','https://127.0.0.1:99','https://8.8.8.8:8770','http://localhost:8770','https://bad\\name.local:8770'):
+   with self.assertRaises(ValueError):home_tls.host_for(candidate,8770,home_album.home_address)
+  self.assertEqual(home_tls.host_for('https://album.local:8770',8770,home_album.home_address),'album.local')
+  with patch('home_tls.shutil.which',return_value=None):
+   with self.assertRaisesRegex(SystemExit,'OpenSSL'):self.start(https=True)
+  self.assertEqual(list(self.folder.iterdir()),[])
+
 if __name__=='__main__':unittest.main()
