@@ -1,0 +1,49 @@
+import AlbumCore
+import Foundation
+
+// Run only with scripts/check-resume.py. No Photos access or real library.
+let args = CommandLine.arguments
+guard args.count == 4, let port = UInt16(args[1]), port > 1024,
+      ["interrupt", "resume", "replay"].contains(args[3]) else { fatalError("Run scripts/check-resume.py") }
+let folder = URL(fileURLWithPath: args[2], isDirectory: true)
+let stage = args[3]
+let store = try HistoryFile(package: folder, root: folder)
+let client = try AlbumClient("http://127.0.0.1:\(port)")
+let album = try await client.info()
+let member = album.members.first { $0.kind == "person" }!
+let person = Person(id: member.id, name: member.name)
+var saved = try store.load()
+if stage == "interrupt" {
+    precondition(saved.pending == nil && saved.receipts.isEmpty)
+    saved.connect(client.address.url.absoluteString)
+    saved.policy.rules[person.id] = .include
+    saved.policy.aliases[person.id] = member.id
+    try store.save(saved)
+} else {
+    precondition((saved.pending != nil) == (stage == "resume"))
+}
+let shots = (0..<1001).map { n -> Shot in
+    var item = Shot(id: "sample-\(n)/L0/001", cards: [person.id])
+    item.date = Date(timeIntervalSince1970: 1700000000 + Double(n * 1800))
+    item.revision = item.date
+    return item
+}
+let catalog = Catalog(people: [person], shots: shots)
+let ready = saved.policy.plan(saved.applying(to: catalog)).ready
+var transfer = Transfer(client: client, store: store, history: saved, read: { shot in
+    precondition(stage != "replay", "Known revisions requested again")
+    let name = String(shot.id.prefix(while: { $0 != "/" })) + ".png"
+    let bytes = try Data(contentsOf: folder.appendingPathComponent(name))
+    return try CurrentFile(bytes: bytes, type: "public.png")
+}, update: { progress in
+    // Abrupt process exit, between durable checkpoints in the second batch.
+    if stage == "interrupt" && progress.received == 501 { _exit(73) }
+})
+if stage == "replay" { precondition(ready.isEmpty) }
+let result = try await transfer.run(stage == "replay" ? shots : ready, expected: album)
+precondition(stage != "interrupt" && result.failed == 0 && result.unavailable == 0)
+if stage == "replay" { precondition(result.already == shots.count && result.received == 0) }
+let final = try store.load()
+precondition(final.pending == nil && Set(final.receipts.keys) == Set(shots.map(\.id)))
+precondition(final.receipts.values.allSatisfy { $0.result == .confirmed })
+print("Swift \(stage) verified \(final.receipts.count) receipts")
