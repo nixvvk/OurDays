@@ -1,6 +1,6 @@
 # Preview 3 release checklist
 
-**Feature freeze.** Until a reviewed Preview 3 commit is tagged, accept fixes, installation and recovery work, checks, accessibility, accurate instructions and the planned event title preview and undo. Defer new features, automated face assignments and bulk changes to old event names. Public downloads continue to refer to the existing release until a replacement is verified.
+**No feature freeze.** `main` keeps being built: fixes and new features both go in, each as a reviewed pull request. Nothing becomes public from it until the maintainer has tested `main` on the household album and gives the green light: no tag, no release, no new download and no invitation to another family. Public downloads continue to refer to the existing release until a replacement is verified.
 
 For each release candidate, record its full revision and the systems checked. Use synthetic data for public evidence. Keep household backups, reports, traces, secrets, devices and screenshots private. An unchecked item is unverified. A passing build alone does not close a device test.
 
@@ -12,6 +12,7 @@ For each release candidate, record its full revision and the systems checked. Us
 - [ ] **Update and roll back.** Install a tag, add fictional events, upload files, make private admin decisions, update, compare, then return to the last good revision and compare again. Preserve incompatible databases intact.
 - [ ] **Explain limits.** Publish a single list of known limits linked from the repository, website and admin. Verify optional recognition and sensitive-image screening are off on fresh installations and remain protected if enabled.
 - [ ] **Observe.** Complete seven days of reviewed main revisions on the maintainer's household album with no data-impacting defect. Restart the observation period if a data fix is needed.
+- [ ] **Green light.** The maintainer has tested `main` on the household album and says it is ready for other families. Problems found in that testing are fixed first, each as its own reviewed pull request. They may describe real photos, so a pull request describes its item in general words with fictional examples.
 
 ## Release discipline
 
