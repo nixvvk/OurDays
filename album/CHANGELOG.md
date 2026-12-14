@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — The Windows app shows what the album already has
+
+The Windows app could not say before sending which of the chosen photos the album already knows. "Check this album" on the last page now asks the album and shows how many are known and how many are not, in English and Ukrainian. It sends only IDs and edit times, no pictures, and opens no import. Until the whole answer has arrived the app says "Not checked yet"; a change of the selection clears the result, and "Send to album" always asks again. Checked: the engine tests and the build on GitHub's Windows machine, with zero, some and all photos known, a broken answer, a lost connection, a stop and 2,001 photos on two pages. Not checked: the window on a real Windows computer. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — A large import no longer slows down
 
 Every new photo was compared with the stored data of all known photos, so each check took about 0.3 s longer with 10,000 photos in the album. The service now keeps photo IDs and small image hashes in memory and reads the stored data only for the few photos that can be alike. State, batch and privacy are still read fresh from the database for every check, and a photo deleted for good leaves the memory at once. If the memory cannot be built, the old full comparison runs. A slow phone also no longer holds up everyone else: the service receives a file first and takes its lock afterwards. Checked: the old and the new way give the same answers on 440 made-up records in 11 states, before and after hiding, undo, moving and deleting; two senders of the same file leave one photo; a batch that closes while a file arrives refuses it. Not checked: real phones and a real library. No database change. No deployment.
