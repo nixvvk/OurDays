@@ -7,6 +7,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+
+# Only successive pushes to main share a group. Keep manual and pull request runs independent.
+concurrency:
+  group: journey-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   weekend:
     runs-on: macos-latest

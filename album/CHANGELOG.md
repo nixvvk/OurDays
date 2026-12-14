@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Merging while hosted Mac checks wait
+
+Hosted Mac checks can wait for hours. The next merge now needs passing Linux and Windows jobs on main and a full local Mac run. Only the hosted Mac jobs may still be pending. Any failure pauses merging, except for its repair. Before a tag every job must pass. The rule reads the same in both guides and in the list of checks. Text only. No deployment.
+
+Decided by the maintainer. Written by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Replace superseded main checks
+
+A slow hosted runner could hold up later checks. A new push to main now replaces an older run of the same workflow, including any jobs already running. A manually started check keeps its own place. The tests and the files that trigger them stay the same. Checked all four workflow groups locally. A live replacement needs successive pushes after merge.
+
+Requested by the maintainer. Updated by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — Release the fictional source database before a restore test
 
 On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.
