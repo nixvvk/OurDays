@@ -230,7 +230,7 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 
 | Path | Content |
 |---|---|
-| `uploads/raw/<id>` | A file as received, until it is checked. Removed afterwards, unless it becomes an original. |
+| `uploads/raw/<id>` | Received bytes awaiting checks. After a storage failure, the latest verified copy waits here for retry. A read failure preserves the staged file until it can be checked. A successful resend clears it. |
 | `uploads/images/<id>-full.jpg`, `-preview.jpg`, `-thumb.jpg` | The three sizes the album shows. Fresh JPEGs without EXIF, profile or comment. Served through `/api/upload-media/`. |
 | `uploads/originals/<id>.<jpg\|png\|heic\|webp>` | The file as it was received, kept for photos that reached `ready`, `document` or `similar`. May hold location data. Never served as it is. Only a download for printing reads it, and strips it first. Photos uploaded before originals were kept have none. |
 | `privacy/` | The optional local privacy worker: `privacy_worker.py`, `venv/`, `clip/`. Its existence switches the privacy check on. |
