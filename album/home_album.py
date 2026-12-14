@@ -89,6 +89,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     if folder.exists() and not db.exists() and any(folder.iterdir()):
         raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
+    shared_edits.check_compatible(db)  # before rebuilding pages or replacing settings
     network = '127.0.0.1' if this_computer_only else network_address()
     bind = '127.0.0.1' if network == '127.0.0.1' else '0.0.0.0'
     with socket.socket() as probe:                  # before anything is written: is the port free? (0: any free port, for tests)

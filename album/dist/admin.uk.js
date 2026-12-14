@@ -1429,6 +1429,13 @@ $('#admin-logout').onclick=async()=>{
  try{await api('/api/admin/logout',{});showLogin('Ви вийшли.')}
  catch{showLogin('Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.')}
 };
+api('/api/health').then(data=>{
+ const label=$('#album-version');
+ if(label && typeof data.version==='string' && Number.isInteger(data.schema)){
+  label.textContent='Our Days · '+data.version+' · '+'Версія бази даних'+' '+data.schema;
+  label.hidden=false;
+ }
+}).catch(()=>{});
 (async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Вхід для адміністратора ще не налаштовано. Попросіть того, хто встановлював альбом, створити адміністратора.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'Сторінка запрацює після оновлення сервісу на домашньому сервері.':err.message}})();
 $('#admin-removed-list').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-restore-removed]');if(!b)return;
