@@ -42,7 +42,87 @@ def totals(db, port):
     return result
 
 
-def rehearse(source, scratch):
+COUNTS = ('stacks', 'answers', 'administrators', 'birthdays', 'totalPhotos', 'totalEvents')
+SETS = ('visibleSHA256', 'hiddenSHA256')
+
+
+class DrillFailure(ValueError):
+    """Fixed messages only. Never echo marker contents, file names or photo IDs."""
+
+
+def archive_choice(record, explicit):
+    if 'version' not in record:
+        if any(key in record for key in ('archive', 'counts', *SETS)):
+            raise DrillFailure('Incomplete backup version.')
+        if not explicit:
+            raise DrillFailure('Older backup. Supply --catalog with the verified original /assets/ path.')
+        return {'mode': 'files', 'path': explicit}
+    if type(record['version']) is not int or record['version'] != 2 or explicit is not None:
+        raise DrillFailure('Unsupported backup version or catalog override.')
+    archive = record.get('archive')
+    if not isinstance(archive, dict) or archive.get('mode') not in ('files', 'database'):
+        raise DrillFailure('Invalid archive mode.')
+    return archive
+
+
+def check_catalog(web, archive, folded, legacy):
+    from home_album import catalog_file
+    if not legacy and folded != (archive['mode'] == 'database'):
+        raise DrillFailure('Archive mode mismatch.')
+    if folded and not legacy:
+        if set(archive) != {'mode'}:
+            raise DrillFailure('Conflicting database archive record.')
+        return None
+    try:
+        path = catalog_file(web, archive['path'])
+        if not legacy and digest(path) != archive['sha256']:
+            raise DrillFailure('Catalog digest mismatch.')
+        years = json.loads(path.read_text(encoding='utf-8'))['years']
+        if not isinstance(years, list):
+            raise ValueError
+        checked = {}
+        for year in years:
+            url = year['url']
+            if url == archive['path'] or url in checked:
+                raise ValueError
+            checked[url] = digest(catalog_file(web, url))
+        if not legacy and checked != archive['years']:
+            raise DrillFailure('Year file digest mismatch.')
+    except DrillFailure:
+        raise
+    except (OSError, KeyError, TypeError, ValueError):
+        raise DrillFailure('Missing or invalid catalog or year file.') from None
+    return archive['path']
+
+
+def compare(record, result):
+    expected = record.get('counts')
+    if not isinstance(expected, dict):
+        raise DrillFailure('Missing backup counts.')
+    different = [key for key in COUNTS if type(expected.get(key)) is not int or expected[key] != result[key]]
+    for key in SETS:
+        if record.get(key) != result[key]:
+            different.append('visible photos' if key == 'visibleSHA256' else 'hidden photos')
+    if different:
+        raise DrillFailure('Restore mismatch in ' + ', '.join(different) + '.')
+
+
+def visibility(server):
+    # Use the running service's merged events and global hide rules, independent
+    # of the projection that wrote the backup. Only digests leave the worker.
+    hidden = server.admin.hidden_ids()
+    visible, removed = set(), set()
+    for event in server.store.events():
+        target = removed if event.get('deleted') else visible
+        target.update(p['id'] for p in event['photos'] if p['id'] not in hidden)
+
+    def ids(values):
+        return hashlib.sha256(json.dumps(sorted(values), separators=(',', ':')).encode('ascii')).hexdigest()
+
+    return {'visibleSHA256': ids(visible), 'hiddenSHA256': ids(hidden | (removed - visible))}
+
+
+def rehearse(source, scratch, catalog=None):
     root = source.resolve(strict=True)
     if scratch.resolve().is_relative_to(root):
         raise ValueError('Use another disk')
@@ -51,6 +131,7 @@ def rehearse(source, scratch):
         raise ValueError('Linked marker')
     raw = mark.read_bytes()
     record = json.loads(raw)
+    archive = archive_choice(record, catalog)
     name = record['database']
     if not re.fullmatch(r'edits-[0-9-]+\.sqlite3', name):
         raise ValueError('Invalid database name')
@@ -67,6 +148,7 @@ def rehearse(source, scratch):
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise ValueError('Damaged database')
+            folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
             con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
             if con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
                 raise ValueError('Unfinished uploads')
@@ -86,30 +168,38 @@ def rehearse(source, scratch):
                 shutil.copyfile(entry, target)
                 size += target.stat().st_size
                 count += 1
+        catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
         if (count, size) != (record['files'], record['bytes']) or mark.read_bytes() != raw:
             raise ValueError('Incomplete or changing backup')
         # The worker must exit before deleting its data. Windows locks live SQLite handles.
         command = ('import sys; sys.path.insert(0,sys.argv[1]); '
                    'from restore_check import inspect_copy, Path, json; '
-                   'print(json.dumps(inspect_copy(Path(sys.argv[2]))))')
+                   'print(json.dumps(inspect_copy(Path(sys.argv[2]), sys.argv[3] or None)))')
         child = subprocess.run([sys.executable, '-I', '-B', '-c', command,
-                                str(Path(__file__).resolve().parent), str(folder)],
+                                str(Path(__file__).resolve().parent), str(folder), catalog or ''],
                                capture_output=True, timeout=600)
         if child.returncode:
             raise ValueError('Restored service did not start')
         result = json.loads(child.stdout)
-        if not isinstance(result, dict) or len(result) != 6 or not all(type(v) is int for v in result.values()):
+        if (not isinstance(result, dict) or set(result) != set(COUNTS + SETS)
+                or not all(type(result[key]) is int for key in COUNTS)
+                or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
             raise ValueError('Unexpected restore response')
-        return result
+        if 'version' in record:
+            compare(record, result)
+        else:
+            print('Older backup. No saved counts or visibility checks. Verify both independently.', file=sys.stderr)
+        return {key: result[key] for key in COUNTS}
 
 
-def inspect_copy(folder):
+def inspect_copy(folder, catalog=None):
     import home_album
-    server, _ = home_album.build(folder, folder / 'family.json', port=0, this_computer_only=True)
+    server, _ = home_album.build(folder, folder / 'family.json', port=0,
+                                 this_computer_only=True, catalog=catalog)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
-        return totals(folder / 'album.sqlite3', server.server_port)
+        return totals(folder / 'album.sqlite3', server.server_port) | visibility(server)
     finally:
         server.shutdown()
         worker.join()
@@ -118,17 +208,24 @@ def inspect_copy(folder):
 
 
 if __name__ == '__main__':
+    # Isolated Python omits the script directory. Import the reviewed page builder from here.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--live-db', type=Path)
     mode.add_argument('--backup', type=Path)
     parser.add_argument('--port', type=int, default=8770)
     parser.add_argument('--scratch', type=Path)
+    parser.add_argument('--catalog', help='verified original /assets/ path for older backups only')
     args = parser.parse_args()
+    if args.catalog and not args.backup:
+        parser.error('--catalog requires --backup')
     try:
         if args.backup and not args.scratch:
             parser.error('Choose an existing private scratch directory with --scratch')
-        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch)
+        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog)
+    except DrillFailure as exc:
+        raise SystemExit(str(exc)) from None
     except (Exception, SystemExit):
         raise SystemExit('Check failed. Verify the local port, settings, space and completed backup. See hosting/README.md.') from None
     print(json.dumps(report, sort_keys=True))

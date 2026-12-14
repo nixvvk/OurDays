@@ -108,14 +108,14 @@ def local_handler(base, web):
     return Local
 
 
-def build_pages(work, web, family):
+def build_pages(work, web, family, catalog='/assets/manifest.json'):
     """Build the pages for `family` into `web`, the way a home server's build does. The build writes the family's
     names into the page sources, so it runs on a copy in `work` and leaves this checkout as it is."""
     shutil.rmtree(work, ignore_errors=True); (work / 'config').mkdir(parents=True); (work / 'hosting').mkdir()
     for name in ('dist', 'locales'): shutil.copytree(ROOT / name, work / name)
     for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
-    code = 'import sys, pathlib, refresh_static_frontend as pages; pages.OUT = pathlib.Path(sys.argv[1]); pages.frontend("/assets/manifest.json")'
-    done = subprocess.run([sys.executable, '-X', 'utf8', '-B', '-c', code, str(web)], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True, encoding='utf-8', errors='replace')
+    code = 'import sys, pathlib, refresh_static_frontend as pages; pages.OUT = pathlib.Path(sys.argv[1]); pages.frontend(sys.argv[2])'
+    done = subprocess.run([sys.executable, '-X', 'utf8', '-B', '-c', code, str(web), catalog], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError('The pages could not be built: ' + done.stderr.strip()[-600:])
     shutil.rmtree(work, ignore_errors=True)
 

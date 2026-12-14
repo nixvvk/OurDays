@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Rehearse the recorded archive and check visibility
+
+The restore checker verifies the catalog and its year files, rebuilds both language pages with the saved choice and reports differences without printing IDs. Existing albums no longer start with a silently created empty archive. Both restore guides explain how to handle an older record. Checked synthetic counts, digest mismatches, missing files and restart behaviour. A real recovery requires a separate drill.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — No feature freeze; a release waits for the maintainer's green light
 
 - **What changed** — The Preview 3 checklist no longer freezes features. `main` keeps being built, fixes and features alike, each as a reviewed pull request. Nothing becomes public from it (no tag, no release, no new download, no invitation to another family) until the maintainer has tested `main` on the household album and gives the green light. The six conditions before inviting an outside family stay; the green light is added as the seventh.
