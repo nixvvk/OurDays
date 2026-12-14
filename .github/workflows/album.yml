@@ -6,10 +6,10 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', '.github/workflows/album.yml']
+    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
   push:
     branches: [main]
-    paths: ['album/**', '.github/workflows/album.yml']
+    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,8 @@ jobs:
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+      - name: Support report privacy checks
+        run: python ../scripts/test-support-report.py
       - name: Page and script tests
         run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
       - name: Service tests
