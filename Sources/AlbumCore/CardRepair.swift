@@ -22,14 +22,15 @@ extension Policy {
     /// Discard just the stale mapping. Never relax a minimum, copy a name
     /// onto another card, overwrite a rule or silently drop a veto.
     public mutating func resolve(_ issue: CardIssue, using replacement: Person?,
-                                 in catalog: Catalog, previous: [String: Person]) -> Bool {
+                                 in catalog: Catalog, previous: [String: Person],
+                                 confirmedRemoval: Bool = false) -> Bool {
         guard indexAvailable, cardIssues(in: catalog, previous: previous).contains(issue) else { return false }
         if let replacement {
             if issue.rule == .exclude, let current = issue.now, replacement != current { return false }
             guard catalog.people.contains(replacement),
                   replacement.id == issue.id || rules[replacement.id, default: .neutral] == .neutral
             else { return false }
-        } else if issue.rule != .include {
+        } else if issue.rule != .include && !(confirmedRemoval && issue.rule == .exclude && issue.now == nil) {
             return false
         }
         rules[issue.id] = nil

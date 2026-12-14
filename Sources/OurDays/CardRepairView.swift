@@ -1,8 +1,22 @@
+import AppKit
 import AlbumCore
 import SwiftUI
 
 func cardText(_ en: String, _ uk: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("uk") == true ? uk : en
+}
+
+@MainActor
+func exclusionQuestion() -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = cardText("Stop keeping this person out?", "Скасувати виключення цієї людини?")
+    alert.informativeText = cardText(
+        "Photos may have moved their pictures to another card or to an unnamed group. Check those first.",
+        "Фото могли перемістити знімки цієї людини до іншої картки або групи без імені. Спершу перевірте їх.")
+    let back = alert.addButton(withTitle: cardText("Go back", "Назад"))
+    back.keyEquivalent = "\r"
+    alert.addButton(withTitle: cardText("Yes, remove this rule", "Так, видалити це правило")).keyEquivalent = ""
+    return alert
 }
 
 private final class RepairSelection: ObservableObject {
@@ -88,6 +102,12 @@ struct CardRepairView: View {
                 }
                 if !veto || issue.now == nil {
                     Button(cardText("Replace…", "Замінити…")) { selection.query = ""; selection.replacing = issue }
+                }
+                if veto && issue.now == nil {
+                    Button(cardText("This person is no longer in my photos", "Цієї людини більше немає на моїх фото")) {
+                        guard exclusionQuestion().runModal() == .alertSecondButtonReturn else { return }
+                        model.resolve(issue, using: nil, confirmedRemoval: true)
+                    }
                 }
                 if !veto {
                     Button(cardText("Remove choice", "Скасувати вибір")) { model.resolve(issue, using: nil) }

@@ -98,7 +98,7 @@ Photos tucked behind a series' shown photo are skipped when moving through an ev
 
 A series is a group of near-identical photos. The album shows one of them and keeps the others behind it. Nothing is hidden. The shown photo carries a badge with the number of photos in the series. The badge opens "Similar photos · N photos": every photo of the series, with the shown one labelled "Shown in the album". The viewer opened inside this window walks that series only. For a series of two the badge reads "Show both photos"; for more it reads "Show all N similar photos". A link "Choose the photo to show" goes to the admin page.
 
-A series is drawn as one tile only when its shown photo and at least one other photo are visible. If filters or hiding remove the others, the shown photo stands alone. If the shown photo itself is hidden or filtered out, the series is not drawn and its remaining photos appear as ordinary tiles (see [Hide, restore and delete](../flows/hide-restore-delete.md)). A photo can belong to one series only.
+A series is drawn as one tile whenever at least two of its photos are visible. If filters remove the shown photo and at least two others remain, the next remaining photo in the series' existing order stands in as the shown photo while the saved series stays unchanged; when the shown photo returns, it is shown again. If only one photo remains visible, it stands alone without a badge. (Hiding the shown photo on the server is described in [Hide, restore and delete](../flows/hide-restore-delete.md).) A photo can belong to one series only.
 
 Series are made by the service, from imports and from the admin page. See [Series](../flows/series.md) for the review itself.
 

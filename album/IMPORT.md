@@ -106,7 +106,7 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 | `similar` | Waiting for review. With local screening this can be a private hold or missing date. A sender must never infer that it is safe to show. |
 | `document` | Looks like a document or a screenshot. |
 | `removed` | A parent deleted this picture for good; it stays out. |
-| `error` | Could not be read (`reason` says why). |
+| `error` | The file could not be read or its original could not be stored and verified. See `reason`. |
 | `published` | In the album (after finish). |
 | `dismissed` | Set aside as a copy of a picture the album has (after finish, or by a parent). |
 
@@ -128,7 +128,7 @@ The four counts are about the photos named in this call and always add up to the
 - `added`: in the album now, including a frame that went behind the photo it repeats.
 - `alreadyInAlbum`: the album has this picture, or a parent deleted it for good.
 - `waiting`: on the parents' list on the admin page ("Held at upload"), with the people the app named.
-- `failed`: unreadable, never received, or without any capture date on installations using the earlier rules (the upload page can take such a photo, because a person can type the date there).
+- `failed` includes an unreadable file, an original that could not be stored and verified, a missing upload, or a photo without any capture date on installations using the earlier rules (the upload page can take such a photo, because a person can type the date there).
 
 `events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
 

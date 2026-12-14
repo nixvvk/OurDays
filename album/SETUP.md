@@ -142,13 +142,10 @@ All of it is in the album folder (`OurDaysAlbum` in your home folder unless you 
 
 The folder is readable by your account only. A backup is the backup folder set on the admin page, or a copy of the whole folder made while the album is stopped.
 
-**Restoring from the backup folder.** The note inside the backup is written for the lasting installation and names its folders. For this set-up:
+**Restoring from the backup folder.** Follow the full restore table and steps in [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real). For this standalone `home_album.py` setup:
 
-1. Stop the album.
-2. Make a new, empty album folder.
-3. First [rehearse a restore](hosting/README.md#rehearse-a-restore-on-another-computer). Copy the completed database named in `ALBUM-BACKUP.json` from `database/` into the new folder as `album.sqlite3`.
-4. Copy the backup's `uploads/images/` and `uploads/originals/` into it as `uploads/images/` and `uploads/originals/`.
-5. Copy `private/family.json` to a separate private configuration path. Disconnect the backup destination. Start with `--folder` pointing at the new folder and `--family` pointing at that configuration. Check the restored album and backup settings before reconnecting.
+- Save the database named in `ALBUM-BACKUP.json` as `album.sqlite3`, copy both `uploads/images` and `uploads/originals` into `uploads/`, copy both `site/assets` and `site/media` into `web/`, and put `private/family.json` in a separate private folder. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in `files` mode `site/assets` must also be there.
+- Disconnect the backup destination, then start `home_album.py` with `--folder` and `--family` (add `--catalog PATH` from `archive.path` only in `files` mode; omit it in `database` mode). Check counts and photos before reconnecting backups.
 
 ## Built-in HTTPS
 
