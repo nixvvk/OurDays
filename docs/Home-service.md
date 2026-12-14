@@ -1,0 +1,54 @@
+# Start Our Days automatically
+
+Preview for a **new album on one computer**. One installation per operating-system account. Start with a fictional family and an empty private folder. Keep an existing managed server on its own deployment procedure. This command refuses an existing data folder. It does not convert an older installation.
+
+## First install
+
+1. Use a regular user account with private local storage. Install Git and Python 3.10+ with venv and pip. Use a reviewed checkout. Run commands from the repository root. Check `git status --short --branch` and `git rev-parse --short HEAD`. Prepare [your family settings](../album/SETUP.md#2-describe-your-family) locally. Keep a separate copy of the settings and a separate backup disk.
+2. Select a startup mode below. This changes persistent settings on this computer. Get the owner's permission before registering a job, downloading packages or changing certificate trust.
+3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer asks the owner to set an administrator name and password privately in the terminal.
+
+| System | Install | Update from the reviewed checkout |
+| --- | --- | --- |
+| macOS | `python3 scripts/album-service.py install` | `python3 scripts/album-service.py update` |
+| Linux with systemd | `python3 scripts/album-service.py install` | `python3 scripts/album-service.py update` |
+| Windows PowerShell | `py scripts/album-service.py install` | `py scripts/album-service.py update` |
+
+For a home-network installation, choose the final address **before installing**. Use a revision that includes `album/home_tls.py`. Check `openssl version` and make sure the household devices already resolve the chosen name to this computer. Example for macOS or Linux, substituting `py` on Windows:
+
+```sh
+python3 scripts/album-service.py install --lan --https --address https://pictures.local:8770
+```
+
+Use a private IPv4 address or a local name. Match the port to `--port`. Without the HTTPS module this option stops. There is no fallback to plain HTTP on Wi-Fi. By default the settings come from `album/config/family.json` and the album is created in `OurDaysAlbum` under the owner's home directory. Choose other locations with `--family FILE` and `--folder DIR`. Keep both out of synced folders and restrict filesystem access to the owner, including Windows permissions. Never forward this port.
+
+The installer stages committed files in `~/.ourdays-service/releases` and installs [the two image dependencies](../album/hosting/requirements.txt) into an isolated environment from the configured Python package index. Keep the system Python in place. The service runs the same `home_album.py` code as the foreground setup. It reads the album's private copy of `family.json` on restart. Check OCR availability from the service account. Optional screening models are separate.
+
+### Sign-in or boot
+
+The default job starts at sign-in. Append `--boot` at install time for an always-on server. The account and local disk must be available before login. Disk encryption may still require an unlock.
+
+- macOS uses a [launchd agent or daemon](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) named `dev.ourdays.album`. Boot mode prompts for administrator approval to install the system definition. The job still runs under the installing user. Never run the whole installer with sudo.
+- Linux uses `systemctl --user` and `ourdays.service`. Boot mode checks for [lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) on this user. An administrator can enable it beforehand with `loginctl enable-linger USER`. This affects all user services. Do not change it without agreement.
+- Windows registers a [scheduled task](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasktrigger) named `OurDays-` followed by the user's SID. Boot mode may require an elevated terminal under the same account. The task runs with limited privileges and [S4U logon](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype) without a stored password. This mode cannot access network shares or EFS-encrypted files. Use sign-in mode for those.
+
+## Verify
+
+Run `python3 scripts/album-service.py status`. Open the printed address, sign in privately and check a fictional upload and the TV page. Verify a restart in the chosen startup mode. On HTTPS, follow [the certificate steps](../album/SETUP.md) including the fingerprint check. Transfer only the public `https/ca.crt` from the album folder using a trusted method. Never trust a certificate sent in chat. Check on a second home device. Set a private off-computer backup destination and verify a restore before importing a real library.
+
+## Update
+
+Arrange an idle period. Verify a separate restorable backup. Check out the reviewed target commit, review changes to dependencies and run the update command above. It stages the release before interrupting the album. Allow space for another full copy on the album disk.
+
+- The supervisor drains requests and confirms the previous process has stopped. A local temporary copy is verified by file hashes and a database integrity check. Do not use links or nested mounts inside the album.
+- During testing only read-only loopback probes are admitted. The checks cover the release identity, HTTPS trust when enabled, the service, administrator setup, album and TV pages and visible photo and event counts.
+- On failed startup or health check the supervisor stops the candidate, restores the previous files and restarts the previous release. The command reports a failed update even after a successful recovery. A successful switch or verified rollback removes temporary private copies. Prior code environments remain for recovery.
+- Recheck the devices and backup job. Updates change the album and its runner. The original boot supervisor and OS registration stay in place. Check release notes for changes to either.
+
+## Stop, resume and recover
+
+Use `stop` to pause and `start` to resume in place of `status`. For certificate renewal, stop first and follow the standalone renewal procedure in [SETUP.md](../album/SETUP.md) with the same album directory, family file, address and port. Stop the foreground process before resuming the service.
+
+Use `remove` to stop and unregister. This keeps the data, certificates, settings and code. Secure those files and retire any device trust separately. For a failed first install inspect the registration, private service directory and album before retrying. Never overwrite or discard a partial album. If staging failed before creating an album or registering a job, move the incomplete private service directory aside before retrying.
+
+If the computer loses power, stopping is unconfirmed or rollback itself fails, stop imports. Preserve the private service folder, the album and any adjacent `.ourdays-recovery-*` directory. A `before` folder may contain the only complete pre-update copy. Protect it like the originals. Do not clear maintenance locks or start another writer. Confirm the job is stopped, check a copy in isolation and recover with the prior recorded release and a verified backup. A temporary upgrade copy does not replace off-computer backups.

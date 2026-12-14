@@ -1,0 +1,252 @@
+"""Stage an immutable release, then switch only after local probes pass."""
+from contextlib import closing, contextmanager
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import sqlite3
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import venv
+import zipfile
+
+from .host import read, write
+from . import native
+
+SOURCE = Path(__file__).resolve().parents[2]
+
+
+@contextmanager
+def exclusive(root):
+    lock = root / "maintenance.lock"
+    lock.mkdir()
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+def stage(root, https):
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(SOURCE), *args])
+    revision = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    if git("status", "--porcelain", "--untracked-files=no", "--", "album", "scripts"):
+        raise RuntimeError("Review or save local changes before installing")
+    release = root / "releases" / (revision[:12] + "-" + secrets.token_hex(4))
+    release.mkdir(parents=True)
+    package = release / "source.zip"
+    git("archive", "--format=zip", "-o", str(package), revision, "album", "scripts/home_service")
+    with zipfile.ZipFile(package) as archive:
+        archive.extractall(release)
+    package.unlink()
+    if https and not (release / "album/home_tls.py").is_file():
+        raise RuntimeError("Choose a reviewed version that includes built-in HTTPS")
+    env = release / "runtime"
+    venv.EnvBuilder(with_pip=True).create(env)
+    python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    subprocess.run([str(python), "-I", "-m", "pip", "install", "--only-binary=:all:",
+                    "-r", str(release / "album/hosting/requirements.txt")], check=True)
+    write(release / "python.json", str(python))
+    return release
+
+
+def check_db(folder):
+    uri = (folder / "album.sqlite3").as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise RuntimeError("Album database failed integrity check")
+
+
+def snapshot(folder, target):
+    """Only on a stopped album. No links to outside data or mounted subtrees."""
+    def inspect(path):
+        if (path.is_symlink() or (getattr(path.lstat(), "st_file_attributes", 0) & 1024)
+                or path.is_mount() or not (path.is_dir() or path.is_file())):
+            raise RuntimeError("Use a local album folder without links or nested mounts")
+
+    def verify(path, names):
+        for name in names:
+            inspect(Path(path) / name)
+        return []
+
+    def digest(path):
+        value = hashlib.sha256()
+        with open(path, "rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                value.update(chunk)
+        return value.digest()
+
+    def copy(src, dst):
+        shutil.copy2(src, dst)
+        if digest(src) != digest(dst):
+            raise RuntimeError("Rollback copy failed verification")
+        return dst
+
+    inspect(folder)
+    shutil.copytree(folder, target, ignore=verify, copy_function=copy)
+    check_db(target)
+
+
+def probe(config, release):
+    folder = Path(config["folder"])
+    args = ("127.0.0.1", config["port"])
+    if config["https"]:
+        tls = ssl.create_default_context(cafile=str(folder / "https/ca.crt"))
+    def get(path):
+        conn = (http.client.HTTPSConnection(*args, context=tls, timeout=6)
+                if config["https"] else http.client.HTTPConnection(*args, timeout=6))
+        with closing(conn):
+            conn.request("GET", path)
+            with conn.getresponse() as result:
+                if result.status != 200 or result.getheader("X-OurDays-Release") != release:
+                    raise RuntimeError("Unexpected service or HTTP status")
+                body = result.read()
+                if not body:
+                    raise RuntimeError("Empty response")
+                return json.loads(body) if path.startswith("/api/") else body
+    health = get("/api/health")
+    if (health.get("service") != "family-album-edits" or not health.get("ok")
+            or not health.get("uploads") or not health.get("version") or "schema" not in health
+            or not get("/api/admin/session").get("configured")):
+        raise RuntimeError("Service or administrator unavailable")
+    for path in ("/", "/tv.html"):
+        if b"<html" not in get(path).lower():
+            raise RuntimeError("Missing web page")
+    catalog = get("/api/library")
+    return catalog["totalPhotos"], catalog["totalEvents"]
+
+
+class Manager:
+    def __init__(self, root, timeout=240):
+        self.root = root
+        self.timeout = timeout
+        self.job = root / "job.json"
+        self.config = read(root / "config.json")
+        self.folder = Path(self.config["folder"])
+
+    def request(self, mode, release=None):
+        job = dict(mode=mode, nonce=secrets.token_hex(12))
+        if release:
+            job["release"] = release
+        write(self.job, job)
+        return job
+
+    def pause(self):
+        stop = self.request("pause")
+        deadline = time.monotonic() + self.timeout
+        ack = self.root / "stopped.json"
+        while time.monotonic() < deadline:
+            if ack.exists() and read(ack) == stop["nonce"]:
+                return
+            time.sleep(.25)
+        raise RuntimeError("Stop unconfirmed. Keep all data in place and check the service.")
+
+    def activate(self, release, expected=None):
+        job = self.request("test", release)
+        deadline = time.monotonic() + self.timeout
+        failure = self.root / "failure.json"
+        while time.monotonic() < deadline:
+            if failure.exists() and read(failure)["nonce"] == job["nonce"]:
+                raise RuntimeError("Staged service could not start")
+            try:
+                totals = probe(self.config, release)
+            except (OSError, http.client.HTTPException):
+                time.sleep(.4)
+                continue
+            if expected is not None and totals != expected:
+                raise RuntimeError("Album counts changed")
+            self.request("active", release)
+            return
+        raise RuntimeError("No verified health response")
+
+    def active(self):
+        job = read(self.job)
+        if job["mode"] != "active":
+            raise RuntimeError("Service not active. See the recovery guide.")
+        return job["release"]
+
+    def stop(self):
+        release = self.active()
+        self.pause()
+        write(self.root / "resume.json", {"release": release, "job": read(self.job)})
+
+    def start(self):
+        saved = read(self.root / "resume.json")
+        if saved["job"] != read(self.job) or saved["job"]["mode"] != "pause":
+            raise RuntimeError("Resume marker does not match the stopped service")
+        try:
+            self.activate(saved["release"])
+        except BaseException:
+            if read(self.job)["mode"] != "active":
+                self.pause()
+                write(self.root / "resume.json", dict(saved, job=read(self.job)))
+            raise
+        (self.root / "resume.json").unlink()
+
+    def update(self, candidate):
+        prior = self.active()
+        if prior == candidate:
+            raise ValueError("A separate release is required")
+        expected = probe(self.config, prior)
+        self.pause()
+        scratch = None
+        try:
+            scratch = Path(tempfile.mkdtemp(prefix=".ourdays-recovery-", dir=self.folder.parent))
+            snapshot(self.folder, scratch / "before")
+        except BaseException:
+            self.activate(prior)
+            if scratch:
+                shutil.rmtree(scratch)
+            raise
+        try:
+            self.activate(candidate, expected)
+        except BaseException as error:
+            # Never overwrite edits made after activation, even on Ctrl+C.
+            if read(self.job)["mode"] == "active":
+                raise
+            self.pause()
+            self.folder.rename(scratch / "failed")
+            (scratch / "before").rename(self.folder)
+            self.activate(prior)
+            shutil.rmtree(scratch)
+            raise RuntimeError("Update failed. Previous album restored and checked.") from error
+        # The temporary snapshot can contain private originals. Do not retain
+        # old copies outside the album's normal deletion and backup policy.
+        shutil.rmtree(scratch)
+
+
+def install(root, config, family, boot, prepare=stage, register=native.register):
+    folder = Path(config["folder"])
+    if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
+            or root == folder or SOURCE in folder.parents or folder == SOURCE):
+        raise RuntimeError("Use a new private album folder outside the checkout")
+    if not family.is_file():
+        raise RuntimeError("Prepare family.json first (album/SETUP.md)")
+    root.mkdir(mode=0o700)
+    with exclusive(root):
+        release = prepare(root, config["https"])
+        write(root / "config.json", config)
+        write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
+        shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
+        setup = root / "initial.json"
+        shutil.copyfile(family, setup)
+        try:
+            subprocess.run([read(release / "python.json"), "-I", "-B",
+                            str(release / "scripts/home_service/runner.py"), "--setup"], check=True)
+        finally:
+            setup.unlink()
+        manager = Manager(root)
+        manager.request("pause")
+        register(root, sys._base_executable, boot)
+        try:
+            manager.activate(release.name)
+        except BaseException:
+            if read(manager.job)["mode"] != "active":
+                manager.request("pause")
+            raise

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Preview a private home service installer
+
+- **What changed** — Stage the reviewed local Git revision, register a user-owned startup job and verify new releases behind a maintenance gate. Roll back a failed upgrade from a verified stopped copy. Add an installation and recovery guide.
+- **Why** — Families need a restartable installation and an update path that protects existing edits.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic HTTP and combined HTTPS runs, simulated failed migration and disk failure, hidden and visible uploads, original bytes and native job definitions. Live OS registration, reboot and a managed-server migration remain untested.
+- **Deployed** — No.
+
 ## 2026-12-13 — Rehearse recovery on an isolated computer
 
 - **What changed** — Include private settings with a completed backup and run a loopback restore from a scratch copy.

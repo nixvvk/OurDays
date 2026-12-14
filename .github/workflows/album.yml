@@ -6,10 +6,10 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/home_service/**', '.github/workflows/album.yml']
   push:
     branches: [main]
-    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/home_service/**', '.github/workflows/album.yml']
   workflow_dispatch:
 
 permissions:
@@ -52,7 +52,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
-        run: python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+        run: |
+          python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+          python ../scripts/test-album-service.py
 
   recognition:
     name: ${{ matrix.os }} · recognition
