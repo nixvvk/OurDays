@@ -176,9 +176,13 @@ def main():
         print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'off: tesseract is not installed, so photos of documents are not held back (SETUP.md, step 1)'))
         print(f"  Kept in:                         {facts['folder']}   (set a backup folder on the admin page)")
         print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
+        server.backup.watch()
         try: server.serve_forever()
         except KeyboardInterrupt: print()
-    finally: server.server_close(); server.uploads.close()
+    finally:
+        server.backup.stop.set()
+        server.server_close()
+        server.uploads.close()
 
 
 if __name__ == '__main__':

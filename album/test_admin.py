@@ -2031,6 +2031,33 @@ class BackupTests(AdminBase):
   for path in ('/api/settings','/api/settings.js','/api/library','/api/uploads/status'):self.assertNotIn(self.folder.name.encode(),self.request(path,raw=True)[1],path)
   log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual(log[0]['action'],'backup-folder');self.assertNotIn(self.folder.name,json.dumps(log))
   self.assertEqual(self.request('/api/admin/backup',{'folder':''})[1]['folder'],'')
+ def test_network_drive_gets_only_plain_writes(self):
+  real=sqlite3.connect
+  def local_only(path,*args,**kw):
+   if self.folder in Path(path).resolve().parents:raise sqlite3.OperationalError('No database locks here')
+   return real(path,*args,**kw)
+  self.keeper.set_folder(str(self.folder))
+  with patch('sqlite3.connect',side_effect=local_only):
+   self.assertTrue(self.keeper.run()['ok'])
+  self.assertEqual(len(self.files('database')),1)
+  self.assertFalse(any(Path(self.keeper.store.db).parent.glob('.backup-*')))
+ def test_failed_flush_reports_once_and_does_not_replace_the_last_copy(self):
+  self.login();self.keeper.set_folder(str(self.folder))
+  baseline=self.request('/api/admin/inbox')[1]['total']
+  with patch('os.fsync',side_effect=OSError('private data')):
+   failure=self.keeper.run()
+  self.assertFalse(failure['ok']);self.assertIsNone(failure['lastSuccess'])
+  self.assertNotIn('private data',failure['error']);self.assertFalse(self.files('database'))
+  self.assertEqual(self.request('/api/admin/inbox')[1]['total'],baseline+1)
+  saved=self.keeper.run();self.assertTrue(saved['ok'])
+  self.assertEqual(self.request('/api/admin/inbox')[1]['total'],baseline)
+  before=(self.copy()/'ALBUM-BACKUP.json').read_bytes()
+  with patch('os.fsync',side_effect=OSError()):
+   self.keeper.run();self.keeper.run()
+  self.assertEqual(self.request('/api/admin/backup')[1]['last']['lastSuccess'],saved['at'])
+  self.assertEqual(self.request('/api/admin/inbox')[1]['total'],baseline+1)
+  self.assertEqual((self.copy()/'ALBUM-BACKUP.json').read_bytes(),before)
+  self.assertEqual(len(self.files('database')),1)
  def test_a_backup_holds_the_whole_album_and_follows_it(self):
   event,first=self.new_event(3);_,hidden=self.new_event(5,'Other');status,d=self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0});self.assertEqual(status,200,d)
   self.keeper.set_folder(str(self.folder));done=self.keeper.run()
