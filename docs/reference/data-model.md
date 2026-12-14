@@ -230,7 +230,7 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 
 | Path | Content |
 |---|---|
-| `uploads/raw/<id>` | A file as received, until it is checked. Removed afterwards, unless it becomes an original. |
+| `uploads/raw/<id>` | Received bytes awaiting checks. After a storage failure, the latest verified copy waits here for retry. A read failure preserves the staged file until it can be checked. A successful resend clears it. |
 | `uploads/images/<id>-full.jpg`, `-preview.jpg`, `-thumb.jpg` | The three sizes the album shows. Fresh JPEGs without EXIF, profile or comment. Served through `/api/upload-media/`. |
 | `uploads/originals/<id>.<jpg\|png\|heic\|webp>` | The file as it was received, kept for photos that reached `ready`, `document` or `similar`. May hold location data. Never served as it is. Only a download for printing reads it, and strips it first. Photos uploaded before originals were kept have none. |
 | `privacy/` | The optional local privacy worker: `privacy_worker.py`, `venv/`, `clip/`. Its existence switches the privacy check on. |
@@ -281,8 +281,9 @@ The `settings` table. Values are JSON text.
 | `archive.folded` | `{"at", "from", "events", "photos"}`: present when the first archive lives in `archive_events` | `archive-fold` | Yes: `archive-fold --undo` |
 | `archive.manifest` | the archive manifest with `years` emptied | `archive-fold` | Yes, as above |
 | `backup.folder` | absolute path of the backup folder | admin page "Backup" | Yes, by saving the folder again |
-| `backup.home` | `true` when the folder was on the same disk as the album when saved | admin page | Yes |
-| `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` | `Backup` | Yes |
+| `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
+| `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
+| `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` and the private `drillProof` digest on success | `Backup` | Yes |
 
 A key that the service does not list in `SETTING_KEYS` cannot be set from the admin page (`site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `members` only). The other keys are written by commands or by the service itself.
 

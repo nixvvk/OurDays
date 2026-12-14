@@ -1,7 +1,7 @@
 """Private, persistent upload staging and album overlay; no cloud image services."""
 import copy, datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, suppress
 from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
@@ -55,6 +55,20 @@ def set_members(members,source):
 def family(photo):
  return sorted({ALIASES.get(unicodedata.normalize('NFC',str(s)).strip().lower()) for s in
   photo.get('people',[])+photo.get('selections',[])} - {None})
+
+def screen_rgb(im,profile):
+ """Map tagged RGB samples to sRGB before making untagged display JPEGs."""
+ if not isinstance(profile,bytes) or not profile:return im
+ try:
+  from PIL import ImageCms
+ except ImportError:
+  return im  # Pillow can be built without LittleCMS.
+ try:
+  source=ImageCms.ImageCmsProfile(io.BytesIO(profile))
+  return ImageCms.profileToProfile(im,source,ImageCms.createProfile('sRGB'),outputMode='RGB')
+ except (ImageCms.PyCMSError,ImportError,ValueError,TypeError,OSError,OverflowError):
+  # A malformed or incompatible profile must not reject a readable photo.
+  return im
 
 def fingerprint(im):
  rgb=im.resize((16,16)).convert('RGB');gray=im.resize((9,8)).convert('L')
@@ -813,21 +827,41 @@ class UploadStore:
    b=self.sender_batch(batch)
    if b['published']:raise ValueError('This batch has already been published. Create a new one.')
    with self.connect() as con:
-    prior=con.execute('SELECT id FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
-   if prior:return {'id':prior['id'],'alreadyReceived':True}
-   if len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
-   ident=uuid.uuid4().hex;path=self.root/'raw'/ident;digest=hashlib.sha256()
+    prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
+    if prior:
+     retry=prior['status']=='error' and json.loads(prior['payload']).get('retryStorage')
+     if not retry:return {'id':prior['id'],'alreadyReceived':True}
+     if (self.root/'raw'/prior['id']).is_file():
+      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=? AND status='error'",(prior['id'],))
+      self.wake.set()
+      return {'id':prior['id'],'alreadyReceived':True}
+   # A newer failed upload may hold the one waiting copy. Accept an earlier
+   # sender's own retransmission only when its digest matches their receipt.
+   if not prior and len(b['files'])>=MAX_BATCH:raise ValueError('A batch can contain up to 300 photos')
+   ident=prior['id'] if prior else uuid.uuid4().hex
+   path=self.root/'raw'/ident;digest=hashlib.sha256()
+   # A crash while retransmitting must leave the retryable row without
+   # a final file until the incoming bytes have been verified.
+   incoming=path.with_suffix('.part') if prior else path
    try:
-    with path.open('xb') as dst:
+    if prior:incoming.unlink(missing_ok=True)
+    with incoming.open('xb') as dst:
      remaining=size
      while remaining:
       chunk=reader.read(min(1024*1024,remaining))
       if not chunk:raise ValueError('Upload interrupted. Please send the file again.')
       dst.write(chunk);digest.update(chunk);remaining-=len(chunk)
+    if prior:
+     if digest.hexdigest()!=prior['sha']:raise ValueError('Upload interrupted. Please send the file again.')
+     incoming.replace(path)
     with self.connect() as con:
+     if prior:
+      con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=?",(ident,))
+      self.wake.set()
+      return {'id':ident}
      con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
      if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
-   except Exception:path.unlink(missing_ok=True);raise
+   except Exception:incoming.unlink(missing_ok=True);raise
   self.wake.set();return {'id':ident}
  def matching_renditions(self,ident,candidates,base):
   """Outside the write transaction, verify at most four likely source images."""
@@ -879,6 +913,23 @@ class UploadStore:
    con.execute('INSERT OR IGNORE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',
     (stack,eid,cover,ids[1],'rendition-'+stack,json.dumps(ids),0.,dt.datetime.now(dt.timezone.utc).isoformat(),cover))
 
+ def store_original(self,path,kind,sha):
+  # Keep the received bytes until the database commits. A restart can safely
+  # replay a claimed row even after the rename has already happened.
+  target=self.root/'originals'/f'{path.name}.{kind}'
+  pending=path.with_suffix('.part')
+  try:
+   with path.open('rb') as src,pending.open('wb') as dst:
+    shutil.copyfileobj(src,dst)
+    dst.flush();os.fsync(dst.fileno())
+   pending.replace(target)
+   with target.open('rb') as stored:
+    if hashlib.file_digest(stored,'sha256').hexdigest()!=sha:raise OSError()
+  except OSError:
+   for file in (pending,target):
+    with suppress(OSError):file.unlink(missing_ok=True)
+   raise
+
  def process_one(self):
   with self.connect() as con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
@@ -903,12 +954,16 @@ class UploadStore:
       if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
       kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
       screen=capture_marker(original,row['name'])
+      profile=original.info.get('icc_profile')
       data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
     if hint and hint['lat'] is not None and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
+    # Keep duplicate and removal matches compatible with previous albums.
+    # Only the display copies use the colour conversion.
+    im=screen_rgb(im,profile)
     # Fresh RGB images, no inherited EXIF/XMP/IPTC/profile/comment.
     for label,limit in [('full',2000),('preview',800),('thumb',400)]:
      resized=im.copy();resized.thumbnail((limit,limit),Image.Resampling.LANCZOS)
@@ -957,19 +1012,39 @@ class UploadStore:
        data['renditions']=self.matching_renditions(ident,candidates,active)
   except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
   except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
-  finally:
-   # The file as it was uploaded stays as the original of a photo the album may show: prints are made from it.
-   # It is never served as it is. A duplicate, a removed photo and a file that could not be read leave nothing behind.
-   kept=False
-   if kind and status in ('ready','document','similar'):
-    try:path.replace(self.root/'originals'/f'{ident}.{kind}');kept=True
-    except OSError:pass
-   if kept:data['original']=kind
-   else:path.unlink(missing_ok=True)
-  with self.connect() as con:
-   con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
-   # Time and place now live with the photo, or nowhere when the album does not keep it. Only the source id stays.
-   con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+  retry=False
+  if kind and status in ('ready','document','similar'):
+   try:
+    self.store_original(path,kind,row['sha'])
+    data['original']=kind
+   except OSError:
+    retry=True;status='error'
+    data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
+    for size in ('full','preview','thumb'):
+     with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+  # Before replacing any waiting bytes, verify the newer staging file too.
+  # A failed disk write can leave a readable but damaged image behind.
+  verified=False
+  if retry:
+   try:
+    with path.open('rb') as staged:verified=hashlib.file_digest(staged,'sha256').hexdigest()==row['sha']
+   except OSError:verified=None  # The only received copy may be temporarily unreadable.
+  # Serialize removal with receive() so it cannot requeue a vanishing file.
+  # Hashing and all file operations stay outside the write transaction.
+  with self.lock:
+   prior=[]
+   with self.connect() as con:
+    con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+    if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+    if verified or data.get('original') or status=='removed':
+     prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND id!=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],ident))]
+     if not retry:
+      for old in prior:
+       con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
+       con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
+   if verified is False:prior.append(ident)
+   for old in prior:
+    with suppress(OSError):(self.root/'raw'/old).unlink(missing_ok=True)
   return True
  def publish(self,ident,payload,*,browser=False):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
@@ -1743,7 +1818,7 @@ class UploadStore:
  def import_summary(self,ident,asked):
   """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
   behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
-  `waiting`: on the parents' list. `failed`: unreadable, undated, or never received."""
+  `waiting`: on the parents' list. `failed`: unreadable, original storage failed, undated, or never received."""
   state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
   for u in asked:
    status=files.get(u,{}).get('status')

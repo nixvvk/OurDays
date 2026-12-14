@@ -18,7 +18,7 @@ A family member picks, on their own computer, the people whose photos should go 
 
 ## Before you start
 
-- The album runs and answers on the home network. Its admin page shows that uploads are on. The service needs the text checker (Tesseract) installed, or the album refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
+- The album runs and answers on the home network. Its admin page shows that uploads are on. Without the text checker (Tesseract), a standalone home album (`home_album.py`) still accepts photos and skips document checks (holding nothing back as a document); only the managed server (`shared_edits.py --uploads`) refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
 - The family members, their kinds (person or pet) and their aliases are set in the family settings. An alias is a name that photo libraries use for that member, such as "Hanna" for Anna. The app uses aliases to match its cards to members.
 - The photo library has the people named in its own People cards. The album never recognises faces.
 - The import app is installed: [Mac app](../parts/mac-app.md) or [Windows app](../parts/windows-app.md). Step-by-step install and run commands are in [Agent-setup.md](../Agent-setup.md) and [First-install.md](../First-install.md).
@@ -89,7 +89,7 @@ A background worker handles one file at a time in the order received. The checks
 | 2 | The same bytes as another file in the album's upload records that is ready, held, published or set aside | `duplicate`. The file is not kept |
 | 3 | The file can be decoded: JPEG, PNG, HEIC/HEIF or WebP, one frame, at most 60 million pixels | If not: `error` with a reason, and the file is not kept |
 | 4 | Date, place and tags are read from the file (EXIF capture date and GPS; IPTC keywords that match a family alias). Where the file has no date or no place, the sender's `X-Taken-At` and `X-Location` fill the gap. The batch state then says `dateFrom` or `placeFrom` is `sender` | A time inside the file always wins. The clock time is kept as written and its offset is dropped |
-| 5 | Three copies are made without any metadata: 2000, 800 and 400 pixels, JPEG. The uploaded original is kept on the server and is never served as it is | |
+| 5 | The fingerprint uses the original upright RGB pixels so earlier imports still match. When a usable RGB profile and LittleCMS are available, the service converts the display copies to sRGB. Otherwise it keeps the decoded colours. It strips the profile and camera metadata from all three JPEGs with long edges up to 2000, 800 and 400 pixels. The uploaded original is kept on the server and is never served as it is | |
 | 6 | Screenshot check, on the file before metadata is stripped: a description or file name that says screenshot or screen capture, or a PNG with the exact pixel size of a known phone screen and no camera data. Otherwise Tesseract reads the text: a phone clock with lock-screen words, or a home indicator in a tall image, also counts | Marked as a screenshot |
 | 7 | Document check on the same text: independent document fields (passport, invoice, boarding pass, medical), an identity-card text line, a bank number, or a dense page of readable text | Marked as a document |
 | 8 | Deleted-for-good match: a re-saved or resized copy of a picture a parent deleted for good (similarity score below 4) | `removed`. The copies are deleted |
@@ -97,6 +97,8 @@ A background worker handles one file at a time in the order received. The checks
 | 10 | A screenshot or document mark from steps 6 and 7 | `document` (held) |
 | 11 | Look-alike check: a close fingerprint (similar hash, similar proportions, small colour difference) to a picture in the album or in another upload | `similar` (held). Up to three look-alikes are remembered |
 | 12 | None of the above | `ready` |
+
+Before a photo can be ready or held, the service saves its original and compares the stored SHA-256 with the digest it recorded on arrival. If storage or verification fails, the photo counts as failed and stays out of the album and the list of known photos. Check free space and write access, then try again. Once the service verifies the newest waiting copy, it removes earlier copies of the same bytes. It retains a file it cannot read for verification. An earlier sender can retry using the same file and key. Each sender keeps their own import details. A successful resend clears the waiting copy. Staging is outside the backup. Keep the source library until a restore check succeeds.
 
 The album also has an optional local privacy check, which an administrator installs separately (see [album/IMPORT.md](../../album/IMPORT.md#optional-local-privacy-check)). It is off in a standard installation. When it is on, a worker reads each 2000 pixel copy and can add a hold for private content, a document or a screenshot, and it changes the last rows as described below. The service never sends a picture outside the machine.
 
@@ -143,7 +145,7 @@ A photo with no capture date: in the file's EXIF there is no date, and the app s
 
 Both ways use the same album and the same checks. Both start from the "Add photos" page (`/upload.html`, see [album pages](../parts/album-pages.md)) or from the guide it serves.
 
-**Browser upload page.** A person opens the page, chooses an existing event or enters a title, place, description and kind for a new event, chooses up to 300 photos (40 MB each), and presses "Upload and check". The page uploads each file with a random ID. When the checks finish, the page lists every file with a badge: Ready, Document or screenshot, Similar photo, Duplicate, Error, and with the optional privacy check also "Private review" and "Needs a date". The person ticks the photos to include, sets who is in each photo and a capture date where missing, and confirms documents ("I checked: this is a photo I want to share") and look-alikes ("This is a different photo worth keeping too") one by one. "Add selected photos to album" publishes them all into the one chosen event. A trip refusal ("Taken at home, not on this trip") needs a tick per photo. "Continue an upload" reopens an earlier batch. These batches carry no library ID, so apps and the upload page cannot answer "already imported" by library; only the byte and pixel checks apply.
+**Browser upload page.** A person opens the page, chooses an existing event or enters a title, place, description and kind for a new event, chooses up to 300 photos (40 MB each), and presses "Upload and check". The page uploads each file with a random ID. When the checks finish, the page lists every file with a badge: Ready, Document or screenshot, Similar photo, Duplicate, Error, and with the optional privacy check also "Private review" and "Needs a date". The person ticks the photos to include, sets who is in each photo and a capture date where missing, and confirms documents ("I checked: this is a photo I want to share") and look-alikes ("This is a different photo worth keeping too") one by one. "Add selected photos to album" publishes them all into the one chosen event. A trip refusal ("Taken at home, not on this trip") needs a tick per photo. "Continue an upload" lists only unfinished uploads started in this browser, keeping each upload's review choices separate while the page is open; completed or missing entries are removed. These batches carry no library ID, so apps and the upload page cannot answer "already imported" by library; only the byte and pixel checks apply.
 
 **Upload helper for an assistant (`agent_upload.py`).** A person gives the assistant the guide `/upload-guide.txt` and the script `/agent_upload.py`, both served by the album. The assistant exports photos into one folder per family member ID (for example `photos/anna/2026/batch-001/`), then runs `python3 agent_upload.py upload '<folder>'`. The helper uses only the Python standard library.
 
@@ -161,7 +163,7 @@ When to use which:
 | Who picks the people | The app, from the library's People cards | Takeout labels, or by hand | By hand, per photo or per selection | The folder names |
 | Who picks the event | The album, by date and place | The album, by date and place | The person: one event per batch | The album proposes in a plan; the person approves |
 | Photos reviewed before they are visible | No, except held ones | No, except held ones | Yes, each batch | Yes, the plan |
-| Remembers what it sent | Yes (receipts on the Mac and at the album) | At the album, if the folder, key and edit time are unchanged | Only the batch history in the album | A state file beside the folder; album knows file bytes only |
+| Remembers what it sent | Yes (receipts on the Mac and at the album) | At the album, if the folder, key and edit time are unchanged | Only unfinished uploads started in this browser | A state file beside the folder; album knows file bytes only |
 | Best for | A large library, repeated imports | A Takeout archive or old folders | A few photos for one event; a person with no app | An assistant doing a bulk export with checks |
 | Size per batch | 300 | 100 | 300 | 300 |
 | Needs capture date | Photos has one; fails without | Sidecar or a date the person types; fails without | Can be typed in the page | Plan lists only dated photos |
@@ -200,8 +202,8 @@ When to use which:
 | Settling plain repeats | `album/hosting/shared_edits.py`: `Admin.import_settle`, `Admin.import_finish`, `held_undo` |
 | Mac client | `Sources/AlbumCore/Transfer.swift`, `Finish.swift`, `Known.swift`; `Sources/OurDays/Send.swift` |
 | Windows client | `windows/Import/AlbumClient.cs` |
-| Browser page | `album/dist/upload.html`, `upload.js`; routes `POST /api/uploads/batches`, `.../publish`, `GET .../plan` |
-| Helper | `album/hosting/agent_upload.py`; guide `album/dist/upload-guide.txt` |
+| Browser page | `album/dist/upload.html`, `upload.js`; routes `POST /api/uploads/batches`, `.../publish` |
+| Helper | `album/hosting/agent_upload.py`; guide `album/dist/upload-guide.txt`; routes `POST /api/uploads/batches`, `GET .../plan`, `.../publish` |
 | Tests | `album/test_import.py`, `album/test_uploads.py`, `demo/test_reconnect.py`, `scripts/check-weekend.sh --service`, `windows/check_service.py` |
 
 Related pages: [Mac app](../parts/mac-app.md), [Windows app](../parts/windows-app.md), [import again](import-again.md), [review inbox](review-inbox.md), [events and trips](events-and-trips.md), [http-api](../reference/http-api.md).

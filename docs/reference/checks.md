@@ -25,10 +25,10 @@ Rules that go with it:
 - Name the encoding in every text read and write (`encoding='utf-8'`). The GitHub run turns a missing encoding into an error.
 - Close a database before its file is moved or removed. Use `opened()` of `hosting/shared_edits.py`.
 - A test must not need tesseract, the font of one system or file permissions. It skips where they are missing.
-- Wait for a green run on `main` before the next merge. If it fails, merges pause.
+- Read each job on `main` and follow [rule 7](../../AGENTS.md#review-and-merging). For a merge only, a cancelled hosted Mac job on `main` can count as pending if it ran zero steps, GitHub reports “not acquired by Runner” and the same checks passed locally on that exact commit. All applicable pull request checks must pass. Before a tag every applicable job must run and pass on that commit.
 - A pull request that changes only Markdown has no scheduled checks.
 
-For the documentation, run `python3 scripts/check-docs.py` from the repository root. It reads files only and runs in no workflow. The repository rules do not name other commands. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
+To repeat the Linux documentation checks locally, use a checkout with full Git history. From the repository root run `python3 scripts/check-docs.py` and `python3 scripts/test_check_docs.py`. Then run `python3 -m unittest test_restore_guide` in `album/`. For a Markdown-only change, run these checks locally before review. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
 
 ## Workflows
 
@@ -36,7 +36,7 @@ All four workflows have read-only permissions (`contents: read`) and can be star
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
-| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `.github/workflows/album.yml` | always | yes |
+| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
@@ -62,7 +62,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Job | Steps |
 |---|---|
-| `test` | Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux install `tesseract-ocr`. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
+| `test` | Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
 | `mac` | Install the requirements. `swift run ImportChecks`. `bash scripts/build-app.sh`. `python3 scripts/check-resume.py`. |
@@ -79,6 +79,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_import.py` | The import contract: what an app is told and may send, which photos are known, how new photos are placed. | `python3 -m unittest test_import` | Pillow packages |
 | `album/test_local_album.py` | `local_album.py`: starts with placed events, serves pages, takes another family, can start empty. | `python3 -m unittest test_local_album` | Pillow packages |
 | `album/test_home_album.py` | `home_album.py`: first start, restart, who it answers, backup and restore rehearsal, catalog choice, HTTPS, missing family file, Python version. | `python3 -m unittest test_home_album` | Pillow packages; openssl for the HTTPS tests |
+| `album/test_restore_guide.py` | Follows the restore table in `docs/flows/backup-and-restore.md` in files and database modes and proves omitting any row or site folder fails. | `python3 -m unittest test_restore_guide` in `album/` | Pillow packages |
 | `album/test_https_client.py` | HTTPS client of `agent_upload.py`: valid authority, untrusted certificate, name mismatch, outside host. | `python3 -m unittest test_https_client` | openssl |
 | `album/test_config.py` | The family settings file, upload service and pages built from it, scripts, site settings, Ukrainian pages, service messages, map file. | `python3 -m unittest test_config` | Pillow packages |
 | `album/test_album_core.js` | Browser logic of the album page: URL state, filters. | `node --test test_album_core.js` in `album/` | Node |
@@ -87,12 +88,15 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_tv.cjs` | The TV view logic: hidden photos and removed events never shown, grid movement, dates, keys. | `node --test test_tv.cjs` | Node |
 | `album/recognition/test_*.py` (16 files) | Optional recognition: indexer, matcher, planning, readers, parity, near copies, models, made-up trials. | `python -B -m unittest discover -s recognition -t .` in `album/` | `numpy`, `opencv-python-headless` (tests skip without them) |
 | `scripts/test-support-report.py` | `support-report.py` prints no user text and does not write. | `python3 scripts/test-support-report.py` | none |
+| `scripts/test_check_docs.py` | `check-docs.py` rules: route headings with method and path, existing `verified` git revisions, and front matter headers/exceptions. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
 | `scripts/test-tv-launch.cjs` | `tv/launch.js`: launch request, retry, failed HTTPS, Back. | `node --test scripts/test-tv-launch.cjs` | Node |
 | `scripts/check-tv-browser.py` | The staged launcher and the TV page in headless Chrome. | `python3 scripts/check-tv-browser.py` | Chrome (`CHROME` env) |
 | `demo/test.mjs` | The generated fictional weekend. | `node demo/test.mjs` | Node |
 | `demo/test_reconnect.py` | A returning computer: request and byte counters against a temporary album. | `python3 -B demo/test_reconnect.py` | album environment |
+| `demo/test_scans.mjs` | The generated fictional scan folder and its PNG `eXIf` chunks. | `node demo/test_scans.mjs` | Node |
+| `demo/test_scans.py` | Album EXIF reading, screenshot check and visual distinctness on the fictional scan folder. | `python3 -B demo/test_scans.py` | Node, album environment |
 | `scripts/check-install.py` | A running album's nine routes. | `python3 scripts/check-install.py ORIGIN` | a running album |
 | `scripts/rehearse-install.py` | Clean install with the example family. | `album/.venv/bin/python scripts/rehearse-install.py` | album environment |
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and rollback. | `album/.venv/bin/python scripts/rehearse-update.py` | album environment, git history with the tag |
@@ -104,7 +108,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `windows/check_service.py` | The .NET engine against a temporary album. | `python3 windows/check_service.py` | .NET, Node, tesseract, album environment |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
-Not run in any workflow: `demo/test.mjs`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
+Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
 
 ## What a check does not prove
 

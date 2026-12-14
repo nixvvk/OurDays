@@ -30,6 +30,8 @@ Changes must keep these true. Each has tests; do not weaken them.
 2. Every pull request is reviewed before merge and the owner approves each merge: see "Review and merging" in [the repository rules](../AGENTS.md). Changes to the service (`hosting/`), the admin page and sign-in, anything that hides, deletes or serves photos, upload checks and these rules get a line-by-line read.
 3. Never commit photos, `deploy/`, anything in `data/`, SQLite files, certificates or keys.
 
+Follow the [repository change record rule](../AGENTS.md#change-record) for the pull request and merge.
+
 ## Layout
 
 - `hosting/shared_edits.py`, `hosting/uploads.py`: the service. `hosting/README.md` describes it. `hosting/agent_upload.py`: the upload helper an assistant runs on a family member's computer.
@@ -53,7 +55,7 @@ node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.c
 python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
-Run both suites locally on a Mac for review and include the result in the merge note. GitHub checks album code on Linux and Windows before merge and all three platforms after merge. Wait for a green `main` before merging again.
+Run both suites locally on a Mac for review and include the result in the merge note. GitHub checks album code on Linux and Windows before merge and all three platforms after merge. Follow [rule 7](../AGENTS.md#review-and-merging) for checks before merges and tags, including hosted Mac jobs that never started.
 
 - Name the encoding in every text read and write (`encoding='utf-8'`). The check on GitHub fails on a read or write that leaves it out, because on Windows the default is not UTF-8.
 - Close a database before its file is moved, replaced or removed: use `opened()` in `hosting/shared_edits.py`. A plain `with sqlite3.connect(...)` commits but leaves the file open, and Windows refuses to rename an open file.

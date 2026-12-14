@@ -28,3 +28,15 @@ exercise a desktop UI or prove that a new library ID can recognise old files.
 
 A second test overlaps two finish requests for the same file. Each handler
 gets the first turn once. Both clients must receive repeatable results.
+
+## Made-up scanned paper photos
+
+Run `node demo/scans.mjs DIR` with a fresh output directory to write six drawn
+scans across two subfolders (`box-1994/` and `loose-prints/`) plus `scans.json`:
+three PNGs carrying a scanner's EXIF date from `2026`, two with no EXIF date,
+and one with a real old EXIF date (`1994`). Run `node demo/test_scans.mjs` to
+check the generated fixture without dependencies, or
+`python3 -B demo/test_scans.py` with the album Python environment to verify
+that `uploads.metadata` reads each date and `uploads.similarity` keeps every
+scan distinct. End-to-end scan import assertions wait for undated-photo and
+scan-import support in the album service.

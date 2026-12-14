@@ -27,8 +27,8 @@ This page lists every command line program of the repository. Each entry gives i
 | Regrouping scripts | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
 | Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
 | Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
-| `scripts/` | 21 files |
-| `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py` |
+| `scripts/` | 24 files |
+| `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py`, `scans.mjs`, `test_scans.mjs`, `test_scans.py` |
 | Native apps | Swift and .NET commands |
 
 ## Album launchers
@@ -89,13 +89,13 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 |---|---|
 | `--live-db FILE` | Read the six counts of a running album: its database (read-only) and `/api/library` on 127.0.0.1. One of `--live-db` and `--backup` is required. |
 | `--backup PATH` | The `album-backup` folder to rehearse. |
+| `--report-dir DIR` | With `--backup`, save the optional result in `.ourdays-drill.json` in an existing private directory outside the backup and site. See [how to display it](../flows/backup-and-restore.md#show-the-result-in-backup). |
 | `--scratch DIR` | An existing private folder outside the backup for the temporary copy. Required with `--backup`. |
 | `--port N` | Port of the running album for `--live-db`. Default 8770. |
 | `--catalog /assets/PATH.json` | The verified catalog path of an older backup that has no version. Only with `--backup`; refused with a version 2 backup. |
 
-- Changes data: no. It writes a temporary copy in the scratch folder and removes it.
-- Dry run: the command is itself a rehearsal. Undo: nothing to undo.
-- Exit codes: 0 with a JSON line of counts; 1 with a fixed message; 2 for a wrong option combination.
+- The command rehearses the restore in scratch space and removes the temporary copy. It leaves the backup and live album unchanged. It checks the work folders first. With `--report-dir` a setup error preserves the previous report. A later interruption records an incomplete check when possible. Remove only that report to clear the display.
+- Exit codes are 0 for live counts or a verified restore, 1 for a failed check, 2 for invalid options and 3 for counts from an older, unverified backup with an explicit catalog. Do not treat 3 as a verified restore.
 
 ## Server commands
 
@@ -304,6 +304,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `check-weekend.sh [--service]` | Build `WeekendChecks` and run `check-weekend.mjs`, or with `--service` `check-weekend-service.py`. | `--service` | Temporary data | none | 2 for another argument |
 | `icon.swift DIR` | Write the app icon PNGs (16 to 512 pixels, 1x and 2x) into DIR. Called by `build-app.sh`. | `DIR` | Writes DIR | none | Swift failure |
 | `library-check.sh` | Build the Mac app and open it with `--library-check` (see [LibraryCheck](../LibraryCheck.md)). | none | Writes `build/`; the app reads Photos metadata | none | 1 for a failed build |
+| `measure-speed.py` | Measure home-album speed on made-up libraries of 1,000, 10,000 and 50,000 photos (see [speed measurements](speed.md)). Needs the setup Python environment. | `--sizes N ...`, `--no-ocr`, `--json` | Temporary data | none | 0 pass; assertion error on failure |
 | `package-preview.sh TAG\|--rehearse` | Build the Mac and Windows packages from the committed HEAD, run both importer checks, make zip files and `SHA256SUMS.txt` in `build/<label>.<random>/assets`. Never tags, pushes or publishes. Needs an Apple Silicon Mac and .NET. | `v0.1.0-preview.N` tag or `--rehearse` | Writes `build/` | `--rehearse` uses no tag | 2 for wrong platform, argument or a checkout that is not the clean tag |
 | `rehearse-install.py` | Follow the starter commands in an empty directory with the example family: demo, check, empty home album, administrator, restart, sign-in. Needs the setup environment. | none | Temporary data | none | 0 pass; non-zero on failure |
 | `rehearse-update.py` | Upgrade drill from the Preview 2 tag to this checkout and back, with generated data. Needs git history with the tag `v0.1.0-preview.2` at a fixed commit. | none | Temporary data | none | 0 pass; Python error on failure |
@@ -312,6 +313,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `support-report.py` | Print a small JSON report of versions, with counts from a database. No network, no user text. | `--database FILE` read-only | No | none | 0; 1 database unreadable; 2 bad arguments |
 | `test-stage-album.py` | Test `stage-album.py` and the check against it. | none | Temporary data | none | assertion error on failure |
 | `test-support-report.py` | Privacy tests of `support-report.py`. | none | Temporary data | none | unittest codes |
+| `test_check_docs.py` | Tests of `check-docs.py`: route headings, `verified` revisions, and front matter headers/exceptions. | none | Temporary data | none | unittest codes |
 | `test-tv-launch.cjs` | Tests of `tv/launch.js` with `node --test`. | none | No | none | node codes |
 | `test-tv-stage.py [SOURCE]` | Tests of `stage-tv.py`: allowed origins and the staged files. | optional widget folder | Temporary data | none | unittest codes |
 | `try-demo.py` | Run the disposable demo, optionally in a temporary environment. | `--install`, `--check`, `--port N` (1024 to 65535, default 8770) | Temporary data | `--check` starts nothing interactive | 0; 1 when the check finds nothing in the demo or a probe fails; 2 for a wrong option or Python older than 3.12 |
@@ -323,6 +325,9 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `node demo/weekend.mjs DIR` | Write the fictional weekend (nine drawn PNG files and `weekend.json`) into a new directory. Fails if DIR exists. | Writes DIR |
 | `node demo/test.mjs` | Check the generated fixture. No dependencies or network. | Temporary folder |
 | `python3 -B demo/test_reconnect.py` | Check a returning computer against a temporary album: counts requests and bytes. | Temporary data |
+| `node demo/scans.mjs DIR` | Write six fictional scanned paper photos across two subfolders (`box-1994/`, `loose-prints/`) and `scans.json` into a new directory. Fails if DIR exists. | Writes DIR |
+| `node demo/test_scans.mjs` | Check the generated scan fixture and its PNG `eXIf` chunks. No dependencies or network. | Temporary folder |
+| `python3 -B demo/test_scans.py` | Check that the album reads each generated scan's EXIF date and keeps all six scans visually distinct. | Temporary folder |
 
 ## Native apps
 

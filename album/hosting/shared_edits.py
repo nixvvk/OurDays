@@ -617,7 +617,8 @@ To restore on the computer that runs the album:
 1. Stop the album service.
 2. Keep the backup read-only and use separate private scratch storage. Follow hosting/README.md.
    From album/ run python restore_check.py --backup "/path/to/album-backup" --scratch "/path/to/scratch"
-   Use the archive choice in ALBUM-BACKUP.json. In files mode, rebuild both pages with archive.path. In database mode, keep the archive in the database and ignore stale catalog files. For an older record, supply the independently verified original path to the drill with --catalog /assets/book.json (example only). Never guess from a file name, size or date. If the path is unknown, stop.
+   Use the archive choice in ALBUM-BACKUP.json. In files mode, rebuild both pages with archive.path. In database mode, keep the archive in the database and ignore stale catalog files. For an older record, supply the independently verified original path to the drill with --catalog /assets/book.json (example only). Never guess from a file name, size or date. If the path is unknown, stop. A completed legacy check prints counts and exits with code 3 (unverified).
+   Optional: use --report-dir with a private folder outside this backup. See hosting/README.md.
 3. Stop on any mismatch. The drill checks six counts and visible and hidden photo IDs by digest.
    Older records need an independent comparison of counts and visibility before recovery.
 4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
@@ -701,9 +702,18 @@ class Backup:
    root.mkdir(exist_ok=True);probe=root/('.write-test-'+secrets.token_hex(4));probe.write_bytes(b'ok');probe.unlink()
   except OSError:raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
   return path
- def same_disk(self,path):
-  try:return os.stat(path).st_dev==os.stat(Path(self.store.db).parent).st_dev
-  except OSError:return False
+ def disk_check(self,path):
+  # Compare the selected destination with every data volume, including
+  # separately mounted media. Only the settings or copy worker probes disks.
+  try:
+   device=os.stat(path).st_dev
+   if device==os.stat(self.store.db).st_dev:return True,True
+   for _,source,_ in self.sources():
+    try:
+     if device==os.stat(source).st_dev:return False,True
+    except FileNotFoundError:continue # no uploads yet
+   return False,False
+  except OSError:raise ValueError('The backup disk could not be checked. Reconnect it and try again.') from None
  def set_folder(self,folder):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   try:
@@ -713,12 +723,23 @@ class Backup:
    return saved
   finally:self.lock.release()
  def _set_folder(self,folder):
-  if folder in ('',None):self.write('backup.folder',None);self.write('backup.home',None);return ''
-  path=self.check(folder);mark=path/BACKUP_FOLDER/BACKUP_MARK
+  if folder in ('',None):
+   self.write('backup.folder',None);self.write('backup.home',None);self.write('backup.shared',None);return ''
+  path=self.check(folder);root=path/BACKUP_FOLDER;mark=root/BACKUP_MARK
+  home,shared=self.disk_check(root)
   # The mark says "a backup of this album lives here". Every run looks for it (`connected`), so a disk or network
   # folder that is not connected is never taken for an empty backup folder and filled again on the album's own disk.
   if not mark.is_file():mark.write_text(json.dumps({'album':'family photo album backup','at':now(),'files':0,'bytes':0}),encoding='utf-8')
-  self.write('backup.folder',str(path));self.write('backup.home',self.same_disk(path));return str(path)
+  # Keep the original database-disk guard separate from the wider warning.
+  with self.store.lock,self.store.connect() as db:
+   for key,value in [('backup.folder',str(path)),('backup.home',home),('backup.shared',shared)]:
+    db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value),now()))
+  return str(path)
+ def shared_disk(self):
+  home=self.read('backup.home')
+  if home is not False:return True if home is True else None
+  # Older versions only checked the database. Repeat the test on the next run.
+  return self.read('backup.shared')
  def connected(self):
   """The backup's own folder, when the backup that was started there can be reached. Saving the folder made its mark;
   a run never makes one. A folder that was on another disk when it was saved and is on the album's disk now is the
@@ -726,20 +747,47 @@ class Backup:
   folder=self.folder()
   if not folder:raise ValueError('No backup folder is set')
   root=Path(folder)/BACKUP_FOLDER
-  if not (root/BACKUP_MARK).is_file() or (self.read('backup.home') is False and self.same_disk(folder)):
-   raise ValueError('The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page')
+  disconnected='The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page'
+  if not (root/BACKUP_MARK).is_file():raise ValueError(disconnected)
+  home,shared=self.disk_check(root)
+  if home and self.read('backup.home') is not True:raise ValueError(disconnected)
+  if shared!=self.read('backup.shared'):self.write('backup.shared',shared)
   return root
  def advance(self):
   if self.activity:self.activity=(self.activity[0],time.monotonic())
  def stalled(self):
   current=self.activity
   return bool(current and time.monotonic()-current[1]>=BACKUP_SILENCE)
+ def drill_status(self,proof):
+  # Read only a small local file beside the database, never on a backup share.
+  # For managed layouts with a web-accessible database choose a private folder.
+  try:
+   directory=Path(os.environ.get('OURDAYS_DRILL_DIR') or Path(self.store.db).parent)
+   if not directory.is_absolute() or directory.resolve().is_relative_to(Path(self.store.webroot).resolve()):return None
+   report=directory/'.ourdays-drill.json'
+   if report.is_symlink() or not report.is_file():return None
+   with report.open('rb') as source:data=source.read(2049)
+   if len(data)>2048:return None
+   row=json.loads(data)
+   allowed={'totalPhotos','totalEvents','stacks','answers','administrators','birthdays','visible photos','hidden photos'}
+   if not isinstance(row,dict) or set(row)!={'at','proof','state','checks'}:return None
+   if row['state'] not in ('passed','failed','unverified','incomplete'):return None
+   checks=row['checks']
+   if not isinstance(checks,list) or len(checks)>len(allowed) or any(c not in allowed for c in checks):return None
+   if checks and (row['state']!='failed' or len(set(checks))!=len(checks)):return None
+   at=datetime.datetime.fromisoformat(row['at'])
+   if not at.tzinfo or not re.fullmatch('[a-f0-9]{64}',row['proof']):return None
+   current=row['proof']==proof
+   return {'at':at.isoformat(),'state':row['state'],'checks':checks,'current':current}
+  except (OSError,ValueError,TypeError,KeyError,RuntimeError):return None
  def status(self):
   # Never stat the destination from a status request. A stalled network
   # mount can block that call just as long as it blocks the copy.
-  folder=self.folder();current=self.activity
-  return {'folder':folder,'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
-          'progress':self.progress,'last':self.read('backup.last'),'sameDisk':bool(folder and self.read('backup.home')),'everyHours':BACKUP_EVERY//3600}
+  folder=self.folder();current=self.activity;last=self.read('backup.last')
+  proof=last.pop('drillProof',None) if last else None
+  return {'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
+          'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
+          'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
  def copy_database(self,target):
   # SQLite locks belong on the same local disk as the active database. A network drive gets bytes only.
@@ -834,7 +882,8 @@ class Backup:
     record['familySHA256']=hashlib.sha256(config).hexdigest()
    check_archive_copy(self.store.webroot,root,recovery['archive'])
    record.update(recovery)
-   mark=root/(BACKUP_MARK+'.part');mark.write_text(json.dumps(record),encoding='utf-8');os.replace(mark,root/BACKUP_MARK)
+   evidence=json.dumps(record).encode('utf-8')
+   mark=root/(BACKUP_MARK+'.part');mark.write_bytes(evidence);os.replace(mark,root/BACKUP_MARK)
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()
    result['ok']=True
@@ -844,7 +893,9 @@ class Backup:
   except Exception:result['error']='Backup stopped unexpectedly. Check the album computer and try again'
   result['seconds']=round(time.time()-started)
   result['lastSuccess']=result['at'] if result['ok'] else previous
-  self.write('backup.last',result);return result
+  # Persist the proof with its result in one write. Never include it in a response.
+  stored={**result,'drillProof':hashlib.sha256(evidence).hexdigest()} if result['ok'] else result
+  self.write('backup.last',stored);return result
  # --- in the background ----------------------------------------------------------------------------------------
  def begin(self,removals=False):
   """Start a run and return at once; the admin page follows it through status()."""
