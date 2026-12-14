@@ -1,0 +1,339 @@
+---
+title: Commands reference
+summary: Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
+type: reference
+audience: [family, developer, agent]
+sources: [album/home_album.py, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, Package.swift]
+verified: f4e97d8
+---
+
+# Commands reference
+
+This page lists every command line program of the repository. Each entry gives its purpose, options, whether it changes data, whether it has a dry run, how to undo it and its exit codes. For how the tests are grouped and run, see [checks](checks.md). For the family settings file, see [settings](settings.md).
+
+## Reading the entries
+
+- Commands are written for a POSIX shell from the directory named in the entry. `album/` means the folder `album/` of the repository. "The setup Python" is `.venv/bin/python` of [setup](../flows/setup.md), or `.venv\Scripts\python` on Windows.
+- Exit codes: a program that stops with a message (`sys.exit("text")`) exits with 1. A wrong option (`argparse`) exits with 2. Entries list other codes only when the code sets them.
+- "Dry run" means the program changes nothing unless an option such as `--apply` is given.
+- "Changes data" refers to the album's data or the checkout, not to temporary folders that the command removes itself.
+
+## Index
+
+| Group | Entries |
+|---|---|
+| Album launchers | `home_album.py`, `local_album.py`, `album_config.py`, `restore_check.py` |
+| Server commands | `shared_edits.py` with 14 forms |
+| Regrouping scripts | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
+| Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
+| Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
+| `scripts/` | 21 files |
+| `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py` |
+| Native apps | Swift and .NET commands |
+
+## Album launchers
+
+### album/home_album.py
+
+Starts the lasting family album on this computer: the service and the pages, kept in a folder, answering the home network only. Run from `album/` with the setup Python. Python 3.12 or newer is required.
+
+| Form or option | Meaning |
+|---|---|
+| `home_album.py` | Start the album. The first start makes it and asks for an administrator in a terminal. |
+| `--family FILE` | The family settings file. Default `config/family.json`. A missing file stops the program. |
+| `--folder DIR` | The album folder. Default `OurDaysAlbum` in the home folder. A folder that holds other files and no album is refused. |
+| `--port N` | Listening port. Default 8770. |
+| `--this-computer-only` | Bind 127.0.0.1 only. |
+| `--address URL` | The address the family types, such as `http://album.local:8770`. No path. For HTTPS it must be the full `https://` address with the listening port. |
+| `--https` | Serve HTTPS only with an album-made certificate. Prints the fingerprint of `https/ca.crt`. |
+| `--renew-https` | With `--https` only: replace the certificate and authority. The old folder is kept as `https-previous-<random>`. |
+| `--catalog PATH` | The recorded `/assets/` catalog path of a restored album in files mode. |
+| `add-admin NAME` | Add an administrator or set a new password. Uses `--folder`. The album need not be running. |
+
+- Changes data: yes (creates the album folder, database, pages, family copy; `add-admin` writes the administrator).
+- Dry run: none.
+- Undo: stop with Ctrl+C or the system stop signal (SIGTERM stops it cleanly). Remove an administrator with `shared_edits.py remove-admin`.
+- Exit codes: 0 after a clean stop or a stored administrator; 1 for a refused start (port taken, folder in use, wrong Python, missing or invalid family file, HTTPS problem) and for a failed `add-admin`; 2 for a wrong option. `add-admin` without a name exits 2, and without an existing album exits 1.
+- Without a terminal and without an administrator the program does not ask; the admin page stays closed.
+
+### album/local_album.py
+
+Starts a disposable album with a made-up family and drawn pictures on 127.0.0.1. Prints an administrator name `test` and a new random password at every start.
+
+| Option | Meaning |
+|---|---|
+| `--family FILE` | Another family settings file. Default the example family. |
+| `--folder DIR` | Keep the album in DIR between runs. Default a temporary folder that is removed when the album stops. |
+| `--empty` | Start without photos. |
+| `--port N` | Listening port. Default 8770. |
+| `--demo-positions FILE` | Write the made-up faces' positions as JSON to a new file and exit without a server. Not combinable with `--family`, `--folder` or `--empty`. The file must not exist. |
+
+- Changes data: only its own folder.
+- Dry run and undo: none needed; the default folder disappears at the end.
+- Exit codes: 1 for a taken port; 2 for a wrong option.
+
+### album/album_config.py
+
+Checks a family settings file. `album_config.py [FILE [SETTING]]`.
+
+- With no argument it reads `ALBUM_CONFIG`, then `config/family.json`, then the example. With `FILE` it checks that file (an empty string means the default).
+- It prints `OK: N family members, N homes, languages ...`.
+- With a second argument `server.url`, `server.host` or `server.ssh` it prints that one value, for shell scripts. Any other name stops with `Unknown setting`.
+- Changes data: no. Exit codes: 0 valid; 1 `Settings file problem: ...` or unknown setting.
+
+### album/restore_check.py
+
+Rehearses a restore and prints counts only. See [backup and restore](../flows/backup-and-restore.md) for the steps and the messages.
+
+| Option | Meaning |
+|---|---|
+| `--live-db FILE` | Read the six counts of a running album: its database (read-only) and `/api/library` on 127.0.0.1. One of `--live-db` and `--backup` is required. |
+| `--backup PATH` | The `album-backup` folder to rehearse. |
+| `--scratch DIR` | An existing private folder outside the backup for the temporary copy. Required with `--backup`. |
+| `--port N` | Port of the running album for `--live-db`. Default 8770. |
+| `--catalog /assets/PATH.json` | The verified catalog path of an older backup that has no version. Only with `--backup`; refused with a version 2 backup. |
+
+- Changes data: no. It writes a temporary copy in the scratch folder and removes it.
+- Dry run: the command is itself a rehearsal. Undo: nothing to undo.
+- Exit codes: 0 with a JSON line of counts; 1 with a fixed message; 2 for a wrong option combination.
+
+## Server commands
+
+`shared_edits.py` is the album service in `album/hosting/`. With no command it runs the service. The other forms are one-shot commands. Run them as the account that owns the album, with the setup Python.
+
+Defaults when an option is left out: `--db /var/lib/family-album/edits.sqlite3` and `--webroot /srv/family-photos/current`. For a home album give `--db FOLDER/album.sqlite3` and `--webroot FOLDER/web`. Forms that take only `--db` (`add-admin`, `remove-admin`, `list-admins`, `homes-set`, `focus-add`, `review-add`) use the folder of the database as the web folder. A missing database stops the program with a message (exit 1), or with `Invalid database` (exit 2) for the forms that use `argparse` to check it.
+
+### shared_edits.py (serve)
+
+`shared_edits.py [--webroot DIR] [--db FILE] [--port N] [--uploads]`
+
+Runs the service on 127.0.0.1, default port 8767, with the daily backup check. `--uploads` turns on the upload routes. A managed server runs this behind a web server. A home album does not use it: `home_album.py` runs the service itself.
+
+- Changes data: yes (the database, and creates tables on first start; an older database is upgraded; a newer one needs newer code).
+- Dry run and undo: none. Stop the process to stop the service.
+
+### shared_edits.py add-admin NAME [--db FILE]
+
+Creates an administrator, or sets a new password for the name. Asks twice for the password in the terminal. Without a terminal, give it twice on standard input, one per line. Password: at least 10 characters. Name: up to 30 characters, letters, digits, space, `.`, `'`, `-`. The running service sees the change at once.
+
+- Changes data: yes. Dry run: none. Undo: `remove-admin`.
+- Exit codes: 0 done; 1 message (no database, bad name, passwords differ or too short, no password given).
+
+### shared_edits.py remove-admin NAME [--db FILE]
+
+Removes an administrator. With none left, the shared setup password of older installations works again.
+
+- Changes data: yes. Dry run: none. Undo: `add-admin NAME` with a new password.
+- Exit codes: 0 removed; 1 `Administrator not found` or no database.
+
+### shared_edits.py list-admins [--db FILE]
+
+Prints the administrator names, one per line, or a note that none exist. Changes data: no. Exit 0, or 1 without a database.
+
+### shared_edits.py hash-password
+
+Asks twice for a password and prints a hash line for the shared setup password file of an older installation (`FAMILY_ALBUM_ADMIN_PASSWORD_FILE`). Stores nothing. Same password rules as `add-admin`. Exit 0, or 1.
+
+### shared_edits.py homes-set FILE [--db FILE]
+
+Stores the family file's `homes` and `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups` in the database for the trip rule. `FILE` is a family settings file, or `-` for standard input. Prints the number of homes stored (never where they are), or `No homes stored: the trip rule is off` for an empty list.
+
+- Changes data: yes (four rows of the `settings` table). Dry run: none. Undo: run it again with the earlier file. Home albums run it themselves at every start.
+- Exit codes: 0; 1 `Nothing was changed: ...` for a bad file.
+
+### shared_edits.py focus-add FILE [--apply] [--db FILE]
+
+Stores where crops of photos keep faces. `FILE` has one JSON object per line: `{"photo": ID, "x": 0..1, "y": 0..1}`. A later line for the same photo replaces the earlier one.
+
+- Changes data: with `--apply` only (table `photo_focus`). Dry run: the default, it checks and counts. Undo: apply a corrected file.
+- Exit codes: 0; 1 `Nothing was stored: ...`.
+
+### shared_edits.py review-add FILE --source NAME [--db FILE]
+
+Queues photos for the administrator's "Needs review" list. `FILE` has one JSON object per line: `{"kind": "document" or "sensitive", "photo": ID, "score": 0..1}`. It hides nothing. A photo already proposed for a kind is not proposed again. If any line is malformed nothing is added.
+
+- Changes data: yes (table `review_items`). Dry run: none. Undo: the administrator decides each item on the admin page.
+- Exit codes: 0 with `Added for review: N; already known: N`; 1 `Nothing was added: ...`; 2 when `--source` is missing.
+
+### shared_edits.py people-faces [--db FILE] [--webroot DIR] [--apply]
+
+Counts the saved face links that a People answer would get, and with `--apply` saves them in one transaction. Prints one JSON object of counts. Run the dry run first and compare the counts; apply only after a verified backup.
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: none; restore the backup.
+- Exit codes: 0; 1 `Could not verify the album or face index. No links saved.`
+
+### shared_edits.py stacks-auto [--db FILE] [--webroot DIR] [--apply]
+
+Stacks groups of near-identical photos automatically. Photos are not hidden: one photo is shown and the others stay one tap away. Prints JSON that includes the batch name (`auto-<time>`) and counts.
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: `POST /api/admin/stacks/undo` with the batch name, or `shared_edits.py stacks BATCH --withdraw`.
+- Exit codes: 0; 2 `Invalid database`.
+
+### shared_edits.py scenes-auto [--db FILE] [--webroot DIR] [--apply]
+
+Plans the automatic stacks again and replaces only automatic stacks that nobody has touched. Prints JSON.
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: `POST /api/admin/stacks/undo` with the batch name of the form `scene-<24 hex>`.
+- Exit codes: 0; 2 `Invalid database`.
+
+### shared_edits.py stacks-relink [--db FILE] [--webroot DIR] [--apply]
+
+Puts stacks back with their photos after photos moved to another event. Prints JSON counts (`stacks`, `moved`, `trimmed`, `ended`, `applied`).
+
+- Changes data: with `--apply` only. Dry run: the default (counts only). Undo: none.
+- Exit codes: 0; 2 `Invalid database`.
+
+### shared_edits.py stacks BATCH [--db FILE] [--webroot DIR] (--apply | --withdraw) [--before-year YEAR]
+
+Previews, applies or withdraws a batch of expandable stacks. `BATCH` is a name of 1 to 80 letters, digits, `_` or `-`. Without `--withdraw`, reads a JSON list of `{event, cover, alternate}` rows from standard input and needs `--before-year` (the first year to exclude). Without `--apply` it previews.
+
+- Changes data: with `--apply` or `--withdraw`. Dry run: the default. Undo: `--withdraw` deletes the stacks of the batch (prints `{"withdrawn": N}`).
+- Exit codes: 0; 2 for a bad database, batch name or missing `--before-year`.
+
+### shared_edits.py archive-fold [--db FILE] [--webroot DIR] [--apply] [--undo]
+
+Copies the events of the first archive (album files built once) into the database with every id kept. Without `--apply` it only checks, on a private copy, that the album would come out identical. With `--apply` it first writes `edits-before-archive-fold.sqlite3` next to the database, writes, checks again and takes the step back on any difference. `--undo` returns to the album files while they exist.
+
+- Changes data: with `--apply`. Dry run: the default. Undo: `--undo`.
+- Exit codes: 0 with a JSON report; 1 with a message on standard error (for example `The album would not come out the same: nothing was changed`); 2 for a bad database.
+
+## Regrouping scripts
+
+These four scripts read and change a running album through its HTTP routes, by default at `server.url` of the family file. Run them from `album/` with the family file in place; each loads it when it starts. `--base URL` overrides the address. They fit a managed album; each is a dry run unless it says otherwise.
+
+### album/plan_regroup.py
+
+`plan_regroup.py [--base URL] [--out PATH]`
+
+Reads the live album and writes a trip regrouping plan as `PATH.md` and `PATH.json` (default `data/regroup-plan-<today>`). It joins the pieces of each trip, adds photos without a place that show a traveller, and proposes titles.
+
+- Changes data: it writes only the two plan files. The album is not touched. Dry run and undo: not needed. Exit 0.
+
+### album/apply_regroup.py
+
+`apply_regroup.py PLAN.json [--apply] [--base URL]`
+
+Applies a plan from `plan_regroup.py` through the album's absorb and move routes. A trip whose events changed since the plan was written is skipped. Prints `DRY RUN` or `APPLIED` with counts.
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: each target event records what it absorbed, so the result can be undone through the album (see `album/skills/album-organize-events/SKILL.md`).
+- Exit 0, also when single trips fail (they print `FAIL`).
+
+### album/regroup_home_places.py
+
+`regroup_home_places.py [--apply] [--base URL]`
+
+Moves photos that have coordinates near home but sit in an event without a place into that week's home group (or that day's, when `grouping.weeklyHomeGroups` is false).
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: none stated; moves go through the album's move route.
+- Exit 0.
+
+### album/regroup_trip_home.py
+
+`regroup_trip_home.py [--departure-days] [--confirmed EVENT ...] [--apply] [--base URL]`
+
+Moves photos taken at home out of trips into the home group of their day. `--departure-days` also moves photos at home that show a traveller. `--confirmed EVENT` also moves the photos without coordinates in those trips; use it only after the owner confirmed that the people in them stayed home. Only uploaded photos can move.
+
+- Changes data: with `--apply` only. Dry run: the default. Undo: the same move operation with `onTrip`, see `album/skills/album-organize-events/SKILL.md`.
+- Exit codes: 0; 1 for an unknown option, an unknown trip id or when the service does not know where home is (store it with `homes-set`).
+
+## Page builds and previews
+
+### album/build_locales.py
+
+`build_locales.py` (no options). Writes the Ukrainian copies of the English pages in `dist/` and `locale-data.js`, and writes the family members from the settings file into `dist/family-filter.js` and `dist/locale.js`. Prints translations no page uses.
+
+- Changes data: yes, tracked files in the checkout. Commit `family-filter.js` and `locale.js` only with the example family in them.
+- Dry run and undo: none; use git.
+
+### album/refresh_static_frontend.py
+
+Builds the pages into a tree. `home_album.py` and `local_album.py` call its `frontend()` function on a copy. Run as a program it expects an existing built tree `album/deploy/` with `index.html` and `data/static-build-report.json`, and refreshes it for a managed server. It writes into `deploy/`.
+
+- Changes data: yes (`deploy/`, the report file). Dry run and undo: none. A missing tree stops it with a Python error.
+
+### album/tv_preview.py
+
+`PORT=N HOST=ADDR ALBUM_SITE=URL tv_preview.py`. Serves `dist/` and passes read requests for album data and photos to the album at `ALBUM_SITE` (default `server.url`). Defaults `127.0.0.1:8769`. Open `/tv.html`, `/index.html` or `/uk.html`. Read-only. Stop with Ctrl+C. Exit codes: none set.
+
+## Helpers
+
+### album/hosting/agent_upload.py
+
+The helper an assistant runs on a family member's computer. Standard library only. A copy with the family's address is served at `/agent_upload.py`.
+
+| Form | Meaning |
+|---|---|
+| `upload FOLDER [--server URL] [--state FILE] [--ca-file PATH]` | Sends the photos of an export to the album in batches, waits for the checks and writes a plan `family-upload-plan-<batch>.json` beside the state file for review. Publishes nothing. A rerun does not send files twice. HTTPS certificate checks cannot be turned off. |
+| `publish PLAN` | Publishes a reviewed plan. The plan must contain `"approved": true`. Writes `PLAN.result.json`. |
+
+- Changes data: yes (uploads; publishing adds events). Dry run: `upload` publishes nothing. Undo: none in the helper; the admin page hides or deletes.
+- The address must be the album's own host or loopback. Errors raise a Python exception (exit 1).
+
+### album/privacy_worker.py
+
+`privacy_worker.py MODELS [--verify | --self-test]`. The optional local screening worker for uploads. `--verify` checks the pinned size and digest of four model files. `--self-test` also runs synthetic images. Without either option it reads length-prefixed images from standard input and prints one verdict per line. It needs no network. Changes data: no. Exit codes: 0; 2 `Screening unavailable...`. Setup is in `album/hosting/README.md`.
+
+### Recognition modules
+
+Optional people recognition. They run in a separate environment from the album, as `python -m recognition.NAME` from `album/`. See [recognition](../parts/recognition.md). Name and purpose:
+
+| Module | Purpose |
+|---|---|
+| `recognition.models --models DIR [--fetch]` | Verify the two pinned model files; `--fetch` downloads missing ones. Exit 0, or 2 on a missing or wrong file. |
+| `recognition.build_index --db FILE --webroot DIR --detector FILE --recognizer FILE [--workers N]` | Build the people index beside a stopped album. |
+| `recognition.read --faces PATH --list LIST --models DIR [--workers N] [--only-these]` | Read faces for a list of photos into a private table. Exit 0, 2 (models), 3 (failure). |
+| `recognition.plan --faces FACES --input IN.json --output OUT.json` | Plan review cards from readings. Exit 0 or 3. |
+| `recognition.prepare_checks --webroot DIR --db FILE [--save] [--expected-pools U C]` | Prepare one review draw; prints counts, saves only with `--save`. |
+| `recognition.standin GEOMETRY OUT` | Dry run on the made-up demo's face positions (from `local_album.py --demo-positions`). |
+| `recognition.rebuild_check` | A check on made-up readings, run like a test. |
+
+## scripts/
+
+Run from the repository root unless noted. Each file is listed once. See [scripts and demo](../parts/scripts-and-demo.md) for the grouping.
+
+| File | Purpose | Options | Changes data | Dry run, undo | Exit codes |
+|---|---|---|---|---|---|
+| `build-app.sh` | Build the Mac app `build/Our Days.app` with an ad hoc signature. Needs macOS command line tools. | none | Writes `build/`. | none | 1 for a missing tool or a failed step |
+| `check-docs.py` | Check this documentation: links, front matter, and that every route, table, setting, command, script and workflow in the code is described. Reads files only. | `--write` regenerates `docs/llms.txt` when nothing is wrong | `docs/llms.txt` with `--write` | without `--write` | 0 no problems; 1 problems listed |
+| `check-install.py ORIGIN` | Read-only probe of nine routes of a running album. | `--ca-file PATH` public authority for one check, https only | No | none | 0 all pass; 1 any failure; 2 bad origin |
+| `check-journey.sh` | Full fictional weekend check with Chrome rendering. Sets `OURDAYS_JOURNEY=1` and runs `check-weekend.sh --service`. | none | Temporary data | none | as `check-weekend.sh` |
+| `check-resume.py` | Interrupt and resume a 1,001-file Swift transfer to a temporary album. Needs Swift and Pillow. | none | Temporary data | none | 0 pass; non-zero on any failure |
+| `check-tv-browser.py [CHECKOUT]` | Test the staged TV launcher and TV page in headless Chrome on two loopback ports. | `CHECKOUT` path (default this repository); `CHROME` env | Temporary data | none | 0 pass; Python error on failure |
+| `check-weekend-service.py CLIENT` | Run the Swift `WeekendChecks` client against a temporary album and real text recognition. Run through `check-weekend.sh --service`. | `CLIENT` path; `OURDAYS_JOURNEY`, `CHROME` env | Temporary data | none | 0 pass; assertion error on failure |
+| `check-weekend.mjs CLIENT` | Run the same client against a small contract double in Node. | `CLIENT` path | Temporary data | none | 0 pass |
+| `check-weekend.sh [--service]` | Build `WeekendChecks` and run `check-weekend.mjs`, or with `--service` `check-weekend-service.py`. | `--service` | Temporary data | none | 2 for another argument |
+| `icon.swift DIR` | Write the app icon PNGs (16 to 512 pixels, 1x and 2x) into DIR. Called by `build-app.sh`. | `DIR` | Writes DIR | none | Swift failure |
+| `library-check.sh` | Build the Mac app and open it with `--library-check` (see [LibraryCheck](../LibraryCheck.md)). | none | Writes `build/`; the app reads Photos metadata | none | 1 for a failed build |
+| `package-preview.sh TAG\|--rehearse` | Build the Mac and Windows packages from the committed HEAD, run both importer checks, make zip files and `SHA256SUMS.txt` in `build/<label>.<random>/assets`. Never tags, pushes or publishes. Needs an Apple Silicon Mac and .NET. | `v0.1.0-preview.N` tag or `--rehearse` | Writes `build/` | `--rehearse` uses no tag | 2 for wrong platform, argument or a checkout that is not the clean tag |
+| `rehearse-install.py` | Follow the starter commands in an empty directory with the example family: demo, check, empty home album, administrator, restart, sign-in. Needs the setup environment. | none | Temporary data | none | 0 pass; non-zero on failure |
+| `rehearse-update.py` | Upgrade drill from the Preview 2 tag to this checkout and back, with generated data. Needs git history with the tag `v0.1.0-preview.2` at a fixed commit. | none | Temporary data | none | 0 pass; Python error on failure |
+| `stage-album.py --state DIR` | Run a disposable fictional album for testing a branch. Refuses root, a non-empty state folder, a state folder that other accounts can open, a folder inside the checkout and a checkout that has family files. Writes `demo-login` (mode 0600) into DIR and removes it at the end. | `--state DIR` required; `--port N` default 8871 | Temporary data in DIR | none | 0 on SIGTERM or Ctrl+C; 1 with a message on refusal |
+| `stage-tv.py ORIGIN` | Build a private Samsung launcher staging folder under `build/samsung/` from `tv/`, with the album origin written in. | `--source DIR` default `tv/`; `--unsigned` also writes an inspectable archive | Writes `build/samsung/` | none | 2 for a rejected origin |
+| `support-report.py` | Print a small JSON report of versions, with counts from a database. No network, no user text. | `--database FILE` read-only | No | none | 0; 1 database unreadable; 2 bad arguments |
+| `test-stage-album.py` | Test `stage-album.py` and the check against it. | none | Temporary data | none | assertion error on failure |
+| `test-support-report.py` | Privacy tests of `support-report.py`. | none | Temporary data | none | unittest codes |
+| `test-tv-launch.cjs` | Tests of `tv/launch.js` with `node --test`. | none | No | none | node codes |
+| `test-tv-stage.py [SOURCE]` | Tests of `stage-tv.py`: allowed origins and the staged files. | optional widget folder | Temporary data | none | unittest codes |
+| `try-demo.py` | Run the disposable demo, optionally in a temporary environment. | `--install`, `--check`, `--port N` (1024 to 65535, default 8770) | Temporary data | `--check` starts nothing interactive | 0; 1 when the check finds nothing in the demo or a probe fails; 2 for a wrong option or Python older than 3.12 |
+
+## demo/
+
+| Command | Purpose | Changes data |
+|---|---|---|
+| `node demo/weekend.mjs DIR` | Write the fictional weekend (nine drawn PNG files and `weekend.json`) into a new directory. Fails if DIR exists. | Writes DIR |
+| `node demo/test.mjs` | Check the generated fixture. No dependencies or network. | Temporary folder |
+| `python3 -B demo/test_reconnect.py` | Check a returning computer against a temporary album: counts requests and bytes. | Temporary data |
+
+## Native apps
+
+Name and purpose only; the apps have their own pages.
+
+| Command | Purpose |
+|---|---|
+| `swift run ImportChecks` | Mac importer checks: selection fixtures, SQLite compatibility, synthetic images. |
+| `swift run OurDays --verify-demo` (add `--render-sample`) | Debug-only wizard check without Photos access. |
+| `swift build --product ResumeChecks`, `WeekendChecks` | Test programs used by `check-resume.py` and `check-weekend.sh`. `ResumeChecks PORT FOLDER interrupt\|resume\|replay`; `WeekendChecks PORT FOLDER initial\|late\|replay`. |
+| `dotnet run --project windows/Checks` | Windows importer engine checks. |
+| `python3 windows/check_service.py` | Run the .NET import engine against a temporary album on loopback. Needs Node, Tesseract and the album environment. |
+
+The built app also accepts `--library-check` and `--demo`.

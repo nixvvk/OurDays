@@ -1,0 +1,596 @@
+---
+title: HTTP API of the album service
+summary: Every route the album service answers, who may call it, what it takes and returns, and the rules that apply to all routes.
+type: reference
+audience: [developer, agent]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+verified: f4e97d8
+---
+
+# HTTP API of the album service
+
+The album service answers `GET` and `POST` requests under `/api/`. It sends JSON, except for photos, archives, scripts and one certificate. The service itself serves no pages. The program that starts it (`local_album.py`, `home_album.py`) or a web server in front of it hands out the pages.
+
+For the parts behind these routes see [the album service](../parts/album-service.md). For the tables they read and write see [the data model](data-model.md). For the import exchange, [album/IMPORT.md](../../album/IMPORT.md) is the contract. This page summarises it.
+
+## Rules for all routes
+
+### Who may call
+
+| Caller | Meaning |
+|---|---|
+| Anyone | Any device that reaches the album on the home network by one of its own names. There is no sign-in. |
+| Administrator | A signed-in administrator, from a home-network address. Every `/api/admin/*` route except the three in "Sign-in" needs this. |
+| This computer | Not a route property. `home_album.py --this-computer-only` binds the service to `127.0.0.1`, so every route is then reachable from this computer only. |
+
+The service trusts the home network. The "Anyone" routes can add, move and favourite photos and change event texts. They cannot return hidden photos, restore removed events or delete for good. Those need an administrator.
+
+### Host and Origin checks
+
+Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
+
+- The `Host` header (port ignored) must be one of the album's names. They come from the family settings (`hosts`, or `server.url`, `server.host`, `server.otherHosts`) plus `localhost` and `127.0.0.1`. `home_album.py` adds this computer's own names and its network address. Any other host gets `403 {"error": "Invalid site address"}`.
+- An `Origin` header, when the browser sends one, must use `http` or `https` and its host and port must equal the `Host` header. Otherwise `403 {"error": "Invalid request origin"}`. A request without `Origin` passes (scripts, import apps).
+- When the album serves HTTPS itself (`--https`), an `Origin` that is not `https` is refused with the same error.
+- `home_album.py` also refuses a caller whose address is not a home-network address (loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, IPv6 loopback, `fc00::/7`, `fe80::/10`): `403 {"error": "The album answers on the home network only"}`.
+- Administrator routes check the caller address again (`Handler.from_lan`). If `X-Real-IP` or `X-Forwarded-For` is present and any address in them is not private, the answer is `403 {"error": "This page is available only from the home network"}`. When neither header is present the check passes.
+
+### Methods and paths
+
+- Only `GET` and `POST` exist. Any other method (`HEAD`, `PUT`, `DELETE`) gets Python's standard `501` page, not JSON.
+- The query string is ignored by routing, except where a route lists query parameters.
+- A path that matches no route gets `404 {"error": "Not found"}`. A trailing slash is a different path.
+- An unsigned request to any `/api/admin/*` path that is not one of the three sign-in routes gets `401`, even when the path does not exist.
+- When the service runs without uploads, the upload and import `GET` routes answer `404 Not found`. The upload and import `POST` routes answer `404 {"error": "Uploads are not enabled yet"}`.
+
+### Request bodies
+
+- Every `POST` that carries data sends `Content-Type: application/json`. Anything else gets `415 {"error": "JSON required"}`. The one exception is the file route, which sends the raw file and does not check `Content-Type` (see "Upload a file").
+- The body must be a JSON object. Otherwise `400`.
+- `Content-Length` must be present and greater than 0. A missing or zero length gets `400` with "Request too large" or "Invalid request size".
+- Limits in bytes:
+
+| Route | Largest body |
+|---|---|
+| `POST /api/favourites` | 1,024 |
+| `POST /api/download` | 131,072 |
+| `POST /api/events/<id>` | 131,072 |
+| `POST /api/import/known` | 1,048,576 |
+| Other upload and import JSON routes | 262,144 |
+| `POST /api/uploads/batches/<batch>/files` | the file, 1 byte to 40 MB (41,943,040 bytes) |
+| `POST /api/admin/held/add-many` | 196,608 |
+| `POST /api/admin/restore-many`, `/delete-many`, `/review/decide` | 131,072 |
+| `POST /api/admin/members`, `/held/decide` | 32,768 |
+| Every other `POST /api/admin/*` | 4,096 |
+
+### Responses and errors
+
+- Every answer is JSON with `Content-Type: application/json; charset=utf-8`, except the photo, archive, script and certificate routes named below.
+- An error is `{"error": "<an English sentence>"}`. Upload routes add `"tripDoubt"` when the trip rule refused photos (see "Publish a batch").
+- Status codes by group:
+
+| Group | 400 | 403 | 404 | 409 | Other |
+|---|---|---|---|---|---|
+| Event saves, favourites, download | a value is wrong | not allowed for a non-administrator | unknown event, photo or token | event changed by someone else (`/api/events/`) | `415` not JSON; `500` unexpected |
+| Uploads and import | a value is wrong, or the album cannot do it now | Host or Origin | unknown batch, event or photo | none | `415`, `500`; GET routes: `503` for any other failure |
+| Administrator | a value is wrong (`ValueError`, `TypeError`) | wrong password; not from the home network | unknown or no longer waiting | the data changed since the page loaded; the answer text is always "The event has just been changed. Refresh the page and try again." | `401` not signed in; `415`; `429` too many wrong passwords; `503` sign-in not set up or the photo index is still being prepared; `500` |
+
+### Sign-in cookie
+
+- `POST /api/admin/login` sets `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
+- The token is random (32 bytes). The service keeps only its SHA-256 hash, in memory. A restart ends every session.
+- The cookie is sent only to paths under `/api/admin/`. Every administrator answer carries `X-Robots-Tag: noindex, nofollow`.
+- Changing a password ends the administrator's other sessions. Adding the first named administrator ends all sessions.
+
+### Rate limits
+
+The only limit is on passwords. Five wrong passwords within 15 minutes, from any device, in the sign-in form or in a form that asks for the current password, answer `429 {"error": "Too many wrong attempts. Wait 15 minutes."}` to every later attempt until the oldest failure is 15 minutes old. Each wrong password also waits 1 second before it answers. A restart clears the count.
+
+There is no limit on the number of requests, uploads or downloads.
+
+### Caching headers
+
+| Answer | `Cache-Control` |
+|---|---|
+| JSON answers, downloads, `/api/tls/ca` | `no-store` |
+| `/api/settings.js` | `no-cache` |
+| `/api/upload-media/...` photos | `private, max-age=2592000` (30 days) |
+| `/api/admin/media/...`, `/api/admin/held-media/...`, `/api/admin/people/<n>/crop`, `/api/admin/people/<n>/picture` | `private, no-store` |
+| Static files from `local_album.py` and `home_album.py` | `no-store` |
+
+Every service answer also carries `X-Content-Type-Options: nosniff`.
+
+### Photo ids
+
+A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says otherwise. Photos of the first archive keep the ids the archive gave them. An uploaded photo has the id `upload-<32 hex digits>`.
+
+## Album
+
+### GET /api/health
+
+- Who: anyone.
+- Response: `{"ok": true, "version": "<album version>", "schema": <database schema number>, "service": "family-album-edits", "photoRemoval": true, "eventRemoval": true, "uploads": <true when uploads are enabled>, "adminPage": true}`.
+- Codes: `200`.
+
+### GET /api/settings
+
+- Who: anyone.
+- Response: the album's name and members as the pages need them.
+  - `site`: `title`, `caption`, `uploadNote` (each `{language: text}`), `festive` (boolean), `languages` (list), `sourceLanguage`.
+  - `members`: a list of `{"id", "name": {language: text}, "aliases": [...]}`, plus `"kind": "pet"` for a pet.
+- Values changed on the admin page replace the values of the family settings file. Birthdays are never included.
+
+### GET /api/settings.js
+
+- Who: anyone.
+- Response: JavaScript, `window.AlbumSettings = <the answer of /api/settings>;`. Every page loads it before it draws.
+- Content type `text/javascript; charset=utf-8`.
+
+### GET /api/album-edits
+
+- Who: anyone.
+- Response: `{"edits": {"<event id>": {...}}, "photoRemoval": true, "eventRemoval": true, "downloads": true}`.
+- Each edit holds what was saved for an event: any of `title`, `place`, `notes`, `hiddenPhotos`, `deleted`, `titleSource`, `titleUk`, plus `revision` and `updatedAt`. The internal `titleRecipe` is left out.
+- The list of hidden photo ids is public here, so the editor can save. Their images are not served.
+
+### POST /api/events/<event id>
+
+Saves a change to one event. The id is percent-decoded. An old id that the archive redirects is mapped to its new id.
+
+- Who: anyone. Only an administrator can reverse a hide or a removal (see the 403 cases).
+- Request fields (any subset, at least one besides `revision`):
+
+| Field | Rule |
+|---|---|
+| `revision` | required integer, 0 or more: the `revision` the editor last read. |
+| `title` | text up to 160 characters, not empty after trimming. Saving it marks the title as written by a person and drops any automatic wording. |
+| `place` | text up to 160 characters. |
+| `notes` | text up to 20,000 characters. |
+| `hiddenPhotos` | list of up to 20,000 distinct photo ids of this event. |
+| `deleted` | `true` removes the event from the album, `false` returns it. |
+
+- Response: `{"ok": true, "id", ...the saved edit, "revision", "updatedAt"}`. `revision` is the new number.
+- Codes: `200`; `400` invalid fields or an unknown photo in `hiddenPhotos` (an id of a photo already deleted for good is dropped quietly); `403` the list would return a hidden photo, or `deleted: false` on an event removed before ("Only an administrator can return hidden photos...", "Only an administrator can restore a removed event..."); `404` unknown event; `409` the `revision` is old ("Someone else changed this event. Copy your text, close the editor and open it again."); `415`.
+- A photo deleted for good stays hidden wherever it exists, whatever the request lists.
+
+### GET /api/library
+
+- Who: anyone. Needs uploads.
+- Response: the catalog for the home page: the archive manifest with `years` replaced by `[{"year", "url": "/api/library/year/<year>", "photos", "events", "facets", "places"}]`, plus `totalPhotos`, `totalEvents` and `uploads: true`. Counts leave out hidden photos, photos deleted for good and removed events.
+- Codes: `200`; `503` for any failure.
+
+### GET /api/library/year/<yyyy>
+
+- Who: anyone. Needs uploads. The year is exactly four digits.
+- Response: `{"events": [<event>, ...]}` for the events that start in that year. Each event is the merged album event (see [the data model](data-model.md#event-and-photo-shapes)). Hidden photos and photos deleted for good are removed from `photos`. A photo may carry `focus: [x, y]`. An event may carry `stacks: [{"id", "cover", "alternate", "photos": [ids]}]` and a `cover` chosen on the admin page. A removed event is still listed, with `deleted: true`.
+- Codes: `200`; `503` for any failure other than a missing item.
+
+### GET /api/upload-media/<id>/<size>
+
+- Who: anyone. Needs uploads. `<id>` is 32 hex digits, `<size>` is `full` (up to 2000 px), `preview` (800) or `thumb` (400).
+- Response: a JPEG without metadata.
+- Codes: `404` for a hidden photo, a photo deleted for good, an unknown id, or (with the privacy check on) an upload that is not published and not cleared.
+- The original file as received is never served by any route.
+
+### GET /api/tls/ca
+
+- Who: anyone.
+- Response: the home certificate authority's public certificate, as `application/x-x509-ca-cert`, saved as `family-album-ca.crt`.
+- Codes: `200`; `404 {"error": "Home HTTPS has not been configured yet"}`.
+
+## Favourites
+
+### GET /api/favourites
+
+- Who: anyone.
+- Response: `{"photos": {"<photo id>": "<year of its event>"}}`: the hearts on photos the album shows. A heart on a hidden photo or in a removed event is kept but not listed.
+
+### POST /api/favourites
+
+- Who: anyone.
+- Request: `{"photo": "<id, 1 to 200 characters>", "on": true or false}`.
+- Response: `{"photo", "on", "photos": <the list above>}`.
+- Codes: `200`; `400` invalid; `404` when `on` is `true` and the album does not show the photo.
+
+## Download
+
+Downloads are for printing. They contain only what the album shows. Descriptive data (place, camera, date, comments, previews) is removed from every file.
+
+### POST /api/download
+
+Prepares an archive.
+
+- Who: anyone.
+- Request: `{"photos": ["<id>", ...], "title": "<text up to 300 characters>"}`. `photos` holds 1 to 2,000 ids (1 to 200 characters each).
+- Response: `{"url": "/api/download/<token>", "photos": <how many can be downloaded>, "bytes": <estimate>}`. Ids that are hidden, unknown or unreadable are dropped.
+- Codes: `200`; `400` invalid, more than 2,000 photos, or an estimated size over 3 GiB; `404` no photo left.
+- The token is valid for 10 minutes. The service remembers at most 50 prepared archives and forgets the oldest first.
+
+### GET /api/download/<token>
+
+- Who: anyone with the token (20 to 40 characters of `A-Za-z0-9_-`).
+- Response: a zip archive, stored without compression, named from the title (`<title>.zip`). Files are named by capture time (`2026-07-04_18-30-00.jpg`; a repeat gets `_2`, `_3`). A photo hidden after the archive was prepared is left out. When the archive would pass about 4 GiB, later photos are left out and `NOT-ALL-PHOTOS.txt` says how many.
+- Codes: `200`; `404 {"error": "This download is no longer available. Start it again"}`.
+
+### GET /api/download/photo/<photo id>
+
+- Who: anyone.
+- Response: one JPEG named by capture time, as an attachment.
+- Codes: `200`; `404` when the photo is not shown by the album.
+- A plain JPEG is not recompressed. HEIC, PNG, WebP and files with extra pictures are redrawn upright as JPEG at quality 95. An uploaded photo is made from its kept original when there is one.
+
+## Uploads from the browser
+
+These routes serve the upload page (`/upload.html`) and the helper `agent_upload.py`. Nobody signs in. A batch is a group of files that is published into events together. The upload checks are described in [the album service](../parts/album-service.md).
+
+### GET /api/uploads/status
+
+- Who: anyone. Needs uploads.
+- Response: `{"enabled", "indexReady", "error", "maxFileBytes": 41943040, "maxBatch": 300, "formats": ["JPEG","PNG","HEIC","HEIF","WebP"], "tripRule": <true when homes are stored>, "keepsOriginals": true, "privacyGate": <true when the local privacy check is on>}`.
+- `enabled` is false until a text-recognition program (Tesseract) is available. `indexReady` is false while the service prepares the fingerprints of the archive. Files are not checked before then.
+
+### POST /api/uploads/batches
+
+- Who: anyone.
+- Request: `{"title", "place", "notes", "target", "kind"}`, all optional text. Limits: title, place and target 160 characters, notes 20,000, kind 10. `kind` is `day` or `trip` (anything else becomes `day`). `target` is an existing event id. With no `target`, a `title` is required.
+- Response `201`: `{"id", "created", "published": false, "title", "place", "notes", "target", "kind", "files": []}`.
+- Codes: `400` unknown field, a field too long, no title, unknown target ("Event no longer found"), or checks not enabled.
+
+### GET /api/uploads/batches
+
+- Who: anyone.
+- Response: `{"batches": [{"id", "created", "published", "title", "place", "notes", "target", "kind"}]}`: the 100 newest batches that were not opened by an import app.
+
+### GET /api/uploads/batches/<batch>
+
+- Who: anyone. `<batch>` is 32 hex digits.
+- Response: the batch as its sender sees it: `{"id", "created", "published", ...batch fields, "files": [...]}`. Each file has `id`, `upload` (the sender's file id), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`.
+- With the privacy check on, a file that is not cleared shows status `private` (or `undated` for a cleared look-alike without a date) and has its images and details removed.
+- In a batch opened by an import app, `id` is the id the app gave the file, `file` is the album's id, and the batch has an `import` object (`source`, `library`, `newEvents`).
+- Codes: `404 {"error": "Batch not found"}`.
+
+### POST /api/uploads/batches/<batch>/files
+
+Receives one file. This is the same route import apps use.
+
+- Who: anyone. The body is the file's bytes.
+- Headers:
+
+| Header | Meaning |
+|---|---|
+| `Content-Length` | required, 1 to 41,943,040 |
+| `X-Upload-Id` | required: the sender's id for the file within the batch, `[a-zA-Z0-9_-]{1,100}`. Sending the same id again is safe: the first copy stays and the answer is `{"id": "<album id>", "alreadyReceived": true}`. |
+| `X-File-Name` | the file name, percent-encoded. Only the last path part is kept, up to 200 characters. Default `photo`. |
+| `X-Source-Id`, `X-Source-Rev` | the photo's id (`[\x21-\x7e]{1,200}`) and edit time (ISO 8601) in the sender's library. Sent together or not at all. |
+| `X-Taken-At` | optional capture time, ISO 8601. The clock time as written is kept and the offset is ignored. |
+| `X-Location` | optional `lat,lon` in degrees. |
+
+- Response `202`: `{"id": "<album file id>"}`.
+- Codes: `400` missing `X-Upload-Id`, a bad header ("Check the details sent with the file..."), an invalid file id, size 0 or over 40 MB, less than 512 MB of free disk beyond the file, the batch already published, 300 files already in the batch, an interrupted upload, or checks not enabled; `404` unknown batch.
+- The service waits at most 45 seconds for the sender to send data. Bytes go to a private folder. The file is checked later by a background worker.
+- `Content-Type` is not checked, although IMPORT.md lists `application/octet-stream` as required.
+
+### GET /api/uploads/batches/<batch>/plan
+
+- Who: anyone.
+- Response: `{"groups": [{"target", "title", "place", "kind", "notes", "photoIds", "start", "end"}], "unresolved": [{"id", "status", "reason"}], "notice": "..."}`: proposed events for the files that passed the checks. A group joins an existing event that holds photos of that day within 35 km, else starts a new one. Files that are not `ready`, or have no date, or need a private review, are listed in `unresolved`.
+
+### POST /api/uploads/batches/<batch>/publish
+
+Places the reviewed files of a batch into events.
+
+- Who: anyone.
+- Request: `{"photos": [{"id": "<album file id>", "members": ["<member id>", ...], "pet": true?, "date": "<ISO date>"?, "notDocument": true?, "differentPhoto": true?, "onTrip": true?}], "groups": [{"target": "<event id>" or "", "title", "place", "kind", "notes", "photoIds": ["<file id>", ...], "id": "<uploaded-event-week-... or -trip-...>"?}]}`.
+  - Every photo needs at least one member (or `pet: true`) and a capture date (from the file, or `date`).
+  - `notDocument: true` is required for a file the checks took for a document or screenshot. `differentPhoto: true` is required for a file with look-alikes.
+  - `onTrip: true` confirms a photo the trip rule refused for a trip.
+  - Without `groups`, all photos go into the event named by the batch.
+  - Each photo must belong to exactly one group.
+- Response: `{"ok": true, "eventId", "year", "events": [{"id", "year", "photos"}], "photos": <count>}`. A second publish of a published batch with no open files answers `{"ok": true, "alreadyPublished": true, ...}`.
+- Codes: `200`; `400` a rule above, "Wait until all files have been checked", "The original event has changed. Refresh the plan.", "The existing album index is still being prepared", a file deleted for good, or a file that needs a private review by an administrator; `404` unknown batch.
+- Trip rule: when a photo does not look taken on the trip (taken at home, or with no coordinates and nobody who travelled), the answer is `400` with `"tripDoubt": {"<file id>": "home" | "nobody"}`. Send the same request with `onTrip: true` on those photos to confirm.
+
+### GET /api/uploads/trips/review
+
+- Who: anyone.
+- Response: `{"ruleOn": <bool>, "trips": [{"id", "title", "start", "end", "travellers": [<member ids>], "photos": [{"id", "date", "why": "home" | "nobody", "people": [<member ids>], "showsTraveller", "movable"}]}]}`. It lists photos that sit in a trip but do not look taken on it. `ruleOn` is false (and `trips` empty) when no home is stored. Hidden photos and photos confirmed for the trip (`onTrip`) are left out. It names no place and never says where home is.
+
+### POST /api/uploads/people
+
+Adds family members to photos already published from uploads. Existing tags are never removed.
+
+- Who: anyone.
+- Request: `{"photos": [{"id": "<32 hex digits>", "members": ["<member id>", ...]}]}`, 1 to 2,000 items.
+- Response: `{"ok": true, "found": <photos found>, "changed": <photos that got a new tag>}`.
+
+### GET /api/uploads/events
+
+- Who: anyone.
+- Response: `{"events": [{"id", "title", "place", "start", "end", "kind"}]}` for every event that is not removed, with the saved title and place.
+
+### POST /api/uploads/events/<event id>/merge
+
+Moves all photos of an uploaded event into another event and removes the source row.
+
+- Who: anyone. `<event id>` must start with `uploaded-event-`.
+- Request: `{"into": "<event id>", "onTrip": true?}`.
+- Response: `{"ok": true, "id": "<into>", "moved": <count>}`.
+- Codes: `400` invalid, or `tripDoubt` when merging into a trip; `404` an event is unknown.
+
+### POST /api/uploads/events/<event id>/move
+
+Moves some uploaded photos from one event to another.
+
+- Who: anyone.
+- Request: `{"into": "<event id>", "photos": ["<photo id>", ...], "title"?, "place"?, "kind"?, "onTrip": true?}`. A new `uploaded-event-week-...` or `uploaded-event-trip-...` target is created when `title` is given.
+- Response: `{"ok": true, "id", "moved", "sourceLeft"}`.
+- Codes: `400` includes "Only uploaded photos can be moved; photos of the original archive stay in their event" and `tripDoubt`; `404` unknown event or photo.
+
+### POST /api/uploads/events/<event id>/absorb
+
+Moves a whole event (from the archive or from uploads) into an `uploaded-event-week-...` or `uploaded-event-trip-...` group. An archive event is only marked removed, which an administrator can reverse.
+
+- Who: anyone.
+- Request: `{"into": "<group id>", "title"?, "place"?, "kind"?}`. With the event id equal to `into`, only the title, place and kind change.
+- Response: `{"ok": true, "id", "moved", "base": <true for an archive event>}`, or `{"ok": true, "id", "moved": 0, "retitled": <bool>}`.
+
+## Import apps
+
+[album/IMPORT.md](../../album/IMPORT.md) is the contract (version 2). The summary below says what the code does. "Contract 3" in that file is a proposal. None of its routes exist.
+
+An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`, `POST /api/import/known`, `POST /api/import/batches`, then `POST /api/uploads/batches/<batch>/files` for each file, `GET /api/uploads/batches/<batch>` until nothing is `queued` or `processing`, and `POST /api/import/batches/<batch>/finish`.
+
+### GET /api/import/info
+
+- Who: anyone. Needs uploads.
+- Response: `{"contract": 2, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+
+### POST /api/import/known
+
+- Who: anyone.
+- Request: `{"source": "<library kind>", "library": "<library id>", "photos": [{"id": "<photo id in the library>", "rev": "<edit time>"}]}`. At most 2,000 photos.
+- Response: `{"known": ["<id>", ...]}`: the photos the album received before in the same or a newer edit. A photo counts once its batch was finished and its file was read, whatever became of it.
+- Codes: `400` ("Ask about at most 2,000 photos at a time", "Invalid photo list").
+
+### POST /api/import/batches
+
+- Who: anyone.
+- Request: `{"source": "[a-z][a-z0-9-]{0,30}", "library": "[A-Za-z0-9._:-]{1,100}"}`.
+- Response `201`: `{"id": "<32 hex digits>"}`.
+- These batches do not appear in `GET /api/uploads/batches`.
+
+### POST /api/import/batches/<batch>/finish
+
+- Who: anyone. The id is 32 hex digits.
+- Request: `{"photos": [{"id": "<X-Upload-Id>", "members": ["<member id>", ...], "pet": false}]}`, at most 300. Each photo needs a member or `pet: true`. An unknown member id is refused: "The list of family members has changed. Connect to the album again".
+- Response: `{"added", "alreadyInAlbum", "waiting", "failed", "events": [{"id", "title", "new", "photos"}]}`. The four counts add up to the number of photos named in the request. Asking again changes nothing.
+- Codes: `400` includes "Wait until all files have been checked"; `404` unknown batch or a batch not opened by an import app.
+- The album places every `ready` photo into an event, takes over copies of files from import batches nobody finished, and, without the privacy check, sets aside plain copies and puts other frames behind the photo they repeat. This is logged without a name.
+
+## Administrator
+
+All routes below need a signed-in administrator, except the three in "Sign-in". Every answer carries `X-Robots-Tag: noindex, nofollow`.
+
+### Sign-in
+
+| Route | Request | Response |
+|---|---|---|
+| `GET /api/admin/session` | none | `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in. |
+| `POST /api/admin/login` | `{"password", "name"?}`. `name` is needed once named administrators exist. | `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`. |
+| `POST /api/admin/logout` | `{}` | `{"ok": true}` and an expired cookie. |
+
+### Accounts and settings
+
+#### GET /api/admin/accounts
+Response `{"me", "shared", "accounts": [{"name", "created", "updated"}]}`. `shared` is true while only the shared setup password exists.
+
+#### POST /api/admin/accounts/add
+Request `{"name", "password", "current"}`. `current` is the acting administrator's own password. The name is up to 30 characters. The password is 10 to 1,000 characters. Response `{"ok", "signedOut", ...accounts}`. `signedOut` is true for the first account, which replaces the shared setup password and ends all sessions.
+
+#### POST /api/admin/accounts/password
+Request `{"current", "password"}`. Changes the acting administrator's own password. Needs a named account. Response `{"ok", ...accounts}`.
+
+#### POST /api/admin/accounts/remove
+Request `{"name", "current"}`. The last administrator cannot be removed. Response `{"ok", "signedOut", ...accounts}`.
+
+#### GET /api/admin/settings
+Response `{"site": <as /api/settings>, "base": {"title", "caption", "uploadNote", "festive"}}`. `base` holds the values of the family settings file.
+
+#### POST /api/admin/settings
+Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `festive` (boolean). Limits are 60, 80 and 300 characters. The characters `< >` and control characters are refused. `title` and `caption` need the main language. Response `{"ok", "changed": [...], ...settings}`.
+
+#### POST /api/admin/settings/reset
+Request `{}`. Clears the four values saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
+
+#### GET /api/admin/members
+Response `{"languages", "sourceLanguage", "members": [{"id", "name", "aliases", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
+
+#### POST /api/admin/members
+Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. `409` when another administrator changed birthdays meanwhile. Response `{"ok", "changed": [...], ...members}`.
+
+#### POST /api/admin/people/relative
+Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
+
+#### GET /api/admin/backup
+Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the folder, so a stuck network drive cannot block it.
+
+#### POST /api/admin/backup
+Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.
+
+#### POST /api/admin/backup/run
+Request `{"removals": true?}`. `removals: true` lets the run delete many files that left the album. Starts a run in the background. Response `{"ok", ...status}`.
+
+### Hidden photos and removed events
+
+#### GET /api/admin/hidden
+Response `{"years": [{"year", "photos", "events": [{"id", "title", "place", "start", "end", "deleted", "photos": [{"id", "kind": "upload" | "album", "date", "thumb", "preview"}]}]}], "total", "albumDeletionsPending", "removedEvents": [...], "log": [<200 newest admin log rows>]}`.
+
+#### GET /api/admin/media/<photo id>/<size>
+A JPEG of a photo that is hidden and not deleted for good. `<size>` is `full`, `preview` or `thumb`. `404` otherwise.
+
+#### POST /api/admin/restore
+Request `{"photo"}`. Returns one hidden photo to every event. Response `{"ok", "photo", "event"}`.
+
+#### POST /api/admin/restore-event
+Request `{"event", "confirm": "<the event id again>"}`. Returns every hidden photo listed under the event. Response `{"ok", "event", "restored"}`.
+
+#### POST /api/admin/restore-many
+Request `{"photos": [...]}`, 1 to 2,000. Response `{"ok", "restored", "skipped"}`.
+
+#### POST /api/admin/restore-removed-event
+Request `{"event", "confirm": "<the event id again>"}`. Puts a removed event back. Photos hidden inside it stay hidden. Response `{"ok", "event"}`.
+
+#### POST /api/admin/delete
+Request `{"photo", "confirm": "<the photo id again>"}`. Deletes a hidden photo for good. An uploaded photo loses its three images and its original. A photo of the first archive stays hidden for good and its files stay on disk (`filesKept: true`). The favourite mark, face data and cover votes of the photo are erased. Response `{"ok", "photo", "event", "kind", "filesKept"}`.
+
+#### POST /api/admin/delete-many
+Request `{"photos": [...], "confirm": <the number of photos sent>}`. Response `{"ok", "deleted", "filesKept", "skipped"}`.
+
+#### GET /api/admin/album-deletions
+Response `{"photos": [<ids of archive photos deleted for good>]}`, sent as an attachment `album-deletions.json`.
+
+### Needs review (proposals)
+
+#### GET /api/admin/review
+Response `{"kinds": {"document": {"total", "items": [...]}, "sensitive": {...}}, "page": 120}`. Each item is `{"photo", "score", "hidden", "date", "event", "eventTitle", "thumb", "preview"}`. `score` is `null` for proposals from the local privacy check.
+
+#### POST /api/admin/review/decide
+Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | "keep"}`. Closes the proposals. Response `{"ok", "decided", "changed", "skipped"}`.
+
+### Held uploads (inbox)
+
+#### GET /api/admin/inbox
+Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?}`.
+
+#### GET /api/admin/optional-tools
+Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "off" | "configured" | "incomplete"}`. It reads configuration only.
+
+#### GET /api/admin/held
+Query `offset`, `limit` (24, 48 or 96), `category` (`all`, `match`, `document`, `unmatched`; with the privacy check on, `sensitive` instead of `match`). Response `{"available", "exact", "counts": {"copy", "frame", "unsure"}, "total", "offset", "page", "category", "totals", "compared", "filtered", "ticket", "unsure": [<cards>], "last"}`. Each card has `id`, `date`, `document`, `thumb`, `preview`, `full`, `category`, `suggested`, `unmapped`, and `twin` when a look-alike is in the album.
+
+#### GET /api/admin/held-media/<file id>/<size>
+A JPEG of a held upload, for an administrator. `404` unless the file is `ready`, `similar` or `document`.
+
+#### POST /api/admin/held/decide
+Request `{"action": "dismiss-copies" | "add-frames" | "dismiss" | "dismiss-unsure", "photos"?, "ticket"?}`. `dismiss` needs `photos` (up to 500 file ids). `dismiss-unsure` needs the `ticket` of the list the page shows, else `409`. Response `{"ok", "batch", ...counts}`. The `batch` can be undone.
+
+#### POST /api/admin/held/add
+Request `{"photo": "<file id>", "members": [...], "privacyChecked"?: true, "date"?}`. Adds one held photo, choosing the event by its day and place. Response `{"ok", "event", "year", "eventTitle"}`.
+
+#### POST /api/admin/held/add-many
+Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true}]}`, 1 to 96. All or none. Response `{"ok", "batch", "added", "events"}`.
+
+#### POST /api/admin/held/undo
+Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`.
+
+### Similar photos: series and stacks
+
+A stack shows one photo of a group and keeps the others one tap away. Nothing in a stack is hidden.
+
+#### GET /api/admin/series/wider
+Query `focus` (a group id), `refresh=1` (drop the cache). Response `{"available", "compact", "progress", "series": [<card>], "open", "next", "undo"}`.
+
+#### POST /api/admin/series/wider/decide
+Request `{"event", "series": "<group id>", "keep": [<photo ids>], "different"?: true}`. Frames not kept are hidden. `different: true` keeps all and records that they are not the same moment. Response `{"ok", "hidden", "returned"}`.
+
+#### POST /api/admin/series/wider/undo
+Request `{"event", "choice": <id from "undo">}`. Response `{"ok", "hidden", "returned"}`.
+
+#### GET /api/admin/event-series/<event id>
+Query `focus`, `match=wider`. Response `{"available", "series", "groups", "open", "title", "year", "undo"}`.
+
+#### POST /api/admin/event-series/<event id>/decide
+Same request and answer as `/api/admin/series/wider/decide`, for one event. Query `match=wider` widens the match.
+
+#### POST /api/admin/event-series/<event id>/undo
+Same as `/api/admin/series/wider/undo`, for one event.
+
+#### GET /api/admin/stacks
+Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "page": 24, "stacks": [{"id", "event", "eventTitle", "date", "chance", "changed", "photos": [{"id", "shown", "preview", "full"}]}], "last"}`.
+
+#### POST /api/admin/stacks/decide
+Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the others. Response `{"ok", "hidden"}`.
+
+#### POST /api/admin/stacks/cover
+Request `{"stack", "photo"}`. Shows another photo of the stack. Response `{"ok"}`.
+
+#### POST /api/admin/stacks/run
+Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel"}`. `more: true` asks the page to call again with the same batch.
+
+#### POST /api/admin/stacks/compact
+Request `{}`. Starts the scene pass in a background thread and answers its progress.
+
+#### GET /api/admin/stacks/compact
+Response `{"busy", "events"?, "total"?, "stale"?, "failed"?, ...report}`.
+
+#### POST /api/admin/stacks/undo
+Request `{"batch": "auto-..." | "scene-<24 hex digits>"}`. Opens the stacks of that run. Response `{"ok", "removed", "restored"?}`.
+
+#### GET /api/admin/series
+The older queue of series found by `series/scan`. Response `{"open", "decided", "series": [...], "available"}`.
+
+#### POST /api/admin/series/scan
+Request `{}`. Looks for series of near-identical frames in the whole album and queues new ones. Hides nothing. Response `{"ok", "found", "added", "open"}`.
+
+#### POST /api/admin/series/decide
+Request `{"series": "<24 hex digits>", "keep": [<photo ids>], "skip"?: true}`. Response `{"ok", "series", "hidden", "returned"}`.
+
+### Event covers
+
+#### GET /api/admin/event-covers
+Query `offset`. Response `{"card": {"event", "title", "date", "photos": [{"id", "url"}]} | null, "answered", "offset", "more", "undo", "revision"}`.
+
+#### POST /api/admin/event-covers
+Request `{"revision": "<from the last answer>", "offset"?, "action": "pick", "event", "photo"}` or `{"revision", "action": "undo", "undo": <id>}`. `409` when anything changed since the page loaded. Response: the same as the `GET`.
+
+### People (needs the optional face index)
+
+These routes answer `{"available": false}` (state) or `404` (pictures) when no index exists. The index is made by the recognition worker.
+
+#### GET /api/admin/people
+Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
+
+#### POST /api/admin/people/decide
+Request `{"view", "person", "offset", "revision", "action", "member"?, "faces": [<face ids as text>], "batch"?}`. `action` is `confirm`, `dismiss`, `later`, `reject`, `reopen`, `advance` or `undo`, as each view allows. At most 12 faces. `409` for a stale `revision`. Response: the new state.
+
+#### GET /api/admin/people/<face id>/crop
+#### GET /api/admin/people/<face id>/picture
+A JPEG: the face cut out (360 px), or the whole photo with the face marked (up to 1280 px). `404` when the face or its photo changed.
+
+## Pages and files outside `/api/`
+
+The service itself answers every other `GET` with `404 {"error": "Not found"}`. Pages and files come from the program or web server in front of it.
+
+### Served by `local_album.py` and `home_album.py`
+
+- Any `GET` path outside `/api/` is looked up in the album's `web` folder. An empty path is `index.html`. The path is percent-decoded and resolved. A path that leaves the folder, a directory or a missing file gets `404 {"error": "Not found"}`.
+- A found file is sent with a content type from its name, `Cache-Control: no-store`, and the Host and Origin checks of "Rules for all routes".
+- `HEAD` is not served.
+
+What the site build puts in `web` (all are readable by anyone on the home network):
+
+| Path | Content |
+|---|---|
+| `/index.html`, `/uk.html` | the album, English and Ukrainian |
+| `/upload.html`, `/upload-uk.html` | the upload page |
+| `/tv.html` | the TV view |
+| `/admin.html`, `/admin-uk.html` | the admin page (its data comes from the `/api/admin/` routes) |
+| `/assets/...` | scripts and styles with hashed names, and the first archive's JSON files (`manifest.json` and one file per year) |
+| `/media/...` | the photos of the first archive |
+| `/upload-guide.txt`, `/https-guide.txt`, `/known-limits.txt` | guides |
+| `/agent_upload.py` | the upload helper for a family member's assistant |
+| `/world.json` | the map of countries the service names countries from |
+| `/family-settings.json` | the family settings without homes: site texts, members, hosts |
+
+### Never served by any route
+
+- The database, the folders `uploads/raw`, `uploads/images` and `uploads/originals`, the `privacy` folder and the family's `family.json` with the homes. They are outside the `web` folder.
+- Uploaded originals. Only a download for printing reads them.
+- The home places. No route returns where home is. `GET /api/uploads/status` says only whether the trip rule is on.
+
+On a lasting installation a web server in front of the service hands out the pages and passes `/api/` to the service on `127.0.0.1:8767`. Its configuration is not part of this repository.
+
+## Code and tests
+
+- Routes: `Handler` in `album/hosting/shared_edits.py` (`do_GET`, `do_POST`, `admin_request`, `upload_request`, `allowed`, `from_lan`). Static files: `local_handler` in `album/local_album.py`; address check: `home_handler` in `album/home_album.py`.
+- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` (admin routes, downloads, favourites, backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).
