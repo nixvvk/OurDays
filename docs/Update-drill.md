@@ -1,0 +1,19 @@
+# Rehearse an upgrade with fictional pictures
+
+Use a clean checkout of the candidate and the Python environment from [home setup](../album/SETUP.md). The repository must include the public Preview 2 tag. Verify the source you plan to run. The rehearsal checks the previous tag against a fixed commit. Both versions use the current Python environment.
+
+From the repository root on macOS or Linux run the following.
+
+```sh
+album/.venv/bin/python scripts/rehearse-update.py
+```
+
+On Windows use `album\.venv\Scripts\python scripts\rehearse-update.py`.
+
+1. The script opens the previous release in a temporary directory on loopback. It generates two images, starts an administrator account, records a keep decision and a hide decision, then stops the process.
+2. With the service stopped, it copies the whole fictional album. It starts the candidate with a copy on an unused port, checks readiness, the album, admin and TV pages, compares the database and originals, then repeats after restart.
+3. It tests recovery with the old release on another copy of the pre-upgrade snapshot, including after a candidate failure. A failed upgrade still fails the test. The older code never opens upgraded data.
+
+The check requires both original hashes, upload IDs and states, the administrator record, saved review answers and visible counts to match. It reports only the result and schema versions. It removes its temporary folders on exit.
+
+This is a release test. It does not install a startup job, upgrade an existing service or connect to a household. A production update still needs an independently verified backup, a maintenance window, the owner's approval and the host's supported update procedure. Keep incoming edits stopped until health and data checks succeed. If people have already written new data, preserve the changed database and files separately before considering a rollback.
