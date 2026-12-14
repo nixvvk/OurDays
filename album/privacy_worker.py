@@ -131,12 +131,23 @@ def verify_models(models):
     return region
 
 
+def _offline_runtime():
+    # The 1DS uploader can start during import, before the Python API exists.
+    # This file also runs standalone outside the repository.
+    if "onnxruntime" in sys.modules and os.environ.get("ORT_DISABLE_TELEMETRY") != "1":
+        raise RuntimeError("Start screening in a fresh process")
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+    import onnxruntime as ort
+    ort.disable_telemetry_events()
+    return ort
+
+
 class Detector:
     def __init__(self, models):
         region = verify_models(models)
+        ort = _offline_runtime()
         import cv2
         import numpy as np
-        import onnxruntime as ort
         from tokenizers import Tokenizer
         from nudenet import nudenet as nn
         cv2.setNumThreads(1)
