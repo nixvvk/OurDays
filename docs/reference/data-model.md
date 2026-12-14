@@ -258,7 +258,7 @@ When an administrator sets a backup folder, the service writes only inside `<fol
 
 | Path | Content |
 |---|---|
-| `ALBUM-BACKUP.json` | The mark and the record of the last good run: file counts, the database copy, counts for the restore check. Written last. |
+| `ALBUM-BACKUP.json` | The album identity, file counts, database copy, pending transfers and counts for the restore check. Written last. |
 | `database/edits-<time>.sqlite3` | The newest 7 database copies, each checked. |
 | `uploads/images/`, `uploads/originals/` | Copies of the upload folders. |
 | `site/media/`, `site/assets/` | Copies of the first archive (assets: JSON files only). |
@@ -280,6 +280,7 @@ The `settings` table. Values are JSON text.
 | `grouping.weeklyHomeGroups` | `true` or `false` (default `true`): photos taken at home go into one event per week | `homes-set` | Yes |
 | `archive.folded` | `{"at", "from", "events", "photos"}`: present when the first archive lives in `archive_events` | `archive-fold` | Yes: `archive-fold --undo` |
 | `archive.manifest` | the archive manifest with `years` emptied | `archive-fold` | Yes, as above |
+| `albumId` | Random identity saved with the first backup destination and retained on restore | `Backup` | No |
 | `backup.folder` | absolute path of the backup folder | admin page "Backup" | Yes, by saving the folder again |
 | `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
 | `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |

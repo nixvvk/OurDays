@@ -415,13 +415,15 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?
 Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
 #### GET /api/admin/backup
+On a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring.
+
 Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
 
 #### POST /api/admin/backup
 Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.
 
 #### POST /api/admin/backup/run
-Request `{"removals": true?}`. `removals: true` lets the run delete many files that left the album. Starts a run in the background. Response `{"ok", ...status}`.
+Request `{"removals": true?}`. `removals: true` confirms pending removals. A missing source folder or required photo always stops the run. Starts a run in the background. Response `{"ok", ...status}`.
 
 ### Hidden photos and removed events
 

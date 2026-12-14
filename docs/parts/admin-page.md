@@ -212,7 +212,9 @@ The section is also where "Match library names" leads: aliases connect the names
 |---|---|---|
 | "Backup folder", "Save folder" | Chooses a folder on another drive for the daily copy (a full path on the album computer; the album writes only inside an `album-backup` folder there). Empty switches backups off. The folder cannot be inside the album's own folders. | Choose another folder or clear it |
 | "Back up now" | Starts a copy at once. A copy is also due 24 hours after the last good one, retried an hour after a failure. | None |
-| "Remove them from the backup too" | Shown when many files left the album at once and the backup kept them. Removes them from the backup. Asks first. | None |
+| "Remove them from the backup too" | Confirm pending removals only after checking them. A missing source folder or required photo still stops the backup. | None |
+
+"Files to resend after restoring" counts transfers that were still pending when this backup started. Keep those files on the sending device. The running album continues processing them.
 
 The page shows progress, the last result, a stalled warning after 15 minutes without progress, and a warning when the backup shares a volume with the database, uploaded photos or site data. You can still use "Back up now". If the disk status is unknown, save the folder again to check it. Different volumes can still be on one physical drive. A backup holds uploaded pictures and originals, the archive media and catalogue, and seven dated copies of the database.
 

@@ -178,3 +178,7 @@ The catalog and its year files must be regular JSON files inside the album asset
 The album catalog or a year file changed during backup. Pause updates and try again	Під час резервного копіювання змінився каталог або файл за рік. Призупиніть оновлення та спробуйте ще раз
 Could not store the original. Check storage and try again.	Не вдалося зберегти оригінал. Перевірте сховище та спробуйте ще раз.
 The backup disk could not be checked. Reconnect it and try again.	Не вдалося перевірити диск для резервних копій. Під’єднайте його ще раз і повторіть спробу.
+This backup cannot be linked to this album. Keep it and choose a new empty folder	Не вдалося підтвердити, що це копія цього альбому. Збережіть її та виберіть нову порожню папку
+An album source folder is unavailable. Reconnect the photo drive and try again	Папка альбому недоступна. Під’єднайте диск із фотографіями й повторіть спробу
+An album file is missing. Check the source before backing up again	Бракує файлу альбому. Перевірте джерело перед наступним копіюванням
+Check pending removals before completing the backup	Перевірте заплановані видалення перед завершенням резервного копіювання

@@ -41,6 +41,14 @@ function adminPage(lang,search=''){
  return {ctx,html,links};
 }
 for(const lang of ['en','uk']){
+ test(lang+' pending transfers belong to the completed backup',()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="backup-pending"/);
+  assert.equal(ctx.pendingTransfers({ok:false,pendingUploads:2}),'');
+  assert.equal(ctx.pendingTransfers({ok:true}),'');
+  for(const n of [0,2])assert.equal(ctx.pendingTransfers({ok:true,pendingUploads:n}),
+   (lang==='uk'?'Файлів для повторного надсилання після відновлення':'Files to resend after restoring')+' · '+n);
+ });
  test(lang+' confirmations cancel safely and resist duplicate submits',async()=>{
   const {ctx,links,html}=adminPage(lang);
   assert.match(html,/id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text"/);

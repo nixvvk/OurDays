@@ -949,6 +949,9 @@ function stalledBackup(copy){
  const previous=saved?'Остання успішна резервна копія' + ': ' + new Date(saved).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
  return 'Копіювання не просувається вже 15 хвилин. Перевірте диск або з’єднання з мережею.'+' '+'Початок копіювання'+' '+started+'. '+previous;
 }
+function pendingTransfers(last){
+ return last?.ok&&Number.isInteger(last.pendingUploads)?'Файлів для повторного надсилання після відновлення'+' · '+last.pendingUploads:'';
+}
 function backupFailure(last){
  const failed=new Date(last.at).toLocaleString(Locale.locale);
  const previous=last.lastSuccess? 'Остання успішна резервна копія' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
@@ -969,6 +972,7 @@ function renderBackup(){
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.':b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
+ const pending=$('#backup-pending');pending.textContent=b.folder&&!b.running?pendingTransfers(last):'';pending.hidden=!pending.textContent;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
 }
 async function loadBackup(){try{backup=await api('/api/admin/backup');renderBackup()}catch(err){$('#backup-status').textContent=err.message}}

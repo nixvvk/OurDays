@@ -557,19 +557,26 @@ def archive_digests(archive):
  if archive['mode']=='database':return {}
  return {archive['path']:archive['sha256'],**archive['years']}
 
-def check_archive_copy(web,root,archive):
+def check_archive_copy(web,root,archive,staged=None):
  if archive['mode']=='database':return
  if selected_catalog(web)!=archive['path']:raise ValueError(CHANGED_CATALOG)
  for url,expected in archive_digests(archive).items():
-  for base in (web,root/'site'):
-   if file_sha256(catalog_file(base,url))!=expected:raise ValueError(CHANGED_CATALOG)
+  backup=root/'site'/url[1:]
+  saved=staged[backup] if staged and backup in staged else catalog_file(root/'site',url)
+  if file_sha256(catalog_file(web,url))!=expected or file_sha256(saved)!=expected:raise ValueError(CHANGED_CATALOG)
 
 def id_digest(ids):
  return hashlib.sha256(json.dumps(sorted(ids),separators=(',',':')).encode('ascii')).hexdigest()
 
-def recovery_record(web,db,uploads):
+def recovery_record(web,db,uploads,media=None):
  """Project only membership from the local snapshot. No server, worker or network SQLite connection."""
  archive,events=backup_archive(web,db)
+ if media is not None:
+  for event in events:
+   for photo in event.get('photos',[]):
+    for field in ('src','preview','thumb'):
+     url=photo.get(field,'')
+     if url.startswith('/media/'):media.add(unquote(url[7:]))
  counts={label:db.execute('SELECT count(*) FROM '+table).fetchone()[0] for label,table in (
   ('stacks','photo_stacks'),('answers','person_choice'),('administrators','admins'),('birthdays','person_birthday'))}
  # Mirror UploadStore.events and Admin.hidden_ids. A merged event retains the
@@ -629,16 +636,19 @@ To restore on the computer that runs the album:
 
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
+MISSING_SOURCE='An album source folder is unavailable. Reconnect the photo drive and try again'
 def tree(folder,keep=None,advance=None):
  """{relative path: (size, whole seconds of the modification time)} for the files under a folder."""
  found={};folder=Path(folder)
  if not folder.is_dir():return found
- for base,_,names in os.walk(folder):
+ # An inaccessible subtree is never evidence that its files were deleted.
+ def stop(error):raise error
+ for base,_,names in os.walk(folder,onerror=stop):
   for name in names:
    if name.endswith('.part') or (keep and not keep(name)):continue
    path=Path(base)/name
    try:info=path.stat()
-   except OSError:continue
+   except FileNotFoundError:continue # a file can be replaced during an upload
    found[path.relative_to(folder).as_posix()]=(info.st_size,int(info.st_mtime))
    if advance:advance()
  return found
@@ -721,6 +731,16 @@ class Backup:
    if previous!=saved:self.write('backup.last',None)
    return saved
   finally:self.lock.release()
+ def album_id(self):
+  with self.store.lock,self.store.connect() as db:
+   db.execute("INSERT OR IGNORE INTO settings VALUES('albumId',?,?)",(json.dumps(secrets.token_hex(16)),now()))
+   return json.loads(db.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
+ def check_owner(self,mark):
+  try:
+   record=json.loads(mark.read_text(encoding='utf-8'))
+   if isinstance(record,dict) and record.get('albumId')==self.album_id() and not mark.is_symlink():return
+  except (ValueError,OSError):pass
+  raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
  def _set_folder(self,folder):
   if folder in ('',None):
    self.write('backup.folder',None);self.write('backup.home',None);self.write('backup.shared',None);return ''
@@ -728,7 +748,10 @@ class Backup:
   home,shared=self.disk_check(root)
   # The mark says "a backup of this album lives here". Every run looks for it (`connected`), so a disk or network
   # folder that is not connected is never taken for an empty backup folder and filled again on the album's own disk.
-  if not mark.is_file():mark.write_text(json.dumps({'album':'family photo album backup','at':now(),'files':0,'bytes':0}),encoding='utf-8')
+  if mark.is_file():self.check_owner(mark)
+  else:
+   with mark.open('x',encoding='utf-8') as out:
+    json.dump({'album':'family photo album backup','albumId':self.album_id(),'at':now(),'files':0,'bytes':0},out)
   # Keep the original database-disk guard separate from the wider warning.
   with self.store.lock,self.store.connect() as db:
    for key,value in [('backup.folder',str(path)),('backup.home',home),('backup.shared',shared)]:
@@ -751,6 +774,7 @@ class Backup:
   home,shared=self.disk_check(root)
   if home and self.read('backup.home') is not True:raise ValueError(disconnected)
   if shared!=self.read('backup.shared'):self.write('backup.shared',shared)
+  self.check_owner(root/BACKUP_MARK)
   return root
  def advance(self):
   if self.activity:self.activity=(self.activity[0],time.monotonic())
@@ -764,6 +788,15 @@ class Backup:
   return {'folder':folder,'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
           'progress':self.progress,'last':self.read('backup.last'),'sameDisk':self.shared_disk() if folder else False,'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
+ def check_sources(self,root):
+  # A disconnected mount can leave an empty directory or no directory at all.
+  # Allow an unused folder on a new album. Never infer a purge from a lost drive.
+  sources=self.sources()
+  for name in ('uploads/images','uploads/originals','site/media','site/assets'):
+   source=next((path for key,path,_ in sources if key==name),None)
+   if (root/name).is_dir() and (source is None or not source.is_dir()):
+    if any(tree(root/name,advance=self.advance)):raise ValueError(MISSING_SOURCE)
+  return sources
  def copy_database(self,target):
   # SQLite locks belong on the same local disk as the active database. A network drive gets bytes only.
   parent=Path(self.store.db).resolve().parent
@@ -774,23 +807,38 @@ class Backup:
    def copied(status,remaining,total):
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
+   required={'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
    with opened(snapshot) as copy:
+    if hasattr(self.store,'uploads'):
+     # Raw staging never travels. Remove these receipts from the local snapshot
+     # only, so the very same sender key can be received after recovery.
+     unfinished="status IN ('queued','processing') OR (status='error' AND json_extract(payload,'$.retryStorage')=1)"
+     copy.execute('DELETE FROM upload_hints WHERE file IN (SELECT id FROM upload_files WHERE '+unfinished+')')
+     pending=copy.execute('DELETE FROM upload_files WHERE '+unfinished).rowcount
+     for ident,state,ext in copy.execute("SELECT id,status,json_extract(payload,'$.original') FROM upload_files"):
+      if state=='deleted':deleted.add(ident)
+      elif state in ('published','ready','similar','document','dismissed') or ext:
+       if ext:required['uploads/originals'].add(ident+'.'+ext)
+       elif state=='published':raise ValueError('An album file is missing. Check the source before backing up again')
+       required['uploads/images'].update(ident+'-'+size+'.jpg' for size in ('full','preview','thumb'))
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
     try:
-     recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'))
+     recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'),required['site/media'])
     except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
+   recovery.update(albumId=self.album_id(),pendingUploads=pending)
    try:
     with snapshot.open('rb') as source,part.open('xb') as out:
      for block in iter(lambda:source.read(1024*1024),b''):
       out.write(block);self.advance()
      out.flush();os.fsync(out.fileno())
     if file_sha256(part,self.advance)!=digest:raise ValueError('The saved database differs from its local copy. Check the backup drive and try again')
-    os.replace(part,target)
-   finally:part.unlink(missing_ok=True)
-   return digest,recovery
+   except Exception:
+    part.unlink(missing_ok=True)
+    raise
+   return digest,recovery,required,deleted
  def run(self,removals=False):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
@@ -799,27 +847,38 @@ class Backup:
   try:return self._locked_run(removals)
   finally:self.activity=None;self.progress=None;self.lock.release()
  def _locked_run(self,removals):
-  """Copy what changed since the last run, then compare the backup with the album. Photos that left the album are
-  removed from the backup too, unless there are suspiciously many of them: then they wait for an administrator
-  (`removals`). Returns the record of the run, which is also kept for the admin page."""
+  """Stage the snapshot before replacing files. Approval covers pending removals only.
+  Missing sources and required files always block the run."""
   last=self.read('backup.last') or {}
   previous=last.get('at') if last.get('ok') else last.get('lastSuccess')
   started=time.time();result={'at':self.activity[0],'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
+  staged=[];part=None
   try:
    root=self.connected();config=self.private_config()
-   # The database first: it is small, and with it the newest edits are safe even if copying photos is interrupted.
+   sources=self.check_sources(root)
+   if config is None:raise ValueError('Cannot back up the private family settings. Check the configured file')
+   # First take a local snapshot, without locking the live album during the media copy.
    # The photos are listed after it, so every photo the copied database knows is in the listing.
    self.advance();self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
-   for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
-   digest,recovery=self.copy_database(target)
-   copies=sorted((root/'database').glob('edits-*.sqlite3'))
+   digest,recovery,required,deleted=self.copy_database(target)
+   part=target.with_name(target.name+'.part')
+   result['pendingUploads']=recovery['pendingUploads']
+   copies=sorted([*(root/'database').glob('edits-*.sqlite3'),target])
    result['databases']=min(len(copies),BACKUP_DATABASES)
    self.advance();self.progress={'step':'compare','done':0,'of':0}
    plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
-   for name,source,keep in self.sources():
-    have=tree(source,keep,self.advance);there=tree(root/name,advance=self.advance)
+   for name,source,keep in sources:
+    try:have=tree(source,keep,self.advance)
+    except OSError:raise ValueError(MISSING_SOURCE) from None
+    there=tree(root/name,advance=self.advance)
+    if there and not source.is_dir():raise ValueError(MISSING_SOURCE)
+    if name in required:
+     if required[name]-have.keys():raise ValueError('An album file is missing. Check the source before backing up again')
+     # Only copy the snapshot's files. Later arrivals and half-built previews
+     # belong to a future snapshot, never this one.
+     if name.startswith('uploads/'):have={f:have[f] for f in required[name]}
     todo=[f for f,info in have.items() if not same_file(f,info,there.get(f))]
     if name=='site/assets':
      # Repair equal-size stale files even when filesystem timestamps are coarse.
@@ -827,24 +886,47 @@ class Backup:
       rel=url.removeprefix('/assets/')
       if rel not in have:raise ValueError(BAD_CATALOG)
       if rel in there and rel not in todo and file_sha256(catalog_file(root/'site',url))!=expected:todo.append(rel)
-    plan.append((source,root/name,todo,[f for f in there if f not in have],have,len(there)))
+    extra=[f for f in there if f not in have]
+    unexplained=[f for f in extra if not name.startswith('uploads/') or f[:32] not in deleted]
+    if unexplained and not have:raise ValueError(MISSING_SOURCE)
+    if unexplained and not removals:
+     result['heldRemovals']+=len(unexplained)
+     raise ValueError('An album file is missing. Check the source before backing up again')
+    if extra and len(extra)>max(20,len(there)//20) and not removals:
+     result['heldRemovals']+=len(extra)
+     raise ValueError('Check pending removals before completing the backup')
+    plan.append((source,root/name,todo,extra,have,len(there)))
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
    total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
    for source,dest,todo,extra,have,there in plan:
     for f in todo:
      if self.stop.is_set():raise ValueError('The backup was stopped')
-     out=dest/f;out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_name(out.name+'.part');shutil.copy2(source/f,tmp);os.replace(tmp,out)
+     out=dest/f;out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_name(out.name+'.part')
+     staged.append((tmp,out))
+     try:shutil.copy2(source/f,tmp)
+     except FileNotFoundError:raise ValueError(MISSING_SOURCE) from None
      done+=1;result['copied']+=1;self.advance();self.progress={'step':'photos','done':done,'of':total}
-    # A few photos deleted for good leave the backup as well. Many at once is more likely a fault than a decision.
-    if extra and (removals or len(extra)<=max(20,there//20)):
-     for f in extra:(dest/f).unlink(missing_ok=True);self.advance()
-     result['removed']+=len(extra)
-    else:result['heldRemovals']+=len(extra)
+   # Validate every source before installing any new file or removing any old one.
+   # Ignore arrivals after the snapshot. A disappeared source aborts even a confirmed prune.
+   for (name,source,keep),(_,dest,todo,extra,have,there) in zip(sources,plan):
+    try:current=tree(source,keep,self.advance)
+    except OSError:raise ValueError(MISSING_SOURCE) from None
+    if (there and not source.is_dir()) or any(current.get(f)!=info for f,info in have.items()):
+     raise ValueError(MISSING_SOURCE)
+   if self.stop.is_set():raise ValueError('The backup was stopped')
+   self.check_owner(root/BACKUP_MARK)
+   check_archive_copy(self.store.webroot,root,recovery['archive'],{out:tmp for tmp,out in staged if out.suffix=='.json'})
+   for tmp,out in staged:os.replace(tmp,out)
+   staged.clear()
+   for source,dest,todo,extra,have,there in plan:
+    for f in extra:(dest/f).unlink(missing_ok=True);self.advance()
+    result['removed']+=len(extra)
    self.advance();self.progress={'step':'check','done':0,'of':0}
-   for (name,source,keep),(_,dest,todo,extra,have,there) in zip(self.sources(),plan):
-    # Compared with the album as it is now: a file that changed or left while the copy ran is settled by the next run.
-    now_here=tree(source,keep,self.advance);now_there=tree(dest,advance=self.advance);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
+   for _,dest,_,_,have,_ in plan:
+    now_there=tree(dest,advance=self.advance)
+    missing=[f for f in have if not same_file(f,have[f],now_there.get(f))]
+    if now_there.keys()-have.keys():raise ValueError('Check pending removals before completing the backup')
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
@@ -855,7 +937,8 @@ class Backup:
     with tempfile.NamedTemporaryFile(dir=private,delete=False) as out:out.write(config)
     os.replace(out.name,private/'family.json')
     record['familySHA256']=hashlib.sha256(config).hexdigest()
-   check_archive_copy(self.store.webroot,root,recovery['archive'])
+   self.check_owner(root/BACKUP_MARK)
+   os.replace(part,target);part=None
    record.update(recovery)
    mark=root/(BACKUP_MARK+'.part');mark.write_text(json.dumps(record),encoding='utf-8');os.replace(mark,root/BACKUP_MARK)
    for old in copies[:-BACKUP_DATABASES]:
@@ -865,6 +948,11 @@ class Backup:
   except sqlite3.Error:result['error']='The local database copy failed. Check free space and retry when the album is idle'
   except OSError:result['error']='The backup folder could not be read or written. Check that the disk or the network folder is connected'
   except Exception:result['error']='Backup stopped unexpectedly. Check the album computer and try again'
+  finally:
+   if part is not None:
+    with contextlib.suppress(OSError):part.unlink(missing_ok=True)
+   for tmp,_ in staged:
+    with contextlib.suppress(OSError):tmp.unlink(missing_ok=True)
   result['seconds']=round(time.time()-started)
   result['lastSuccess']=result['at'] if result['ok'] else previous
   self.write('backup.last',result);return result
