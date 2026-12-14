@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Backup shows the result of the last restore check
+
+The admin page could say that a backup was copied, but not whether an album can be restored from it. The restore check can now leave a small private report, with `--report-dir`, and the Backup section and the overview show its date and result. A pass counts only for the backup that was tested; a newer backup asks for its own check. A check that could not start, for example because a folder is missing or full, names the problem and leaves the last result as it is. A check that stopped halfway says so and asks to run it again. "Failed" is kept for what the backup itself shows, such as a missing file or different counts. The report holds no photo IDs, file names or paths, and its digest never leaves the server. Checked: service and page tests, and a made-up album with a good backup, unusable folders, a disk that was too small and five kinds of damage, in English and Ukrainian. Not checked: carrying the report over from a second computer, and a family's own backup. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — The builder proposes the change record, the reviewer writes it
 
 Two branches that both added a line to this file collided each time. The builder now puts one sentence, "Change record:", in the pull request, and the reviewer adds the entry here when merging. The pull request form, both guides and the recording skill say the same. Rule 7 also says when a hosted Mac job on `main` that GitHub cancelled before it started counts as waiting: no step ran, GitHub names the missing runner, and the same checks passed locally on that commit. It never applies to a pull request, to a job that ran and failed, or before a tag. Checked: the documentation check and its tests, and a line-by-line read. Not checked: nothing else, because only text changed. No deployment.

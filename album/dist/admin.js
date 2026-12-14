@@ -954,6 +954,19 @@ function backupFailure(last){
  const previous=last.lastSuccess? 'Last successful backup' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
  return `The last backup failed, ${failed}: ${Locale.error(last.error)} ${previous}`;
 }
+function drillFailed(b){return b?.drill?.current && b.drill.state==='failed'}
+function drillSummary(b){
+ const report=b.drill;
+ const pending='No restore check yet for the latest backup.';
+ if(!report)return pending;
+ const labels={totalPhotos:'Photo count',totalEvents:'Event count',stacks:'Stack count',answers:'People answers',
+  administrators:'Administrators',birthdays:'Birthdays','visible photos':'Visible photos','hidden photos':'Hidden photos'};
+ const state=report.state==='incomplete'?'The check did not finish. Run it again.':
+  report.state==='passed'?'Passed':report.state==='failed'?'Failed':'Unverified';
+ const details=report.checks.map(key=>labels[key]).filter(Boolean).join(', ');
+ const last='Last restore check'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'')+(report.state==='incomplete'?'':'.');
+ return report.current?last:pending+' '+last;
+}
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
  if(document.activeElement!==f.elements.folder)f.elements.folder.value=b.folder;
@@ -965,7 +978,9 @@ function renderBackup(){
  else if(!last)text='No backup has ever completed in this folder. The first one starts automatically within a few minutes.';
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
  else text=backupFailure(last);
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&!last.ok));
+ if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
+ if(!b.running&&drillFailed(b))text+=' '+'Keep the original album. Check the backup before restoring.';
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Save the backup folder again to check which disk it uses.':b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
@@ -1076,12 +1091,14 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(copy.running)backupTask.label='In progress';
  else if(!copy.folder)backupTask.label='Set up';
  else if(copy.last && !copy.last.ok){backupTask.label='Backup failed';backupTask.description=backupFailure(copy.last)}
+ else if(drillFailed(copy)){backupTask.label='Restore check failed';backupTask.description=drillSummary(copy)}
+ else if(copy.drill?.current&&copy.drill.state==='incomplete'){backupTask.label='Restore check incomplete';backupTask.description=drillSummary(copy)}
  else if(copy.sameDisk==null)backupTask.label='Status unavailable';
  else if(copy.sameDisk)backupTask.label='Same drive';
  else if(copy.last?.heldRemovals)backupTask.label='Check files';
  else if(!copy.last)backupTask.label='Waiting';
  else backupTask.label='Last copy saved';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals;
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;
