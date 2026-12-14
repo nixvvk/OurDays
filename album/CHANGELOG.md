@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — GitHub checks the documentation and tries the restore guide
+
+The documentation checker, its tests and the test that follows the restore guide ran only when somebody started them by hand. The Linux album jobs now run all three, on pull requests that change the album or the checker and after every merge. Only these jobs fetch the full history, because the checker compares the pages with it. There is no new job, package or permission. A pull request that changes only Markdown still has no hosted check, so the reviewer runs the same commands before the merge. Checked: the step passed on GitHub in the Linux jobs and was skipped on Windows, and it failed here as it should with a script missing from the commands page and with a row missing from the restore table. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Made-up scans of paper photos for tests
 
 Importing scanned paper photos is planned, and it needs test pictures that no family owns. `demo/scans.mjs` draws six scans in two folders: three with the date of the scanner, two without any date and one with a real old date. Two tests check the files and that the album reads each date and keeps the six apart. The album itself does not change; a full import test follows when it can hold photos without a date. Checked: both tests, and the six scans sent through a made-up album with the text check on. Not checked: a real scanner or a family's own scans. No deployment.
