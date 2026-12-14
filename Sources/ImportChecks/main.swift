@@ -163,6 +163,14 @@ func nextRun(_ items: [Shot]) -> [String] {
     savedHistory.policy.plan(savedHistory.applying(to: Catalog(people: cards, shots: items))).ready.map(\.id)
 }
 precondition(nextRun([old]).isEmpty)
+// A local receipt can mean waiting for review. Its absence on a new Mac
+// says nothing about whether the same photo exists in the album.
+let replayCatalog = Catalog(people: cards, shots: [old])
+var waitingHistory = history
+waitingHistory.record(old, as: .waiting)
+precondition(history.policy.plan(waitingHistory.applying(to: replayCatalog))[.known] == 1)
+let freshPreview = history.policy.plan(History().applying(to: replayCatalog))
+precondition(freshPreview[.known] == 0 && freshPreview.ready.count == 1)
 var added = old
 added.id = "two"
 precondition(nextRun([old, added]) == ["two"])
@@ -442,6 +450,38 @@ let sizes = await probe.sizes
 let confirmed = try storage.load()
 precondition(sizes == [2000, 2000, 1] && knownProgress.already == 4001 && confirmed.receipts.count == 4001)
 print("Known preflight split 4001 photos into three requests without reading image data")
+
+// A comparison is an explicit metadata-only request. No batch or photo bytes.
+let emptyAlbum = try AlbumClient(sendHistory.address) { request in
+    precondition(request.url?.path == "/api/import/known")
+    return (Data(#"{"known":[]}"#.utf8), 200)
+}
+let noMatches = try await LibraryComparison.check(selected, history: sendHistory, client: emptyAlbum)
+precondition(sendHistory.receipts.isEmpty && noMatches.count(at: sendHistory.address) == 0)
+precondition(noMatches.count(at: "https://other.invalid") == nil)
+let prior = try await LibraryComparison.check(selected, history: sendHistory, client: preflight)
+precondition(prior.count(at: sendHistory.address) == selected.count)
+var otherDestination = sendHistory
+otherDestination.record(selected[0], as: .waiting)
+otherDestination.connect("https://other.invalid")
+precondition(otherDestination.receipts.isEmpty)
+do {
+    _ = try await LibraryComparison.check(selected, history: otherDestination, client: emptyAlbum)
+    fatalError("accepted another destination")
+} catch TransferError.changed {}
+for size in [4, 4001] {
+    let offline = try AlbumClient(sendHistory.address) { request in
+        precondition(request.url?.path == "/api/import/known")
+        let rows = (try JSONSerialization.jsonObject(with: request.httpBody!) as! Dict)["photos"] as! [Dict]
+        if rows.count == 2000 { return (Data(#"{"known":[]}"#.utf8), 200) }
+        throw TransferError.connection
+    }
+    do {
+        _ = try await LibraryComparison.check(Array(many.prefix(size)), history: sendHistory, client: offline)
+        fatalError("an incomplete check must not show zero")
+    } catch TransferError.connection {}
+}
+print("Preview distinguishes complete, missing, interrupted and unrelated library results")
 
 try checkFingerprints()
 try checkOrientations()

@@ -11,16 +11,55 @@ enum Stage: String, CaseIterable {
 
 @MainActor
 final class Wizard: ObservableObject {
-    @Published var stage: Stage = .start
+    @Published var stage: Stage = .start {
+        didSet { if stage != .preview { clearComparison() } }
+    }
     @Published var library = Catalog(people: [], shots: [])
     @Published var source: SourceLibrary?
     @Published var policy = Policy() {
         didSet { plan = policy.plan(library) }
     }
     @Published var plan = Plan()
-    @Published var album: AlbumInfo?
+    @Published var album: AlbumInfo? { didSet { clearComparison() } }
     @Published var connecting = false
-    @Published var address = ""
+    @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
+    @Published private(set) var comparison: LibraryComparison?
+    @Published private(set) var comparisonFailed = false
+    @Published private(set) var comparing = false
+    private var comparisonTask: Task<Void, Never>?
+
+    func clearComparison() {
+        comparisonTask?.cancel()
+        comparisonTask = nil
+        comparing = false
+        comparison = nil
+        comparisonFailed = false
+    }
+
+    func compareOnly() {
+        guard stage == .preview, !comparing, mapped, allowed, needsNaming == false,
+              let source, let album, address == history.address, !plan.ready.isEmpty else { return }
+        let shots = plan.ready, people = library.people, saved = history
+        clearComparison()
+        comparing = true
+        comparisonTask = Task {
+            let work = Task.detached(priority: .userInitiated) {
+                let client = try AlbumClient(saved.address)
+                guard try await client.info() == album else { throw TransferError.changed }
+                try Task.checkCancellation()
+                _ = try source.verify(selection: shots, people: people, policy: saved.policy, history: saved)
+                return try await LibraryComparison.check(shots, history: saved, client: client)
+            }
+            let result = await withTaskCancellationHandler {
+                try? await work.value
+            } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            comparison = result
+            comparisonFailed = result == nil
+            comparing = false
+            comparisonTask = nil
+        }
+    }
     @Published var history = History()
     var store: HistoryFile?
     @Published var groupsShown = 0

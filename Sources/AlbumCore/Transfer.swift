@@ -150,7 +150,8 @@ public struct Transfer {
         }
         // Resume an interrupted batch first. It passed preflight when it was
         // created and may still need finish even if some files are now known.
-        progress.phase = "Checking for photos already in the album…"
+        progress.phase = Locale.preferredLanguages.first?.hasPrefix("uk") == true
+            ? "Перевіряємо попередні імпорти з цієї медіатеки…" : "Checking previous imports from this library…"
         update(progress)
         let known = try await client.known(history.library, work)
         for id in known {
