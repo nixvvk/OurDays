@@ -90,6 +90,7 @@ func verifyDemo(_ wizard: Wizard) async {
         exit(4)
     }
     wizard.source = SourceLibrary(package: package) // no scan or Photos permission
+    wizard.policy.includePets = true
     guard wizard.policy.includePets, !wizard.allowed else {
         print("Pet matching bypassed the unresolved minimum")
         exit(5)
