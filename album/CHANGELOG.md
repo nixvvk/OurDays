@@ -2,6 +2,48 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — One restore guide that a test follows
+
+The short restore instructions left out the two site folders, and an album restored that way refused to start. There is now one full guide, in `docs/flows/backup-and-restore.md`; the setup and server guides link to it and keep only what differs. It also says what to do when a folder is not in the backup, as with a brand-new album. A test copies exactly what the table in the guide names and starts the restored album in both archive modes; leaving out a row fails the test. Four wrong statements in the documentation are corrected: the upload page does not ask for a plan, the names route only adds people, a home album without Tesseract still accepts photos, and birth dates in the family file are not used. The documentation check is stricter: a route needs its own heading, the named revision must exist, and every page needs a header or a place on the list of exceptions. It needs the full git history. Checked: the new tests, and three made-up albums restored by hand with the guide after the originals were erased. Not checked: a managed server. GitHub does not run the documentation check or the new tests yet. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — The upload page shows only the uploads of this browser
+
+"Continue an upload" listed the unfinished uploads of everybody at home. The page now remembers the uploads started in this browser, up to 50, and no longer asks the service for the whole list. An upload leaves the list when its photos are added or when the album no longer has it; it stays when the service cannot be reached. Several open tabs share the list without erasing each other's entries. While photos are being checked, only the cards that changed are drawn again, so a date being typed is not lost. An unfinished upload started in another browser, or before this change, can no longer be opened from this page unless it was the last one opened here; a list for administrators is planned. The service still answers requests for the whole list until its own part of this work is done. Checked: page tests in both languages, and a made-up album in a browser with two tabs, a half-typed date, switching between uploads and uploads that no longer exist. Not checked: a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Backup warns when it shares a disk with the photos
+
+The admin page warned only when the backup was on the same volume as the database. An album that keeps its photos on another disk could have its backup next to those photos without any warning. Saving the backup folder and every run now compare the backup with the database, both upload folders and the site folders. "Back up now" still works with the warning. An installation that only compared the database shows the status as unknown until the folder is saved again or the next backup runs. The status page itself still never touches the backup disk. Checked: service and page tests, and a made-up album with database, photos and backup on three separate volumes, with the backup volume pulled out and plugged in again. Not checked: a network folder, Windows with several disks, and two volumes on one physical disk, which can look separate. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — A series stays together when its shown photo is filtered out
+
+A series of near-identical photos is one tile on the album page and one picture on the TV. When a filter took away the photo chosen to stand for the series, the whole series fell apart: a series of 12 became 11 separate tiles. Now the next photo of the series, in its existing order, stands in as long as at least two are left. With one left, it is a single photo. The saved series and the chosen photo are not changed, and the chosen photo is shown again when it returns. Checked: page and TV tests with a series of 12, and the album page in a browser with a made-up album, including the series window and the viewer. Not checked: a real TV. A series whose shown photo an administrator has hidden is still taken apart by the service; that is a separate change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Keep the choices of each upload apart on the upload page
+
+Switching to another unfinished upload, or starting a new one, carried the choices of the previous upload along, and adding the photos then failed. The upload page now keeps the choices of each upload separately while the page is open and shows them again on return. If an upload cannot be opened, the page says why. Checked: page tests in both languages and several uploads in a browser, with fictional data. Not checked: the optional privacy check and a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Accept a photo only when its original is stored
+
+When the original of an uploaded photo could not be stored, the album still accepted the photo and the sender saw success. The album now reads the stored original back and compares it with what arrived. If that fails, the photo counts as failed, stays out of the album and can be sent again. The received file is kept until then. Checked: a refused and an interrupted write, damaged bytes, missing write permission, restarts, and the full tests, all with fictional data. Not checked: a failing disk or a real loss of power. Originals missing from earlier uploads are not found by this change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Resume an interrupted first setup, and name an unverified restore check
+
+A first setup that stopped early could not be started again in the same folder. The album now marks the folder before it writes anything else and continues an empty, marked setup. Any other content is still refused and stays untouched. The restore check exits with code 3 when an older backup has no recorded counts, so it can no longer be taken for a verified restore. Checked: setups stopped at seven moments, four folders that must be refused, and the full tests, all with fictional data. Not checked: a real loss of power. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Merging while hosted Mac checks wait
 
 Hosted Mac checks can wait for hours. The next merge now needs passing Linux and Windows jobs on main and a full local Mac run. Only the hosted Mac jobs may still be pending. Any failure pauses merging, except for its repair. Before a tag every job must pass. The rule reads the same in both guides and in the list of checks. Text only. No deployment.

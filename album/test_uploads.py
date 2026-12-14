@@ -97,6 +97,17 @@ class UploadTests(unittest.TestCase):
  def add(self,batch,content=None,client=None):
   content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
+ def test_retry_open_batch_after_failed_storage(self):
+  from unittest.mock import patch
+  batch=self.batch()
+  with patch.object(self.store,'store_original',side_effect=PermissionError()):
+   ident=self.add(batch,photo(33),'same')
+  self.assertEqual(self.store.batch(batch)['files'][0]['status'],'error')
+  self.assertEqual(self.add(batch,photo(33),'same'),ident)
+  self.assertEqual(self.store.original(ident).read_bytes(),photo(33))
+  self.assertFalse((self.store.root/'raw'/ident).exists())
+  self.assertEqual(len(self.store.batch(batch)['files']),1)
+
  def test_held_batch_with_spilled_pages_uses_its_own_transaction(self):
   # A small cache reproduces the exclusive lock a large batch can acquire
   # halfway through publication, without a large fixture or a long timeout.

@@ -2044,6 +2044,29 @@ class BackupTests(AdminBase):
   self.assertEqual(record['hiddenSHA256'],ids(['photo-c']))
   for key in ('photo-a','photo-c',extra):self.assertNotIn(key,marker)
   self.assertNotIn('visibleSHA256',json.dumps(self.keeper.status()))
+ def test_mixed_year_projection_matches_the_running_album(self):
+  import hashlib
+  from hosting.shared_edits import recovery_record
+  from restore_check import totals
+  # The same event spans the file archive and next year's import. Both
+  # the uploaded row and a later edit contribute hidden photos.
+  incoming={'id':'event','start':'2021-01-01','end':'2021-01-02','title':'Snow',
+   'photos':[{'id':'new-'+c,'date':'2021-01-01T10:00:00','src':'/media/a.jpg'} for c in 'de'],
+   'hiddenPhotos':['new-e'],'cover':'new-d'}
+  self.hide(['photo-c'])
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO upload_events VALUES(?,?)',('event',json.dumps(incoming)))
+  with self.server.store.connect() as db:record=recovery_record(self.root,db,True)
+  self.assertEqual(record['counts'],totals(self.server.store.db,self.server.server_port))
+  status,catalog=self.request('/api/library');self.assertEqual(status,200)
+  self.assertEqual([(y['year'],y['events']) for y in catalog['years']],[('2020',1)])
+  events=self.request(catalog['years'][0]['url'])[1]['events']
+  shown={p['id'] for e in events for p in e['photos']}
+  hidden=self.server.admin.hidden_ids()
+  self.assertEqual(shown,{'photo-a','photo-b','new-d'})
+  self.assertEqual(hidden,{'photo-c','new-e'})
+  for key,ids in [('visibleSHA256',shown),('hiddenSHA256',hidden)]:
+   self.assertEqual(record[key],hashlib.sha256(json.dumps(sorted(ids),separators=(',',':')).encode('ascii')).hexdigest())
  def test_bad_catalog_references_are_refused_without_replacing_the_marker(self):
   self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
   marker=self.copy()/'ALBUM-BACKUP.json';before=marker.read_bytes()
@@ -2126,7 +2149,7 @@ class BackupTests(AdminBase):
    worker.start()
    try:
     self.assertTrue(entered.wait(5))
-    with patch.object(keeper,'same_disk',side_effect=AssertionError('Status must never query the share')):
+    with patch.object(keeper,'disk_check',side_effect=AssertionError('Status must never query the share')):
      initial=self.request('/api/admin/backup')[1]
      self.assertTrue(initial['running']);self.assertFalse(initial['stalled'])
      self.assertTrue(initial['startedAt'])
@@ -2203,6 +2226,40 @@ class BackupTests(AdminBase):
   disk.mkdir();empty=self.keeper.run();self.assertEqual((empty['ok'],empty['error'][:34]),(False,'The backup folder is not connected'));self.assertEqual(list(disk.iterdir()),[])
   # The disk is back: the backup goes on, and nothing is copied again.
   disk.rmdir();away.rename(disk);back=self.keeper.run();self.assertEqual((back['ok'],back['copied']),(True,0))
+ def test_backup_volume_warning_and_disconnected_destination(self):
+  from types import SimpleNamespace
+  self.login()
+  def fake_volume(path):
+   return SimpleNamespace(st_dev=2 if Path(path) in same else 1)
+  same={self.folder}
+  with patch('hosting.shared_edits.os.stat',side_effect=fake_volume):
+   self.assertEqual(self.keeper.disk_check(self.folder),(False,False))
+   same.add(self.root/'media')
+   self.assertEqual(self.keeper.disk_check(self.folder),(False,True))
+  with patch.object(self.keeper,'disk_check',return_value=(False,True)):
+   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)})
+   self.assertIs(d['sameDisk'],True)
+   self.assertTrue(self.keeper.run()['ok'])
+  # Sharing a photo volume did not grant permission to fall back to the database disk.
+  self.assertFalse(self.keeper.run()['ok'])
+  with patch.object(self.keeper,'disk_check',return_value=(False,False)):
+   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)})
+   self.assertEqual(status,200);self.assertIs(d['sameDisk'],False)
+   self.keeper.write('backup.shared',None) # prior version checked the database alone
+   self.assertIsNone(self.keeper.status()['sameDisk'])
+   self.assertTrue(self.keeper.run()['ok'])
+   self.assertIs(self.keeper.status()['sameDisk'],False)
+  with patch.object(self.keeper,'disk_check',side_effect=AssertionError):
+   self.assertIs(self.request('/api/admin/backup')[1]['sameDisk'],False)
+  with patch('hosting.shared_edits.os.stat',side_effect=PermissionError()):
+   with self.assertRaisesRegex(ValueError,'could not be checked'):self.keeper.disk_check(self.folder)
+  moved=self.folder/'disconnected'
+  self.copy().rename(moved)
+  self.assertFalse(self.keeper.run()['ok'])
+  self.assertFalse(self.copy().exists())
+  self.assertIn('not connected',self.request('/api/admin/backup')[1]['last']['error'])
+  self.keeper.write('backup.home',None)
+  self.assertIsNone(self.request('/api/admin/backup')[1]['sameDisk'])
  def test_a_folder_that_fell_back_to_the_albums_own_disk_is_not_used(self):
   disk=self.folder/'disk';disk.mkdir();self.new_event(2);self.login()
   self.request('/api/admin/backup',{'folder':str(disk)});self.assertTrue((disk/'album-backup/ALBUM-BACKUP.json').is_file())   # saving the folder marks it
@@ -2333,7 +2390,7 @@ class RestoreFromBackupTests(unittest.TestCase):
   for key,ids in [('visibleSHA256',['frame-a','frame-b']),('hiddenSHA256',['frame-c'])]:
    self.assertEqual(self.record[key],hashlib.sha256(json.dumps([] if empty else ids,separators=(',',':')).encode('ascii')).hexdigest())
 
- def drill(self,*args,errors=()):
+ def drill(self,*args,errors=(),exit_code=0):
   import subprocess,sys
   marker=self.mark.read_bytes()
   cmd=[sys.executable,'-I','-B',str(Path(__file__).resolve().parent/'restore_check.py'),
@@ -2348,7 +2405,7 @@ class RestoreFromBackupTests(unittest.TestCase):
    self.assertEqual(result.stdout,b'')
    for word in errors:self.assertIn(word,result.stderr)
   else:
-   self.assertEqual(result.returncode,0,result.stderr)
+   self.assertEqual(result.returncode,exit_code,result.stderr)
    self.assertEqual(json.loads(result.stdout),self.expected)
   return result.stderr
 
@@ -2392,7 +2449,7 @@ class RestoreFromBackupTests(unittest.TestCase):
   for key in ('version','archive','counts','visibleSHA256','hiddenSHA256'):self.record.pop(key)
   self.write(self.mark,self.record)
   self.drill(errors=(b'--catalog',))
-  self.assertIn(b'Older backup',self.drill('--catalog','/assets/book.json'))
+  self.assertIn(b'Older backup',self.drill('--catalog','/assets/book.json',exit_code=3))
 
 class FavouritesTests(AdminBase):
  """A heart on a photo: one list for the whole family, set without signing in, never showing a hidden photo."""

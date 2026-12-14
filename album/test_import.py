@@ -48,6 +48,35 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_storage_errors_do_not_create_receipts(self):
+  import errno
+  from unittest.mock import patch
+  move=Path.replace
+  for seed,fault in enumerate(('full','refused','corrupt'),41):
+   with self.subTest(fault=fault):
+    def fail(source,dst):
+     if Path(dst).parent.name!='originals':return move(source,dst)
+     if fault=='full':raise OSError(errno.ENOSPC,'Disk full')
+     if fault=='refused':raise PermissionError('Move refused')
+     target=move(source,dst);target.write_bytes(b'changed');return target
+    content=base.photo_at(seed,'2018-06-08T12:00:00')
+    batch=self.open();asset='item-'+fault
+    with patch.object(Path,'replace',fail):
+     item=self.send(batch,asset,content)
+    self.assertEqual(item['status'],'error')
+    self.assertNotIn('thumb',item)
+    staged=self.store.root/'raw'/item['file']
+    self.assertEqual(staged.read_bytes(),content)
+    self.assertIsNone(self.store.original(item['file']))
+    self.assertEqual(self.counts(self.finish(batch,{asset:self.ids[:1]})),(0,0,0,1))
+    query={'source':'apple-photos','library':'LIB-1','photos':[{'id':asset+'/L0/001','rev':'2021-05-05T10:00:00Z'}]}
+    self.assertEqual(self.store.known(query)['known'],[])
+    retry=self.open();stored=self.send(retry,asset,content)
+    self.assertEqual(self.store.original(stored['file']).read_bytes(),content)
+    self.assertEqual(self.counts(self.finish(retry,{asset:self.ids[:1]})),(1,0,0,0))
+    self.assertEqual(self.store.known(query)['known'],[asset+'/L0/001'])
+    self.assertFalse(staged.exists())
+
  def test_visual_reader_can_only_add_document_holds(self):
   from privacy_worker import paper_or_screen
   self.assertEqual(paper_or_screen(.99,.001),'document')

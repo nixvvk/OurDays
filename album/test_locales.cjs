@@ -85,7 +85,7 @@ for(const lang of ['en','uk']){
   const {carePlan}=adminPage(lang).ctx;
   const library={totalPhotos:4}, inbox={review:1,held:{copy:0,frame:1,unsure:2},people:9000};
   const groups={available:true,compact:{},open:3};
-  const copy={folder:'test',last:{ok:true},running:false};
+  const copy={folder:'test',sameDisk:false,last:{ok:true},running:false};
   const plan=()=>carePlan(library,inbox,groups,copy);
   assert.equal(plan().next.key,'held');
   inbox.held={copy:0,frame:0,unsure:0};
@@ -107,6 +107,13 @@ for(const lang of ['en','uk']){
   assert.equal(carePlan(library,inbox,null,copy).next.key,'refresh');
   assert.equal(carePlan(library,null,groups,copy).next.key,'refresh');
   assert.equal(carePlan(null,inbox,groups,copy).next.key,'refresh');
+  copy.sameDisk=true;
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Той самий диск':'Same drive');
+  copy.sameDisk=null;
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Стан невідомий':'Status unavailable');
+  copy.sameDisk=false;
   copy.running=true;
   copy.startedAt='2026-02-01T10:00:00Z';
   copy.last={ok:true,at:'2025-03-01T10:00:00Z'};
@@ -241,7 +248,7 @@ for(const lang of ['en','uk']){
   const {ctx,links,html}=adminPage(lang);
   const inbox={review:0,held:{copy:0,frame:0,unsure:2},people:10};
   const groups={available:true,compact:{rounds:1,newAnswers:7},open:1200};
-  const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',last:{ok:true}});
+  const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',sameDisk:false,last:{ok:true}});
   assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['held','people','series','covers','discover']);
   assert.equal(links.find(a=>a.dataset.tool==='discover').href,'?people=discover');
   assert.match(html,/id="relative-grid"/);
@@ -260,5 +267,366 @@ for(const lang of ['en','uk']){
   assert.equal(plan().next.key,'album');
   delete inbox.people;
   assert(!plan().rows.some(t=>t.key==='discover'));
+ });
+}
+
+// Exercise the upload page with a minimal DOM model for review cards and batch controls.
+function uploadPage(lang,handlers,opts={}){
+ const fields=new Map(),storage=opts.storageMap||new Map(Object.entries(opts.storage||{}));
+ const flush=()=>new Promise(r=>setImmediate(r));
+ function parseInputs(html){
+  const inputs=[];
+  for(const m of html.matchAll(/<input\b([^>]*)>/g)){
+   const attrs=m[1],val=attrs.match(/\bvalue="([^"]*)"/),el={checked:/\bchecked\b/.test(attrs),value:val?val[1]:''};
+   inputs.push({attrs,el});
+  }
+  return inputs;
+ }
+ function parseCards(html){
+  const cards=[];
+  for(const m of html.matchAll(/<article class="upload-photo [^"]*" data-id="([^"]+)"(?: data-state="([^"]*)")?>([\s\S]*?)<\/article>/g)){
+   const [,id,state='',body]=m;
+   const membersMatch=body.match(/<div class="upload-members">([\s\S]*?)<\/div>/);
+   const memberInputs=membersMatch?parseInputs(membersMatch[1]).map(x=>x.el):[];
+   const attrInput=name=>{const hit=body.match(new RegExp(`<input\\b[^>]*\\b${name}\\b[^>]*>`));if(!hit)return null;const val=hit[0].match(/\bvalue="([^"]*)"/);return {checked:/\bchecked\b/.test(hit[0]),value:val?val[1]:''}};
+   const byAttr={'[data-select]':attrInput('data-select'),'[data-date]':attrInput('data-date'),'[data-document]':attrInput('data-document'),'[data-similar]':attrInput('data-similar'),'[data-trip]':attrInput('data-trip')};
+   const card={dataset:{id,state},querySelector:s=>byAttr[s]||null,querySelectorAll:s=>s==='.upload-members input:checked'?memberInputs.filter(i=>i.checked):s==='.upload-members input'?memberInputs:[],contains:el=>el===card||Object.values(byAttr).includes(el)||memberInputs.includes(el)};
+   card.replaceWith=next=>{const list=node('#review-photos')._cards,i=list.indexOf(card);if(i>=0)list[i]=next};
+   card.remove=()=>{const list=node('#review-photos')._cards,i=list.indexOf(card);if(i>=0)list.splice(i,1)};
+   cards.push(card);
+  }
+  return cards;
+ }
+ function node(key){
+  if(!fields.has(key)){
+   const el={value:'',textContent:'',hidden:false,disabled:false,files:[],_html:'',_cards:[],_inputs:[]};
+   Object.defineProperty(el,'children',{get(){return el._cards}});
+   el.append=child=>{if(child)el._cards.push(child)};
+   Object.defineProperty(el,'innerHTML',{configurable:true,get(){return el._html},set(v){el._html=String(v);el.textContent=el._html.replace(/<[^>]+>/g,'');if(key==='#review-photos')el._cards=parseCards(el._html);if(key==='#batch-members .upload-members')el._inputs=parseInputs(el._html).map(x=>x.el)}});
+   el.querySelectorAll=s=>{const list=key==='#batch-members'?node('#batch-members .upload-members')._inputs:el._inputs;return s.endsWith(':checked')?list.filter(i=>i.checked):list};
+   fields.set(key,el);
+  }
+  return fields.get(key);
+ }
+ const document={activeElement:null,querySelector:node,querySelectorAll:s=>s==='.upload-photo'?node('#review-photos')._cards:[],createElement(){const box={_html:''};Object.defineProperty(box,'innerHTML',{set(v){box._html=String(v);box.firstElementChild=parseCards(box._html)[0]||null}});return box}};
+ const filterCtx={window:{}};vm.createContext(filterCtx);
+ vm.runInContext(fs.readFileSync('dist/family-filter.js','utf8'),filterCtx);
+ const timers=[],listeners={};
+ const store=opts.brokenStorage?{getItem(){throw Error('blocked')},setItem(){throw Error('blocked')},removeItem(){throw Error('blocked')}}:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
+ const ctx={document,window:{addEventListener:(ev,fn)=>{(listeners[ev]||=[]).push(fn)}},Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:store,setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){timers.length=0},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
+ vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),ctx);
+ return {node,document,cards:()=>node('#review-photos')._cards,storage,flush,tick:async()=>{const fn=timers.shift();if(fn){await fn();await flush()}}};
+}
+
+for(const lang of ['en','uk']){
+ test(lang+' upload page keeps review choices separate across batches and restores them on return',async()=>{
+  const batches={
+   batchA:{id:'batchA',title:'Trip A',created:'2026-06-01T10:00:00Z',published:false,files:[
+    {id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']},
+    {id:'a2',name:'a2.jpg',status:'document',date:'2026-06-01T11:00:00Z',people:[],document:{suspected:true}}
+   ]},
+   batchB:{id:'batchB',title:'Day B',created:'2026-06-02T10:00:00Z',published:false,files:[
+    {id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben']}
+   ]}
+  };
+  const published=[];
+  let created=0;
+  const {node,cards,flush}=uploadPage(lang,(path,opts)=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches'&&opts.method==='POST'){
+    const id='batchNew'+(++created);
+    batches[id]={id,title:'New upload',created:'2026-06-03T10:00:00Z',published:false,files:[]};
+    return {status:201,body:batches[id]};
+   }
+   if(path==='/api/uploads/batches')return {status:200,body:{batches:Object.values(batches)}};
+   const fileMatch=path.match(/^\/api\/uploads\/batches\/([^/]+)\/files$/);
+   if(fileMatch){
+    batches[fileMatch[1]].files.push({id:'c1',name:'c1.jpg',status:'ready',date:'2026-06-03T10:00:00Z',people:[]});
+    return {status:202,body:{ok:true}};
+   }
+   const pubMatch=path.match(/^\/api\/uploads\/batches\/([^/]+)\/publish$/);
+   if(pubMatch){
+    const target=batches[pubMatch[1]],body=JSON.parse(opts.body),known=new Set(target.files.map(f=>f.id));
+    if(body.photos.some(p=>!known.has(p.id)))return {status:400,body:{error:'This photo is unchecked or an exact duplicate'}};
+    published.push({batch:target.id,photos:body.photos});
+    target.published=true;
+    return {status:200,body:{photos:body.photos.length,year:'2026',eventId:'ev-'+target.id}};
+   }
+   const getMatch=path.match(/^\/api\/uploads\/batches\/([^/]+)$/);
+   if(getMatch)return {status:200,body:batches[getMatch[1]]};
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  // Open unfinished upload A and edit per-photo and batch-level choices.
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const cardA1=cards().find(c=>c.dataset.id==='a1'),cardA2=cards().find(c=>c.dataset.id==='a2');
+  cardA1.querySelector('[data-date]').value='2026-06-10';
+  cardA2.querySelector('[data-select]').checked=true;
+  cardA2.querySelector('[data-document]').checked=true;
+  node('#batch-members .upload-members')._inputs[0].checked=true;
+  node('#batch-date').value='2026-06-15';
+  // Switch to unfinished upload B: it starts with its own choices and publishes cleanly.
+  node('#upload-history').value='batchB';
+  await node('#upload-history').onchange();
+  assert.equal(node('#batch-date').value,'');
+  assert.equal(node('#batch-members').querySelectorAll('input:checked').length,0);
+  await node('#publish-upload').onclick();
+  assert.equal(node('#publish-error').textContent,'');
+  assert.deepEqual(published.map(p=>[p.batch,p.photos.map(x=>x.id)]),[['batchB',['b1']]]);
+  // Coming back to upload A restores all earlier choices.
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const backA1=cards().find(c=>c.dataset.id==='a1'),backA2=cards().find(c=>c.dataset.id==='a2');
+  assert.equal(backA1.querySelector('[data-date]').value,'2026-06-10');
+  assert.equal(backA2.querySelector('[data-select]').checked,true);
+  assert.equal(backA2.querySelector('[data-document]').checked,true);
+  assert.equal(node('#batch-date').value,'2026-06-15');
+  assert.deepEqual(node('#batch-members').querySelectorAll('input:checked').map(i=>i.value),['anna']);
+  // Starting a brand-new upload while A is open begins with its own choices and publishes only its own photo.
+  node('#upload-files').files=[{name:'c1.jpg',size:1024}];
+  await node('#new-upload').onsubmit({preventDefault(){}});
+  assert.equal(node('#batch-date').value,'');
+  assert.equal(node('#batch-members').querySelectorAll('input:checked').length,0);
+  await node('#publish-upload').onclick();
+  assert.equal(node('#publish-error').textContent,'');
+  assert.deepEqual(published.map(p=>[p.batch,p.photos.map(x=>x.id)]),[['batchB',['b1']],['batchNew1',['c1']]]);
+  // Returning to A once more still keeps A's earlier choices.
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  assert.equal(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]').checked,true);
+ });
+
+ test(lang+' same-batch refresh leaves batch date and member inputs untouched',async()=>{
+  let polls=0;
+  const {node,flush,tick}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches')return {status:200,body:{batches:[{id:'batchA',title:'Checking',created:'2026-06-01T10:00:00Z',published:false}]}};
+   if(path==='/api/uploads/batches/batchA'){
+    polls++;
+    return {status:200,body:{id:'batchA',title:'Checking',created:'2026-06-01T10:00:00Z',published:false,files:[
+     {id:'a1',name:'a1.jpg',status:polls===1?'processing':'ready',date:'2026-06-01T10:00:00Z',people:[]}
+    ]}};
+   }
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const dateEl=node('#batch-date'),membersEl=node('#batch-members .upload-members'),firstCheckbox=membersEl._inputs[0];
+  // Simulate a half-typed date (value reads '' in the browser while partial text is typed) and track any writes.
+  let dateWrites=0,memberWrites=0,draft='14/06';
+  Object.defineProperty(dateEl,'value',{get(){return ''},set(v){dateWrites++;draft=v}});
+  const origInner=Object.getOwnPropertyDescriptor(membersEl,'innerHTML');
+  Object.defineProperty(membersEl,'innerHTML',{get(){return origInner.get.call(this)},set(v){memberWrites++;origInner.set.call(this,v)}});
+  await tick();
+  assert.equal(polls,2);
+  assert.equal(dateWrites,0);
+  assert.equal(draft,'14/06');
+  assert.equal(memberWrites,0);
+  assert.equal(membersEl._inputs[0],firstCheckbox);
+ });
+
+ test(lang+' opening a batch that fails shows the error outside the hidden review section',async()=>{
+  const {node,flush}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches')return {status:200,body:{batches:[
+    {id:'batchA',title:'Trip A',created:'2026-06-01T10:00:00Z',published:false},
+    {id:'batchBad',title:'Broken',created:'2026-06-02T10:00:00Z',published:false}
+   ]}};
+   if(path==='/api/uploads/batches/batchA')return {status:200,body:{id:'batchA',title:'Trip A',created:'2026-06-01T10:00:00Z',published:false,files:[{id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}]}};
+   if(path==='/api/uploads/batches/batchBad')return {status:503,body:{error:'The album is temporarily unavailable. Please try again.'}};
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  assert.equal(node('#upload-review').hidden,false);
+  node('#upload-history').value='batchBad';
+  await node('#upload-history').onchange();
+  assert.equal(node('#upload-review').hidden,true);
+  assert.equal(node('#transfer-status').textContent,lang==='uk'?'Альбом тимчасово недоступний. Спробуйте ще раз.':'The album is temporarily unavailable. Please try again.');
+  // Opening a working batch afterwards clears the error message.
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  assert.equal(node('#transfer-status').textContent,'');
+ });
+
+ test(lang+' upload page remembers only this browser uploads, never requests household list, and handles 404/network/late replies',async()=>{
+  const batches={
+   batchA:{id:'batchA',title:'Browser One A',created:'2026-06-01T10:00:00Z',published:false,files:[
+    {id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna'],
+     thumb:'/api/upload-media/a1/thumb?batch=batchA&v=1',preview:'/api/upload-media/a1/preview?batch=batchA&v=1'}
+   ]},
+   batchB:{id:'batchB',title:'Browser One B',created:'2026-06-02T10:00:00Z',published:false,files:[
+    {id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben'],
+     thumb:'/api/upload-media/b1/thumb?batch=batchB',preview:'/api/upload-media/b1/preview?batch=batchB'}
+   ]},
+   batchDone:{id:'batchDone',title:'Already Added',created:'2026-05-30T10:00:00Z',published:true,files:[]}
+  };
+  let listCalls=0,failB=false,resolveSlowA=null;
+  const server=(path,opts={})=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches'&&opts.method==='POST'){
+    const id='createdBatch1';
+    batches[id]={id,title:'Fresh Upload',created:'2026-06-05T10:00:00Z',published:false,files:[]};
+    return {status:201,body:batches[id]};
+   }
+   if(path==='/api/uploads/batches'){listCalls++;return {status:403,body:{error:'Sign in required'}}}
+   if(path==='/api/uploads/batches/batchSlowA')return new Promise(r=>{resolveSlowA=()=>r({status:200,body:batches.batchA})});
+   if(path==='/api/uploads/batches/batchB'&&failB)return Promise.reject(Error('Network down'));
+   const m=path.match(/^\/api\/uploads\/batches\/([^/]+)$/);
+   if(m)return batches[m[1]]?{status:200,body:batches[m[1]]}:{status:404,body:{error:'Not found'}};
+   const fm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/files$/);
+   if(fm){batches[fm[1]].files.push({id:'f1',name:'f1.jpg',status:'ready',date:'2026-06-05T10:00:00Z',people:['Anna']});return {status:202,body:{ok:true}}}
+   const pm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/publish$/);
+   if(pm){batches[pm[1]].published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev1'}}}
+   return {status:404,body:{error:'Not found'}};
+  };
+  // Profile 1 has unfinished A, B, a completed batch, and a missing (404) batch in storage.
+  const seed=JSON.stringify([
+   {id:'batchA',title:'Browser One A',created:'2026-06-01T10:00:00Z'},
+   {id:'batchB',title:'Browser One B',created:'2026-06-02T10:00:00Z'},
+   {id:'batchDone',title:'Already Added',created:'2026-05-30T10:00:00Z'},
+   {id:'batchGone',title:'Removed Draft',created:'2026-05-29T10:00:00Z'}
+  ]);
+  const p1=uploadPage(lang,server,{storage:{'family-upload-batches':seed}});
+  await p1.flush();
+  assert.equal(listCalls,0,'must never call GET /api/uploads/batches');
+  const saved1=JSON.parse(p1.storage.get('family-upload-batches')).map(x=>x.id);
+  assert.deepEqual(saved1,['batchA','batchB']);
+  assert.doesNotMatch(p1.node('#upload-history').innerHTML,/batchDone|batchGone/);
+  // Isolated Profile 2 sees none of Profile 1's drafts and never calls the household list.
+  const p2=uploadPage(lang,server);
+  await p2.flush();
+  assert.equal(listCalls,0);
+  assert.doesNotMatch(p2.node('#upload-history').innerHTML,/batchA|batchB/);
+  // Opening A preserves supplied picture URLs verbatim including query string.
+  p1.node('#upload-history').value='batchA';
+  await p1.node('#upload-history').onchange();
+  assert.match(p1.node('#review-photos').innerHTML,/\/api\/upload-media\/a1\/thumb\?batch=batchA&amp;v=1/);
+  assert.match(p1.node('#review-photos').innerHTML,/\/api\/upload-media\/a1\/preview\?batch=batchA&amp;v=1/);
+  // Network failure on B keeps B remembered.
+  failB=true;
+  p1.node('#upload-history').value='batchB';
+  await p1.node('#upload-history').onchange();
+  assert.ok(JSON.parse(p1.storage.get('family-upload-batches')).some(x=>x.id==='batchB'));
+  assert.equal(p1.node('#transfer-status').textContent,'Network down');
+  failB=false;
+  // Definite 404 forgets the batch and shows a clear message without promising an admin list yet.
+  delete batches.batchB;
+  p1.node('#upload-history').value='batchB';
+  await p1.node('#upload-history').onchange();
+  assert.ok(!JSON.parse(p1.storage.get('family-upload-batches')).some(x=>x.id==='batchB'));
+  assert.equal(p1.node('#transfer-status').textContent,lang==='uk'?'Це завантаження більше не можна продовжити тут.':'This upload is no longer available to continue here.');
+  assert.doesNotMatch(p1.node('#transfer-status').textContent,lang==='uk'?/адміністратор/i:/administrator/i);
+  // Opening the page when the last remembered batch no longer exists forgets it quietly without a message.
+  const stale=uploadPage(lang,server,{storage:{
+   'family-upload-batches':JSON.stringify([{id:'batchMissing',title:'Old',created:'2026-05-01T10:00:00Z'}]),
+   'family-upload-batch':'batchMissing'
+  }});
+  await stale.flush();
+  assert.deepEqual(JSON.parse(stale.storage.get('family-upload-batches')),[]);
+  assert.equal(stale.node('#transfer-status').textContent,'');
+  // Late reply after switching batches is ignored.
+  batches.batchB={id:'batchB',title:'Browser One B',created:'2026-06-02T10:00:00Z',published:false,files:[{id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben']}]};
+  p1.node('#upload-history').value='batchSlowA';
+  const slow=p1.node('#upload-history').onchange();
+  p1.node('#upload-history').value='batchB';
+  await p1.node('#upload-history').onchange();
+  resolveSlowA();
+  await slow;
+  await p1.flush();
+  assert.deepEqual(p1.cards().map(c=>c.dataset.id),['b1']);
+  // Publishing forgets the batch from storage.
+  await p1.node('#publish-upload').onclick();
+  assert.ok(!JSON.parse(p1.storage.get('family-upload-batches')).some(x=>x.id==='batchB'));
+  // Corrupt or unavailable storage still lets the open tab upload and publish cleanly.
+  const broken=uploadPage(lang,server,{brokenStorage:true});
+  await broken.flush();
+  assert.equal(listCalls,0);
+  broken.node('#upload-files').files=[{name:'f1.jpg',size:512}];
+  await broken.node('#new-upload').onsubmit({preventDefault(){}});
+  assert.deepEqual(broken.cards().map(c=>c.dataset.id),['f1']);
+  await broken.node('#publish-upload').onclick();
+  assert.equal(broken.node('#publish-error').textContent,'');
+  const corrupt=uploadPage(lang,server,{storage:{'family-upload-batches':'{not json'}});
+  await corrupt.flush();
+  assert.equal(listCalls,0);
+  assert.equal(corrupt.node('#upload-workspace').hidden,false);
+ });
+
+ test(lang+' two open tabs sharing storage do not erase each other when one finishes',async()=>{
+  const batches={
+   batchA:{id:'batchA',title:'Tab One A',created:'2026-06-01T10:00:00Z',published:false,files:[
+    {id:'a1',name:'a1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}
+   ]}
+  };
+  const server=(path,opts={})=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches'&&opts.method==='POST'){
+    batches.batchB={id:'batchB',title:'Tab Two B',created:'2026-06-02T10:00:00Z',published:false,files:[]};
+    return {status:201,body:batches.batchB};
+   }
+   const fm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/files$/);
+   if(fm){batches[fm[1]].files.push({id:'b1',name:'b1.jpg',status:'ready',date:'2026-06-02T10:00:00Z',people:['Ben']});return {status:202,body:{ok:true}}}
+   const pm=path.match(/^\/api\/uploads\/batches\/([^/]+)\/publish$/);
+   if(pm){batches[pm[1]].published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev1'}}}
+   const m=path.match(/^\/api\/uploads\/batches\/([^/]+)$/);
+   if(m&&batches[m[1]])return {status:200,body:batches[m[1]]};
+   return {status:404,body:{error:'Not found'}};
+  };
+  const shared=new Map([['family-upload-batches',JSON.stringify([{id:'batchA',title:'Tab One A',created:'2026-06-01T10:00:00Z'}])]]);
+  const tab1=uploadPage(lang,server,{storageMap:shared});
+  const tab2=uploadPage(lang,server,{storageMap:shared});
+  await tab1.flush();await tab2.flush();
+  // 1. Tab 1 opens upload A.
+  tab1.node('#upload-history').value='batchA';
+  await tab1.node('#upload-history').onchange();
+  // 2. Tab 2 starts upload B; storage now holds B and A.
+  tab2.node('#upload-files').files=[{name:'b1.jpg',size:512}];
+  await tab2.node('#new-upload').onsubmit({preventDefault(){}});
+  assert.deepEqual(JSON.parse(shared.get('family-upload-batches')).map(x=>x.id),['batchB','batchA']);
+  // 3. Tab 1 publishes A; B must stay in storage and appear after reload.
+  await tab1.node('#publish-upload').onclick();
+  assert.deepEqual(JSON.parse(shared.get('family-upload-batches')).map(x=>x.id),['batchB']);
+  const reloaded=uploadPage(lang,server,{storageMap:shared});
+  await reloaded.flush();
+  assert.match(reloaded.node('#upload-history').innerHTML,/batchB/);
+ });
+
+ test(lang+' background check updates other cards without replacing a card the person is typing in',async()=>{
+  let polls=0;
+  const {node,document,cards,flush,tick}=uploadPage(lang,path=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches/batchA'){
+    polls++;
+    return {status:200,body:{id:'batchA',title:'Mixed',created:'2026-06-01T10:00:00Z',published:false,files:[
+     {id:'a1',name:'a1.jpg',status:'ready',date:'',people:['Anna']},
+     {id:'a2',name:'a2.jpg',status:polls===1?'processing':'ready',date:'2026-06-01T10:00:00Z',people:['Ben']}
+    ]}};
+   }
+   return {status:404,body:{error:'Not found'}};
+  });
+  await flush();
+  node('#upload-history').value='batchA';
+  await node('#upload-history').onchange();
+  const cardA1=cards().find(c=>c.dataset.id==='a1'),dateInput=cardA1.querySelector('[data-date]');
+  let dateWrites=0,draft='14/06';
+  Object.defineProperty(dateInput,'value',{get(){return ''},set(v){dateWrites++;draft=v}});
+  document.activeElement=dateInput;
+  await tick();
+  assert.equal(polls,2);
+  assert.strictEqual(cards().find(c=>c.dataset.id==='a1'),cardA1);
+  assert.equal(dateWrites,0);
+  assert.equal(draft,'14/06');
+  assert.ok(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]'));
  });
 }

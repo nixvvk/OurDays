@@ -966,7 +966,7 @@ function renderBackup(){
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
  else text=backupFailure(last);
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&!last.ok));
- const w=$('#backup-warning');w.hidden=!b.sameDisk;w.textContent=b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
+ const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Save the backup folder again to check which disk it uses.':b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
@@ -1076,11 +1076,12 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(copy.running)backupTask.label='In progress';
  else if(!copy.folder)backupTask.label='Set up';
  else if(copy.last && !copy.last.ok){backupTask.label='Backup failed';backupTask.description=backupFailure(copy.last)}
+ else if(copy.sameDisk==null)backupTask.label='Status unavailable';
  else if(copy.sameDisk)backupTask.label='Same drive';
  else if(copy.last?.heldRemovals)backupTask.label='Check files';
  else if(!copy.last)backupTask.label='Waiting';
  else backupTask.label='Last copy saved';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&!copy.sameDisk&&!copy.running&&!copy.last.heldRemovals;
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&copy.sameDisk===false&&!copy.running&&!copy.last.heldRemovals;
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;

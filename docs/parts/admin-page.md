@@ -214,7 +214,7 @@ The section is also where "Match library names" leads: aliases connect the names
 | "Back up now" | Starts a copy at once. A copy is also due 24 hours after the last good one, retried an hour after a failure. | None |
 | "Remove them from the backup too" | Shown when many files left the album at once and the backup kept them. Removes them from the backup. Asks first. | None |
 
-The page shows progress, the last result, a stalled warning after 15 minutes without progress, and a warning when the folder is on the same disk as the album. A backup holds uploaded pictures and originals, the archive media and catalogue, and seven dated copies of the database.
+The page shows progress, the last result, a stalled warning after 15 minutes without progress, and a warning when the backup shares a volume with the database, uploaded photos or site data. You can still use "Back up now". If the disk status is unknown, save the folder again to check it. Different volumes can still be on one physical drive. A backup holds uploaded pictures and originals, the archive media and catalogue, and seven dated copies of the database.
 
 #### Administrators (`#admin-accounts`)
 

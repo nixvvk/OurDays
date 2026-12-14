@@ -20,7 +20,7 @@ python3 album_config.py
 | `members[].id` | Short permanent id in small latin letters. Do not change it once photos are uploaded. |
 | `members[].name` | Display name per language. Photos store the source-language name, so changing that one needs a data migration. |
 | `members[].aliases` | Every name this person has in the family's photo libraries (People cards). Matching ignores case. An alias can belong to one person only. |
-| `members[].born` | Optional birth date. Used to drop wrong face matches dated before the person was born. |
+| `members[].born` | Optional birth date kept in the file for reference. Nothing in the code reads it; birthdays used by People review are entered on the admin page. |
 | `members[].kind` | Optional: `"pet"` for the family's dog or cat. Left out, the member is a person. Import apps are told which is which (`IMPORT.md`). |
 | `homes[]` | Where the family lived and when: `id` (short, small latin letters), `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
 | `grouping.awayKm` | Distance from home beyond which photos count as a trip. Default 60. |

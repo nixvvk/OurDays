@@ -95,7 +95,7 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 
 - Changes data: no. It writes a temporary copy in the scratch folder and removes it.
 - Dry run: the command is itself a rehearsal. Undo: nothing to undo.
-- Exit codes: 0 with a JSON line of counts; 1 with a fixed message; 2 for a wrong option combination.
+- Exit codes are 0 for live counts or a verified restore, 1 for a failed check, 2 for invalid options and 3 for counts from an older, unverified backup with an explicit catalog. Do not treat 3 as a verified restore.
 
 ## Server commands
 
@@ -312,6 +312,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `support-report.py` | Print a small JSON report of versions, with counts from a database. No network, no user text. | `--database FILE` read-only | No | none | 0; 1 database unreadable; 2 bad arguments |
 | `test-stage-album.py` | Test `stage-album.py` and the check against it. | none | Temporary data | none | assertion error on failure |
 | `test-support-report.py` | Privacy tests of `support-report.py`. | none | Temporary data | none | unittest codes |
+| `test_check_docs.py` | Tests of `check-docs.py`: route headings, `verified` revisions, and front matter headers/exceptions. | none | Temporary data | none | unittest codes |
 | `test-tv-launch.cjs` | Tests of `tv/launch.js` with `node --test`. | none | No | none | node codes |
 | `test-tv-stage.py [SOURCE]` | Tests of `stage-tv.py`: allowed origins and the staged files. | optional widget folder | Temporary data | none | unittest codes |
 | `try-demo.py` | Run the disposable demo, optionally in a temporary environment. | `--install`, `--check`, `--port N` (1024 to 65535, default 8770) | Temporary data | `--check` starts nothing interactive | 0; 1 when the check finds nothing in the demo or a probe fails; 2 for a wrong option or Python older than 3.12 |
