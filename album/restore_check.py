@@ -66,7 +66,7 @@ def archive_choice(record, explicit):
 
 
 def check_catalog(web, archive, folded, legacy):
-    from home_album import catalog_file
+    from hosting.shared_edits import catalog_file
     if not legacy and folded != (archive['mode'] == 'database'):
         raise DrillFailure('Archive mode mismatch.')
     if folded and not legacy:
@@ -229,3 +229,7 @@ if __name__ == '__main__':
     except (Exception, SystemExit):
         raise SystemExit('Check failed. Verify the local port, settings, space and completed backup. See hosting/README.md.') from None
     print(json.dumps(report, sort_keys=True))
+    # Only an unversioned record accepts an explicit catalog. Its counts
+    # are useful evidence for a human but must never signal a verified drill.
+    if args.catalog is not None:
+        raise SystemExit(3)

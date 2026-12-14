@@ -103,14 +103,27 @@ def family_for_home(source, folder, address, prepare=None):
     return target, raw, settings
 
 
-def catalog_file(web, url):
-    """Restrict paths used in generated HTML and in the local archive reader."""
-    if not isinstance(url, str) or not re.fullmatch(r'/assets/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json', url):
-        raise ValueError('Invalid catalog path')
-    path = web.resolve() / url[1:]
-    if path.resolve(strict=True) != path or not path.is_file():
-        raise ValueError('Invalid catalog file')
-    return path
+EMPTY_CATALOG = json.dumps({'schema': 2, 'years': []}).encode('utf-8')
+SETUP_TOKEN = b'Our Days initial setup v1'
+
+
+def interrupted_setup(folder):
+    """Only reopen an unfinished new album. A populated folder with a missing database is never a first start."""
+    marker = folder / '.creating-album'
+    try:
+        if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != SETUP_TOKEN:
+            return False
+        allowed = {marker.name, 'web', 'family.json', 'pages-build', 'https'}
+        if any(f.name not in allowed or f.is_symlink() for f in folder.iterdir()):
+            return False
+        web = folder / 'web'
+        if any(f.is_symlink() for f in web.rglob('*')):
+            return False
+        if any((web / 'media').iterdir()):
+            return False
+        return (web / 'assets/manifest.json').read_bytes() == EMPTY_CATALOG
+    except OSError:
+        return False
 
 
 def select_catalog(web, db, catalog):
@@ -119,8 +132,12 @@ def select_catalog(web, db, catalog):
         if catalog is not None:
             raise SystemExit('A restored catalog requires its database.')
         url = '/assets/manifest.json'
-        with (web / url[1:]).open('x', encoding='utf-8') as out:
-            json.dump({'schema': 2, 'years': []}, out)
+        try:
+            with (web / url[1:]).open('xb') as out:
+                out.write(EMPTY_CATALOG)
+        except FileExistsError:
+            if shared_edits.catalog_file(web, url).read_bytes() != EMPTY_CATALOG:
+                raise SystemExit('Existing album catalog is not empty. Check the album folder.') from None
         return url
     # Keep the choice on the next restart. Never create an empty first
     # archive to make an existing database open.
@@ -130,9 +147,9 @@ def select_catalog(web, db, catalog):
                 return '/api/library'
             if catalog is None:
                 catalog = shared_edits.archive_key(web, con)
-        path = catalog_file(web, catalog)
+        path = shared_edits.catalog_file(web, catalog)
         for year in json.loads(path.read_text(encoding='utf-8'))['years']:
-            catalog_file(web, year['url'])
+            shared_edits.catalog_file(web, year['url'])
         return catalog
     except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit('Check the recorded album catalog and year files before starting.') from None
@@ -143,7 +160,11 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
-    if folder.exists() and not db.exists() and any(folder.iterdir()):
+    first_start = not db.exists()
+    marker = folder / '.creating-album'
+    if first_start and catalog is not None:
+        raise SystemExit('A restored catalog requires its database.')
+    if folder.exists() and first_start and any(folder.iterdir()) and not interrupted_setup(folder):
         raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
     shared_edits.check_compatible(db)  # before rebuilding pages or replacing settings
     network = '127.0.0.1' if this_computer_only else network_address()
@@ -174,10 +195,15 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
 
     settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
+    if first_start and not marker.exists():
+        with marker.open('xb') as out:
+            out.write(SETUP_TOKEN)
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
+    if first_start:
+        marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
     if https:
         server.home_tls = context

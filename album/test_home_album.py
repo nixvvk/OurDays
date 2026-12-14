@@ -108,7 +108,7 @@ class HomeAlbumTests(unittest.TestCase):
   if 'version' not in json.loads((root/'ALBUM-BACKUP.json').read_text(encoding='utf-8')):
    cmd+=['--catalog','/assets/manifest.json']
   run=subprocess.run(cmd,cwd=scratch,capture_output=True,timeout=90)
-  self.assertEqual(run.returncode,0,run.stderr)
+  self.assertEqual(run.returncode,3 if "--catalog" in cmd else 0,run.stderr)
   self.assertEqual(json.loads(run.stdout),before)
   self.assertEqual(list(scratch.iterdir()),[])
   with self.assertRaises(ValueError):drill(root,root)
@@ -132,6 +132,26 @@ class HomeAlbumTests(unittest.TestCase):
   with self.assertRaises(rc.DrillFailure):rc.archive_choice({'version':3},None)
   with self.assertRaises(rc.DrillFailure):rc.archive_choice({'version':2,'archive':{'mode':'database'}},'/assets/other.json')
   with self.assertRaises(rc.DrillFailure):rc.archive_choice({'counts':{}},'/assets/other.json')
+
+ def test_retry_after_interrupted_first_page_build(self):
+  from unittest.mock import patch
+  with patch.object(local_album,'build_pages',side_effect=RuntimeError('interrupted')):
+   with self.assertRaisesRegex(RuntimeError,'interrupted'):self.start()
+  self.assertFalse((self.folder/'album.sqlite3').exists())
+  path=self.folder/'web/assets/manifest.json'
+  original=path.read_bytes()
+  # A nonempty archive or unrelated user file must never be overwritten.
+  path.write_bytes(b'{"schema": 2, "years": [{}]}')
+  with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+  self.assertIn(b'[{}]',path.read_bytes())
+  path.write_bytes(original)
+  other=self.folder/'personal.txt';other.write_bytes(b'keep')
+  with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+  self.assertEqual(other.read_bytes(),b'keep');other.unlink()
+  _,facts=self.start()
+  self.assertEqual((facts['photos'],facts['events']),(0,0))
+  self.assertFalse((self.folder/'.creating-album').exists())
+  self.assertEqual(path.read_bytes(),original)
 
  def test_page_rebuild_retains_the_verified_choice_on_restart(self):
   server,_=self.start();self.stop(*self.servers.pop())

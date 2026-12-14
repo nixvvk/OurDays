@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Distinguish an older backup check from verified recovery
+
+An older backup with an explicit catalog now returns exit code 3 with its counts. This keeps automation from treating an unverified comparison as a pass. The launcher can resume an interrupted first page build with its original empty catalog. The launcher and drill use the same path checks as the backup writer. A mixed-year test compares counts and both visibility digests directly with a running fictional album.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — Release the fictional source database before a restore test
 
 On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.
