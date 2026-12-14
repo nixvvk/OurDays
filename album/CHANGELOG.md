@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Explain device trust and annual certificate renewal
+
+- **What changed** — Correct the built-in signing key lifecycle, link to the public certificate over HTTPS only and explain Windows, Android and TV setup. Record the tested TV result and annual setup in both preview languages.
+- **Why** — People need to know which certificate to transfer and what to repeat after renewal.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Generated guide for a fictional household and HTTPS with a temporary home authority. TV guidance uses the previously recorded Tizen 10 test. No new device registrations.
+- **Deployed** — No.
+
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
 - **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.
