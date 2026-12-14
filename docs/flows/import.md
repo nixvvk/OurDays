@@ -77,7 +77,7 @@ sequenceDiagram
 2. Person: reads the counts, optionally presses "Copy counts only", then pastes the album address and presses "Connect".
 3. For Takeout: the person maps each Google label to an album member or "Keep out". "Keep out" blocks the whole photo. For a folder: no labels exist.
 4. Person: reviews the photos page by page, ticks photos, ticks members and presses "Apply to checked". Nothing starts selected.
-5. Person: presses "Review import", then "Send to album". The app sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
+5. Choose "Review import". Optionally use "Check this album" to compare import records without sending pictures. A new PC can show zero matches for pictures the album already holds. "Send to album" checks again before sending. The app sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
 
 ### Checks the album runs on each file
 

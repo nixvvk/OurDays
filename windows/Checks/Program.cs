@@ -33,7 +33,11 @@ if (args.Length == 2)
         [album.Info.Members.Single(m => m.Kind == "pet")], new DateOnly(2026, 9, 5));
     foreach (var review in new[] { takeout, folder })
     {
+        await real.Compare(review, "test");
+        Check(review.Known == 0, "new source has no matching import");
         Check(await real.Send(review, "test", null, default) == new Summary(1, 0, 0, 0), "real upload");
+        await real.Compare(review, "test");
+        Check(review.Known == 1, "finished import matches in preview");
         Check(await real.Send(review, "test", null, default) == new Summary(0, 1, 0, 0), "repeat import");
     }
     Console.WriteLine("Both sources passed v2 import and replay.");
@@ -129,7 +133,68 @@ try
     plain.Remove(plain.Library.Photos[0]);
     Check(plain.Count == 0, "deselect");
 
+    var preview = new Simulated();
+    using var checker = new AlbumClient(preview);
+    Check(review.Known == null && review.StillToCheck == pairs.Length, "no local answer");
+    await Refused(() => checker.Compare(plain, "salt"), "empty selection produced a count");
+    Check(plain.Known == null && preview.Writes == 0, "empty selection contacted the album");
+    await checker.Compare(review, "salt");
+    Check(review.Known == 0 && review.StillToCheck == 0 && preview.Pages.SequenceEqual([pairs.Length]),
+        "complete zero only after checking all selected photos");
+    preview.KnownReply = ids => new { known = ids.Take(2) };
+    await checker.Compare(review, "salt");
+    Check(review.Known == 2 && review.StillToCheck == 0, "matched records");
+    var other = new Selection(library, await checker.Connect("https://other.invalid"));
+    other.Assign(first, [member]);
+    Check(other.Known == null && other.StillToCheck == 1, "a different album inherited a count");
+    review.Remove(first);
+    Check(review.Known == null && review.StillToCheck == pairs.Length - 1, "stale after editing selection");
+    review.ApplyRules();
+    await checker.Compare(review, "salt");
+    preview.KnownReply = _ => throw new HttpRequestException();
+    try { await checker.Compare(review, "salt"); throw new Exception("accepted offline check"); }
+    catch (HttpRequestException) { }
+    Check(review.Known == null && review.StillToCheck == pairs.Length, "offline check retained an old count");
+
+    preview.KnownReply = ids => new { known = new[] { ids[0], ids[0] } };
+    await Refused(() => checker.Compare(review, "salt"), "duplicate IDs");
+    preview.KnownReply = _ => new { known = new[] { "other" } };
+    await Refused(() => checker.Compare(review, "salt"), "unexpected ID");
+    preview.KnownReply = _ => new { };
+    await Refused(() => checker.Compare(review, "salt"), "missing known array");
+    Check(review.Known == null, "malformed response produced a count");
+    preview.AlbumName = "Changed";
+    int before = preview.Writes;
+    await Refused(() => checker.Compare(review, "salt"), "changed destination");
+    Check(preview.Writes == before && review.Known == null, "shared IDs with changed album");
+    preview.AlbumName = "Demo";
+
+    var large = root.CreateSubdirectory("many");
+    for (int i = 0; i < 2001; i++) File.WriteAllText(Path.Combine(large.FullName, $"{i}.jpg"), "image");
+    var many = new Selection(Library.Scan(large.FullName, false), album);
+    foreach (var photo in many.Library.Photos) many.Assign(photo, [member]);
+    int pageStart = preview.Pages.Count;
+    preview.KnownReply = ids => ids.Length == 2000 ? new { known = ids.Take(3) } : throw new HttpRequestException();
+    try { await checker.Compare(many, "salt"); throw new Exception("accepted partial check"); }
+    catch (HttpRequestException) { }
+    Check(preview.Pages.Skip(pageStart).SequenceEqual([2000, 1]) && many.Known == null && many.StillToCheck == 2001,
+        "failure on second page exposed partial results");
+    using var interrupted = new CancellationTokenSource();
+    preview.KnownReply = ids => { interrupted.Cancel(); return new { known = ids }; };
+    try { await checker.Compare(review, "salt", interrupted.Token); throw new Exception("ignored preview cancellation"); }
+    catch (OperationCanceledException) { }
+    Check(review.Known == null, "cancelled check produced a count");
+    preview.KnownReply = ids => new { known = ids };
+    await checker.Compare(many, "salt");
+    Check(many.Known == 2001 && many.StillToCheck == 0, "all pages counted");
+    Check(preview.Writes == preview.Pages.Count && preview.Uploads == 0 && preview.Batches == 0,
+        "preview may only post import metadata");
+    large.Delete(true);
+
     Write("a.jpg.json", "{}");
+    before = preview.Writes;
+    await Refused(() => checker.Compare(review, "salt"), "stale preview sidecar");
+    Check(preview.Writes == before && review.Known == null, "shared IDs despite changed sidecar");
     await Refused(() => client.Send(review, "salt", null, default), "stale preview");
     Check(handler.Writes == 0, "changed selection contacted server");
     Write("a.jpg.json", valid);
@@ -137,6 +202,10 @@ try
     await Refused(() => client.Connect("https://album.test"), "redirect");
     handler.Redirect = false;
     using var cancel = new CancellationTokenSource();
+    handler.KnownReply = ids => new { known = ids };
+    await client.Compare(review, "salt");
+    Check(review.Known == pairs.Length, "complete preview");
+    handler.KnownReply = null; // Send must ask again, even if the preview found everything.
     handler.AfterFirst = cancel.Cancel;
     try { await client.Send(review, "salt", null, cancel.Token); throw new Exception("Stop ignored"); }
     catch (OperationCanceledException) { }
@@ -158,6 +227,7 @@ try
     var resumed = await limited.Send(review, "salt", null, default);
     Check(resumed == result && slow.Uploads == pairs.Length && slow.Batches == 4,
         "slow original uses longer deadline and resumes without an extra batch");
+    Console.WriteLine("Windows preview distinguishes zero, matched, stale, malformed, interrupted and offline checks.");
     Console.WriteLine("Separate control and file deadlines, upload timeout and retry passed.");
     Console.WriteLine("Local scan, Takeout time zones, privacy, stale review, batching, stop and resume passed.");
 }
@@ -167,6 +237,9 @@ sealed class Simulated : HttpMessageHandler
 {
     public int Writes, Uploads, Batches, Polls;
     public Action? AfterFirst;
+    public string AlbumName = "Demo";
+    public readonly List<int> Pages = [];
+    public Func<string[], object>? KnownReply;
     public bool Redirect;
     public bool DelayInfo;
     public TimeSpan FirstFileDelay;
@@ -188,9 +261,23 @@ sealed class Simulated : HttpMessageHandler
         {
             case "/api/import/info":
                 if (DelayInfo) await Task.Delay(TimeSpan.FromSeconds(3), stop);
-                return Reply(new AlbumInfo(2, "Demo", [new Member("ivy", "Ivy", [], "person")]));
+                return Reply(new AlbumInfo(2, AlbumName, [new Member("ivy", "Ivy", [], "person")]));
             case "/api/uploads/status": return Reply(new Limits(true, true, true, 500, 2, ["JPEG", "PNG"]));
-            case "/api/import/known": return Reply(new { known = Array.Empty<string>() });
+            case "/api/import/known":
+                using (var doc = JsonDocument.Parse(body))
+                {
+                    var query = doc.RootElement;
+                    var photos = query.GetProperty("photos").EnumerateArray().ToArray();
+                    if (req.Method != HttpMethod.Post || query.EnumerateObject().Count() != 3 ||
+                        query.GetProperty("source").GetString() is not ("google-takeout" or "windows-folder") ||
+                        query.GetProperty("library").GetString()!.Length != 64 ||
+                        photos.Any(p => p.EnumerateObject().Count() != 2 || !p.GetProperty("rev").GetString()!.EndsWith('Z')))
+                        throw new Exception("wrong preview fields");
+                    Pages.Add(photos.Length);
+                    var keys = photos.Select(p => p.GetProperty("id").GetString()!).ToArray();
+                    if (keys.Any(key => key.Length != 64)) throw new Exception("expected opaque IDs");
+                    return Reply(KnownReply?.Invoke(keys) ?? new { known = Array.Empty<string>() });
+                }
             case "/api/import/batches":
                 ids.Clear();
                 return Reply(new { id = (++Batches).ToString("x32") }, 201);

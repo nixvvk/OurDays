@@ -92,7 +92,7 @@ A close but not identical picture is `similar` and is held. When the optional pr
    System: the Mac scans the library and marks photos with a receipt as known.
 2. Person: changes nothing, or sets a start date after the last import, or adds a person.
    System: the preview counts what is new. A photo the app already sent is skipped even if its people now match more rules, because skipping uses the receipt, not the rules.
-3. Person: presses "Check this album" (Mac) to see how many selected photos the album knows. Then "Send to album" (Windows "Send to album" after "Review import").
+3. On either computer, choose "Check this album" to see which import records match. On Windows this option appears after "Review import". Previous imports stay "Not checked yet" until the whole check succeeds. Then choose "Send to album".
    System: the app asks the album for known photos. It sends only the rest.
 4. Album: checks and places the new photos as in the first import. New photos of a week or a trip that already exists join that week's event or trip. The result page says "Already handled by the album" for the skipped ones.
 

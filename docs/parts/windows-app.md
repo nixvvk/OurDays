@@ -36,10 +36,10 @@ The Windows app is a window with five steps. It scans a folder on the PC, either
 The app has three projects. `windows/Import` is the engine (scan, Takeout reader, selection rules, album client). `windows/Desktop` is the WPF window. `windows/Checks` is a console test program. The engine has no user interface code.
 
 1. Library. The person chooses "Google Photos Takeout" or "Photo folder on this PC", then "Choose folder…". The engine scans the folder in a background task.
-2. Album. The page "N photos found" shows the counts and up to five thumbnails. The person pastes the album address and presses "Connect". The engine reads `/api/import/info` and `/api/uploads/status`.
+2. Album. The page "N photos found" shows the counts, up to five thumbnails and "Not checked yet" for previous imports. The person pastes the album address and presses "Connect". The engine reads `/api/import/info` and `/api/uploads/status`.
 3. People. For Takeout the person sets a rule per Google label. For an ordinary folder this step says that no people labels exist.
 4. Review. The person checks photos, applies tags, and sets time zones.
-5. Send. The page shows the destination, the number and size of the selected photos and the count per member. "Send to album" starts the transfer.
+5. Send. The page shows the destination, the number and size of the selected photos and the count per member. "Check this album" can compare the selection first. "Send to album" checks again and starts the transfer.
 
 ### How a scan reads a folder
 
@@ -90,7 +90,9 @@ The album uses the date inside the photo first. The app adds a fallback only whe
 
 ### What it sends
 
-Only to the album address the person typed, and only after "Connect" and "Send to album".
+"Connect" reads the settings at the album address the person typed. "Check this album" rechecks those settings and asks for matching import records. The check creates no batch and sends no pictures. Only "Send to album" starts a transfer.
+
+Until every page of the reply arrives, previous imports stay "Not checked yet". After a cancelled or incomplete check, retry or reconnect. A complete answer counts matching records, including photos held for review. Zero means the album found no matching records for this library. The same pictures may already be there under a different key or folder path. Changing the selection clears the result.
 
 | Request | Content |
 |---|---|
@@ -115,7 +117,7 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 
 ### What it remembers on the PC
 
-- On disk: only `%LOCALAPPDATA%\OurDays\import.key`, 32 random bytes created on first send. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
+- On disk: only `%LOCALAPPDATA%\OurDays\import.key`, 32 random bytes created on the first album comparison or send. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
 - In memory while the window is open: the selection, the choices, and a table of batches that were created but not finished. Nothing else is saved. There are no settings, no receipts, no log.
 
 ### Pause and resume
@@ -143,7 +145,8 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 | "Takeout dates and time zones": zone menu, "Set zone for checked", "Set zone for all" | Step 4, Takeout only | Time zone for sidecar times |
 | Double-click on a photo | Step 4 | Larger preview window |
 | "Review import" | Step 4 | Moves to the Send page. Needs at least one selected photo |
-| "Send to album" | Step 5 | Starts the transfer |
+| "Check this album" | Step 5 | Compares the selected import records without uploading pictures |
+| "Send to album" | Step 5 | Checks again before sending |
 | "Stop", then "Resume" | Step 5 | Pauses and resumes |
 | "Open album" | After sending | Opens the album address in the browser |
 | "New import" | After sending | Resets to step 1 |
