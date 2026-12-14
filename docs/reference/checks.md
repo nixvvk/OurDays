@@ -28,7 +28,7 @@ Rules that go with it:
 - Read each job on `main`, even if the run still shows as queued. The next merge requires passing Linux and Windows jobs on `main` and a passing full local Mac run on the exact combined result. Only the hosted Mac jobs on `main` may still be pending. Any failure, including a later Mac failure, pauses all merges except an owner-approved repair for that failure. Before a tag, every applicable job must pass on the exact commit.
 - A pull request that changes only Markdown has no scheduled checks.
 
-For the documentation, run `python3 scripts/check-docs.py` from the repository root. It reads files only and runs in no workflow. The repository rules do not name other commands. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
+To repeat the Linux documentation checks locally, use a checkout with full Git history. From the repository root run `python3 scripts/check-docs.py` and `python3 scripts/test_check_docs.py`. Then run `python3 -m unittest test_restore_guide` in `album/`. For a Markdown-only change, run these checks locally before review. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
 
 ## Workflows
 
@@ -36,7 +36,7 @@ All four workflows have read-only permissions (`contents: read`) and can be star
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
-| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `.github/workflows/album.yml` | always | yes |
+| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
@@ -62,7 +62,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Job | Steps |
 |---|---|
-| `test` | Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux install `tesseract-ocr`. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
+| `test` | Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
 | `mac` | Install the requirements. `swift run ImportChecks`. `bash scripts/build-app.sh`. `python3 scripts/check-resume.py`. |

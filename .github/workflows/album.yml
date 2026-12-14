@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -35,6 +35,12 @@ jobs:
         working-directory: album
     steps:
       - uses: actions/checkout@v7
+        if: runner.os == 'Linux'
+        with:
+          # The documentation checker verifies revisions against Git history.
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        if: runner.os != 'Linux'
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -43,6 +49,12 @@ jobs:
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+      - name: Check documentation and rehearse the restore guide
+        if: runner.os == 'Linux'
+        run: |
+          python -B ../scripts/check-docs.py
+          python -B ../scripts/test_check_docs.py
+          python -B -m unittest test_restore_guide
       - name: Support report privacy checks
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
