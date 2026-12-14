@@ -5,6 +5,15 @@ import SQLite3
 public enum ImportProblem: LocalizedError {
     case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder, notLocal
     public var errorDescription: String? {
+        if Locale.preferredLanguages.first?.hasPrefix("uk") == true {
+            switch self {
+            case .unavailable: return "Не вдалося прочитати медіатеку. Перевірте доступ і закрийте Фото."
+            case .unsupported: return "Індекс людей неповний або має непідтримуваний формат."
+            case .access: return "Потрібен повний доступ до Фото. Перевірте Системні параметри → Приватність і безпека → Фото."
+            case .mismatch: return "Виберіть активну системну медіатеку та дочекайтеся завершення індексації у Фото."
+            default: break
+            }
+        }
         switch self {
         case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
         case .unsupported: return "This People index is incomplete or has an unsupported layout. Import has stopped."

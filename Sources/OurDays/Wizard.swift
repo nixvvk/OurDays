@@ -14,6 +14,7 @@ final class Wizard: ObservableObject {
     @Published var stage: Stage = .start {
         didSet { if stage != .preview { clearComparison() } }
     }
+    @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
     @Published var source: SourceLibrary?
     @Published var policy = Policy() {
@@ -150,15 +151,21 @@ final class Wizard: ObservableObject {
             else { message = ImportProblem.access.localizedDescription }
             return
         }
-        let panel = NSOpenPanel()
-        panel.title = "Choose your System Photo Library"
-        panel.message = "Select the active .photoslibrary package so Our Days can read its People index locally."
-        panel.prompt = checkOnly ? "Check library" : "Read People"
-        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
-        panel.canChooseDirectories = false
-        panel.treatsFilePackagesAsDirectories = false
-        if let type = UTType(filenameExtension: "photoslibrary") { panel.allowedContentTypes = [type] }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let candidate = chosenLibrary ?? LibraryChoice.usual
+        let url: URL
+        if LibraryChoice.readable(candidate) {
+            url = candidate
+        } else {
+            guard let selected = LibraryChoice.browse(from: candidate, needsAccess: true) else { return }
+            chosenLibrary = selected
+            url = selected
+        }
+        guard LibraryChoice.readable(url) else {
+            message = Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "Не вдалося прочитати медіатеку. У Фото виберіть Параметри → Загальні → Показати у Finder і перетягніть медіатеку сюди."
+                : "We couldn’t read this library. Open Photos → Settings → General → Show in Finder, then drag the highlighted library into Our Days."
+            return
+        }
         if checkOnly {
             checkPackage = url
             check = await Task.detached { LibraryCheck.run(package: url) }.value

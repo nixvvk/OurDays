@@ -6,6 +6,20 @@ import SwiftUI
 @MainActor
 func verifyDemo(_ wizard: Wizard) async {
     guard wizard.source == nil && wizard.stage == .start else { exit(2) }
+    let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let package = testRoot.appendingPathComponent("Sample.photoslibrary")
+    let database = package.appendingPathComponent("database")
+    try! FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
+    precondition(!LibraryChoice.readable(package))
+    precondition(!LibraryChoice.accepts(database))
+    precondition(!LibraryChoice.accepts(URL(string: "https://album.invalid/Sample.photoslibrary")!))
+    try! Data().write(to: database.appendingPathComponent("Photos.sqlite"))
+    precondition(LibraryChoice.accepts(package) && LibraryChoice.readable(package))
+    wizard.chosenLibrary = package
+    wizard.reset()
+    precondition(wizard.chosenLibrary == package)
+    try! FileManager.default.removeItem(at: testRoot)
+    wizard.chosenLibrary = nil
     wizard.sample()
     wizard.selectExamples()
     let count = wizard.plan.ready.count
