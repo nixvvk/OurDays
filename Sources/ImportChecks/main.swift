@@ -276,11 +276,34 @@ INSERT INTO ZPERSON VALUES(1,'local-group',NULL,NULL);
 WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<40)
 INSERT INTO ZASSET SELECT x,'A'||x FROM seq;
 INSERT INTO ZDETECTEDFACE SELECT Z_PK,1,0.25,0.75,0.2 FROM ZASSET;
+UPDATE ZDETECTEDFACE SET ZSIZE=0.4 WHERE ZASSETFORFACE=2;
 """
 precondition(sqlite3_exec(groupDB, groupSchema, nil, nil, nil) == SQLITE_OK)
 sqlite3_close(groupDB)
 let groups = try PeopleIndex.read(database: groupsDB)
 precondition(groups.groups == ["local-group"])
+do {
+    var examples = FaceExamples()
+    let day = Date(timeIntervalSince1970: 86400)
+    func add(_ id: String, _ date: Date?, _ large: Bool, hidden: Bool = false, screen: Bool = false) {
+        var shot = Shot(id: id, cards: ["local-group"])
+        shot.date = date
+        shot.hidden = hidden
+        shot.screenshot = screen
+        examples.add(shot, regions: groups.regions[large ? "A2" : "A1"]!)
+    }
+    func chosen(_ start: Date?) -> String? { examples.example(for: "local-group", since: start)?.id }
+    add("hidden", day, true, hidden: true)
+    add("screenshot", day, true, screen: true)
+    precondition(chosen(day) == nil)
+    add("old", day.addingTimeInterval(-1), true)
+    add("undated", nil, false)
+    precondition(chosen(day) == "old")
+    add("today", day, false)
+    precondition(chosen(day) == "today" && chosen(nil) == "old")
+    add("new", day.addingTimeInterval(1), true)
+    precondition(chosen(day) == "new")
+}
 let region = groups.regions["A1"]!["local-group"]!.crop(width: 100, height: 100)
 precondition(region.midX == 25 && region.midY == 25)
 let family = Catalog(people: [Person(id: "local-group", name: "Group", unnamed: true)],

@@ -224,8 +224,8 @@ struct WizardView: View {
                                 Text("Choose Include to match a group to an album member. Nobody we need leaves other matches unchanged. Crops stay on screen.").foregroundStyle(muted)
                                 ForEach(groups.prefix(model.groupsShown)) { person in
                                     HStack {
-                                        if let crop = model.library.crops[person.id] {
-                                            LocalThumbnail(id: crop.id, region: crop.region, since: model.policy.startDate).id(crop.id + person.id)
+                                        if let crop = model.library.crops.example(for: person.id, since: model.policy.startDate) {
+                                            LocalThumbnail(id: crop.id, region: crop.region, since: nil).id(crop.id + person.id)
                                         } else {
                                             Image(systemName: "person.crop.circle.badge.questionmark").frame(width: 72)
                                         }

@@ -23,7 +23,7 @@ struct SourceLibrary: Sendable {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
-        var crops = [String: (id: String, region: PeopleIndex.Region)]()
+        var crops = FaceExamples()
         var unmatched = false
         var available = Set<String>()
         var adjusted = Set<String>()
@@ -47,11 +47,7 @@ struct SourceLibrary: Sendable {
             }
             shot.favorite = asset.isFavorite
             shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
-            if !shot.screenshot, let regions = index.regions[key] {
-                for (card, region) in regions where region.size > (crops[card]?.region.size ?? 0) {
-                    crops[card] = (id, region)
-                }
-            }
+            if let regions = index.regions[key] { crops.add(shot, regions: regions) }
             shots.append(shot)
         }
         guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }

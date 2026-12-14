@@ -47,7 +47,7 @@ public struct Shot: Equatable, Sendable {
 public struct Catalog: Sendable {
     // Hints only for saved selections that lost all visible stills.
     public var unavailableNames = [String: String]()
-    public var crops = [String: (id: String, region: PeopleIndex.Region)]()
+    public var crops = FaceExamples()
     public var people: [Person]
     public var shots: [Shot]
     public var counts: [String: Int]

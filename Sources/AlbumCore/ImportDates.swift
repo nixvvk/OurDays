@@ -41,3 +41,30 @@ extension Plan {
         }
     }
 }
+
+/// Dates affect the choice of a local example independently of import eligibility.
+public struct FaceExamples: Sendable {
+    public typealias Example = (id: String, region: PeopleIndex.Region, date: Date?)
+    private var cards = [String: [Example]]()
+    public init() {}
+
+    public mutating func add(_ shot: Shot, regions: [String: PeopleIndex.Region]) {
+        guard !shot.hidden, !shot.screenshot else { return }
+        for (card, region) in regions where region.size > 0 {
+            cards[card, default: []].append((shot.id, region, shot.date))
+        }
+    }
+
+    public func example(for card: String, since start: Date?) -> Example? {
+        guard let choices = cards[card] else { return nil }
+        var largest: Example?
+        var recent: Example?
+        for crop in choices {
+            if crop.region.size > (largest?.region.size ?? 0) { largest = crop }
+            if let start, let date = crop.date, date >= start, crop.region.size > (recent?.region.size ?? 0) {
+                recent = crop
+            }
+        }
+        return recent ?? largest
+    }
+}

@@ -72,9 +72,9 @@ struct AlbumConnection: View {
                 }
                 ForEach(model.selectedCards) { card in
                     HStack {
-                        if card.unnamed, let crop = model.library.crops[card.id] {
-                            LocalThumbnail(id: crop.id, region: crop.region, since: model.policy.startDate)
-                                .id(model.policy.startDate)
+                        if card.unnamed, let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {
+                            LocalThumbnail(id: crop.id, region: crop.region, since: nil)
+                                .id(crop.id + card.id)
                         }
                         Text(card.unnamed ? "Group …\(card.id.suffix(5))" : card.name)
                         Spacer()
