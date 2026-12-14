@@ -76,7 +76,9 @@ Preserve `/var/lib/family-album/edits.sqlite3` and `/var/lib/family-album/upload
 
 ## Backup to a second folder
 
-The admin page has a **Backup** section: an administrator types the full path of a folder, and the album keeps a second copy of itself there, once a day and on "Back up now".
+In **Backup**, enter the full path of a folder. The album keeps a second copy there, once a day and on "Back up now".
+
+After 15 minutes without progress, **Backup stalled** appears in the dashboard and one item is counted in the admin inbox. Status reads stay local even when a network drive stops responding. The warning clears when progress resumes. The current run keeps its lock to prevent overlapping copies. Check the connection and the backup destination before considering a restart. The start time of the current attempt is held in memory. The last completed result remains available separately.
 
 - **Where:** a folder on the computer that runs the album: another disk, a disk plugged into it, or a network folder that computer has connected. Nothing is sent to an outside service. The album writes only inside `album-backup/` in that folder, and refuses a folder inside its own data or one that holds an `album-backup/` it did not make.
 - **What:** `database/` (the last 7 dated copies, each checked), `uploads/images/` (every uploaded photo, hidden ones too), `site/media/` and `site/assets/*.json` (the first archive), and a `README.txt` with the restore steps. The pages come from the project and are not copied.

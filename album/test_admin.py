@@ -2041,6 +2041,41 @@ class BackupTests(AdminBase):
    self.assertTrue(self.keeper.run()['ok'])
   self.assertEqual(len(self.files('database')),1)
   self.assertFalse(any(Path(self.keeper.store.db).parent.glob('.backup-*')))
+ def test_stalled_share_is_reported_without_reading_the_mount_or_unlocking(self):
+  self.login();keeper=self.keeper;keeper.set_folder(str(self.folder))
+  saved=keeper.run();self.assertTrue(saved['ok'])
+  before=self.request('/api/admin/inbox')[1]['total']
+  entered=threading.Event();resume=threading.Event();connected=keeper.connected
+  def pause():
+   entered.set()
+   if not resume.wait(20):raise TimeoutError()
+   return connected()
+  results=[]
+  with patch.object(keeper,'connected',side_effect=pause):
+   worker=threading.Thread(target=lambda:results.append(keeper.run()))
+   worker.start()
+   try:
+    self.assertTrue(entered.wait(5))
+    with patch.object(keeper,'same_disk',side_effect=AssertionError('Status must never query the share')):
+     initial=self.request('/api/admin/backup')[1]
+     self.assertTrue(initial['running']);self.assertFalse(initial['stalled'])
+     self.assertTrue(initial['startedAt'])
+     keeper.activity=(initial['startedAt'],time.monotonic()-901)
+     stalled=self.request('/api/admin/backup')[1]
+     self.assertTrue(stalled['stalled']);self.assertTrue(stalled['running'])
+     self.assertEqual(stalled['last'],saved)
+     with self.assertRaisesRegex(ValueError,'already running'):keeper.begin()
+     for _ in range(2):
+      inbox=self.request('/api/admin/inbox')[1]
+      self.assertEqual(inbox['total'],before+1);self.assertTrue(inbox['backupFailed'])
+     keeper.advance()
+     self.assertFalse(keeper.status()['stalled'])
+     self.assertEqual(self.request('/api/admin/inbox')[1]['total'],before)
+   finally:
+    resume.set();worker.join(15)
+  self.assertFalse(worker.is_alive());self.assertTrue(results[0]['ok'])
+  self.assertIsNone(keeper.status()['startedAt']);self.assertFalse(keeper.status()['stalled'])
+  self.assertEqual(results[0]['at'],initial['startedAt'])
  def test_failed_flush_reports_once_and_does_not_replace_the_last_copy(self):
   self.login();self.keeper.set_folder(str(self.folder))
   baseline=self.request('/api/admin/inbox')[1]['total']
