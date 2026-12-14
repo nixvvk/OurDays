@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Return the maintenance response reliably during upgrades
+
+- **What changed** — The standalone service tells the client it is closing the connection, sends the maintenance response and discards a small pending POST body within a one-second deadline.
+- **Why** — On Linux a close with unread TLS data could reset the connection before the client received the HTTP 503 response. The maintenance gate still rejects writes.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Ten local installer tests passed, including HTTP and HTTPS rollback, the complete maintenance response and limits on discarded data. Native job registration and reboot remain untested.
+- **Deployed** — No.
+
 ## 2026-12-14 — Preview a private home service installer
 
 - **What changed** — Stage the reviewed local Git revision with pinned, hash-checked image packages on CPython 3.11+, register a user-owned startup job and verify new releases behind a maintenance gate. Roll back a failed upgrade from a verified stopped copy. Add an installation and recovery guide.

@@ -15,6 +15,31 @@ def load(name):
     return read(ROOT / name)
 
 
+def discard_small_post(handler):
+    """Finish a rejected, fixed-size form without waiting on a large upload."""
+    length = handler.headers.get("Content-Length", "")
+    if (handler.command != "POST" or "Transfer-Encoding" in handler.headers
+            or len(length) > 5 or not length.isascii() or not length.isdigit()):
+        return
+    remaining = int(length)
+    if remaining > 65536:
+        return
+    deadline = time.monotonic() + 1
+    try:
+        while remaining:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0:
+                return
+            handler.connection.settimeout(timeout)
+            chunk = handler.rfile.read1(remaining)
+            if not chunk:
+                return
+            remaining -= len(chunk)
+    except OSError:
+        # A client can stop sending as soon as it sees the rejection.
+        return
+
+
 def run():
     config = load("config.json")
     folder = Path(config.pop("folder"))
@@ -50,7 +75,10 @@ def run():
                             job["mode"] == "test" and self.client_address[0] == "127.0.0.1"
                             and self.command == "GET" and self.path in paths):
                         return super().allowed()
-                self.reply(503, {"error": "Album maintenance"})
+                # Headers and body can arrive in separate TLS records. Linux
+                # may reset the connection on close with unread request data.
+                self.reply(503, {"error": "Album maintenance"}, [("Connection", "close")])
+                discard_small_post(self)
                 return False
 
             def end_headers(self):

@@ -1,6 +1,8 @@
 """Exercise the actual supervisor and HTTP album without registering any OS job."""
 from contextlib import closing
 import http.client
+import io
+import json
 from pathlib import Path
 import plistlib
 import shutil
@@ -11,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from home_service import manager, native
 from home_service.host import read, write
@@ -85,6 +87,33 @@ class ServiceTests(unittest.TestCase):
         (self.folder / "album.sqlite3").write_bytes(b"not SQLite")
         with self.assertRaises(sqlite3.DatabaseError):
             manager.snapshot(self.folder, self.base / "copy")
+
+    def test_maintenance_discards_only_the_declared_small_body(self):
+        from home_service.runner import discard_small_post
+        handler = Mock(command="POST", headers={"Content-Length": "2"}, rfile=io.BytesIO(b"{}extra"))
+        discard_small_post(handler)
+        self.assertEqual(handler.rfile.read(), b"extra")
+        handler = Mock(command="POST", headers={"Content-Length": "65536"})
+        handler.rfile.read1.side_effect = [b"a", b"b", b""]
+        discard_small_post(handler)
+        self.assertEqual(handler.rfile.read1.call_count, 3)
+        for headers in ({}, {"Content-Length": "bad"}, {"Content-Length": "-1"},
+                        {"Content-Length": "65537"}, {"Content-Length": "9" * 5000},
+                        {"Transfer-Encoding": "chunked", "Content-Length": "2"}):
+            with self.subTest(headers=headers):
+                handler = Mock(command="POST", headers=headers)
+                discard_small_post(handler)
+                handler.rfile.read1.assert_not_called()
+
+    def test_maintenance_discard_has_a_total_deadline(self):
+        from home_service.runner import discard_small_post
+        handler = Mock(command="POST", headers={"Content-Length": "3"})
+        handler.rfile.read1.return_value = b"x"
+        with patch("home_service.runner.time.monotonic", side_effect=[0, 0, 2]):
+            discard_small_post(handler)
+        handler.rfile.read1.assert_called_once_with(3)
+        handler.rfile.read1.side_effect = TimeoutError
+        discard_small_post(handler)
 
     def release(self, name):
         target = self.root / "releases" / name
@@ -181,6 +210,8 @@ def build(*args, **kwargs):
             client.request("POST", "/api/admin/login", b"{}")
             with client.getresponse() as result:
                 self.assertEqual(result.status, 503)
+                self.assertEqual(result.getheader("Connection"), "close")
+                self.assertEqual(json.loads(result.read()), {"error": "Album maintenance"})
         service.request("active", "first")
         self.release("second")
         service.update("second")
