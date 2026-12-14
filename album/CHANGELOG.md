@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Restore conservative screening for new uploads
+
+- **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Disable runtime telemetry before loading the model runtime. Document checks and existing decisions are unchanged.
+- **Why** — A stronger competing label or a swimwear scene could cancel a privacy warning. Ordinary photos can still need review.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
+- **Deployed** — No. The optional worker is installed separately.
+
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
 - **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.

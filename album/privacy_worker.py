@@ -15,17 +15,28 @@ SWIMWEAR = (
     "a vacation photo of people in shorts", "a person wearing sportswear",
 )
 SCENES = NUDITY + EROTIC + SWIMWEAR
-ORDINARY = (
+# Keep the original prompt competition intact. Adding even one new
+# alternative changes every normalized score, including the hold threshold.
+SENSITIVE = NUDITY + EROTIC + (
+    "a lingerie photo shoot", "an intimate photograph in underwear",
+    "a person undressing", "a person taking a bath",
+)
+EVERYDAY = (
     "a family snapshot", "a group of people on vacation", "a portrait of a person in clothes",
     "people eating together", "a landscape", "a baby portrait", "children playing in clothes",
-    "a sports photograph", "a person taking a bath", "a person changing clothes",
-    "a person wearing underwear", "a shirtless man",
+)
+OTHER = (
     "people hugging", "a selfie", "a photograph of a room", "a street", "a photograph of food",
     "a plain solid color", "a blank image", "a blurry photo", "a picture of an empty wall",
     "a graphic design", "a dark photo", "an abstract pattern", "a photo of a toy",
     "a photograph of a painting", "a black and white photo", "a normal photograph of people",
     "a person in a shirt", "a birthday celebration", "a document", "an animal",
 )
+BACKGROUND = EVERYDAY + SWIMWEAR[:2] + ("a sports photograph",) + OTHER
+ORDINARY = EVERYDAY + (
+    "a sports photograph", "a person taking a bath", "a person changing clothes",
+    "a person wearing underwear", "a shirtless man",
+) + OTHER
 PAPER = (
     "a photograph of a passport", "a scanned passport page", "a photo of an identity card",
     "a driver's license with a portrait", "a document with a passport photo",
@@ -55,23 +66,17 @@ EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
                      "ANUS_EXPOSED", "BUTTOCKS_EXPOSED", "FEMALE_BREAST_EXPOSED"))
 
 
-def flag(detections, nudity, erotic=0., swimwear=0.):
-    # These are relative scores for fixed groups of prompts. A broad scene
-    # match or a weak region alone is common in ordinary holiday pictures.
-    if not all(0 <= score <= 1 for score in (nudity, erotic, swimwear)):
+def flag(detections, context, erotic=0.):
+    # Independent reasons to hold. No scene or competing label can cancel
+    # a region hold. The more specific scene check can only add protection.
+    if not all(0 <= score <= 1 for score in (context, erotic)):
         raise ValueError("Invalid context output")
-    hold = erotic >= .80
+    hold = context >= .40 or erotic >= .80
     for name, score in detections:
         if not 0 <= score <= 1:
             raise ValueError("Invalid region score")
-        if name not in EXPOSED:
-            continue
-        if name == "BUTTOCKS_EXPOSED":
-            hold |= score >= .65 and nudity >= .50 and nudity > swimwear
-        elif name == "FEMALE_BREAST_EXPOSED":
-            hold |= score >= .90 or (score >= .55 and nudity >= .35 and nudity > swimwear)
-        else:
-            hold |= score >= .60 or (score >= .35 and nudity >= .35 and nudity > swimwear)
+        if name in EXPOSED and score >= .25:
+            hold = True
     return bool(hold)
 
 
@@ -126,12 +131,23 @@ def verify_models(models):
     return region
 
 
+def _offline_runtime():
+    # The 1DS uploader can start during import, before the Python API exists.
+    # This file also runs standalone outside the repository.
+    if "onnxruntime" in sys.modules and os.environ.get("ORT_DISABLE_TELEMETRY") != "1":
+        raise RuntimeError("Start screening in a fresh process")
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+    import onnxruntime as ort
+    ort.disable_telemetry_events()
+    return ort
+
+
 class Detector:
     def __init__(self, models):
         region = verify_models(models)
+        ort = _offline_runtime()
         import cv2
         import numpy as np
-        import onnxruntime as ort
         from tokenizers import Tokenizer
         from nudenet import nudenet as nn
         cv2.setNumThreads(1)
@@ -147,17 +163,17 @@ class Detector:
         tokenizer = Tokenizer.from_file(str(models / "tokenizer.json"))
         text = session(models / "text_model.onnx")
         names = {x.name for x in text.get_inputs()}
-        vectors = []
-        for label in SCENES + ORDINARY + PAPER + SCREEN + PHOTOS:
+        vectors = {}
+        for label in dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY + PAPER + SCREEN + PHOTOS):
             ids = np.asarray([tokenizer.encode(label).ids], np.int64)
             feed = {"input_ids": ids}
             if "attention_mask" in names:
                 feed["attention_mask"] = np.ones_like(ids)
             vector = next(x for x in text.run(None, feed) if x.ndim == 2)[0]
-            vectors.append(vector / np.linalg.norm(vector))
-        boundary = len(SCENES) + len(ORDINARY)
-        self.vectors = np.stack(vectors[:boundary])
-        self.documents = np.stack(vectors[boundary:])
+            vectors[label] = vector / np.linalg.norm(vector)
+        self.vectors = np.stack([vectors[k] for k in SENSITIVE + BACKGROUND])
+        self.specific = np.stack([vectors[k] for k in SCENES + ORDINARY])
+        self.documents = np.stack([vectors[k] for k in PAPER + SCREEN + PHOTOS])
         del text
         self.visual = session(models / "vision_model.onnx")
         self.regions = session(region)
@@ -177,22 +193,22 @@ class Detector:
         scores = self.regions.run(None, {self.input: tensor})[0]
         if scores.shape[:2] != (1, 4 + len(self.labels)) or not np.isfinite(scores).all():
             raise ValueError("Unexpected region output")
-        # A low-scoring alternative label on the same region (e.g. exposed
-        # when covered scored higher) is not independent evidence.
         labels = scores[0, 4:]
         if (labels < 0).any() or (labels > 1).any():
             raise ValueError("Invalid region scores")
-        peaks = np.where(labels == labels.max(axis=0), labels, 0).max(axis=1)
+        peaks = labels.max(axis=1)
         detections = list(zip(self.labels, peaks))
         if flag(detections, 0):
             return "hold"
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
+        weights = np.exp(logits - logits.max())
+        context = float(weights[:len(SENSITIVE)].sum() / weights.sum())
+        logits = 100 * feature @ self.specific.T
         weights = np.exp((logits - logits.max()).astype(np.float64))
         weights /= weights.sum()
-        n, e = len(NUDITY), len(NUDITY) + len(EROTIC)
-        if flag(detections, *(float(np.minimum(1, group.sum())) for group in
-                              (weights[:n], weights[n:e], weights[e:len(SCENES)]))):
+        erotic = float(np.minimum(1, weights[len(NUDITY):len(NUDITY) + len(EROTIC)].sum()))
+        if flag(detections, context, erotic):
             return "hold"
         return paper_or_screen(*self.document_scores(feature))
 
