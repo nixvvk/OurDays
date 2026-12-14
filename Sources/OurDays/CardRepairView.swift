@@ -46,7 +46,7 @@ struct CardRepairView: View {
                 }) { card in
                     HStack {
                         if let crop = model.library.crops[card.id] {
-                            LocalThumbnail(id: crop.id, region: crop.region)
+                            LocalThumbnail(id: crop.id, region: crop.region, since: model.policy.startDate)
                         }
                         Text(label(card))
                         Spacer()

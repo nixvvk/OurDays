@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: f4e97d8
 ---
 
@@ -66,7 +66,8 @@ Details:
 - "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
 - "Include dogs and cats" is on by default. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and no members. See the note under Limits.
-- Photos taken before the start date are skipped. Photos without any capture date are skipped when a start date is set.
+- **Everything** applies the people and privacy rules across all dates. **Since a date** includes the selected day from local midnight and skips earlier and undated photos. The Mac still reads catalog metadata for People and exclusions. While that date is set, the importer skips those photos for thumbnails, pet previews, file reads, matching against album receipts and sending. The separate optional library availability check still covers all visible stills.
+- After connecting to an album with visible pictures and a usable newest day, a Mac with no receipts or pending batch offers a start day 30 calendar days earlier. You can accept it, pick another day or keep Everything. This overlap can catch recent additions. It can miss older pictures that have never been sent. A pending transfer keeps its date range.
 - The "Skip screenshots" switch is on and cannot be turned off.
 - Rules that have `skippedAlbum` and `rejected` flags exist in `Policy` and are tested by `Fixtures/Import-Cases.json`. The real scan never sets them.
 
@@ -85,7 +86,7 @@ After connecting, the app matches each included card to an album member of the s
 | PhotoKit thumbnails, network off | 160 pixel thumbnails and face crops | Shown on screen only |
 | PhotoKit with Vision | 512 pixel preview, checked for dog or cat | Pet matching; the result stays in memory |
 | PhotoKit full size | The current version's file bytes and type | Sending or local copies; network access only if "Allow iCloud downloads…" is on |
-| Album over HTTPS | Name, members, upload limits | Matching and limits |
+| Album over HTTPS | Name, members, upload limits and optional visible photo count and latest capture day | Matching, limits and a suggested start date |
 
 The "Library check" reads only counts from the same database and, optionally, tests per photo whether the full-size file is on the Mac, with the network off and the data discarded.
 
@@ -164,7 +165,8 @@ Exact labels are in quotes.
 | Count line | People | "N included", "N kept out", "N matching photos" |
 | "No, continue with my choices" / "Yes, I need to name someone first" | Privacy | Required answer. "Yes" blocks "Continue" until a refresh. "Refresh and check People" rereads the library |
 | "Included people per photo" | Rules | "At least one" or "At least two" |
-| "Start on a specific date", "Photos taken on or after" | Rules (not in the demo) | Sets the start date |
+| "Everything", "Since a date", "Taken on or after" | Rules (outside the demo) | Choose all dates or an inclusive start day |
+| "Selected by year" | Preview | Counts the current local selection by year, with undated photos grouped separately. Sending and album checks can reduce the number added |
 | "Skip screenshots" | Rules | Always on |
 | "Include dogs and cats" | Rules | Pet matching |
 | "Only include favorites" | Rules | Favorites only |
@@ -232,6 +234,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
 | `Sources/AlbumCore/Selection.swift` | `Person`, `Rule`, `Shot`, `Catalog`, `Policy`, `Plan`, `Outcome` |
 | `Sources/AlbumCore/CardRepair.swift`, `Sources/OurDays/CardRepairView.swift` | Identify missing or changed choices and request explicit repairs |
+| `Sources/OurDays/ImportDates.swift`, `Sources/AlbumCore/ImportDates.swift` | Date choices, suggested start and year totals |
 | `Sources/AlbumCore/PeopleIndex.swift` | `PeopleIndex.read`, `memberPositions`, `ImportProblem` |
 | `Sources/AlbumCore/Transfer.swift` | `Transfer`, `ImportItem`, `PendingBatch`, `TransferProgress`, `AlbumClient.limits/create/send` |
 | `Sources/AlbumCore/Finish.swift` | `Transfer.complete`, `poll` |

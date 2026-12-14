@@ -48,7 +48,7 @@ final class Wizard: ObservableObject {
         comparisonTask = Task {
             let work = Task.detached(priority: .userInitiated) {
                 let client = try AlbumClient(saved.address)
-                guard try await client.info() == album else { throw TransferError.changed }
+                guard try await client.info().sameDestination(as: album) else { throw TransferError.changed }
                 try Task.checkCancellation()
                 _ = try source.verify(selection: shots, people: people, policy: saved.policy, history: saved)
                 return try await LibraryComparison.check(shots, history: saved, client: client)

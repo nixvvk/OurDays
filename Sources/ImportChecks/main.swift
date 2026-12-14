@@ -487,6 +487,28 @@ actor KnownProbe {
         }
     }
 }
+// Even a stale selection must fail before preflight IDs, file reads or image sends.
+var scopedHistory = sendHistory
+let cutoff = Date(timeIntervalSince1970: 1_000_000)
+scopedHistory.policy.startDate = cutoff
+let scopedClient = try AlbumClient(scopedHistory.address) { request in
+    switch request.url!.path {
+    case "/api/import/info": return (infoPayload, 200)
+    case "/api/uploads/status": return (statusPayload, 200)
+    default: fatalError("an excluded date reached the album")
+    }
+}
+for date in [cutoff.addingTimeInterval(-1), nil] {
+    var excluded = old
+    excluded.date = date
+    var stale = Transfer(client: scopedClient, store: storage, history: scopedHistory,
+                         read: { _ in fatalError("read outside the date range") }, update: { _ in })
+    do {
+        _ = try await stale.run([excluded], expected: album)
+        fatalError("accepted an excluded date")
+    } catch TransferError.changed {}
+}
+
 let probe = KnownProbe()
 let preflight = try AlbumClient(sendHistory.address) { request in
     try await probe.respond(request, info: infoPayload, limits: statusPayload)
@@ -537,4 +559,5 @@ for size in [4, 4001] {
 print("Preview distinguishes complete, missing, interrupted and unrelated library results")
 
 try checkFingerprints()
+try checkImportDates()
 try checkOrientations()

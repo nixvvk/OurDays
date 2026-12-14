@@ -123,7 +123,9 @@ flowchart TD
 
 A drawn demonstration is in `demo/test_reconnect.py`: a replacement library ID gets no known photos, the original ID gets all of them, and no image is requested until the person sends.
 
-To avoid the full upload, use the same computer, the same library and the same history file, or send only a date range newer than the last import.
+On a new Mac, connect in **Rules** and check **Date range** before sending. With no receipts or pending transfer, the app can suggest starting 30 days before the album’s newest visible photo. **Since a date** includes that day. Earlier photos and photos without dates stay out. Older servers may give no suggestion. You can still choose a day yourself.
+
+Open **Selected by year** in Preview to check the scope. Choose **Everything** if you also want older pictures that may be missing. The suggestion cannot tell which individual photos the album has.
 
 ### Another family member with the same photos
 

@@ -78,7 +78,8 @@ struct SourceLibrary: Sendable {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
-              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot), asset.modificationDate == shot.revision
+              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot),
+              asset.creationDate == shot.date, asset.modificationDate == shot.revision
         else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
         options.isSynchronous = true
@@ -106,6 +107,7 @@ struct SourceLibrary: Sendable {
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
                 positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
         throws -> [String: [String: PeopleIndex.Region]] {
+        guard selection.allSatisfy({ policy.includesDate($0.date) }) else { throw ImportProblem.changed }
         var requests = [String: Set<String>]()
         if let album {
             let included = policy.included

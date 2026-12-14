@@ -225,7 +225,7 @@ struct WizardView: View {
                                 ForEach(groups.prefix(model.groupsShown)) { person in
                                     HStack {
                                         if let crop = model.library.crops[person.id] {
-                                            LocalThumbnail(id: crop.id, region: crop.region).id(crop.id + person.id)
+                                            LocalThumbnail(id: crop.id, region: crop.region, since: model.policy.startDate).id(crop.id + person.id)
                                         } else {
                                             Image(systemName: "person.crop.circle.badge.questionmark").frame(width: 72)
                                         }
@@ -285,15 +285,7 @@ struct WizardView: View {
                 Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.policy.included.count < 2)
             }.fixedSize()
             if !model.demo {
-                Toggle("Start on a specific date", isOn: Binding(
-                    get: { model.policy.startDate != nil },
-                    set: { model.policy.startDate = $0 ? Calendar.current.startOfDay(for: Date()) : nil }))
-                if model.policy.startDate != nil {
-                    DatePicker("Photos taken on or after", selection: Binding(
-                        get: { model.policy.startDate ?? Date() },
-                        set: { model.policy.startDate = Calendar.current.startOfDay(for: $0) }),
-                        displayedComponents: .date).fixedSize()
-                }
+                ImportDates(model: model)
             }
             Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
             Toggle("Include dogs and cats", isOn: $model.policy.includePets)
@@ -348,6 +340,7 @@ struct WizardView: View {
             title("\(model.plan.ready.count.formatted()) photos selected.",
                   "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
             VStack(spacing: 9) {
+                if !model.demo { ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {
@@ -371,7 +364,7 @@ struct WizardView: View {
                     Text("A sample of recent matches").font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate) }
                         }
                     }
                 }
@@ -484,6 +477,7 @@ private final class Thumbnail: ObservableObject {
 struct LocalThumbnail: View {
     let id: String
     var region: PeopleIndex.Region?
+    let since: Date?
     @StateObject private var thumbnail = Thumbnail()
     var body: some View {
         ZStack {
@@ -495,6 +489,7 @@ struct LocalThumbnail: View {
         .onAppear {
             guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
                   !asset.isHidden else { return }
+            if let since, asset.creationDate.map({ $0 >= since }) != true { return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false
             let size: CGFloat = region == nil ? 160 : 960

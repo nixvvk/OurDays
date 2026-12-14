@@ -35,7 +35,7 @@ The numbers follow the Mac app. "Album" means the album service.
    System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match.
 3. Person: on "Privacy" answers whether somebody to keep out is still unnamed in Photos. If yes, names the person in Photos, refreshes, and marks the new card "Keep out".
    System: "Continue" stays disabled until the answer is "No, continue with my choices". Unnamed faces do not block a photo.
-4. Person: on "Rules" sets the minimum number of included people, an optional start date, favorites and pet matching. They paste the album address, press "Connect", and pick an album member for each included card.
+4. Person: on "Rules" chooses **Everything** or **Since a date**, the minimum number of included people, favorites and pet matching. They paste the album address, press "Connect", and pick an album member for each included card.
    System: the app reads the album name and members (`/api/import/info`). It matches cards to members by name and alias when exactly one member fits. It saves the choices on the Mac.
 5. Person: presses "Preview".
    System: if pet matching is on, the app checks small previews for dogs and cats on the Mac. Then it shows how many photos are selected, how many were blocked, and a sample. "Check this album" asks the album which selected photos this library already sent. No picture is sent.

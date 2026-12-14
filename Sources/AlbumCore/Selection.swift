@@ -129,7 +129,7 @@ public struct Policy: Codable, Sendable, Equatable {
             }
         }
         guard matches.count >= max(1, minimum) || viaPet(shot) else { return .noMatch }
-        if let startDate, shot.date.map({ $0 >= startDate }) != true { return .skip }
+        if !includesDate(shot.date) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }

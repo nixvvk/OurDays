@@ -36,7 +36,7 @@ public struct LinkedPositionReview: Sendable {
     }
 
     private func matches(_ current: History, _ rules: Policy, _ info: AlbumInfo) -> Bool {
-        library == current.library && address == current.address && album == info &&
+        library == current.library && address == current.address && album.sameDestination(as: info) &&
             policy == rules && rules == current.policy
     }
 
