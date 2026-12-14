@@ -169,9 +169,9 @@ Removed events in viewer years have only `id`, `deleted` and an empty `photos` l
 
 ### GET /api/upload-media/<id>/<size>
 
-Shared access requires a visible, published picture. Only the sending browser or app can use its unfinished batch's supplied URLs, subject to private screening. The `print` size returns a metadata-stripped print attachment under the same policy.
+Shared access requires a visible, published picture. Private screening also applies to an unfinished upload. The `print` size returns a metadata-stripped print attachment under the same policy.
 
-- Who: anyone. Needs uploads. `<id>` is 32 hex digits, `<size>` is `full` (up to 2000 px), `preview` (800) or `thumb` (400).
+The file ID has 32 hexadecimal characters. Display sizes are `full` (up to 2000 px), `preview` (800) and `thumb` (400). The person with the unfinished batch ID can use its private links. Treat the ID like a password. Keep paths and query strings out of proxy logs.
 - Response: a JPEG without metadata.
 - Codes: `404` for a hidden photo, a photo deleted for good, an unknown id, or (with the privacy check on) an upload that is not published and not cleared.
 - The original file as received is never served by any route.
@@ -225,7 +225,7 @@ Prepares an archive.
 
 ## Uploads from the browser
 
-These routes serve the upload page (`/upload.html`) and the helper `agent_upload.py`. Nobody signs in. A batch is a group of files that is published into events together. The upload checks are described in [the album service](../parts/album-service.md).
+These routes serve the upload page (`/upload.html`) and the helper `agent_upload.py`. Sending photos requires no sign-in. Only an administrator can list unfinished uploads. A batch is a group of files that is published into events together. The upload checks are described in [the album service](../parts/album-service.md).
 
 ### GET /api/uploads/status
 
@@ -248,7 +248,7 @@ These routes serve the upload page (`/upload.html`) and the helper `agent_upload
 ### GET /api/uploads/batches/<batch>
 
 The sender keeps the random ID private. Use returned picture URLs as supplied. Completion closes preview access to the batch. The remaining file receipts carry status and identifiers. Earlier browser drafts are reserved for administrators. Other senders' batch IDs are never included.
-- Response: the batch as its sender sees it: `{"id", "created", "published", ...batch fields, "files": [...]}`. Each file has `id`, `upload` (the sender's file id), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`.
+- While the batch is open, the sender receives `{"id", "created", "published", ...batch fields, "files": [...]}`. Each file has `id`, `upload` (the sender's file id), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`.
 - With the privacy check on, a file that is not cleared shows status `private` (or `undated` for a cleared look-alike without a date) and has its images and details removed.
 - In a batch opened by an import app, `id` is the id the app gave the file, `file` is the album's id, and the batch has an `import` object (`source`, `library`, `newEvents`).
 - Codes: `404 {"error": "Batch not found"}`.
