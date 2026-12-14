@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Clarify when merges pause
+
+A queued or running check on `main` used to hold up the next merge while waiting for a Mac. Both agent guides now pause merges on a failed check until `main` recovers. Pull request checks and local Mac review still apply. Checked both guides and the Markdown path filters.
+
+Requested by the maintainer. Updated by the coding agent on a development computer. Documentation only. No deployment.
+
 ## 2026-12-14 — Propose checking existing photos without uploading files
 
 The contract proposal separates administrator approval of names and links from sending photos. It describes exact evidence, retries, Undo and a separate offline archive tool. Contract 2 stays unchanged. Checked the examples and cross-references against the current intake and Family code. No new routes or clients were run.

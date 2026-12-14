@@ -53,7 +53,7 @@ node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.c
 python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
-Run both suites locally on a Mac for review and include the result in the merge note. GitHub checks album code on Linux and Windows before merge and all three platforms after merge. Wait for a green `main` before merging again.
+Run both suites locally on a Mac for review and include the result in the merge note. GitHub checks album code on Linux and Windows before merge and all three platforms after merge. A queued or running check on `main` does not block the next merge. If a check fails on `main`, pause merges until `main` is green again.
 
 - Name the encoding in every text read and write (`encoding='utf-8'`). The check on GitHub fails on a read or write that leaves it out, because on Windows the default is not UTF-8.
 - Close a database before its file is moved, replaced or removed: use `opened()` in `hosting/shared_edits.py`. A plain `with sqlite3.connect(...)` commits but leaves the file open, and Windows refuses to rename an open file.
