@@ -63,29 +63,29 @@ class ImportTests(unittest.TestCase):
    self.assertEqual(result['status'],'document')
    self.assertEqual(result['document'].get('screenshot',False),verdict=='screenshot')
   self.assertEqual(self.counts(self.finish(b,{tag:me for tag in ('screenshot','document','clear')})),(0,0,3,0))
- def test_privacy_requires_specific_evidence(self):
-  from privacy_worker import flag
-  # Synthetic scores only. Ordinary swimming and weak area detections
-  # should pass, while a beach setting cannot veto explicit evidence.
-  self.assertFalse(flag([('FEMALE_BREAST_COVERED',.98),('MALE_BREAST_EXPOSED',.99)],.90))
-  for label in ('BUTTOCKS_EXPOSED','FEMALE_BREAST_EXPOSED'):
-   self.assertFalse(flag([(label,.78)],.38,.01,.58))
-   self.assertTrue(flag([(label,.78)],.62,.01,.28))
-  for label in ('MALE_GENITALIA_EXPOSED','FEMALE_GENITALIA_EXPOSED','ANUS_EXPOSED'):
-   self.assertFalse(flag([(label,.34)],.12,.01,.67))
-   self.assertTrue(flag([(label,.40)],.55,.01,.02))
-   self.assertTrue(flag([(label,.60)],.01,.01,.95))
-  self.assertTrue(flag([('FEMALE_BREAST_EXPOSED',.91)],.01,.01,.95))
-  self.assertTrue(flag([],0,.80,.01))
-  self.assertFalse(flag([],0,.39,.45))
-  for scores in ((0,float('nan'),0),(0,0,-.1),(1.2,0,0)):
+ def test_privacy_signals_cannot_cancel_other_holds(self):
+  from privacy_worker import flag, EXPOSED, SENSITIVE, BACKGROUND
+  # Synthetic scores. A higher covered-label score must not suppress a hold.
+  covered=[('FEMALE_BREAST_COVERED',.98),('MALE_BREAST_EXPOSED',.99)]
+  self.assertFalse(flag(covered,.01))
+  for label in EXPOSED:
+   self.assertFalse(flag(covered+[(label,.249)],0))
+   self.assertTrue(flag(covered+[(label,.25)],0))
+   self.assertTrue(flag([(label,.78)],.38,.01))
+  self.assertEqual((len(SENSITIVE),len(BACKGROUND)),(9,30))
+  self.assertIn('a person taking a bath',SENSITIVE)
+  self.assertIn('a family at the beach in swimwear',BACKGROUND)
+  self.assertTrue(flag([],0,.80))
+  self.assertTrue(flag([],.40,0))
+  self.assertFalse(flag([],.39,.79))
+  for scores in ((0,float('nan')),(0,-.1),(1.2,0)):
    with self.assertRaises(ValueError):flag([],*scores)
   with self.assertRaises(ValueError):flag([('ANUS_EXPOSED',.9),('other',float('nan'))],0)
 
  def test_offline_gate_and_mixed_import(self):
   from privacy_worker import flag
-  self.assertFalse(flag([],0.41))
-  self.assertFalse(flag([('BUTTOCKS_EXPOSED',.26)],0.01))
+  self.assertTrue(flag([],0.41))
+  self.assertTrue(flag([('BUTTOCKS_EXPOSED',.26)],0.01))
   self.assertFalse(flag([('FACE_MALE',.99)],.01))
   with self.assertRaises(ValueError):flag([],float('nan'))
   (self.root/'privacy').mkdir()
