@@ -15,8 +15,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: album-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Keep the existing branch and pull request groups. Manual checks run independently.
+  group: album-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
