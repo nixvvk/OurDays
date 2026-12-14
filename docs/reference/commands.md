@@ -89,6 +89,7 @@ Rehearses a restore and prints counts only. See [backup and restore](../flows/ba
 |---|---|
 | `--live-db FILE` | Read the six counts of a running album: its database (read-only) and `/api/library` on 127.0.0.1. One of `--live-db` and `--backup` is required. |
 | `--backup PATH` | The `album-backup` folder to rehearse. |
+| `--verify-media` | With `--backup`, estimate the extra time and verify all restored media. Requires [an enabled backup](../flows/backup-and-restore.md#check-every-photo-file). Off by default. |
 | `--report-dir DIR` | With `--backup`, save the optional result in `.ourdays-drill.json` in an existing private directory outside the backup and site. See [how to display it](../flows/backup-and-restore.md#show-the-result-in-backup). |
 | `--scratch DIR` | An existing private folder outside the backup for the temporary copy. Required with `--backup`. |
 | `--port N` | Port of the running album for `--live-db`. Default 8770. |

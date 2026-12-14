@@ -77,7 +77,7 @@ sequenceDiagram
 2. Person: reads the counts, optionally presses "Copy counts only", then pastes the album address and presses "Connect".
 3. For Takeout: the person maps each Google label to an album member or "Keep out". "Keep out" blocks the whole photo. For a folder: no labels exist.
 4. Person: reviews the photos page by page, ticks photos, ticks members and presses "Apply to checked". Nothing starts selected.
-5. Person: presses "Review import", then "Send to album". The app sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
+5. Choose "Review import". Optionally use "Check this album" to compare import records without sending pictures. A new PC can show zero matches for pictures the album already holds. "Send to album" checks again before sending. The app sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
 
 ### Checks the album runs on each file
 
@@ -97,6 +97,10 @@ A background worker handles one file at a time in the order received. The checks
 | 10 | A screenshot or document mark from steps 6 and 7 | `document` (held) |
 | 11 | Look-alike check: a close fingerprint (similar hash, similar proportions, small colour difference) to a picture in the album or in another upload | `similar` (held). Up to three look-alikes are remembered |
 | 12 | None of the above | `ready` |
+
+The server receives each upload into its own temporary file. While a phone sends the bytes, other checks can finish. At the end it checks the batch again, including whether another sender finished the same item, whether the batch closed and whether it is full.
+
+For the look-alike check, the service keeps only photo IDs and small image hashes in memory. It asks the database which photos are eligible on each check. A missing hash gets a full comparison. Possible matches use the original colour, shape and pixel checks and the current batch and privacy decision. Deleting a photo for good removes it from this lookup. The separate record preventing a reimport still applies. Restarting rebuilds the lookup. If it cannot be built, the service uses the full comparison.
 
 Before a photo can be ready or held, the service saves its original and compares the stored SHA-256 with the digest it recorded on arrival. If storage or verification fails, the photo counts as failed and stays out of the album and the list of known photos. Check free space and write access, then try again. Once the service verifies the newest waiting copy, it removes earlier copies of the same bytes. It retains a file it cannot read for verification. An earlier sender can retry using the same file and key. Each sender keeps their own import details. A successful resend clears the waiting copy. Staging is outside the backup. Keep the source library until a restore check succeeds.
 

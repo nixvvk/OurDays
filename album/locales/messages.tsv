@@ -142,6 +142,8 @@ No backup folder is set	Теку для резервної копії не вк�
 Not enough free space in the backup folder: {} GB needed, {} GB free	У теці резервної копії замало місця: потрібно {} ГБ, вільно {} ГБ
 The copy of the database did not pass its check; the backup was stopped	Копія бази даних не пройшла перевірку; резервне копіювання зупинено
 The backup was stopped	Резервне копіювання зупинено
+Photo files in the backup differ from the album. Check both drives and try again	Файли фотографій у резервній копії відрізняються від файлів альбому. Перевірте обидва диски та повторіть спробу
+Review pending removals before checking every photo	Перегляньте заплановані видалення перед перевіркою всіх фото
 After copying, {} files in the backup differ from the album; the backup is not complete	Після копіювання {} файлів у резервній копії відрізняються від альбому; копія неповна
 The backup folder could not be read or written. Check that the disk or the network folder is connected	Не вдалося прочитати або записати теку резервної копії. Перевірте, чи під’єднано диск або мережеву теку
 Backups are not available in this installation	Резервні копії недоступні в цьому встановленні

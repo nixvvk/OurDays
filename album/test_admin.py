@@ -2489,6 +2489,52 @@ class BackupTests(AdminBase):
   for n in range(30):(self.copy()/'uploads/images'/f'gone-{n}-full.jpg').write_bytes(b'x')
   held=self.keeper.run();self.assertEqual((held['ok'],held['heldRemovals'],held['removed']),(False,30,0));self.assertEqual(len(self.files('uploads/images')),33)
   freed=self.keeper.run(removals=True);self.assertEqual((freed['heldRemovals'],freed['removed']),(0,30));self.assertEqual(len(self.files('uploads/images')),3)
+ def test_media_list_covers_all_three_trees_and_checks_incremental_copies(self):
+  import base64,hashlib,os,restore_check as rc
+  self.new_event(3)
+  self.keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+  self.keeper.set_folder(str(self.folder))
+  marker=self.copy()/'ALBUM-BACKUP.json'
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):
+   self.assertTrue(self.keeper.run()['ok'])
+   raw=marker.read_bytes();packed=json.loads(raw)['mediaSHA256']
+   expected=[]
+   for part in ('uploads/images','uploads/originals','site/media'):
+    for path in (self.copy()/part).rglob('*'):
+     if path.is_file():
+      key=path.relative_to(self.copy()).as_posix().encode('utf-8')
+      expected.append(hashlib.sha256(key+b'\0'+hashlib.sha256(path.read_bytes()).digest()).digest())
+      self.assertNotIn(path.name.encode('utf-8'),raw)
+   self.assertEqual(len(expected),7)
+   self.assertEqual(base64.b64decode(packed),b''.join(sorted(expected)))
+   self.assertNotIn(packed,json.dumps(self.keeper.status()))
+   with patch('sys.stderr',new=io.StringIO()):
+    with patch.dict(os.environ,OURDAYS_DRILL_DIR=str(self.folder)):
+     rc.rehearse(self.copy(),self.folder,report_dir=self.folder,verify_media=True)
+     public=self.keeper.status()['drill']
+     self.assertTrue(public['current'])
+     self.assertEqual(public['state'],'passed')
+     self.assertEqual(set(public),{'at','current','state','checks'})
+    for part in ('uploads/originals','uploads/images'):
+     target=next((self.copy()/part).iterdir());saved=target.read_bytes()
+     target.write_bytes(bytes([saved[0]^1])+saved[1:])
+     with self.assertRaisesRegex(rc.DrillFailure,'Media digest mismatch'):
+      rc.rehearse(self.copy(),self.folder,verify_media=True)
+     # The size-only incremental copy skipped it. Never bless the damaged bytes.
+     failed=self.keeper.run()
+     self.assertFalse(failed['ok']);self.assertIn('differ from the album',failed['error'])
+     self.assertNotIn(target.name,failed['error'])
+     self.assertEqual(marker.read_bytes(),raw)
+     target.write_bytes(saved)
+   for n in range(25):(self.copy()/'uploads/images'/f'held-{n}.jpg').write_bytes(b'x')
+   held=self.keeper.run()
+   self.assertEqual((held['ok'],held['heldRemovals']),(False,25))
+   self.assertEqual(marker.read_bytes(),raw)
+   self.assertTrue(self.keeper.run(removals=True)['ok'])
+   self.assertEqual(json.loads(marker.read_bytes())['mediaSHA256'],packed)
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='0'):
+   self.assertTrue(self.keeper.run()['ok'])
+   self.assertNotIn('mediaSHA256',json.loads(marker.read_bytes()))
  def test_a_failed_backup_says_why_and_is_tried_again_sooner(self):
   import time,datetime,shutil
   self.assertIs(self.keeper.due(),False)   # no folder, nothing to do
@@ -2594,7 +2640,7 @@ class BackupTests(AdminBase):
     self.assertEqual(urllib.request.urlopen(base+'/api/download/photo/'+kept).read(),download)
    finally:server.uploads.close();server.shutdown();server.server_close();thread.join()
 
-def make_restore_source(source,drive,empty,folded,no_default):
+def make_restore_source(source,drive,empty,folded,no_default,empty_media):
  """Build and back up the fictional source in a short-lived service process."""
  import restore_check
  tempfile.tempdir=str(source)
@@ -2602,7 +2648,8 @@ def make_restore_source(source,drive,empty,folded,no_default):
   path.write_text(json.dumps(value),encoding='utf-8')
  web=source/'web';assets=web/'assets';assets.mkdir(parents=True)
  (web/'media').mkdir()
- for n in 'abc':(web/'media'/f'{n}.jpg').write_bytes(album_jpeg(n))
+ if not empty_media:
+  for n in 'abc':(web/'media'/f'{n}.jpg').write_bytes(album_jpeg(n))
  (web/'index.html').write_text('<html data-album-url="/assets/book.json">',encoding='utf-8')
  photos=[{'id':f'frame-{n}','src':f'/media/{n}.jpg','date':'2024-01-02T10:00:00'} for n in 'abc']
  event={'id':'winter','title':'Snow','start':'2024-01-02','end':'2024-01-02','cover':'frame-a','photos':photos}
@@ -2645,7 +2692,7 @@ class RestoreFromBackupTests(unittest.TestCase):
  def write(self,path,value):
   path.write_text(json.dumps(value),encoding='utf-8')
 
- def prepare(self,empty=False,folded=False,no_default=False):
+ def prepare(self,empty=False,folded=False,no_default=False,empty_media=False):
   import hashlib,subprocess,sys
   # The source process must exit before its database is deleted. Otherwise Windows
   # may still see SQLite handles even after the HTTP and upload threads have stopped.
@@ -2654,7 +2701,7 @@ class RestoreFromBackupTests(unittest.TestCase):
            'print(json.dumps(make_restore_source(Path(sys.argv[2]),Path(sys.argv[3]),*json.loads(sys.argv[4]))))')
   with tempfile.TemporaryDirectory(dir=self.base) as temp:
    result=subprocess.run([sys.executable,'-I','-B','-c',command,str(Path(__file__).resolve().parent),
-                          temp,str(self.drive),json.dumps([empty,folded,no_default])],capture_output=True,timeout=90)
+                          temp,str(self.drive),json.dumps([empty,folded,no_default,empty_media])],capture_output=True,timeout=90)
    self.assertEqual(result.returncode,0,result.stderr)
    self.expected=json.loads(result.stdout)
    self.assertTrue((Path(temp)/'edits.sqlite3').is_file())
@@ -2686,6 +2733,68 @@ class RestoreFromBackupTests(unittest.TestCase):
    self.assertEqual(result.returncode,exit_code,result.stderr)
    self.assertEqual(json.loads(result.stdout),self.expected)
   return result.stderr
+
+ def test_full_media_drill_accepts_an_explicit_empty_list(self):
+  import os
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):self.prepare(empty=True,empty_media=True)
+  self.assertEqual(self.record['mediaSHA256'],'')
+  self.drill('--verify-media')
+
+ def test_full_media_drill_refuses_colliding_scratch_paths(self):
+  import os,restore_check as rc,shutil
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):self.prepare()
+  copy=shutil.copyfile
+  def collide(source,target):
+   copy(source,target)
+   if source.parent==self.backup/'site/media':
+    # Simulate another filename resolving to the file just written on this volume.
+    for name in ('a.jpg','b.jpg','c.jpg'):
+     if name!=source.name:target.with_name(name).write_bytes(b'collision')
+  with patch.object(shutil,'copyfile',collide),patch('sys.stderr',new=io.StringIO()):
+   with self.assertRaisesRegex(rc.DrillFailure,'collide'):
+    rc.rehearse(self.backup,self.scratch,verify_media=True)
+  self.assertEqual(list(self.scratch.iterdir()),[])
+
+ def test_full_media_drill_detects_silent_damage_and_records_only_a_private_result(self):
+  import base64,hashlib,os
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):self.prepare(folded=True)
+  args=('--verify-media','--report-dir',str(self.base))
+  report=self.base/'.ourdays-drill.json'
+  stderr=self.drill(*args)
+  self.assertTrue(stderr.startswith(b'Estimated extra media check time'))
+  self.assertIn(b'100 MiB/s',stderr)
+  passed=json.loads(report.read_bytes())
+  self.assertEqual((passed['state'],passed['mediaRequested']),('passed',True))
+  self.assertEqual(passed['proof'],hashlib.sha256(self.mark.read_bytes()).hexdigest())
+  photo=self.backup/'site/media/c.jpg' # hidden
+  saved=photo.read_bytes();photo.write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+  self.assertEqual(self.drill(),b'') # no extra hash pass unless requested
+  stderr=self.drill(*args,errors=(b'Media digest mismatch',))
+  self.assertTrue(stderr.startswith(b'Estimated extra media check time'))
+  self.assertNotIn(b'c.jpg',stderr+report.read_bytes())
+  failed=json.loads(report.read_bytes())
+  self.assertEqual(failed,dict(passed,state='failed',at=failed['at']))
+  photo.write_bytes(saved)
+  renamed=photo.with_name('orphan.jpg');photo.rename(renamed)
+  self.drill(*args,errors=(b'Media digest mismatch',))
+  renamed.rename(photo)
+  packed=base64.b64decode(self.record['mediaSHA256'])
+  for bad in (b'',packed[:-32],packed+packed[:32],packed[:32]+packed[:32]+packed[64:]):
+   self.write(self.mark,{**self.record,'mediaSHA256':base64.b64encode(bad).decode('ascii')})
+   self.drill(*args,errors=(b'Media digest mismatch',))
+  self.write(self.mark,self.record);photo.unlink()
+  self.drill(*args,errors=(b'Media digest mismatch',))
+
+ def test_no_full_media_pass_without_a_list_even_for_an_explicit_legacy_catalog(self):
+  import os
+  with patch.dict(os.environ):
+   os.environ.pop('OURDAYS_BACKUP_MEDIA_DIGESTS',None)
+   self.prepare()
+  self.assertNotIn('mediaSHA256',self.record)
+  self.drill('--verify-media',errors=(b'No media digest list',))
+  for key in ('version','archive','counts','visibleSHA256','hiddenSHA256'):self.record.pop(key)
+  self.write(self.mark,self.record)
+  self.drill('--verify-media','--catalog','/assets/book.json',errors=(b'No media digest list',))
 
  def test_nonstandard_catalog_and_mismatched_count(self):
   self.prepare(no_default=True)

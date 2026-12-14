@@ -65,6 +65,7 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 | `version` | Marker version, currently `2`. Markers of older runs have none. |
 | `archive` | The archive choice: `{"mode": "database"}` when the first archive lives in the database, or `{"mode": "files", "path": ..., "sha256": ..., "years": {...}}` with the catalog path and the digest of the catalog and of every year file. |
 | `counts` | Six numbers: `stacks`, `answers` (People answers), `administrators`, `birthdays`, `totalPhotos` (visible photos), `totalEvents` (events with at least one visible photo). |
+| `mediaSHA256` | Optional list of file digests, including hidden pictures. An empty string represents a checked backup with no media. |
 | `visibleSHA256` | Digest of the sorted ids of visible photos. |
 | `hiddenSHA256` | Digest of the sorted ids of hidden photos, plus photos of removed events that are not visible elsewhere. |
 
@@ -171,7 +172,13 @@ Exit 3 means the copy opened but could not be verified against a versioned recor
 | `Missing or invalid catalog or year file.` | A catalog file is missing or malformed. |
 | `Check failed. Verify the local port, settings, space and completed backup. See hosting/README.md.` | Any other failure: a digest of the database or family file differs, the marker has no `familySHA256`, a file is missing, the scratch space is short, the restored album did not start, or `--live-db` could not reach the album. |
 
-If the drill fails: keep the original and the last working backup untouched, check space, mount, port and revision, and run a new backup and the drill again when the album is idle. A matching byte count cannot detect every kind of media damage; open a sample original on the isolated album as well.
+### Check every photo file
+
+File counts and byte totals can match after a file is damaged. For a full comparison, start the service with `OURDAYS_BACKUP_MEDIA_DIGESTS=1` and make a fresh backup. On each enabled run the service checks every selected file in `site/media`, `uploads/images` and `uploads/originals` against its source. Unresolved removals stop the full check. Protect the entire backup, including the marker. Anyone who can replace both media and marker could rewrite both.
+
+Run the rehearsal with `--verify-media`. Before copying, the checker estimates extra reading time at 100 MiB/s from the recorded byte total including assets. Many small files or slower storage can take longer. If the backup lacks a digest list, the checker asks for a fresh backup and leaves the previous report intact. A different file, a missing entry or a renamed file fails verification. Only the private report records `mediaRequested` and only when requested. A regular check can still pass with same-size damage. Remove the setting and restart the service to end the extra backup work.
+
+If the drill fails, keep the original and the last working backup untouched, check space, mount, port and revision, and run a new backup and the drill again when the album is idle. A matching byte count cannot detect every kind of media damage; open a sample original on the isolated album as well.
 
 ## Older backups without a version
 

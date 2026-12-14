@@ -265,6 +265,8 @@ When an administrator sets a backup folder, the service writes only inside `<fol
 | `private/family.json` | The private family settings, when configured. |
 | `README.txt` | Restore steps. |
 
+With full media checks enabled, `mediaSHA256` in the marker is a base64 encoding of sorted, concatenated 32-byte SHA-256 digests. Each covers the backup-relative UTF-8 path with forward slashes, one zero byte and the binary file digest. This preserves duplicate content under different paths without writing file names into the list.
+
 ## Settings keys
 
 The `settings` table. Values are JSON text.

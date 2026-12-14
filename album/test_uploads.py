@@ -142,6 +142,89 @@ class UploadTests(unittest.TestCase):
  def add(self,batch,content=None,client=None):
   content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
+ def test_hash_shortlist_matches_full_check_across_changes(self):
+  from unittest.mock import patch
+  from hosting.uploads import fingerprint
+  store=self.store;batch=self.batch();other=self.batch()
+  probe=fingerprint(Image.new('RGB',(90,60),(20,30,40)))
+  states=('published','ready','similar','document','dismissed','removed','deleted','error','processing','queued','duplicate')
+  def key(n):return f'{n:032x}'
+  from contextlib import closing
+  with closing(store.connect()) as con,con:
+   for n in range(440):
+    # Both sides of the hash boundary, tied scores and exact pixels.
+    bits=n%12 if n<110 else 32
+    fp={**probe,'hash':f'{(1<<bits)-1:016x}','pixels':key(n) if n else probe['pixels']}
+    data={'fingerprint':fp,'thumb':'/sample','privacy':'clear','date':'2024-06-05'}
+    con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(key(n),batch,key(n),'test',key(n),states[n%len(states)],json.dumps(data)))
+  def compare():
+   row={'id':'checking','batch':batch}
+   active={'base-photo':{}}
+   full=store.match_candidates(probe,row,active,indexed=False)
+   fast=store.match_candidates(probe,row,active)
+   self.assertEqual(full,fast)
+   return {item['id']:item for score,item in fast}
+  matches=compare()
+  self.assertTrue(any(int(item['hash'],16).bit_count()==8 for item in matches.values()))
+  self.assertFalse(any(int(item['hash'],16).bit_count()>8 for item in matches.values()))
+  self.assertTrue(matches[key(1)]['canCompare'])
+  self.assertIn(key(2),matches)
+  store.held_dismiss([key(2)],'undo-group')
+  self.assertNotIn(key(2),compare())
+  store.held_return('undo-group')
+  self.assertIn(key(2),compare())
+  with closing(store.connect()) as con,con:
+   con.execute("UPDATE upload_files SET batch=? WHERE id=?",(other,key(1)))
+   con.execute("UPDATE upload_files SET status='published' WHERE id=?",(key(3),))
+  moved=compare()
+  self.assertEqual(other,moved[key(1)]['batch']);self.assertFalse(moved[key(1)]['canCompare'])
+  self.assertTrue(moved[key(3)]['canCompare'])
+  store.remove_photo('upload-'+key(0))
+  self.assertNotIn(key(0),store.match_hashes[1])
+  self.assertNotIn(key(0),compare())
+  self.assertEqual(store.removed_match(probe),'upload-'+key(0))
+  store.remove_photo('base-photo')
+  self.assertNotIn('base-photo',store.match_hashes[0])
+  self.assertNotIn('base-photo',compare())
+  store.match_hashes=None
+  with patch.object(store,'build_match_hashes',side_effect=MemoryError):
+   self.assertEqual(set(moved)-{key(0)},set(compare()))
+  self.assertEqual(set(moved)-{key(0)},set(compare()))
+  self.assertNotIn(key(0),store.match_hashes[1])
+  self.assertNotIn('base-photo',store.match_hashes[0])
+ def test_slow_phone_does_not_block_checks_or_race_a_second_sender(self):
+  from concurrent.futures import ThreadPoolExecutor
+  batch=self.batch();data=photo(17);waiting=threading.Event();resume=threading.Event()
+  first=self.store.receive(batch,'first','first.jpg',io.BytesIO(photo(3)),len(photo(3)))
+  class Phone(io.BytesIO):
+   def read(self,n):
+    waiting.set();resume.wait(10);return super().read(n)
+  def send(reader):return self.store.receive(batch,'same','second.jpg',reader,len(data))
+  with ThreadPoolExecutor(3) as pool:
+   slow=pool.submit(send,Phone(data))
+   try:
+    self.assertTrue(waiting.wait(3))
+    self.assertTrue(pool.submit(self.store.process_one).result(timeout=3))
+    fast=pool.submit(send,io.BytesIO(data)).result(timeout=3)
+    self.assertNotEqual(first['id'],fast['id'])
+   finally:resume.set()
+   self.assertEqual({'id':fast['id'],'alreadyReceived':True},slow.result(timeout=3))
+  self.assertEqual(2,len(self.store.batch(batch)['files']))
+  self.assertEqual([fast['id']],sorted(p.name for p in (self.store.root/'raw').iterdir()))
+ def test_batch_is_checked_again_after_streaming(self):
+  batch=self.batch();data=photo(5);store=self.store
+  class Finish(io.BytesIO):
+   def read(self,n):
+    with store.connect() as db:db.execute('UPDATE upload_batches SET published=1 WHERE id=?',(batch,))
+    return super().read(n)
+  with self.assertRaisesRegex(ValueError,'already been published'):
+   store.receive(batch,'item','one.jpg',Finish(data),len(data))
+  self.assertEqual([],store.batch(batch)['files'])
+  self.assertEqual([],list((store.root/'raw').iterdir()))
+  batch=self.batch()
+  with self.assertRaisesRegex(ValueError,'interrupted'):
+   store.receive(batch,'short','one.jpg',io.BytesIO(data[:12]),len(data))
+  self.assertEqual([],list((store.root/'raw').iterdir()))
  def test_repeated_storage_failures_keep_one_verified_retry_per_digest(self):
   from unittest.mock import patch
   raw=self.store.root/'raw';content=photo(36);different=photo(37)
@@ -328,7 +411,8 @@ class UploadTests(unittest.TestCase):
  def test_heic_can_be_reviewed_and_converted_to_jpeg(self):
   import pillow_heif
   raw=Image.open(io.BytesIO(photo(7)));out=io.BytesIO();pillow_heif.from_pillow(raw).save(out,quality=85)
-  b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertEqual(Image.open(self.store.media(i,'full')).format,'JPEG')
+  b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertTrue(self.store.media(i,'full').is_file())
+  with Image.open(self.store.media(i,'full')) as display:self.assertEqual(display.format,'JPEG')
 
 class HTTPUploadTests(unittest.TestCase):
  def setUp(self):

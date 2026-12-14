@@ -28,6 +28,10 @@ public sealed class Selection
     private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
     private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
     public int Count => chosen.Count;
+    // This selection belongs to one connected album. No answer is different from zero matches.
+    public int? Known { get; internal set; }
+    public int StillToCheck => Known.HasValue ? 0 : Count;
+    public void ClearComparison() => Known = null;
     public int Blocked => excluded.Count;
     public int Unsupported => Library.Photos.Count - available.Count;
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
@@ -48,6 +52,7 @@ public sealed class Selection
 
     public void ApplyRules()
     {
+        ClearComparison();
         excluded.Clear();
         chosen.Clear();
         foreach (var photo in available)
@@ -64,10 +69,15 @@ public sealed class Selection
         var ids = members.Select(m => m.Id).Distinct().Order().ToArray();
         if (ids.Length == 0 || ids.Any(id => !Album.Info.Members.Any(m => m.Id == id)))
             throw new ImportProblem("Choose at least one family member or pet.");
+        ClearComparison();
         chosen[photo] = new Choice(photo, ids, date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    public void Remove(Photo photo) => chosen.Remove(photo);
+    public void Remove(Photo photo)
+    {
+        ClearComparison();
+        chosen.Remove(photo);
+    }
 
     // A Unix timestamp gives the instant but not the time zone where the photo was taken.
     // Keep this choice separate from the original metadata used to detect stale previews.
