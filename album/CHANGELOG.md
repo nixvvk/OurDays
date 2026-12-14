@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Compare candidate privacy checks offline
+
+- **What changed** — A separate, opt-in evaluation tool compares first-use screening with a model trained in memory from explicit owner decisions. It reports counts and has no publishing or database access.
+- **Why** — We need to measure missed privacy holds and avoidable reviews on independent events before changing the upload policy.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Synthetic outputs, input validation, separated folds, private label handling and model integrity. Real-world accuracy remains unverified.
+- **Deployed** — No. Research only.
+
 ## 2026-12-14 — Restore conservative screening for new uploads
 
 - **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Document checks and existing decisions are unchanged.
