@@ -1,0 +1,207 @@
+---
+title: First import from a photo library
+summary: What happens from choosing people in a photo library to seeing new events in the album, including every check the album runs, what is held, and the two other ways to add photos.
+type: flow
+audience: [family, developer, agent]
+sources: [Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Selection.swift, windows/Import/AlbumClient.cs, windows/Import/Selection.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/dist/upload.html, album/dist/upload.js, album/dist/upload-guide.txt, album/IMPORT.md, album/test_import.py, docs/Import.md, docs/First-install.md, windows/README.md]
+verified: f4e97d8
+---
+
+# First import from a photo library
+
+A family member picks, on their own computer, the people whose photos should go into the album. The import app sends those photos to the album at home. The album checks each file, puts it into an event, and holds back anything that needs a parent. Nobody types event titles or places. This page follows the Mac app from Apple Photos. The Windows app differs only in the first steps, which the section "On Windows" lists.
+
+## Who and goal
+
+- Who: a family member with a photo library on a Mac (or on a Windows PC), and a parent who runs the album.
+- Goal: the family's photos of the chosen people appear in the album as events and trips, and anything doubtful waits for a parent.
+
+## Before you start
+
+- The album runs and answers on the home network. Its admin page shows that uploads are on. The service needs the text checker (Tesseract) installed, or the album refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
+- The family members, their kinds (person or pet) and their aliases are set in the family settings. An alias is a name that photo libraries use for that member, such as "Hanna" for Anna. The app uses aliases to match its cards to members.
+- The photo library has the people named in its own People cards. The album never recognises faces.
+- The import app is installed: [Mac app](../parts/mac-app.md) or [Windows app](../parts/windows-app.md). Step-by-step install and run commands are in [Agent-setup.md](../Agent-setup.md) and [First-install.md](../First-install.md).
+- The computer is on the same network as the album. The person has the album's address (an `https://` address, or `http://` with a private IPv4 address).
+- A first import is easier to check with a short date range. The start screen suggests it.
+
+## Steps
+
+The numbers follow the Mac app. "Album" means the album service.
+
+1. Person: opens "Our Days" and presses "Connect Apple Photos…". They allow full Photos access and choose the System Photo Library package.
+   System: the app opens the library's database read-only, reads the People and pets, lists the visible still images, and loads the history file kept for that library on the Mac. If any visible photo is missing from the People index, the scan stops.
+2. Person: on "People" sets "Include" on the people whose photos should come in and "Keep out" on anybody whose photos must stay out.
+   System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match.
+3. Person: on "Privacy" answers whether somebody to keep out is still unnamed in Photos. If yes, names the person in Photos, refreshes, and marks the new card "Keep out".
+   System: "Continue" stays disabled until the answer is "No, continue with my choices". Unnamed faces do not block a photo.
+4. Person: on "Rules" sets the minimum number of included people, an optional start date, favorites and pet matching. They paste the album address, press "Connect", and pick an album member for each included card.
+   System: the app reads the album name and members (`/api/import/info`). It matches cards to members by name and alias when exactly one member fits. It saves the choices on the Mac.
+5. Person: presses "Preview".
+   System: if pet matching is on, the app checks small previews for dogs and cats on the Mac. Then it shows how many photos are selected, how many were blocked, and a sample. "Check this album" asks the album which selected photos this library already sent. No picture is sent.
+6. Person: presses "Send to album".
+   System: the app rechecks the library, the rules and the album's member list, asks `/api/uploads/status` for the limits (the album must report `enabled`, `indexReady` and `keepsOriginals` as true), and asks `/api/import/known` which photos the album has from this library already. For the rest it creates a batch of up to 300 photos, saves the batch on the Mac, and uploads the files one request each. Each file travels with its library ID, edit time, capture time and location.
+7. Album: receives each file, stores it, and puts it in a queue. A worker checks the files one at a time. See [checks the album runs](#checks-the-album-runs-on-each-file).
+8. App: polls the batch once a second until no file is queued or processing, then calls finish with the member IDs of every received photo.
+   Album: at finish it places every photo that passed into an event, settles the plain repeats, and marks photos that need a parent. See [how events are formed](#how-events-are-formed) and [what is held and what is published](#what-is-held-and-what-is-published).
+9. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
+10. Family: sees the new events in the album at once. The year list and the event cards show them.
+11. Parent: opens the admin page, "Sort imports", and decides about the held photos. See [review inbox](review-inbox.md).
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant A as Import app
+    participant S as Album service
+    participant W as Album checks
+    P->>A: choose library, people, rules
+    A->>S: info, status, known
+    S-->>A: members, limits, known IDs
+    A->>S: create batch
+    loop each new photo
+        A->>S: send file
+        S->>W: queue file
+    end
+    W-->>S: ready, duplicate, similar, document, error
+    A->>S: poll batch
+    S-->>A: statuses
+    A->>S: finish with members
+    S->>S: place in events, settle repeats
+    S-->>A: added, already, waiting, failed
+    P->>S: open album, sort held photos
+```
+
+### On Windows
+
+1. Person: chooses "Google Photos Takeout" or "Photo folder on this PC" and a folder. The folder is scanned in place.
+2. Person: reads the counts, optionally presses "Copy counts only", then pastes the album address and presses "Connect".
+3. For Takeout: the person maps each Google label to an album member or "Keep out". "Keep out" blocks the whole photo. For a folder: no labels exist.
+4. Person: reviews the photos page by page, ticks photos, ticks members and presses "Apply to checked". Nothing starts selected.
+5. Person: presses "Review import", then "Send to album". The app sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
+
+### Checks the album runs on each file
+
+A background worker handles one file at a time in the order received. The checks run in this order for every file of an app import. The same worker handles files from the browser page and the helper.
+
+| Order | Check | Result |
+|---|---|---|
+| 1 | The same bytes (SHA-256) were deleted for good by a parent earlier | `removed`. The file is not kept |
+| 2 | The same bytes as another file in the album's upload records that is ready, held, published or set aside | `duplicate`. The file is not kept |
+| 3 | The file can be decoded: JPEG, PNG, HEIC/HEIF or WebP, one frame, at most 60 million pixels | If not: `error` with a reason, and the file is not kept |
+| 4 | Date, place and tags are read from the file (EXIF capture date and GPS; IPTC keywords that match a family alias). Where the file has no date or no place, the sender's `X-Taken-At` and `X-Location` fill the gap. The batch state then says `dateFrom` or `placeFrom` is `sender` | A time inside the file always wins. The clock time is kept as written and its offset is dropped |
+| 5 | Three copies are made without any metadata: 2000, 800 and 400 pixels, JPEG. The uploaded original is kept on the server and is never served as it is | |
+| 6 | Screenshot check, on the file before metadata is stripped: a description or file name that says screenshot or screen capture, or a PNG with the exact pixel size of a known phone screen and no camera data. Otherwise Tesseract reads the text: a phone clock with lock-screen words, or a home indicator in a tall image, also counts | Marked as a screenshot |
+| 7 | Document check on the same text: independent document fields (passport, invoice, boarding pass, medical), an identity-card text line, a bank number, or a dense page of readable text | Marked as a document |
+| 8 | Deleted-for-good match: a re-saved or resized copy of a picture a parent deleted for good (similarity score below 4) | `removed`. The copies are deleted |
+| 9 | Pixel match: the decoded picture, rotated upright and converted to RGB, is identical to a picture already in the album or to another received upload | `duplicate` |
+| 10 | A screenshot or document mark from steps 6 and 7 | `document` (held) |
+| 11 | Look-alike check: a close fingerprint (similar hash, similar proportions, small colour difference) to a picture in the album or in another upload | `similar` (held). Up to three look-alikes are remembered |
+| 12 | None of the above | `ready` |
+
+The album also has an optional local privacy check, which an administrator installs separately (see [album/IMPORT.md](../../album/IMPORT.md#optional-local-privacy-check)). It is off in a standard installation. When it is on, a worker reads each 2000 pixel copy and can add a hold for private content, a document or a screenshot, and it changes the last rows as described below. The service never sends a picture outside the machine.
+
+Private holds: the Mac app does not screen documents or private content. The album's checks do, as far as the text checker and the optional worker can. They can miss things. The Windows app says the same: "Review before sending."
+
+### How events are formed
+
+At finish the album places every `ready` photo (`auto_groups`) by these rules. Distances and homes come from the family settings, stored in the service. A home has a place and a validity period. "Away" means farther than `grouping.awayKm` (default 60 km) from the home of that day.
+
+| Photo | Where it goes |
+|---|---|
+| Taken at home (has a place, close to the home of that day) | An existing event that already holds photos of that day within 35 km, other than a trip. Otherwise the week group of that home, such as "Bristol · 7–13 July 2026". If weekly groups are off in the family settings: an event of that one day. It never joins a trip |
+| Taken away from home | The trip that covers its day and is nearest. Else an event with photos of that day within 35 km. Else a trip that ended the day before or starts the day after, and a trip two days away when the places are closer than `grouping.bridgeKm` (default 300 km). Otherwise a new event with the other new away photos of those days. Three or more photos, or two or more days, make it a trip (`kind: trip`) |
+| Has no place | A trip of its day when it shows somebody who travelled on that trip. Otherwise the only everyday event of that day, otherwise the week group of the home of that day |
+| No home is known for the day | An event with photos of that day within 35 km. Otherwise a new everyday event of that place; photos taken within three days and 120 km join the same new event |
+
+A new trip is named after a place the album already uses within about 20 km, otherwise after the country. The title reads "Place · dates", for example "Porto · 6–12 July 2026". New events carry a generated title, so a parent can rename them.
+
+The trip rule: a trip holds only photos taken on the trip. If the album refuses a photo for a trip because it was taken at home or shows nobody who travelled, the album places that photo as if the trip did not exist. It retries up to six times.
+
+When a photo is placed, the album also looks for a verified copy at another size or encoding, if the optional privacy check is on. It puts such a copy behind its matching photo as a stack and keeps both files.
+
+### What is held and what is published
+
+The album decides by the status of each file at finish.
+
+| Status after checks | Without the optional privacy check | With it |
+|---|---|---|
+| `ready` | Published into an event. Counted "Added" | Published only when its privacy verdict is clear and it has a capture date. Otherwise it becomes `similar` and waits |
+| `duplicate` | Not placed. Counted "Already in the album" | Same |
+| `removed` | Not placed. Counted "Already in the album" | Same |
+| `similar` | Settled at once when plain: a copy of a picture in the album (score below 1.0) is set aside as `dismissed` ("Already in the album"); another frame taken within 60 seconds of a visible album photo goes behind that photo as a stack, with the same people and place, and counts as "Added". Everything else waits for a parent ("Waiting") | No automatic settling. Waits for a parent |
+| `document` (including screenshots) | Waits for a parent. Never settled automatically | Same |
+| `error` | Counted "Failed" | Same |
+| `ready` with no capture date anywhere | Becomes `error`; counted "Failed". The copies and the original are deleted | Never `ready`: it is held as `similar` when checked, and a parent has to type the date |
+
+A held photo is not shown to the family. It waits on the admin page under "Sort imports" with the people the app named. Each automatic step ("copy set aside", "frame added behind") shows there as the last step and a parent can undo it.
+
+The four counts in the answer always add up to the number of photos the app named. A photo the app named but never sent counts as failed.
+
+A photo with no capture date: in the file's EXIF there is no date, and the app sent no date. The Mac app sends a capture date whenever Photos has one. The Windows app sends one only for a Takeout photo with a sidecar time or for a photo to which the person gave a "Missing date". Otherwise the photo fails in an app import. The browser upload page can take such a photo because a person can type the date there.
+
+### The other two ways in
+
+Both ways use the same album and the same checks. Both start from the "Add photos" page (`/upload.html`, see [album pages](../parts/album-pages.md)) or from the guide it serves.
+
+**Browser upload page.** A person opens the page, chooses an existing event or enters a title, place, description and kind for a new event, chooses up to 300 photos (40 MB each), and presses "Upload and check". The page uploads each file with a random ID. When the checks finish, the page lists every file with a badge: Ready, Document or screenshot, Similar photo, Duplicate, Error, and with the optional privacy check also "Private review" and "Needs a date". The person ticks the photos to include, sets who is in each photo and a capture date where missing, and confirms documents ("I checked: this is a photo I want to share") and look-alikes ("This is a different photo worth keeping too") one by one. "Add selected photos to album" publishes them all into the one chosen event. A trip refusal ("Taken at home, not on this trip") needs a tick per photo. "Continue an upload" reopens an earlier batch. These batches carry no library ID, so apps and the upload page cannot answer "already imported" by library; only the byte and pixel checks apply.
+
+**Upload helper for an assistant (`agent_upload.py`).** A person gives the assistant the guide `/upload-guide.txt` and the script `/agent_upload.py`, both served by the album. The assistant exports photos into one folder per family member ID (for example `photos/anna/2026/batch-001/`), then runs `python3 agent_upload.py upload '<folder>'`. The helper uses only the Python standard library.
+
+- It lists the supported files, skips any file not inside a folder that is named with a member ID (it records them as "unlabelled"), and merges files that have the same content once JPEG metadata segments are ignored, combining the members of their folders.
+- It creates batches of up to 300 files, uploads them with the content hash as the upload ID, waits up to an hour for the checks, and writes `family-upload-state.json` beside the folder. Running the same command again resumes: files already sent are not sent again.
+- For each batch it asks the album for a proposal (`/plan`) and writes `family-upload-plan-<batch>.json`: the `ready` photos that have a date, the proposed groups, and a list of what needs a decision. The file says `approved: false`. Photos that are held, documents or without a date are not in the plan.
+- After a person or the assistant reviews the plan and sets `approved: true`, `python3 agent_upload.py publish '<plan file>'` posts it to the album's publish route. The helper never publishes on its own.
+- It does not send a library ID or edit time, so the album cannot tell later that these files came from this folder. It also does not set `pet`.
+
+When to use which:
+
+| | Mac app | Windows app | Browser page | Upload helper |
+|---|---|---|---|---|
+| Source | Apple Photos library | Google Takeout export or a folder | Files chosen in a browser | A folder of exported files, one folder per member |
+| Who picks the people | The app, from the library's People cards | Takeout labels, or by hand | By hand, per photo or per selection | The folder names |
+| Who picks the event | The album, by date and place | The album, by date and place | The person: one event per batch | The album proposes in a plan; the person approves |
+| Photos reviewed before they are visible | No, except held ones | No, except held ones | Yes, each batch | Yes, the plan |
+| Remembers what it sent | Yes (receipts on the Mac and at the album) | At the album, if the folder, key and edit time are unchanged | Only the batch history in the album | A state file beside the folder; album knows file bytes only |
+| Best for | A large library, repeated imports | A Takeout archive or old folders | A few photos for one event; a person with no app | An assistant doing a bulk export with checks |
+| Size per batch | 300 | 100 | 300 | 300 |
+| Needs capture date | Photos has one; fails without | Sidecar or a date the person types; fails without | Can be typed in the page | Plan lists only dated photos |
+
+## What can go wrong and what the person sees
+
+| Problem | What the person sees |
+|---|---|
+| The address is wrong or not allowed | "Enter the album's HTTPS address. HTTP requires a private IPv4 address or loopback." |
+| The Mac cannot reach the album | "Cannot reach this album. Check Wi-Fi and System Settings → Privacy & Security → Local Network, then refresh." |
+| The certificate is not trusted | "The Mac could not verify the album certificate. Check the address and certificate trust." |
+| The album is not v2 | "The album returned an unexpected response. Check that it supports import version 2." |
+| Uploads are off or still indexing | "This album is not accepting uploads yet. Check the admin page and try again." (Windows: "Uploads are unavailable. Check album indexing, original storage and upload settings.") |
+| A card with a rule vanished from the library | "A saved card could not be verified. Refresh or start over before continuing." and the import pauses |
+| The member list or the selection changed since the preview | "The album, member list or pending selection changed. Reconnect and review your choices." |
+| Photo only in iCloud, downloads off | Counted "Not on this Mac". Offered again next time |
+| A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |
+| The connection drops mid-send | A message, and "Resume" (Windows: "Resume", with the same window open) |
+| Checks are slow | Mac: "The album is still processing this batch. Resume to check again." after 10 minutes. Windows: "Checks are taking longer than expected. Retry later." after 30 minutes |
+| A photo has no date | "Failed" on the result page. Windows adds "Check missing dates or unreadable files before retrying." |
+| The album's member list changed | The album refuses finish: "The list of family members has changed. Connect to the album again" |
+
+## How to undo
+
+- Before sending: nothing has left the computer. "Start over" clears the window. The Mac still keeps its history file.
+- After sending: completed batches cannot be stopped from the app. A parent can hide a photo or an event, or delete it for good, on the admin page. See [hide, restore, delete](hide-restore-delete.md). A photo deleted for good cannot be added again by an import: it comes back as `removed`.
+- Automatic steps at finish (a copy set aside, a frame put behind a photo) can be undone one step at a time under "Sort imports".
+- Restoring the whole album from a backup is in [backup and restore](backup-and-restore.md).
+
+## Code and routes involved
+
+| Piece | Where |
+|---|---|
+| Routes `GET /api/import/info`, `POST /api/import/known`, `POST /api/import/batches`, `POST /api/uploads/batches/<batch>/files`, `GET /api/uploads/batches/<batch>`, `POST /api/import/batches/<batch>/finish`, `GET /api/uploads/status` | `album/hosting/shared_edits.py` (`do_GET`, `upload_request`) |
+| Checks and placement | `album/hosting/uploads.py`: `UploadStore.receive`, `process_one`, `import_finish`, `auto_groups`, `adopt`, `import_summary`, `known`, `create_import`, `sender_view`, `held_add_behind`, `held_dismiss`; `read_document`, `capture_marker`, `fingerprint`, `similarity`, `clean_hints` |
+| Settling plain repeats | `album/hosting/shared_edits.py`: `Admin.import_settle`, `Admin.import_finish`, `held_undo` |
+| Mac client | `Sources/AlbumCore/Transfer.swift`, `Finish.swift`, `Known.swift`; `Sources/OurDays/Send.swift` |
+| Windows client | `windows/Import/AlbumClient.cs` |
+| Browser page | `album/dist/upload.html`, `upload.js`; routes `POST /api/uploads/batches`, `.../publish`, `GET .../plan` |
+| Helper | `album/hosting/agent_upload.py`; guide `album/dist/upload-guide.txt` |
+| Tests | `album/test_import.py`, `album/test_uploads.py`, `demo/test_reconnect.py`, `scripts/check-weekend.sh --service`, `windows/check_service.py` |
+
+Related pages: [Mac app](../parts/mac-app.md), [Windows app](../parts/windows-app.md), [import again](import-again.md), [review inbox](review-inbox.md), [events and trips](events-and-trips.md), [http-api](../reference/http-api.md).
