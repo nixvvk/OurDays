@@ -6,9 +6,9 @@
 
 ## Run the tests
 
-GitHub runs the recognition suite separately on Linux, macOS and Windows. A skipped test fails this check. The calibration grid runs from 0.38 through 0.80 inclusive in steps of 0.02. Summary counts include independent block counts for each partition, training references and each validation and holdout outcome. Multiple outcomes can occur within the same block, so do not sum their block counts.
+GitHub runs recognition tests on Linux and Windows for album code changes and on all three systems, including macOS, after a merge. A skipped test fails this check. The calibration grid runs from 0.38 through 0.80 inclusive in steps of 0.02. Summary counts include independent block counts for each partition, training references and each validation and holdout outcome. Multiple outcomes can occur within the same block, so do not sum their block counts.
 
-From `album/`, use Python 3.10+ and an isolated environment with the hosting requirements, NumPy and opencv-python-headless for all tests. Without NumPy, the split, near-copy and audit tests still run. The tests use artificial vectors and images. They need no model files or family photos.
+From `album/`, use Python 3.12+ and an isolated environment with the hosting requirements, NumPy and opencv-python-headless for all tests. Without NumPy, the split, near-copy and audit tests still run. The tests use artificial vectors and images. They need no model files or family photos.
 
 ```sh
 python -B -m unittest discover -s recognition -t .

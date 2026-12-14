@@ -41,8 +41,8 @@ def main():
     parser.add_argument('--check', action='store_true', help='verify the demo on a spare port, print no login and exit')
     parser.add_argument('--port', type=int, default=8770, help='loopback port for the interactive demo')
     args = parser.parse_args()
-    if sys.version_info < (3, 10):
-        parser.error('Please use Python 3.10 or later')
+    if sys.version_info < (3, 12):
+        parser.error('Please use Python 3.12 or later')
     if not 1024 <= args.port <= 65535:
         parser.error('Choose a port between 1024 and 65535')
     if args.install:

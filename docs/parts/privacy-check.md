@@ -1,0 +1,146 @@
+---
+title: Privacy check (picture screening)
+summary: What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
+type: part
+audience: [family, developer, agent]
+sources: [album/privacy_worker.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py]
+verified: f4e97d8
+---
+
+# Privacy check (picture screening)
+
+The privacy check is an optional, local program that looks at each new upload before it can enter the album. If it thinks a picture may be private, a document or a screenshot, the picture is held back and only a signed-in administrator can release it. Once the check is switched on, it can never fail open: if the worker is missing or breaks, uploads are held, not published.
+
+## What it does
+
+- Runs one separate worker process (`album/privacy_worker.py`) that classifies each new picture as `clear`, `hold`, `document` or `screenshot`.
+- Holds every upload that is not `clear` in a private list ("Sort imports" on the admin page). A held picture is not shown to anyone but an administrator.
+- Keeps a second, separate list "Privacy check" for pictures that are already in the album. An outside tool can propose IDs to it. An administrator decides.
+
+## What it does not do
+
+- It does not scan the existing album. Installing the worker changes future checks only. It never clears earlier flags and never releases held imports.
+- It does not hide a picture in the album by itself. A flag in "Privacy check" is only a proposal.
+- It does not download anything while running. The worker needs no network.
+- It is not a guarantee. It can flag ordinary swimwear and miss private moments. Scores are heuristics.
+- It is not the document and screenshot detector that works without the worker. The service also reads text from every upload (OCR with `tesseract`, when installed) and looks for screenshot markers. Those checks hold a picture as `document` and exist whether or not the privacy gate is on.
+
+## How it works
+
+### The worker
+
+`privacy_worker.py` runs as a long-lived child process of the album service. The service talks to it over a pipe.
+
+- Request: a 4-byte big-endian length (1 byte to 40 MiB), then one JPEG.
+- Reply: one line, one of `clear`, `hold`, `document`, `screenshot`, `unavailable`. Nothing else leaves the worker: no paths, scores, text or pixels.
+
+Decision order in `Detector.classify`:
+
+1. **Regions.** A nudity detector (NudeNet 3.4.2, packaged model `320n.onnx`) scores body regions. Any of five exposed-region labels with score at least 0.25 means `hold`.
+2. **Scene.** A CLIP model (ViT-B/32, text and vision ONNX exports) compares the picture to written descriptions. `hold` if the share of "sensitive" descriptions is at least 0.40 (`context`), or the share of explicit descriptions among the specific ones is at least 0.80 (`erotic`). No competing label, such as a beach, cancels a region hold (`flag`).
+3. **Paper and screens** (`paper_or_screen`). `screenshot` if the screen score is at least 0.80 and not below the paper score. `document` if the paper score is at least 0.50. Otherwise `clear`.
+
+A picture that returns `document` or `screenshot` has already passed steps 1 and 2.
+
+### Models and files
+
+The worker directory is `privacy/` next to the album database (`<data folder>/privacy`).
+
+| Path inside it | What |
+|---|---|
+| `privacy_worker.py` | The worker script. |
+| `venv/bin/python` | A Linux Python environment with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2. |
+| `clip/text_model.onnx`, `clip/vision_model.onnx`, `clip/tokenizer.json` | CLIP ViT-B/32 files, pinned to one revision (`CLIP_REVISION`) with fixed byte lengths and SHA-256 digests in `CLIP_FILES`. |
+
+The detector file `320n.onnx` comes inside the NudeNet wheel and is also pinned (`REGION_FILE`). The worker verifies all four files before each start. About 620 MB of files are needed. ONNX Runtime telemetry is switched off before import. Install, recovery and the verify commands are in [hosting README](../../album/hosting/README.md#restore-or-install-local-upload-screening). Two worker commands exist:
+
+- `venv/bin/python -I -B privacy_worker.py --verify clip` checks the four files and prints "Verified four model files.".
+- `venv/bin/python -I -B privacy_worker.py --self-test clip` also classifies a grey picture (must be `clear`) and invalid bytes (must fail). Exit 2 means screening is unavailable.
+
+### The gate in the service
+
+`UploadStore.__init__` activates the gate if a `privacy/` directory exists. The activation is written to the table `privacy_gate` and stays on at every later start, even if the directory or models disappear. `GET /api/uploads/status` reports `privacyGate` (enforcement only, not model health).
+
+`UploadStore.process_one` runs for each queued file:
+
+1. Make clean copies (full, preview, thumb), run OCR, compare with the album to find look-alikes.
+2. If the gate is on and the status would be `ready`, `similar` or `document`, send the "full" JPEG to `PrivacyGate.check`.
+3. Record `privacy` in the file's data: `clear`, `hold` or `unavailable`.
+4. Set the status: `document` for a document or screenshot verdict. Otherwise `ready` only if `privacy` is `clear` and the photo has a capture date. Everything else becomes `similar`, which is the held state.
+
+### How a photo is held
+
+A held photo has a status of `similar` or `document` and `privacy` other than `clear`.
+
+- The upload page shows it as `private` and removes its preview, thumbnail, date and people from the answer (`UploadStore.sender_view`).
+- Its image files are served only through `GET /api/admin/held-media/{id}/{size}` to a signed-in administrator (`UploadStore.upload_media`).
+- Publishing is refused with "This photo needs a private review by an administrator". Only the single-item admin route `POST /api/admin/held/add` with `privacyChecked: true` can release one photo (`UploadStore._place_held`). Bulk add (`POST /api/admin/held/add-many`) refuses private photos.
+- An import app's finish call places only `ready` photos. With the gate on, any `ready` photo that is not `clear` is moved to held first (`UploadStore.import_finish`), and plain repeats are not settled automatically.
+- The administrator can also "set aside" a held photo (`dismissed`). The file stays on the server, and the step can be undone.
+
+In "Sort imports" the held list has the categories "sensitive" (privacy flag), "document" and "unmatched".
+
+### Pictures already in the album
+
+The admin section "Privacy check" lists proposals from the table `review_items` (kinds `document` and `sensitive`). Fill it from outside with:
+
+`python shared_edits.py review-add FILE --source NAME [--db FILE]`
+
+`FILE` holds one JSON object per line: `{"kind":"sensitive","photo":"<id>","score":0.9}`. The command writes only IDs, kind, score, source and time. For source `local-privacy-v1` the page does not show the score. The administrator chooses "Hide" or "Keep". A decided photo is not proposed again for the same kind. This repository does not contain a command that scans the visible album with the worker.
+
+## What happens when the worker is missing or fails
+
+| Situation | What the service does |
+|---|---|
+| No `privacy/` directory, gate never activated | Gate off. `privacyGate` is false. Uploads follow the earlier rules, with no privacy verdict. |
+| Directory existed once, now missing, or Python or model files missing | Gate stays on. The worker cannot start, so `check` returns `unavailable`. The picture is held. |
+| Worker crashes, times out (30 s), returns an unknown reply or fails to decode the picture | `check` returns `unavailable` after the child is stopped. The next picture starts a new worker. The picture is held. |
+| File is empty or larger than 40 MiB | `unavailable`, held. |
+| Worker replaced or repaired | Future checks use it. Held pictures stay held until an administrator decides. Nothing is re-checked automatically. |
+
+The admin page shows the kind of hold: `unavailable` pictures are marked so the administrator knows the check did not run. The "Experimental tools" panel reports the worker as `off`, `configured` (all five files present) or `incomplete` (`Admin.optional_tools`). That is a file check, not a test that the worker can run.
+
+## Its functions
+
+| Function | Where | What it does |
+|---|---|---|
+| Classify a picture | `privacy_worker.py`, `Detector.classify` | Returns one verdict. |
+| `--verify`, `--self-test` | `privacy_worker.py main` | Checks files and a synthetic run. |
+| Check an upload | `PrivacyGate.check` | Sends one JPEG, waits at most 30 s, never raises. |
+| Hold and place | `UploadStore.process_one`, `_place_held` | Sets status and `privacy`. |
+| "Sort imports" list | `GET /api/admin/held`, `Admin.held_list` | Shows held photos by category. |
+| Release one photo | `POST /api/admin/held/add` | Needs `privacyChecked: true` and an administrator. |
+| Set aside, undo | `POST /api/admin/held/decide`, `POST /api/admin/held/undo` | Dismiss without deleting. |
+| Add several reviewed photos | `POST /api/admin/held/add-many` | Refuses private photos. |
+| "Privacy check" list | `GET /api/admin/review`, `POST /api/admin/review/decide`, `review-add` | Proposals for photos already in the album. |
+| Gate state | `GET /api/uploads/status` field `privacyGate` | Enforcement only. |
+
+## How it connects to other parts
+
+- [Import flow](../flows/import.md): the gate decides which imported photos are placed and which wait.
+- [Series flow](../flows/series.md): with the gate on, a held look-alike is not settled automatically.
+- [Admin page](admin-page.md): "Sort imports" and "Privacy check".
+- [Album service](album-service.md): `UploadStore` owns the gate.
+- Agents: the skill [album-photo-screening](../../album/skills/album-photo-screening/SKILL.md) tells an assistant what to hold back before publishing.
+
+## Limits
+
+- Linux host only. Python 3.12.
+- One picture at a time per worker. Each check is limited to 30 seconds.
+- The model can flag ordinary swimwear and miss private moments. A person must look at holds.
+- It reads the album-sized "full" copy (up to 2000 pixels), not the original.
+- Existing uploads made before activation are not screened by it.
+- Replacing the worker never releases or re-flags anything.
+- Do not roll back to an older service without the gate against a screened album.
+
+## Where the code is
+
+- `album/privacy_worker.py`: `Detector`, `flag`, `paper_or_screen`, `verify_models`, `main`.
+- `album/hosting/uploads.py`: `PrivacyGate`, `UploadStore.process_one`, `sender_view`, `upload_media`, `held`, `held_add_many`, `_place_held`, `import_finish`, `plan`.
+- `album/hosting/shared_edits.py`: `Admin.held_list`, `held_decide`, `held_add`, `review`, `review_decide`, `Store.review_add`, `Admin.optional_tools`, command `review-add`.
+
+## Tests that cover it
+
+- `album/test_uploads.py`, class `PrivacyModelTests`: offline runtime, model verification.
+- `album/test_import.py`, `test_privacy_signals_cannot_cancel_other_holds`.
+- `album/test_admin.py`, class `HeldInboxTests` (for example `test_screenshot_is_reviewed_as_a_document_without_losing_private_hold`) and `ReviewListTests`.

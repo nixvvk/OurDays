@@ -2,28 +2,169 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — An optional check of every picture in the backup
+
+The restore check compared counts, sizes and IDs, so a picture damaged without changing its size stayed unnoticed. With `OURDAYS_BACKUP_MEDIA_DIGESTS=1` a backup now reads every picture, compares it with its source and stores a list of digests; `restore_check.py --verify-media` reads every restored picture again and compares it with that list. It says beforehand about how long this takes. The list holds no file names. Both are off by default, because they read everything. Checked: changed, renamed, missing and hidden pictures, a shortened or repeated list, a backup without a list and an empty album. Not checked: real disks, network folders and the time for a large library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — The Windows app shows what the album already has
+
+The Windows app could not say before sending which of the chosen photos the album already knows. "Check this album" on the last page now asks the album and shows how many are known and how many are not, in English and Ukrainian. It sends only IDs and edit times, no pictures, and opens no import. Until the whole answer has arrived the app says "Not checked yet"; a change of the selection clears the result, and "Send to album" always asks again. Checked: the engine tests and the build on GitHub's Windows machine, with zero, some and all photos known, a broken answer, a lost connection, a stop and 2,001 photos on two pages. Not checked: the window on a real Windows computer. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — A large import no longer slows down
+
+Every new photo was compared with the stored data of all known photos, so each check took about 0.3 s longer with 10,000 photos in the album. The service now keeps photo IDs and small image hashes in memory and reads the stored data only for the few photos that can be alike. State, batch and privacy are still read fresh from the database for every check, and a photo deleted for good leaves the memory at once. If the memory cannot be built, the old full comparison runs. A slow phone also no longer holds up everyone else: the service receives a file first and takes its lock afterwards. Checked: the old and the new way give the same answers on 440 made-up records in 11 states, before and after hiding, undo, moving and deleting; two senders of the same file leave one photo; a batch that closes while a file arrives refuses it. Not checked: real phones and a real library. No database change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Speed measured with up to 50,000 made-up photos
+
+Nobody knew how the album behaves when it grows. `scripts/measure-speed.py` builds made-up albums with 1,000, 10,000 and 50,000 photos and times everyday work; the results are in `docs/reference/speed.md`. With 10,000 photos on a Mac, opening a year takes 0.03 s and the first TV picture 0.07 s without Wi-Fi and television. Adding one photo takes 0.7 to 1.3 s, depending on the picture. About 0.3 s of that grows with the album, because each new photo is compared with all known ones; a repair is being built. The album itself does not change. Checked: the reviewer repeated the runs with 1,000 and 10,000 photos and got similar numbers. Not checked: a slower home server, Wi-Fi and a real television. No deployment.
+
+Requested by the maintainer. Built by a coding agent and merged by the reviewer.
+
+## 2026-12-14 — GitHub checks the documentation and tries the restore guide
+
+The documentation checker, its tests and the test that follows the restore guide ran only when somebody started them by hand. The Linux album jobs now run all three, on pull requests that change the album or the checker and after every merge. Only these jobs fetch the full history, because the checker compares the pages with it. There is no new job, package or permission. A pull request that changes only Markdown still has no hosted check, so the reviewer runs the same commands before the merge. Checked: the step passed on GitHub in the Linux jobs and was skipped on Windows, and it failed here as it should with a script missing from the commands page and with a row missing from the restore table. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Made-up scans of paper photos for tests
+
+Importing scanned paper photos is planned, and it needs test pictures that no family owns. `demo/scans.mjs` draws six scans in two folders: three with the date of the scanner, two without any date and one with a real old date. Two tests check the files and that the album reads each date and keeps the six apart. The album itself does not change; a full import test follows when it can hold photos without a date. Checked: both tests, and the six scans sent through a made-up album with the text check on. Not checked: a real scanner or a family's own scans. No deployment.
+
+Requested by the maintainer. Built by a coding agent and merged by the reviewer.
+
+## 2026-12-14 — Backup shows the result of the last restore check
+
+The admin page could say that a backup was copied, but not whether an album can be restored from it. The restore check can now leave a small private report, with `--report-dir`, and the Backup section and the overview show its date and result. A pass counts only for the backup that was tested; a newer backup asks for its own check. A check that could not start, for example because a folder is missing or full, names the problem and leaves the last result as it is. A check that stopped halfway says so and asks to run it again. "Failed" is kept for what the backup itself shows, such as a missing file or different counts. The report holds no photo IDs, file names or paths, and its digest never leaves the server. Checked: service and page tests, and a made-up album with a good backup, unusable folders, a disk that was too small and five kinds of damage, in English and Ukrainian. Not checked: carrying the report over from a second computer, and a family's own backup. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — The builder proposes the change record, the reviewer writes it
+
+Two branches that both added a line to this file collided each time. The builder now puts one sentence, "Change record:", in the pull request, and the reviewer adds the entry here when merging. The pull request form, both guides and the recording skill say the same. Rule 7 also says when a hosted Mac job on `main` that GitHub cancelled before it started counts as waiting: no step ran, GitHub names the missing runner, and the same checks passed locally on that commit. It never applies to a pull request, to a job that ran and failed, or before a tag. Checked: the documentation check and its tests, and a line-by-line read. Not checked: nothing else, because only text changed. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Colours of iPhone photos are right
+
+Pictures in a wide colour range, such as photos from recent iPhones, looked dull in the album: the display copies lost the colour profile without converting the colours. New copies are converted to sRGB first. The originals stay as they are, and duplicates and photos deleted for good are still recognised, because the comparison uses the unconverted picture as before. Copies made before this change stay as they are. A picture without a usable profile, or in CMYK, is kept as it was. Also: when an original cannot be stored several times, the album keeps one verified waiting copy of the same file instead of one per attempt, and an earlier sender can still retry with the same file. Checked: service and page tests, and made-up Display P3 and Adobe RGB pictures, also as HEIC, compared with the macOS converter. Not checked: a physical display and a family's own album. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — One restore guide that a test follows
+
+The short restore instructions left out the two site folders, and an album restored that way refused to start. There is now one full guide, in `docs/flows/backup-and-restore.md`; the setup and server guides link to it and keep only what differs. It also says what to do when a folder is not in the backup, as with a brand-new album. A test copies exactly what the table in the guide names and starts the restored album in both archive modes; leaving out a row fails the test. Four wrong statements in the documentation are corrected: the upload page does not ask for a plan, the names route only adds people, a home album without Tesseract still accepts photos, and birth dates in the family file are not used. The documentation check is stricter: a route needs its own heading, the named revision must exist, and every page needs a header or a place on the list of exceptions. It needs the full git history. Checked: the new tests, and three made-up albums restored by hand with the guide after the originals were erased. Not checked: a managed server. GitHub does not run the documentation check or the new tests yet. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — The upload page shows only the uploads of this browser
+
+"Continue an upload" listed the unfinished uploads of everybody at home. The page now remembers the uploads started in this browser, up to 50, and no longer asks the service for the whole list. An upload leaves the list when its photos are added or when the album no longer has it; it stays when the service cannot be reached. Several open tabs share the list without erasing each other's entries. While photos are being checked, only the cards that changed are drawn again, so a date being typed is not lost. An unfinished upload started in another browser, or before this change, can no longer be opened from this page unless it was the last one opened here; a list for administrators is planned. The service still answers requests for the whole list until its own part of this work is done. Checked: page tests in both languages, and a made-up album in a browser with two tabs, a half-typed date, switching between uploads and uploads that no longer exist. Not checked: a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Backup warns when it shares a disk with the photos
+
+The admin page warned only when the backup was on the same volume as the database. An album that keeps its photos on another disk could have its backup next to those photos without any warning. Saving the backup folder and every run now compare the backup with the database, both upload folders and the site folders. "Back up now" still works with the warning. An installation that only compared the database shows the status as unknown until the folder is saved again or the next backup runs. The status page itself still never touches the backup disk. Checked: service and page tests, and a made-up album with database, photos and backup on three separate volumes, with the backup volume pulled out and plugged in again. Not checked: a network folder, Windows with several disks, and two volumes on one physical disk, which can look separate. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — A series stays together when its shown photo is filtered out
+
+A series of near-identical photos is one tile on the album page and one picture on the TV. When a filter took away the photo chosen to stand for the series, the whole series fell apart: a series of 12 became 11 separate tiles. Now the next photo of the series, in its existing order, stands in as long as at least two are left. With one left, it is a single photo. The saved series and the chosen photo are not changed, and the chosen photo is shown again when it returns. Checked: page and TV tests with a series of 12, and the album page in a browser with a made-up album, including the series window and the viewer. Not checked: a real TV. A series whose shown photo an administrator has hidden is still taken apart by the service; that is a separate change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Keep the choices of each upload apart on the upload page
+
+Switching to another unfinished upload, or starting a new one, carried the choices of the previous upload along, and adding the photos then failed. The upload page now keeps the choices of each upload separately while the page is open and shows them again on return. If an upload cannot be opened, the page says why. Checked: page tests in both languages and several uploads in a browser, with fictional data. Not checked: the optional privacy check and a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Accept a photo only when its original is stored
+
+When the original of an uploaded photo could not be stored, the album still accepted the photo and the sender saw success. The album now reads the stored original back and compares it with what arrived. If that fails, the photo counts as failed, stays out of the album and can be sent again. The received file is kept until then. Checked: a refused and an interrupted write, damaged bytes, missing write permission, restarts, and the full tests, all with fictional data. Not checked: a failing disk or a real loss of power. Originals missing from earlier uploads are not found by this change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Resume an interrupted first setup, and name an unverified restore check
+
+A first setup that stopped early could not be started again in the same folder. The album now marks the folder before it writes anything else and continues an empty, marked setup. Any other content is still refused and stays untouched. The restore check exits with code 3 when an older backup has no recorded counts, so it can no longer be taken for a verified restore. Checked: setups stopped at seven moments, four folders that must be refused, and the full tests, all with fictional data. Not checked: a real loss of power. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Merging while hosted Mac checks wait
+
+Hosted Mac checks can wait for hours. The next merge now needs passing Linux and Windows jobs on main and a full local Mac run. Only the hosted Mac jobs may still be pending. Any failure pauses merging, except for its repair. Before a tag every job must pass. The rule reads the same in both guides and in the list of checks. Text only. No deployment.
+
+Decided by the maintainer. Written by the coding agent and merged by the reviewer.
+
+## 2026-12-14 — Replace superseded main checks
+
+A slow hosted runner could hold up later checks. A new push to main now replaces an older run of the same workflow, including any jobs already running. A manually started check keeps its own place. The tests and the files that trigger them stay the same. Checked all four workflow groups locally. A live replacement needs successive pushes after merge.
+
+Requested by the maintainer. Updated by the coding agent on a development computer. No deployment.
+
+## 2026-12-14 — Release the fictional source database before a restore test
+
+On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.
+
+Requested by the maintainer. Updated by the coding agent on a development computer. Test change only. No deployment.
+
+## 2026-12-14 — Propose checking existing photos without uploading files
+
+The contract proposal separates administrator approval of names and links from sending photos. It describes exact evidence, retries, Undo and a separate offline archive tool. Contract 2 stays unchanged. Checked the examples and cross-references against the current intake and Family code. No new routes or clients were run.
+
+## 2026-12-14 — Preserve both import receipts when the second sender finishes first
+
+Finishing a duplicate used to remove the first sender’s record. Keep a duplicate receipt and the correct library revision for each sender while retaining one original. The fictional replacement-computer test counts incoming image bytes, repeats both finish orders and retries both replies. No real library was used.
+
+## 2026-12-14 — Report visible album size and latest capture day to import apps
+
+A returning importer can offer a recent date range even on a new computer. The two optional fields keep contract 2. Fictional HTTP checks cover visible, hidden, removed, held and empty results. No real library was used.
+
+## Unreleased — Test recovery from a backup alone
+
+The managed recovery test reads the marked database and rebuilds its selector without borrowing the live page. A separate fictional drill checks a nonstandard file, an empty archive, database mode, a missing year and the legacy path requirement. Two catalogs with equal totals but different visibility must fail the comparison. The full drill needs the versioned writer and reader together. No household data was used.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
+## Unreleased — Rehearse the recorded archive and check visibility
+
+The restore checker verifies the catalog and its year files, rebuilds both language pages with the saved choice and reports differences without printing IDs. Existing albums no longer start with a silently created empty archive. Both restore guides explain how to handle an older record. Checked synthetic counts, digest mismatches, missing files and restart behaviour. A real recovery requires a separate drill.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
+## Unreleased — Keep the archive choice in every backup
+
+The backup service records the source catalog and verifies the files needed to open it. Saving totals and digests of both visible and hidden photo IDs with the database snapshot lets a restore catch swapped photos even when totals agree. Checked synthetic backups, stale files, unsafe paths and concurrent edits. Full media hashing remains separate.
+
+Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
+
+## Unreleased — Shorter checks for album changes and Python 3.12 or newer
+
+Album pull requests now run six Linux and Windows checks. Reviewers record the local Mac result at merge. The full checks run on the main branch and on manual request. Markdown-only pull requests skip CI. The home launcher, demo and guides now require Python 3.12 or newer. Tests cover both version gates and the workflow choices.
+
+Requested by the maintainer to reduce waiting for hosted Macs. Prepared by the coding agent on a development computer. No deployment.
+
+## 2026-12-14 — No feature freeze; a release waits for the maintainer's green light
+
+- **What changed** — The Preview 3 checklist no longer freezes features. `main` keeps being built, fixes and features alike, each as a reviewed pull request. Nothing becomes public from it (no tag, no release, no new download, no invitation to another family) until the maintainer has tested `main` on the household album and gives the green light. The six conditions before inviting an outside family stay; the green light is added as the seventh.
+- **Why** — The maintainer found more problems while using the album at home and decided that building continues until he has tested the result himself. A freeze that holds features back for a tag no longer fits: the tag is not near, and the decision to go public is his.
+- **Requested by the owner.** Claude.
+- **Checks** — The configuration tests pass; links in the changed files resolve. Text only: no code, page or workflow changes.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.
 - **Why** — Collaborators are joining. Until now the rule lived in handoff notes between two agents and the album rules named the owner as reviewer.
 - **Requested by the owner.** Claude.
 - **Checks** — Links in the new and changed files resolve; the configuration tests pass. Nothing on GitHub's side enforces the rule yet: `main` has no branch protection.
-
-## 2026-12-14 — Return the maintenance response reliably during upgrades
-
-- **What changed** — The standalone service tells the client it is closing the connection, sends the maintenance response and discards a small pending POST body within a one-second deadline.
-- **Why** — On Linux a close with unread TLS data could reset the connection before the client received the HTTP 503 response. The maintenance gate still rejects writes.
-- **Requested by the owner.** Codex on macOS.
-- **Checks** — Ten local installer tests passed, including HTTP and HTTPS rollback, the complete maintenance response and limits on discarded data. Native job registration and reboot remain untested.
-- **Deployed** — No.
-
-## 2026-12-14 — Preview a private home service installer
-
-- **What changed** — Stage the reviewed local Git revision with pinned, hash-checked image packages on CPython 3.11+, register a user-owned startup job and verify new releases behind a maintenance gate. Roll back a failed upgrade from a verified stopped copy. Add an installation and recovery guide.
-- **Why** — Families need a restartable installation and an update path that protects existing edits.
-- **Requested by the owner.** Codex on macOS.
-- **Checks** — Synthetic HTTP and combined HTTPS runs, simulated failed migration and disk failure, hidden and visible uploads, original bytes and native job definitions. Live OS registration, reboot and a managed-server migration remain untested.
-- **Deployed** — No.
 
 ## 2026-12-14 — Restore conservative screening for new uploads
 

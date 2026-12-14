@@ -1,0 +1,294 @@
+---
+title: Admin page
+summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
+type: part
+audience: [family, developer, agent]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/config/README.md]
+verified: f4e97d8
+---
+
+# Admin page
+
+The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administrator sorts photos that wait for a decision, restores what was hidden, deletes for good, and manages the family list, album texts, backup and administrator accounts. Everything on it needs a sign-in. There is no section for home places and none for grouping rules.
+
+## What it does
+
+- Shows how much waits for the administrator and suggests a next step ("Overview").
+- Sorts uploads that were held back at import ("Sort imports").
+- Decides on photos the privacy checks flagged ("Privacy check").
+- Confirms who is in a face ("Confirm people", "Find a relative"), when the optional face index exists.
+- Reviews and arranges series of near-identical photos ("Similar photos").
+- Chooses event covers ("Event covers").
+- Returns hidden photos to the album, hides archive photos for good, and deletes uploaded photos for good ("Hidden photos").
+- Restores events that were removed ("Removed events").
+- Edits the family list ("Family"), the album name, caption and decoration ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
+- Shows the last 200 actions ("Activity log").
+
+## What it does not do
+
+- **There is no section for home places and none for grouping rules.** Where the family lived, the distance that makes a trip, and whether home photos group by week are set in `config/family.json` (`homes[]`, `grouping.*`) and stored in the service with the command `shared_edits.py homes-set` (see [album/config/README.md](../../album/config/README.md) and `album/hosting/README.md`). The maintenance scripts `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py` and `regroup_trip_home.py` change existing events; each is a dry run unless told to apply. See [Events and trips](../flows/events-and-trips.md).
+- It cannot delete a removed event for good. "Removed events" offers only "Restore event".
+- It does not import photos. "Add photos" goes to the upload page; imports come from the apps ([Import](../flows/import.md)).
+- It does not rename or move events, merge events or edit a single photo's date or place. Event title, place and description are edited on the album page, and event grouping is done by the import and the service.
+- It does not set a family member as a pet, or edit anyone's birthday except as a field of the Family list.
+- It cannot list the files that "Hide for good" leaves on the server, except as a list of photo ids ("List of these photo IDs").
+- It does not change the sign-in method or the network rules. Those belong to the service and the web server.
+
+## How it works
+
+### Signing in
+
+| Rule | Value |
+|---|---|
+| Who can open the data | Only a caller whose address is a private (home network) address. The service checks `X-Real-IP` and `X-Forwarded-For`. Others get "This page is available only from the home network". |
+| Before any account exists | One shared password, set at installation. The page shows only a password field. |
+| After the first account | Everyone signs in with a name and a password. Creating the first account turns the shared password off and signs every browser out. |
+| Session | 12 hours. A cookie (`album_admin`), HTTP-only, same-site strict, `Secure` over HTTPS, valid for the admin address only. An expired session shows "Your session has ended. Please sign in again." |
+| Wrong passwords | Five wrong tries in 15 minutes pause sign-in on all devices (the service answers "Too many wrong attempts. Wait 15 minutes."). Each wrong try also waits one second. |
+| Plain HTTP | On an address that is not this computer, the page warns that the connection is not encrypted. |
+| Forgotten password | Cannot be reset on the page. It is set again with a command on the server (see `album/hosting/README.md`). |
+| Read without sign-in | `GET /api/admin/session`, `/api/health`. Everything else under `/api/admin/` answers 401. |
+
+The page is not indexed by search engines. The album page shows a number on its "Just for us" link for a signed-in browser: the total waiting items (the same number as the "Next step" on the overview).
+
+### Structure
+
+A rail lists the tools in three groups ("Organize", "Restore", "Manage"). The address hash (`#admin-held`, `#admin-hidden`, …) chooses the tool. Only the tool that is open is loaded, so a private thumbnail is not sent until its tool opens. A confirmation dialog (`askAdmin`) guards the actions marked "asks first" below. It is cancelled by closing it, by navigation or by an expired session, and only an explicit press of its button runs the action.
+
+Other ways in: `?people=1`, `?people=discover` and `?people=checks` open the people review on its own; `?event=<id>&year=<year>` opens the series review of one event (the link "Review similar photos" in an event window); `?stack=<id>` opens "Groups and covers" at one stack.
+
+### Sections and buttons
+
+In each table "Undo" says how the change is taken back. "None" means the page has no way to do it.
+
+#### Overview (`#admin-overview`)
+
+Counts waiting items and offers one "Next step". The order it chooses: held uploads, then privacy proposals, then a first setup for an empty album, then people, then similar photos, then backup.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Add photos" | Opens the upload page. | n/a |
+| Suggestion button (for example "Review uploads", "Check photos", "View suggestions") | Opens the matching tool. | n/a |
+| Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). | n/a |
+| "Refresh" | Reloads the counts. | n/a |
+
+#### Sort imports (`#admin-held`)
+
+Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
+
+| Control | What it does | Undo |
+|---|---|---|
+| Tabs "All waiting", "Private review", "Needs details", "Documents and screenshots" | Filter the waiting list. "Private review" and "Needs details" appear only when the privacy screening is set up. | n/a |
+| "Set them aside" (the same picture is already in the album) | Sets aside every held upload whose picture the album has. Asks first when more than one. | "Undo this step" |
+| "Add them behind their photos" (another frame of a moment the album shows) | Adds each such upload as another photo of the series behind the album photo it repeats, with its people and place. Asks first. | "Undo this step" |
+| "Set aside all waiting photos (N)" | Sets aside every waiting upload on all pages. Shown only when no private review is pending. Asks first. | "Undo this step" |
+| "Previous page", "Next page", "Per page" | Page through cards (24, 48 or 96). Asks to clear a selection first. | n/a |
+| "Show private photo" | Reveals one private card. | n/a |
+| Person buttons on a card, "Capture date" | Name who is in the photo; give a missing date. | n/a |
+| "Add to the album" | Adds one photo to the album with the chosen people. Needs at least one person and a date. Asks first and shows the photo. For a private photo the dialog asks you to confirm it is safe for everyone. | "Undo this step" |
+| "Set aside" | Sets one photo aside. Asks first only when several are selected. | "Undo this step" |
+| "Select all shown", "Clear selection", "In every selected photo" | Select cards and tag them together. Private photos cannot be bulk-selected. | n/a |
+| "Add selected" | Adds the selected photos with the chosen people. Asks first and requires you to confirm you checked for documents and screenshots. | "Undo this step" |
+| "Set aside selected" | Sets the selected photos aside. Asks first. | "Undo this step" |
+| "Undo this step" | Takes back the last step only (copies set aside, frames added, photos added or set aside). Frames hidden since then stay hidden. | The undo itself has none |
+| Links "Match library names", "Check privacy in the album", "Fix missing dates" | Go to Family, Privacy check and the upload page. | n/a |
+
+Set aside never erases a photo. It stays on the server. A photo that looks like a document or a screenshot is never part of the two group buttons; it waits for a decision one by one or in a selection.
+
+#### Privacy check (`#admin-review`)
+
+Proposals made by the checks that run on the home server: "Possible documents" and "Possibly intimate photos". The section is empty and hidden when no proposal is open.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Show private photos on this page", "Show private photo" | Loads the pictures of sensitive proposals. They stay covered until pressed. | n/a |
+| "Select all shown" | Selects the shown cards. | n/a |
+| "Hide selected" / "Hide from the album" / "Keep it hidden" | Hides the photos in the album. Asks first when several are selected. Closes the proposal for good. | Return it on "Hidden photos". The proposal does not reopen. |
+| "Keep selected" / "Keep in the album" / "Put back in the album" | Keeps the photos visible, or returns hidden ones. Asks first when it returns hidden photos. Closes the proposal for good. | Hide it again (administrator or the event edit window). The proposal does not reopen. |
+| "Open larger" | Opens the larger picture in a new tab. | n/a |
+
+#### Confirm people (`?people=1`) and Find a relative (`?people=discover`)
+
+These tools appear only when the optional private face index is installed. Without it the page shows "Off" or "No faces indexed" under "Experimental tools" in the settings and hides both entries. A name is never given automatically: only an administrator confirms it. Details of the index are in [Recognition](recognition.md).
+
+| Control | What it does | Undo |
+|---|---|---|
+| Tabs "Face checks", "Quick setup", "Find a relative", "All groups", "Later", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
+| "Short rounds for" and the filter by person | Focus on one person; filter suggestions. | n/a |
+| "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
+| "Confirm selected" with a name | Confirms the ticked faces as that person. Adds the name to those photos' people and teaches later suggestions. | "Undo last decision" |
+| "This isn't X" / "None of these are X" | Rules out that name for the whole group. The faces go to "Later". | "Undo last decision" |
+| "Review later" | Puts ticked faces in "Later". | "Undo last decision" |
+| "Not a family member" | Sets ticked faces aside as not family. Their photos are not hidden. | "Return to review" or "Undo last decision" |
+| "Return to review" | Reopens faces from "Later" or "Reviewed". | "Undo last decision" |
+| "Select all faces", "Refresh groups", "Previous group", "Next group", "View full photo", "Close picture" | Navigate and inspect. | n/a |
+| "Start round N", "Try optional round N" | Start the next short round (up to ten groups). | n/a |
+| "Review matches" | Follows one person across more groups. | n/a |
+| "Add to family" (under "Find a relative") | Adds a new person to the family list. Asks first. The name appears on all devices; no photo is tagged until you confirm faces. | Edit the Family list (a person with no photos can be removed) |
+| "Undo last decision" | Takes back your last decision. | None |
+
+Library tags stay in place; setting faces aside never hides their photos.
+
+#### Similar photos (`#admin-series`) and Groups and covers (`#admin-stacks`)
+
+Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.md).
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Group similar photos" | Compares scenes in every year in the background and builds stacks of near-identical photos. Nothing is hidden. Asks first. | "Undo the last automatic run" |
+| "Refresh groups" | Looks again for groups that need an answer. | n/a |
+| A frame (click) | Toggles it between "Stays in the album" and "Will be hidden". | Before confirming only |
+| "Keep all frames" / "Keep N, hide M" / "Hide all N frames" | Confirms: unmarked frames are hidden, marked ones stay. Hiding every frame asks first. | "Undo last decision" (your last one), or return the frames on "Hidden photos" |
+| "Mark none to keep" | Unmarks every frame. | Before confirming only |
+| "Different moments" | Keeps every frame and records that they are different moments. | "Undo last decision" |
+| "Review later" | Moves to the next group and records nothing. Disabled when only one group is open. | n/a |
+| "Start next round", "Review ten more", "Continue" | Continue the short rounds. After ten answers or the last group the album learns and checks again. | n/a |
+| "Undo last decision" | Takes back your last answer if nothing changed since. Frames it hid return. | None |
+| Keyboard Enter, A, S | Confirm, "Different moments", "Review later". | n/a |
+| "Look for more similar photos" / "Back to standard review" | In the event review, switch between the standard and the wider search. | n/a |
+| In "Groups and covers": a frame (click) | Makes that frame the one the album shows. Nothing is hidden. | Click the previous frame |
+| "Show all separately" | Ends the stack. The photos show on their own. The group is not stacked again. | None. |
+| "Hide the others" | Keeps the shown photo and hides the others. Asks first. | Return them on "Hidden photos" |
+| "Show more stacks" | Lists more. | n/a |
+| "Undo the last automatic run" | Opens the stacks of the last automatic run again. Every photo shows on its own. Nothing is hidden or deleted. Asks first. Refused if later decisions touch those photos. | None |
+
+#### Event covers (`#admin-covers`)
+
+Shows close calls: an event with its current cover and up to two other candidates. The suggestion rule learns from your choices (people count, landscape framing, favourites, sharpness). Five events make a round; three rounds, then optional rounds. Only the event shown changes.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Keep current cover", "Use this cover" | Records the choice as the event's cover for everyone. Asks first. | "Undo last choice" |
+| "Skip this event" | Shows the next close call. Records nothing. | n/a |
+| "Undo last choice" | Takes back your last choice. | None |
+| "Start next round", "Review five more" | Continue. | n/a |
+
+#### Hidden photos (`#admin-hidden`)
+
+Photos hidden from the album, listed by year and event. Also the only place where a photo is deleted for good. A photo marked "Uploaded photo" is an upload; "Archive photo" came from the archive. See [Hide, restore and delete](../flows/hide-restore-delete.md).
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Return to album" | Puts the photo back in every event that hid it. Asks first. | Hide it again in the event edit window |
+| "Return all (N)" | Returns every hidden photo of the event. Asks first. | The same |
+| "Select all photos", the checkboxes, "Clear selection" | Select photos. | n/a |
+| "Return selected" | Returns the selected photos. Asks first. | The same |
+| "Delete for good" (uploaded photos) | Deletes the photo files and records from the home server. The upload cannot be added again. Asks first, with a picture. | None |
+| "Hide for good" (archive photos) | Keeps the photo hidden permanently. The files stay on the server. It cannot be restored from the page or uploaded again. Asks first. | None on the page |
+| "List of these photo IDs" | Downloads `album-deletions.json`, the ids hidden for good from the archive (shown when there are any). | n/a |
+
+#### Removed events (`#admin-removed`)
+
+Events someone removed whole. The list holds events whose photos are in no live event.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Restore event" | Shows the event again for everyone. Photos hidden inside it stay hidden. Asks first. | Anyone can remove the event again in its edit window |
+
+#### Family (`#admin-members`)
+
+| Control | What it does | Undo |
+|---|---|---|
+| Person fields ("Person's name" per language, "Names in the photo library", "Birthday", "Person's code") | Edit one person. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
+| "Add a person" | Adds an empty person block. | Remove the block before saving |
+| "Remove from the family" | Shown only for a person with no tagged photos. Removes the block until saved. | Add the person again |
+| "Save family" | Saves names, aliases, birthdays and order. Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
+
+The section is also where "Match library names" leads: aliases connect the names used in the photo library to a person.
+
+#### Album settings (`#admin-settings`)
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Album name", "Caption under the name", "Note on the upload page" (per language) | Texts shown on every page. A blank translation uses the main language. | Edit again, or "Reset to original" |
+| "Festive decoration of the pages" | Turns the decoration on or off. | Edit again |
+| "Save settings" | Saves and applies for everyone. The activity log records which settings changed, never the texts. | Edit again |
+| "Reset to original" | Returns name, captions and decoration to the family settings file. Asks first. | Edit again |
+| "Experimental tools" (read-only) | Shows whether the face index and the sensitive-photo screening are on. | n/a |
+
+#### Backup (`#admin-backup`)
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Backup folder", "Save folder" | Chooses a folder on another drive for the daily copy (a full path on the album computer; the album writes only inside an `album-backup` folder there). Empty switches backups off. The folder cannot be inside the album's own folders. | Choose another folder or clear it |
+| "Back up now" | Starts a copy at once. A copy is also due 24 hours after the last good one, retried an hour after a failure. | None |
+| "Remove them from the backup too" | Shown when many files left the album at once and the backup kept them. Removes them from the backup. Asks first. | None |
+
+The page shows progress, the last result, a stalled warning after 15 minutes without progress, and a warning when the backup shares a volume with the database, uploaded photos or site data. You can still use "Back up now". If the disk status is unknown, save the folder again to check it. Different volumes can still be on one physical drive. A backup holds uploaded pictures and originals, the archive media and catalogue, and seven dated copies of the database.
+
+The Backup section shows the [last recorded restore check](../flows/backup-and-restore.md#show-the-result-in-backup) beside a successful backup. A new copy needs its own restore check. If a check did not finish, run it again. Failed checks of the current copy appear on the overview with the mismatched categories. Keep the original until the problem is resolved.
+
+#### Administrators (`#admin-accounts`)
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Create your own account" / "Add an administrator" | Adds a named administrator. Needs your current password. The first account replaces the shared password and signs everyone out. | "Remove administrator" |
+| "Change your password" | Changes your password. Other devices signed in as you must sign in again. | Change it again |
+| "Remove administrator" | Removes an administrator. Needs your current password. The only administrator cannot be removed. | Add them again |
+
+New passwords need at least 10 characters.
+
+#### Activity log (`#admin-history`)
+
+A table of the last 200 recorded actions: time, administrator, what happened, event title, photo id. It records ids and actions, never passwords, texts or folder names. It has no buttons. Edits made on the album page are not in it.
+
+#### Footer
+
+"Preview limits" opens `known-limits.txt`. The footer line shows the album version and the database version.
+
+## Its functions
+
+| Function | Section | Needs sign-in | Reversible |
+|---|---|---|---|
+| Count waiting items | Overview | Yes | n/a |
+| Sort held uploads | Sort imports | Yes | Yes, the last step |
+| Decide on flagged photos | Privacy check | Yes | Yes, by hiding or returning |
+| Confirm faces | Confirm people, Find a relative | Yes | Last decision |
+| Review and build series | Similar photos | Yes | Mostly, see the table |
+| Choose covers | Event covers | Yes | Last choice |
+| Return hidden photos | Hidden photos | Yes | Yes |
+| Delete for good, hide for good | Hidden photos | Yes | No |
+| Restore a removed event | Removed events | Yes | Yes |
+| Family list | Family | Yes | Edit again |
+| Name, caption, decoration | Album settings | Yes | Yes |
+| Backup | Backup | Yes | Partly |
+| Accounts | Administrators | Yes | Partly |
+| Activity log | Activity log | Yes | n/a |
+
+## How it connects to other parts
+
+- The [album service](album-service.md) answers every action under `/api/admin/` (see the [HTTP API reference](../reference/http-api.md)) and keeps the data. The admin page holds no data of its own.
+- The [album pages](album-pages.md) link here ("Just for us", "Review similar photos", "Choose the photo to show") and show what is decided here.
+- The [privacy check](privacy-check.md) and [recognition](recognition.md) produce the proposals and face suggestions.
+- Imports ([Import](../flows/import.md)) fill "Sort imports" and make series.
+- [Backup and restore](../flows/backup-and-restore.md) explains the copy made by "Backup".
+
+## Limits
+
+- One administrator action at a time per list: each action reloads the list.
+- A request whose view is out of date (another administrator acted first) is refused with "The event has just been changed. Refresh the page and try again." or a similar message.
+- Reversing a step is possible only for the last step of a kind, and only for the administrator who made it in the people, cover and series tools.
+- Private photos are never bulk-selected and are shown only after a click.
+- "Set aside all waiting photos" is not offered when private review photos wait.
+- The Ukrainian admin page is generated from the English one with `locales/uk-admin.tsv`.
+
+## Where the code is
+
+| Item | Path and names |
+|---|---|
+| Page | `album/dist/admin.html`, `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
+| Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
+| Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |
+| Privacy proposals | `Admin.review`, `review_decide` |
+| People | `PeopleReview.state`, `change` |
+| Series and stacks | `Admin.scene_run`, `stack_list`, `stack_cover`, `stack_decide`, `stack_undo`, `event_series_change` |
+| Covers | `Admin.cover_review` |
+| Family, settings, accounts | `Admin.save_members`, `save_settings`, `reset_settings`, `add_account`, `remove_account`, `change_password` |
+| Backup | `Backup` class: `status`, `begin`, `_locked_run` |
+
+## Tests that cover it
+
+- `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, backup, accounts, and the generated admin pages.
+- `album/test_uploads.py`: held uploads, removal records and later uploads.
+- `album/test_locales.cjs`: the Ukrainian admin page matches its source.

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -30,8 +31,32 @@ public partial class MainWindow : Window
         ShowStep(0);
     }
 
+    private static string TextForPreview(string english, string ukrainian) =>
+        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk" ? ukrainian : english;
+
+    private static string UncheckedStatus => TextForPreview("Not checked yet", "Ще не перевірено");
+
+    private void ShowComparison()
+    {
+        var review = selection!;
+        string status = review.Known is int known
+            ? TextForPreview($"Known to this album from this library  ·  {known:N0}\nNo matching import record  ·  {review.Count - known:N0}",
+                $"Альбом уже отримав із цієї медіатеки  ·  {known:N0}\nБез запису про попередній імпорт  ·  {review.Count - known:N0}")
+            : UncheckedStatus;
+        ComparisonStatus.Text = status + TextForPreview($"\nStill to check  ·  {review.StillToCheck:N0}",
+            $"\nЗалишилось перевірити  ·  {review.StillToCheck:N0}");
+        ComparisonNote.Text = TextForPreview(
+            "The check sends only the source type, library and photo IDs, and edit times. No pictures are sent. " +
+            "Matches include photos held for review. A new PC or a moved folder can miss matches even if the photos are in the album.",
+            "Для перевірки надсилаються лише тип джерела, ідентифікатори медіатеки й фото та час змін. Зображення залишаються на ПК. " +
+            "Враховуються й фото на розгляді. На новому ПК або після переміщення папки збігів може не бути, навіть якщо фото вже в альбомі.");
+        CheckAlbum.Content = TextForPreview("Check this album", "Перевірити альбом");
+        CheckAlbum.Visibility = review.Known.HasValue ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void ShowStep(int number)
     {
+        selection?.ClearComparison();
         step = number;
         Feedback.Text = "";
         Scroll.ScrollToTop();
@@ -65,6 +90,7 @@ public partial class MainWindow : Window
                 Heading.Text = $"{library!.Photos.Count:N0} photos found";
                 Hint.Text = "This report stays local. You can stop here or connect to a family album.";
                 Report.Text = library.Counts();
+                LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
                 Samples.Children.Clear();
                 foreach (var photo in library.Photos.Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
                 Next.Content = "Connect";
@@ -91,12 +117,13 @@ public partial class MainWindow : Window
             case 4:
                 var s = selection!;
                 DestinationName.Text = $"{s.Album.Info.Album}  ·  {s.Album.Address}";
-                Heading.Text = finished ? "Import complete" : $"Send {s.Count:N0} photos?";
+                Heading.Text = finished ? "Import complete" : TextForPreview($"{s.Count:N0} photos selected", $"Вибрано фото  ·  {s.Count:N0}");
                 Hint.Text = finished ? "Check held photos on the album’s admin page." : "Check the destination before you share.";
                 OpenAlbum.Visibility = finished ? Visibility.Visible : Visibility.Collapsed;
-                Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
+                Comparison.Visibility = Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
                 if (!finished)
                 {
+                    ShowComparison();
                     var items = s.Library.Photos.Where(p => s.Get(p) != null).ToArray();
                     Details.Text = $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n" +
                         string.Join("\n", s.Album.Info.Members.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
@@ -109,8 +136,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void NextClick(object sender, RoutedEventArgs args)
+    private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
+    private async void CheckClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: true);
+
+    private async Task RunStep(bool checkOnly)
     {
+        if (active != null || (checkOnly && (step != 4 || finished))) return;
         if (finished) { Reset(); return; }
         if (step == 2)
         {
@@ -170,8 +201,17 @@ public partial class MainWindow : Window
                 BuildTags();
                 ShowStep(2);
             }
+            else if (checkOnly)
+            {
+                Feedback.Text = TextForPreview("Checking previous imports…", "Перевіряємо попередні імпорти…");
+                await client.Compare(selection!, ProfileKey(), stop);
+                Feedback.Text = "";
+                ShowComparison();
+            }
             else
             {
+                selection!.ClearComparison();
+                ShowComparison();
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = text; });
                 var result = await client.Send(selection!, ProfileKey(), progress, stop);
                 finished = true;
@@ -183,6 +223,15 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (checkOnly)
+            {
+                ShowComparison();
+                Feedback.Text = stop.IsCancellationRequested
+                    ? TextForPreview("Check stopped.", "Перевірку зупинено.")
+                    : TextForPreview("Check incomplete. Retry or reconnect and review your selection.",
+                        "Перевірку не завершено. Повторіть або під’єднайтеся знову й перевірте вибрані фото.");
+                return;
+            }
             Feedback.Text = ex switch
             {
                 ImportProblem problem => problem.Message,

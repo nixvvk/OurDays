@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
-import argparse,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+import argparse,base64,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -301,6 +301,24 @@ class Store:
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
   return list(events.values())
+ def import_dates(self):
+  """Count distinct visible photos. Include expandable frames. Keep capture days local."""
+  events=self.events()
+  hidden=self.purged()
+  for event in events:hidden.update(event.get('hiddenPhotos',[]))
+  seen=set();newest=''
+  for event in events:
+   if event.get('deleted'):continue
+   for photo in event['photos']:
+    key=photo['id']
+    if key in hidden or key in seen:continue
+    seen.add(key)
+    date=photo.get('date')
+    if not isinstance(date,str) or date[:10]<=newest:continue
+    try:day=datetime.date.fromisoformat(date[:10]).isoformat()
+    except ValueError:continue
+    if day==date[:10]:newest=day
+  return {'photos':len(seen),**({'newest':newest} if newest else {})}
  def row_hidden(self,event_id):
   return self.uploads.row_hidden(event_id) if getattr(self,'uploads',None) else []
  def save(self,event_id,payload,admin=False):
@@ -487,6 +505,99 @@ def archive_fold(webroot,db,apply=False,undo=False):
    target.executemany('INSERT INTO archive_events VALUES(?,?,?)',rows);target.executemany('INSERT INTO settings VALUES(?,?,?)',kept)
   raise ValueError('The album did not come out the same after the change: it was taken back')
  return {**report,'applied':True,'folded':not undo,'databaseCopy':str(copy_to)}
+BACKUP_VERSION=2
+BAD_CATALOG='The album catalog or a year file is missing or unreadable. Check the album files and try again'
+OUTSIDE_ASSETS='The catalog and its year files must be regular JSON files inside the album assets folder'
+CHANGED_CATALOG='The album catalog or a year file changed during backup. Pause updates and try again'
+
+def catalog_file(web,url):
+ # Only local URLs suitable for a generated data-album-url attribute on every platform.
+ if not isinstance(url,str) or not re.fullmatch(r'/assets/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.json',url):
+  raise ValueError(OUTSIDE_ASSETS)
+ path=Path(web).resolve()/url[1:]
+ if path.resolve()!=path:raise ValueError(OUTSIDE_ASSETS)
+ if not path.is_file():raise ValueError(BAD_CATALOG)
+ return path
+
+def selected_catalog(web):
+ try:
+  matches=set(re.findall(r'data-album-url="([^"]+)"',(Path(web)/'index.html').read_text(encoding='utf-8')))
+ except (OSError,UnicodeError):raise ValueError(BAD_CATALOG) from None
+ if len(matches)!=1:raise ValueError(BAD_CATALOG)
+ return matches.pop()
+
+def backup_archive(web,db):
+ """Read the exact bytes that supply the snapshot's events. Never infer a selector from a listing."""
+ if db.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone():
+  try:
+   meta=json.loads(db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()[0])
+   manifest,events=archive_load(web,db,'db:'+meta['at'])
+   if not isinstance(manifest,dict) or meta['events']!=len(events) or meta['photos']!=sum(len(e['photos']) for e in events):
+    raise ValueError
+  except (TypeError,KeyError,ValueError):raise ValueError(BAD_CATALOG) from None
+  return {'mode':'database'},events
+ def read(url):
+  path=catalog_file(web,url)
+  try:
+   data=path.read_bytes()
+   return json.loads(data.decode('utf-8')),hashlib.sha256(data).hexdigest()
+  except (OSError,ValueError):raise ValueError(BAD_CATALOG) from None
+ url=selected_catalog(web);manifest,digest=read(url)
+ if not isinstance(manifest,dict) or not isinstance(manifest.get('years'),list):raise ValueError(BAD_CATALOG)
+ years={};events=[]
+ for year in manifest['years']:
+  if not isinstance(year,dict):raise ValueError(BAD_CATALOG)
+  link=year.get('url');part,sha=read(link)
+  if link in years or link==url or not isinstance(part,dict) or not isinstance(part.get('events'),list):
+   raise ValueError(BAD_CATALOG)
+  years[link]=sha;events.extend(part['events'])
+ return {'mode':'files','path':url,'sha256':digest,'years':years},events
+
+def archive_digests(archive):
+ if archive['mode']=='database':return {}
+ return {archive['path']:archive['sha256'],**archive['years']}
+
+def check_archive_copy(web,root,archive):
+ if archive['mode']=='database':return
+ if selected_catalog(web)!=archive['path']:raise ValueError(CHANGED_CATALOG)
+ for url,expected in archive_digests(archive).items():
+  for base in (web,root/'site'):
+   if file_sha256(catalog_file(base,url))!=expected:raise ValueError(CHANGED_CATALOG)
+
+def id_digest(ids):
+ return hashlib.sha256(json.dumps(sorted(ids),separators=(',',':')).encode('ascii')).hexdigest()
+
+def recovery_record(web,db,uploads):
+ """Project only membership from the local snapshot. No server, worker or network SQLite connection."""
+ archive,events=backup_archive(web,db)
+ counts={label:db.execute('SELECT count(*) FROM '+table).fetchone()[0] for label,table in (
+  ('stacks','photo_stacks'),('answers','person_choice'),('administrators','admins'),('birthdays','person_birthday'))}
+ # Mirror UploadStore.events and Admin.hidden_ids. A merged event retains the
+ # hidden lists from both sources. A saved edit can also hide a photo globally.
+ if uploads:events.extend(json.loads(row[0]) for row in db.execute('SELECT payload FROM upload_events'))
+ photos={};hidden_by={};deleted={};hidden={row[0] for row in db.execute('SELECT photo FROM admin_purged')}
+ for e in events:
+  key=e['id']
+  photos.setdefault(key,[]).extend(p['id'] for p in e['photos'])
+  hidden_by.setdefault(key,set()).update(e.get('hiddenPhotos',[]))
+  deleted.setdefault(key,e.get('deleted',False))
+ for key,data in db.execute('SELECT id,payload FROM edits'):
+  if key not in photos:continue
+  edit=json.loads(data)
+  if 'hiddenPhotos' in edit:
+   prior=hidden_by[key].intersection(photos[key]) if uploads else set()
+   hidden_by[key]=prior.union(edit['hiddenPhotos'])
+  deleted[key]=edit.get('deleted',deleted[key])
+ for ids in hidden_by.values():hidden.update(ids)
+ visible=set();removed=set();counts.update(totalPhotos=0,totalEvents=0)
+ for key,ids in photos.items():
+  if deleted[key]:removed.update(ids);continue
+  shown=[i for i in ids if i not in hidden]
+  visible.update(shown);counts['totalPhotos']+=len(shown);counts['totalEvents']+=bool(shown)
+ # A photo moved out of a deleted event can still be visible elsewhere.
+ return {'version':BACKUP_VERSION,'archive':archive,'counts':counts,
+         'visibleSHA256':id_digest(visible),'hiddenSHA256':id_digest(hidden|(removed-visible))}
+
 BACKUP_FOLDER='album-backup'   # the album writes only inside this folder of the place the family chose
 BACKUP_MARK='ALBUM-BACKUP.json'
 BACKUP_DATABASES=7             # dated copies of the database kept
@@ -504,11 +615,19 @@ site/assets/     the album files of the first archive
 
 To restore on the computer that runs the album:
 1. Stop the album service.
-2. Follow the restore drill in hosting/README.md. Use the database named in ALBUM-BACKUP.json.
-   Restore private/family.json to the private config location. For managed service use edits.sqlite3.
-3. Copy uploads/images/ and uploads/originals/ into the album's data folder under the same names.
-4. Copy site/media/ and site/assets/ into the album's site folder.
-5. Start the album service and open the album.
+2. Keep the backup read-only and use separate private scratch storage. Follow hosting/README.md.
+   From album/ run python restore_check.py --backup "/path/to/album-backup" --scratch "/path/to/scratch"
+   Use the archive choice in ALBUM-BACKUP.json. In files mode, rebuild both pages with archive.path. In database mode, keep the archive in the database and ignore stale catalog files. For an older record, supply the independently verified original path to the drill with --catalog /assets/book.json (example only). Never guess from a file name, size or date. If the path is unknown, stop. A completed legacy check prints counts and exits with code 3 (unverified).
+   Optional: use --report-dir with a private folder outside this backup. See hosting/README.md.
+   If the record contains mediaSHA256, add --verify-media to check every photo file.
+3. Stop on any mismatch. The drill checks six counts and visible and hidden photo IDs by digest.
+   Older records need an independent comparison of counts and visibility before recovery.
+4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
+   Restore private/family.json outside the web folder. Disconnect the backup before startup.
+   Copy uploads/images/ and uploads/originals/ into the data folder under the same names.
+   Copy site/media/ and site/assets/ into the site folder.
+5. Rebuild with the verified path in files mode. Quick start accepts --catalog PATH on the first launch.
+   Check the isolated album, access controls and media before reopening it. Verify the backup destination.
 
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
@@ -532,6 +651,13 @@ def file_sha256(path,advance=None):
    value.update(part)
    if advance:advance()
  return value.hexdigest()
+def media_entry(relative,sha256):
+ # Bind bytes to the exact backup-relative POSIX path, without storing names or photo IDs.
+ return hashlib.sha256(relative.encode('utf-8','surrogatepass')+b'\0'+bytes.fromhex(sha256)).digest()
+def media_list(entries):
+ # Preserve multiplicity, independent of filesystem traversal order. The completion
+ # marker publishes the entire list atomically and the drill proof covers it too.
+ return base64.b64encode(b''.join(sorted(entries))).decode('ascii')
 def same_file(name,here,there):
  """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
  it; an album file can change, so its time must match too, within the two seconds some disks round to."""
@@ -584,9 +710,18 @@ class Backup:
    root.mkdir(exist_ok=True);probe=root/('.write-test-'+secrets.token_hex(4));probe.write_bytes(b'ok');probe.unlink()
   except OSError:raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
   return path
- def same_disk(self,path):
-  try:return os.stat(path).st_dev==os.stat(Path(self.store.db).parent).st_dev
-  except OSError:return False
+ def disk_check(self,path):
+  # Compare the selected destination with every data volume, including
+  # separately mounted media. Only the settings or copy worker probes disks.
+  try:
+   device=os.stat(path).st_dev
+   if device==os.stat(self.store.db).st_dev:return True,True
+   for _,source,_ in self.sources():
+    try:
+     if device==os.stat(source).st_dev:return False,True
+    except FileNotFoundError:continue # no uploads yet
+   return False,False
+  except OSError:raise ValueError('The backup disk could not be checked. Reconnect it and try again.') from None
  def set_folder(self,folder):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   try:
@@ -596,12 +731,23 @@ class Backup:
    return saved
   finally:self.lock.release()
  def _set_folder(self,folder):
-  if folder in ('',None):self.write('backup.folder',None);self.write('backup.home',None);return ''
-  path=self.check(folder);mark=path/BACKUP_FOLDER/BACKUP_MARK
+  if folder in ('',None):
+   self.write('backup.folder',None);self.write('backup.home',None);self.write('backup.shared',None);return ''
+  path=self.check(folder);root=path/BACKUP_FOLDER;mark=root/BACKUP_MARK
+  home,shared=self.disk_check(root)
   # The mark says "a backup of this album lives here". Every run looks for it (`connected`), so a disk or network
   # folder that is not connected is never taken for an empty backup folder and filled again on the album's own disk.
   if not mark.is_file():mark.write_text(json.dumps({'album':'family photo album backup','at':now(),'files':0,'bytes':0}),encoding='utf-8')
-  self.write('backup.folder',str(path));self.write('backup.home',self.same_disk(path));return str(path)
+  # Keep the original database-disk guard separate from the wider warning.
+  with self.store.lock,self.store.connect() as db:
+   for key,value in [('backup.folder',str(path)),('backup.home',home),('backup.shared',shared)]:
+    db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value),now()))
+  return str(path)
+ def shared_disk(self):
+  home=self.read('backup.home')
+  if home is not False:return True if home is True else None
+  # Older versions only checked the database. Repeat the test on the next run.
+  return self.read('backup.shared')
  def connected(self):
   """The backup's own folder, when the backup that was started there can be reached. Saving the folder made its mark;
   a run never makes one. A folder that was on another disk when it was saved and is on the album's disk now is the
@@ -609,20 +755,65 @@ class Backup:
   folder=self.folder()
   if not folder:raise ValueError('No backup folder is set')
   root=Path(folder)/BACKUP_FOLDER
-  if not (root/BACKUP_MARK).is_file() or (self.read('backup.home') is False and self.same_disk(folder)):
-   raise ValueError('The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page')
+  disconnected='The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page'
+  if not (root/BACKUP_MARK).is_file():raise ValueError(disconnected)
+  home,shared=self.disk_check(root)
+  if home and self.read('backup.home') is not True:raise ValueError(disconnected)
+  if shared!=self.read('backup.shared'):self.write('backup.shared',shared)
   return root
  def advance(self):
   if self.activity:self.activity=(self.activity[0],time.monotonic())
  def stalled(self):
   current=self.activity
   return bool(current and time.monotonic()-current[1]>=BACKUP_SILENCE)
+ def media_digests(self,root,plan):
+  # Use only the selected snapshot. New files can arrive while these are read.
+  entries=[]
+  for source,dest,_,_,have,_ in plan:
+   prefix=dest.relative_to(root).as_posix()
+   if prefix=='site/assets':continue
+   source=source.resolve()
+   for f in have:
+    if self.stop.is_set():raise ValueError('The backup was stopped')
+    original=source/f;copy=dest/f
+    if any(not p.is_file() or p.resolve()!=p for p in (original,copy)):
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    expected=file_sha256(original,self.advance)
+    if file_sha256(copy,self.advance)!=expected:
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    entries.append(media_entry(prefix+'/'+f,expected))
+  return media_list(entries)
+ def drill_status(self,proof):
+  # Read only a small local file beside the database, never on a backup share.
+  # For managed layouts with a web-accessible database choose a private folder.
+  try:
+   directory=Path(os.environ.get('OURDAYS_DRILL_DIR') or Path(self.store.db).parent)
+   if not directory.is_absolute() or directory.resolve().is_relative_to(Path(self.store.webroot).resolve()):return None
+   report=directory/'.ourdays-drill.json'
+   if report.is_symlink() or not report.is_file():return None
+   with report.open('rb') as source:data=source.read(2049)
+   if len(data)>2048:return None
+   row=json.loads(data)
+   allowed={'totalPhotos','totalEvents','stacks','answers','administrators','birthdays','visible photos','hidden photos'}
+   if isinstance(row,dict) and row.get('mediaRequested') is True:row.pop('mediaRequested')
+   if not isinstance(row,dict) or set(row)!={'at','proof','state','checks'}:return None
+   if row['state'] not in ('passed','failed','unverified','incomplete'):return None
+   checks=row['checks']
+   if not isinstance(checks,list) or len(checks)>len(allowed) or any(c not in allowed for c in checks):return None
+   if checks and (row['state']!='failed' or len(set(checks))!=len(checks)):return None
+   at=datetime.datetime.fromisoformat(row['at'])
+   if not at.tzinfo or not re.fullmatch('[a-f0-9]{64}',row['proof']):return None
+   current=row['proof']==proof
+   return {'at':at.isoformat(),'state':row['state'],'checks':checks,'current':current}
+  except (OSError,ValueError,TypeError,KeyError,RuntimeError):return None
  def status(self):
   # Never stat the destination from a status request. A stalled network
   # mount can block that call just as long as it blocks the copy.
-  folder=self.folder();current=self.activity
-  return {'folder':folder,'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
-          'progress':self.progress,'last':self.read('backup.last'),'sameDisk':bool(folder and self.read('backup.home')),'everyHours':BACKUP_EVERY//3600}
+  folder=self.folder();current=self.activity;last=self.read('backup.last')
+  proof=last.pop('drillProof',None) if last else None
+  return {'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
+          'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
+          'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
  def copy_database(self,target):
   # SQLite locks belong on the same local disk as the active database. A network drive gets bytes only.
@@ -637,6 +828,9 @@ class Backup:
    with opened(snapshot) as copy:
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
+    try:
+     recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'))
+    except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
    try:
@@ -647,7 +841,7 @@ class Backup:
     if file_sha256(part,self.advance)!=digest:raise ValueError('The saved database differs from its local copy. Check the backup drive and try again')
     os.replace(part,target)
    finally:part.unlink(missing_ok=True)
-   return digest
+   return digest,recovery
  def run(self,removals=False):
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
@@ -670,14 +864,21 @@ class Backup:
    for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
-   digest=self.copy_database(target)
+   digest,recovery=self.copy_database(target)
    copies=sorted((root/'database').glob('edits-*.sqlite3'))
    result['databases']=min(len(copies),BACKUP_DATABASES)
    self.advance();self.progress={'step':'compare','done':0,'of':0}
    plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
    for name,source,keep in self.sources():
     have=tree(source,keep,self.advance);there=tree(root/name,advance=self.advance)
-    plan.append((source,root/name,[f for f,info in have.items() if not same_file(f,info,there.get(f))],[f for f in there if f not in have],have,len(there)))
+    todo=[f for f,info in have.items() if not same_file(f,info,there.get(f))]
+    if name=='site/assets':
+     # Repair equal-size stale files even when filesystem timestamps are coarse.
+     for url,expected in archive_digests(recovery['archive']).items():
+      rel=url.removeprefix('/assets/')
+      if rel not in have:raise ValueError(BAD_CATALOG)
+      if rel in there and rel not in todo and file_sha256(catalog_file(root/'site',url))!=expected:todo.append(rel)
+    plan.append((source,root/name,todo,[f for f in there if f not in have],have,len(there)))
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
    total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
@@ -697,6 +898,9 @@ class Backup:
     now_here=tree(source,keep,self.advance);now_there=tree(dest,advance=self.advance);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
+   if os.environ.get('OURDAYS_BACKUP_MEDIA_DIGESTS')=='1':
+    if result['heldRemovals']:raise ValueError('Review pending removals before checking every photo')
+    recovery['mediaSHA256']=self.media_digests(root,plan)
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
    record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':digest}
    if config is not None:
@@ -705,7 +909,10 @@ class Backup:
     with tempfile.NamedTemporaryFile(dir=private,delete=False) as out:out.write(config)
     os.replace(out.name,private/'family.json')
     record['familySHA256']=hashlib.sha256(config).hexdigest()
-   mark=root/(BACKUP_MARK+'.part');mark.write_text(json.dumps(record),encoding='utf-8');os.replace(mark,root/BACKUP_MARK)
+   check_archive_copy(self.store.webroot,root,recovery['archive'])
+   record.update(recovery)
+   evidence=json.dumps(record).encode('utf-8')
+   mark=root/(BACKUP_MARK+'.part');mark.write_bytes(evidence);os.replace(mark,root/BACKUP_MARK)
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()
    result['ok']=True
@@ -715,7 +922,9 @@ class Backup:
   except Exception:result['error']='Backup stopped unexpectedly. Check the album computer and try again'
   result['seconds']=round(time.time()-started)
   result['lastSuccess']=result['at'] if result['ok'] else previous
-  self.write('backup.last',result);return result
+  # Persist the proof with its result in one write. Never include it in a response.
+  stored={**result,'drillProof':hashlib.sha256(evidence).hexdigest()} if result['ok'] else result
+  self.write('backup.last',stored);return result
  # --- in the background ----------------------------------------------------------------------------------------
  def begin(self,removals=False):
   """Start a run and return at once; the admin page follows it through status()."""
@@ -2930,7 +3139,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     return self.reply(200,{'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
+     return self.reply(200,{**self.server.store.import_dates(),'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.reply(200,{'batches':uploads.list_batches()})
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

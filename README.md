@@ -8,11 +8,13 @@ Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for
 
 **Setting up with an AI assistant?** [Copy the setup prompt and follow the playbook](docs/Agent-setup.md) for a demo, the home server, importers, checks and your own Samsung TV launcher. For a manual installation, start with [home setup](album/SETUP.md).
 
+**Documentation** — [What the product does, how its parts work together and every flow](docs/README.md). Assistants can start from [docs/llms.txt](docs/llms.txt).
+
 ## See an album before sharing photos
 
 Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.
 
-With Git and Python 3.10+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
+With Git and Python 3.12+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
 
 ```sh
 git clone https://github.com/nixvvk/OurDays.git
@@ -68,6 +70,8 @@ For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
 5. To connect, enter the HTTPS origin on Rules, then choose **Connect**. Grant Local Network access if prompted. For plain HTTP only private IPv4 literals and loopback are accepted. HTTP is unencrypted. Redirects are rejected. The Mac uses normal system certificate checks. Confirm the album name and each match. Add any missing member on the album admin page and choose **Refresh**.
 6. Check counts and recent local thumbnails. **Send to album** sends selected IDs and revisions for a duplicate check, then transfers remaining files in batches. The album gets capture dates, location, embedded metadata and approved member IDs. Finishing the import can publish to the family. **Stop** pauses the transfer. Reconnect with the same choices to resume. Keep out rules and face crops are never sent as separate fields.
 7. For private local copies instead, choose **Local copies** and an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
+
+**Returning to an existing album?** Preview counts skips from this Mac’s import history, including items that were waiting for review. **Check this album** sends only the library ID, photo IDs and edit dates. It checks earlier imports from this library without transferring pictures. Send repeats that check. A new computer or an older export can lack matching records. Sending the whole library again may create duplicates and will not add names to existing photos. For recent pictures, set a start date in Rules.
 
 The album uses the date in the image first. For files without one, the app sends the Photos capture time in the Mac’s current time zone, using the offset on the date of the photo. Check dates near midnight if you travelled or moved. This does not change photos already in the album.
 

@@ -1,4 +1,4 @@
-"""Exact 64-bit difference-hash links for evaluation splits. Python 3.10+."""
+"""Exact 64-bit difference-hash links for evaluation splits. Python 3.12+."""
 
 from itertools import combinations
 

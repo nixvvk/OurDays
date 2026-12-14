@@ -1,0 +1,250 @@
+---
+title: Mac import app
+summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+type: part
+audience: [family, developer, agent]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+verified: f4e97d8
+---
+
+# Mac import app
+
+The Mac app is a window with five steps. It reads the People cards of one Apple Photos library on that Mac, lets a person choose whose photos to share, and then sends full-size copies to the family album or writes them to a local folder. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+
+## What it does
+
+- Reads the People and pets index of the System Photo Library the person picks, and lists the named cards with photo counts.
+- Lets the person mark each card "Include", "No rule" or "Keep out", and sets further rules (minimum people, start date, favorites, pets).
+- Connects to the album, matches each included card to an album member, and shows a preview of how many photos are selected.
+- Sends the selected photos to the album in batches and can stop and resume.
+- Writes private local copies and a manifest to a new folder instead of sending.
+- Runs a "Library check" that reports counts only.
+- Offers a demo with a fictional library of 18,632 photos and no Photos access.
+
+## What it does not do
+
+- It has no folder source. The only source is an Apple Photos system library package (`.photoslibrary`). The only folder it asks for is the destination for local copies. For folders use the [Windows app](windows-app.md), the [browser upload page or the upload helper](../flows/import.md#the-other-two-ways-in).
+- It does not read hidden photos, and it never sends screenshots. It reads only still images. Videos are not listed.
+- It does not recognise faces. Names come from the People index that Photos already built.
+- It does not send names, card IDs, rules, exclusions, face positions or library paths.
+- It does not screen documents or sensitive content. The album does that after it receives a file. The app says so on the Rules step.
+- It cannot add names to photos that are already in the album. Importing again skips them. See [Import again](../flows/import-again.md).
+- It does not update the album when a photo's edit date is older than what the album knows.
+- It does not send face positions. The code to verify and compute them (`LinkedPositionReview`, `PeopleIndex.memberPositions`, `UprightPosition`) exists in the library `AlbumCore` and has tests, but the sending code passes no positions. Contract 2 has no field for them.
+
+## How it works
+
+The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic: selection rules, People index reader, album client, transfer and history. Four more executables (`ImportChecks`, `ResumeChecks`, `WeekendChecks`) only run checks.
+
+A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
+
+1. Library. The app asks for full Photos access, then asks the person to choose the System Photo Library package. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
+2. People. The person sets a rule on each card.
+3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
+4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members.
+5. Preview. The app runs the optional pet check, shows counts, and offers "Send to album" or "Local copies…".
+
+Then it sends. For each batch the app checks the album, creates a batch, uploads one file per request, waits for the album's checks, and calls finish. The [import flow](../flows/import.md) describes what the album does with the files.
+
+### Selection rules
+
+`Policy.evaluate` decides one outcome per photo, in this order. The first rule that applies wins.
+
+| Order | Outcome | Rule |
+|---|---|---|
+| 1 | paused | A card the rules use is missing from the People index, or the index could not be read. The whole run pauses. |
+| 2 | hidden | The photo is hidden in Photos. |
+| 3 | blocked | Any person or pet card on the photo is set to "Keep out". This blocks the whole photo, even when an included person is also in it. |
+| 4 | no match | Fewer included people than the minimum. People matched to the same album member count once. A pet card never counts as a person. |
+| 5 | skipped | Start date is set and the photo has no capture date or an earlier one; or the photo is a screenshot; or "Only include favorites" is on and the photo is not a favorite. |
+| 6 | held | `needsReview` is set. The real scan never sets this flag. Only the demo library does. |
+| 7 | known | This Mac's history says the album already received this photo in this edit or a newer one. |
+| 8 | ready | Everything else. |
+
+Details:
+
+- "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. It falls back to one when fewer than two are included.
+- Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
+- "Include dogs and cats" is on by default. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and no members. See the note under Limits.
+- Photos taken before the start date are skipped. Photos without any capture date are skipped when a start date is set.
+- The "Skip screenshots" switch is on and cannot be turned off.
+- Rules that have `skippedAlbum` and `rejected` flags exist in `Policy` and are tested by `Fixtures/Import-Cases.json`. The real scan never sets them.
+
+### Matching cards to album members
+
+After connecting, the app matches each included card to an album member of the same kind (person or pet). A match needs exactly one member whose name or alias equals the card name, ignoring case and spaces. Otherwise the person chooses a member in the picker "Album member". An unnamed group has no automatic match. A person can include an unnamed group and match it to a member by hand, using a face crop shown on screen. Crops stay on screen.
+
+"Send to album" stays disabled until every included card has a member.
+
+### What it reads
+
+| Source | What | Why |
+|---|---|---|
+| Photos library package, `database/Photos.sqlite`, read-only | People, pets, unnamed groups, which asset holds which face | Names of cards and the photos they are in |
+| PhotoKit | For each visible still: local ID, creation date, edit date, location, favorite, screenshot flag, pixel size, adjustments flag | Selection rules and what is sent |
+| PhotoKit thumbnails, network off | 160 pixel thumbnails and face crops | Shown on screen only |
+| PhotoKit with Vision | 512 pixel preview, checked for dog or cat | Pet matching; the result stays in memory |
+| PhotoKit full size | The current version's file bytes and type | Sending or local copies; network access only if "Allow iCloud downloads…" is on |
+| Album over HTTPS | Name, members, upload limits | Matching and limits |
+
+The "Library check" reads only counts from the same database and, optionally, tests per photo whether the full-size file is on the Mac, with the network off and the data discarded.
+
+### What it sends
+
+Only to the album address the person entered, and only when the person presses "Send to album" (or "Check this album" for a smaller exchange).
+
+| Request | Content |
+|---|---|
+| `GET /api/import/info` | Nothing |
+| `GET /api/uploads/status` | Nothing |
+| `POST /api/import/known` | A library ID (a random UUID the Mac made), and for each photo its PhotoKit local ID and edit time. Up to 2,000 per request |
+| `POST /api/import/batches` | `source: apple-photos` and the library ID |
+| `POST /api/uploads/batches/<batch>/files` | The file bytes. Headers: `X-Upload-Id` (the part of the local ID before the first slash), `X-File-Name` (that ID plus the extension), `X-Source-Id` (the full local ID), `X-Source-Rev` (edit time), `X-Taken-At` (capture time as local wall time with its offset, only when Photos has one), `X-Location` (latitude, longitude, only when Photos has one) |
+| `GET /api/uploads/batches/<batch>` | Polls the status once a second |
+| `POST /api/import/batches/<batch>/finish` | For each received file: `id`, album member IDs, `pet` |
+
+The file is the current full-size version. It keeps its embedded metadata. The album reads time and place from the file first and uses the headers only where the file has none. The app warns when the address starts with `http:`: files and locations then travel unencrypted.
+
+The app never sends:
+
+- person or pet names and Photos card IDs;
+- include and exclude rules, minimum, dates or other settings;
+- face positions or face crops;
+- the library path or any file path;
+- thumbnails or pet check results (only the `pet` flag of a selected photo).
+
+A photo that the app does not select is never sent. The pet check does read a small preview of photos that have no included person, and the optional iCloud check reads each visible still without keeping it.
+
+The app contacts one origin only. Rules for the address (`AlbumAddress`): `https` with any host, or `http` only with a private IPv4 literal (10.x, 127.x, 172.16 to 172.31, 192.168) or loopback; no path, query, user or fragment; redirects are refused; no cookies; no cache.
+
+### What it remembers on the Mac
+
+One JSON file per library at `~/Library/Application Support/OurDays/<hash>.json` (folder mode 0700, file mode 0600). The file name is a hash of the library package's volume, file number and creation time. It holds:
+
+- `library`: the random UUID that identifies this library to the album;
+- `address`: the album address;
+- `policy`: rules by card ID, member matches by card ID, minimum, start date, pets and favorites switches;
+- `pending`: the batch in progress (batch ID, items with local ID, edit time, member IDs and pet flag, which were received, skipped, unavailable);
+- `receipts`: for each photo's local ID, the edit time and a result of `confirmed`, `waiting` or `failed`.
+
+It holds no names of people. It is written when connecting to an album, when pressing "Preview", before bytes are sent and during sending (after the first file, every 16th file and after each skipped file). The sidebar says "Rules and import history stay on this Mac."
+
+"Start over" clears the window but does not delete this file. Choosing the same library again reloads it. Changing to a different album address clears the member matches, the receipts and the pending batch, keeps the library UUID, and is refused while a batch is pending for the old address.
+
+The app also saves, only when the person presses "Save numbers…", a JSON file `OurDays-Check.json` with counts from the Library check.
+
+### Pause and resume
+
+- "Stop" on the result screen cancels the work. The checkpoint is already on disk. The app shows "Import stopped" and the button "Resume". The same applies after a connection error: the message appears and "Resume" is offered.
+- Quitting the app mid-send has the same effect. The next run shows "Resume import" instead of "Send to album" on the Preview step when a pending batch exists.
+- Resume uses the same batch and the same upload IDs. It rechecks the album (same name and members), the limits and the People index. If the selection, the member list, the rules or the address differ from the saved batch, it stops with "The album, member list or pending selection changed. Reconnect and review your choices."
+- Files already received stay received. A lost acknowledgement is safe because the album keeps the first copy of an upload ID.
+- Completed batches stay in the album and may be visible to the family at once. Stop cannot undo them.
+- A batch whose checks run longer than 10 minutes ends with "The album is still processing this batch. Resume to check again."
+
+### Local copies
+
+"Local copies…" (in the demo "Run simulation") asks for a destination folder, then creates a new folder `OurDays-<UUID>` inside it with mode 0700. It refuses a destination inside a `.photoslibrary`. Each selected photo is written as `000001.<ext>` with its current bytes. A `manifest.json` lists, for each file, the local ID, capture time, edit time, location, pixel size, type and the names of the included cards. The manifest holds real names. No network request is made. Local copies create no import receipts, so a later send still offers the same photos.
+
+## Its functions
+
+Exact labels are in quotes.
+
+| Function | Where | What it does |
+|---|---|---|
+| "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
+| "Connect Apple Photos…" | Library step | Requests full Photos access, asks for the System Photo Library package ("Read People"), loads history and the People index |
+| "Library check…" | Library step, or launch with `--library-check` | Same access request and picker ("Check library"); shows counts as JSON text |
+| "Check which photos need iCloud" | Library check sheet | Tests each visible still locally without network and discards the data. "Stop" cancels |
+| "Save numbers…" | Library check sheet | Saves `OurDays-Check.json` |
+| "Find a person", "Refresh" | People | Filters the list; rereads the library. A refresh fails if a card that has a rule disappeared |
+| "Include" / "No rule" / "Keep out" | People, per card | Sets the rule. For unnamed groups the middle option reads "Nobody we need" |
+| "Review largest unnamed groups", "Show 20 more", "Hide unnamed groups" | People | Lists unnamed groups with face crops, largest first, 20 at a time |
+| Count line | People | "N included", "N kept out", "N matching photos" |
+| "No, continue with my choices" / "Yes, I need to name someone first" | Privacy | Required answer. "Yes" blocks "Continue" until a refresh. "Refresh and check People" rereads the library |
+| "Included people per photo" | Rules | "At least one" or "At least two" |
+| "Start on a specific date", "Photos taken on or after" | Rules (not in the demo) | Sets the start date |
+| "Skip screenshots" | Rules | Always on |
+| "Include dogs and cats" | Rules | Pet matching |
+| "Only include favorites" | Rules | Favorites only |
+| "Allow iCloud downloads for pet checks, local copies and sending" | Rules (not in the demo) | Allows network access for those reads. Off by default. If off, photos not on the Mac are skipped and counted |
+| "Home album address", "Connect" / "Refresh", "Album member" picker | Rules, "Family album · optional" | Connects, then matches cards to members |
+| "Preview" | Rules footer | Saves the settings, runs the pet check when pets are on ("Stop" cancels), then shows the preview |
+| Preview counts | Preview | "Photos scanned", "Selected through a dog or cat", "Pet previews unavailable", "Blocked by Keep out", "Too few included people", "Other filters", "Skipped using this Mac's import history" |
+| "Check this album" / "Stop checking" | Preview | Sends only the library ID and, per photo, ID and edit time to `/api/import/known`. Shows how many selected photos the album already knows from this library. Sends no pictures |
+| Sample thumbnails | Preview | The first seven selected photos, on screen only |
+| "Send to album" / "Resume import" | Preview | Starts or resumes the transfer. Disabled while the album check runs, when the rules select nothing, or while an included card has no member. The send itself also refuses unless the Privacy answer is "No" |
+| "Local copies…" / "Run simulation" | Preview | Writes local copies |
+| Result rows | Album import | "Added", "Already handled by the album", "Skipped using this Mac's import history", "Waiting for a parent's look", "Not on this Mac", "Failed", and a message line |
+| "Open album" | After sending | Opens the album address in the browser |
+| "Resume" | After a stop | Resumes the transfer |
+| "Stop" | During preparation or transfer | Cancels |
+| "Show folder in Finder" | After local copies | Opens the folder |
+| "Back", "Start over" | Footer | Moves back one step; clears the window |
+| `--demo` | Command line | Starts in the demo |
+| `--verify-demo` (debug builds) | Command line | Scripted demo run that exits with a status |
+
+Some labels in the preview and result areas appear in Ukrainian when the Mac's first preferred language is Ukrainian.
+
+What the result numbers mean:
+
+| Row | Meaning |
+|---|---|
+| Added | In the album now, including a frame placed behind a photo it repeats |
+| Already handled by the album | The album had the picture, or a parent deleted it for good, or this library had already sent it |
+| Waiting for a parent's look | Held on the admin page. See [review inbox](../flows/review-inbox.md) |
+| Not on this Mac | The file is in iCloud only and downloads were off. Not recorded, offered again next time |
+| Failed | Unreadable, over the size limit, a format the album cannot store, or no capture date anywhere. Recorded as failed, so a later run sends it again |
+
+A photo that has no capture date in its file and none from Photos fails at the album. See [Import](../flows/import.md#checks-the-album-runs-on-each-file).
+
+## How it connects to other parts
+
+- The [album service](album-service.md) answers `/api/import/*` and `/api/uploads/*` and does the checks and event placement. See [http-api](../reference/http-api.md).
+- The [admin page](admin-page.md) is where held photos are settled.
+- The [Windows app](windows-app.md) speaks the same contract. Its source types differ.
+- `scripts/check-weekend.sh` and `scripts/check-resume.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+
+## Limits
+
+- macOS 14 or newer. A Mac with full Photos access. The app is experimental and relies on a non-public Photos database layout. It recognises two layouts of the face tables and stops on any other layout instead of guessing.
+- Every visible still in the library must have an entry in the People index, or the scan stops with "No matching assets". The library must be the active System Photo Library.
+- The index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
+- 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
+- Known check: 2,000 photos per request.
+- Network request timeout 60 seconds. Poll deadline 10 minutes per check.
+- Pet matching is on by default and counts any dog or cat the Vision framework finds, not only the family's pets. With pets on, the app allows continuing with nobody included. The preview line "Selected through a dog or cat" shows the number.
+- The size of a library for the demo is 18,632 fictional photos.
+- A re-import does not change names on photos already in the album, and an edited photo arrives as a second picture. See [Import again](../flows/import-again.md).
+
+## Where the code is
+
+| Path | Names |
+|---|---|
+| `Sources/OurDays/OurDays.swift` | `OurDaysApp`, `WizardView`, `PersonRow`, `LocalThumbnail` |
+| `Sources/OurDays/Wizard.swift` | `Wizard`, `Stage` |
+| `Sources/OurDays/Library.swift` | `SourceLibrary` (`scan`, `image`, `verify`, `prepare`), `Report` |
+| `Sources/OurDays/AlbumConnection.swift` | `Wizard.connectAlbum`, `AlbumConnection` |
+| `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |
+| `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |
+| `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
+| `Sources/AlbumCore/Selection.swift` | `Person`, `Rule`, `Shot`, `Catalog`, `Policy`, `Plan`, `Outcome` |
+| `Sources/AlbumCore/PeopleIndex.swift` | `PeopleIndex.read`, `memberPositions`, `ImportProblem` |
+| `Sources/AlbumCore/Transfer.swift` | `Transfer`, `ImportItem`, `PendingBatch`, `TransferProgress`, `AlbumClient.limits/create/send` |
+| `Sources/AlbumCore/Finish.swift` | `Transfer.complete`, `poll` |
+| `Sources/AlbumCore/Known.swift` | `AlbumClient.known`, `LibraryComparison` |
+| `Sources/AlbumCore/History.swift` | `History`, `HistoryFile` |
+| `Sources/AlbumCore/AlbumClient.swift` | `AlbumAddress`, `AlbumClient`, `AlbumInfo`, `Member`, `TransferError` |
+| `Sources/AlbumCore/LocalCopies.swift` | `CurrentFile`, `Entry`, `LocalCopies` |
+| `Sources/AlbumCore/LibraryCheck.swift` | `LibraryCheck` (see [Library check](../LibraryCheck.md)) |
+| `Sources/AlbumCore/LinkedPositions.swift`, `Fingerprint.swift`, `Orientation.swift` | `LinkedPositionReview`, `PictureFingerprint`, `UprightPosition`. Not used by the sending path |
+
+## Tests that cover it
+
+| Check | How to run | Covers |
+|---|---|---|
+| `ImportChecks` | `swift run ImportChecks` | The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
+| `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
+| `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
+| Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
+| `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |

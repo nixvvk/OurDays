@@ -58,7 +58,10 @@ struct AlbumResult: View {
                 Text("\(progress.received.formatted()) files received by the album")
             }
             row("Added", progress.added)
-            row("Already in the album", progress.already + model.plan[.known])
+            row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
+            if model.plan[.known] > 0 {
+                row(previewText("Skipped using this Mac’s import history", "Пропущено за історією імпорту на цьому Mac"), model.plan[.known])
+            }
             row("Waiting for a parent’s look", progress.waiting)
             row("Not on this Mac", progress.unavailable)
             row("Failed", progress.failed)
@@ -73,4 +76,8 @@ struct AlbumResult: View {
     private func row(_ label: String, _ count: Int) -> some View {
         HStack { Text(label); Spacer(); Text(count, format: .number).bold().monospacedDigit() }
     }
+}
+
+func previewText(_ english: String, _ ukrainian: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("uk") == true ? ukrainian : english
 }

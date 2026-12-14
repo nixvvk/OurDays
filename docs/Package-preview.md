@@ -1,6 +1,6 @@
 # Preparing both Our Days downloads
 
-Use a native Apple Silicon shell on macOS 14 or newer with the Apple command line tools, Python 3.10 or later, a .NET 10 SDK with access to the Microsoft runtime packs on NuGet and the album's Python requirements. Keep the staging area private. The scripts use generated photos. They do not ask for your Photos library.
+Use a native Apple Silicon shell on macOS 14 or newer with the Apple command line tools, Python 3.12 or later, a .NET 10 SDK with access to the Microsoft runtime packs on NuGet and the album's Python requirements. Keep the staging area private. The scripts use generated photos. They do not ask for your Photos library.
 
 1. Run `python3 scripts/check-resume.py` from the repository root. It builds the Swift client, writes 1,001 distinct PNG files and starts a temporary album on loopback. A first process exits after upload 501. A second opens saved history and completes the transfer. A third checks the server recognizes every revision without reading the originals again. The test compares stored bytes and checks the final receipt for every original. It substitutes the document check and does not exercise Apple Photos permissions, iCloud or the graphical wizard.
 2. Run `bash scripts/package-preview.sh --rehearse` to test packaging the **committed** HEAD in isolation. Uncommitted changes are excluded. Never distribute rehearsal output.
