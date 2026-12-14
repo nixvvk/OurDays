@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — The upload page shows only the uploads of this browser
+
+"Continue an upload" listed the unfinished uploads of everybody at home. The page now remembers the uploads started in this browser, up to 50, and no longer asks the service for the whole list. An upload leaves the list when its photos are added or when the album no longer has it; it stays when the service cannot be reached. Several open tabs share the list without erasing each other's entries. While photos are being checked, only the cards that changed are drawn again, so a date being typed is not lost. An unfinished upload started in another browser, or before this change, can no longer be opened from this page unless it was the last one opened here; a list for administrators is planned. The service still answers requests for the whole list until its own part of this work is done. Checked: page tests in both languages, and a made-up album in a browser with two tabs, a half-typed date, switching between uploads and uploads that no longer exist. Not checked: a phone. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Backup warns when it shares a disk with the photos
 
 The admin page warned only when the backup was on the same volume as the database. An album that keeps its photos on another disk could have its backup next to those photos without any warning. Saving the backup folder and every run now compare the backup with the database, both upload folders and the site folders. "Back up now" still works with the warning. An installation that only compared the database shows the status as unknown until the folder is saved again or the next backup runs. The status page itself still never touches the backup disk. Checked: service and page tests, and a made-up album with database, photos and backup on three separate volumes, with the backup volume pulled out and plugged in again. Not checked: a network folder, Windows with several disks, and two volumes on one physical disk, which can look separate. No deployment.
