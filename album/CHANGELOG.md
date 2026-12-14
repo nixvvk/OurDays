@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Resume an interrupted first setup, and name an unverified restore check
+
+A first setup that stopped early could not be started again in the same folder. The album now marks the folder before it writes anything else and continues an empty, marked setup. Any other content is still refused and stays untouched. The restore check exits with code 3 when an older backup has no recorded counts, so it can no longer be taken for a verified restore. Checked: setups stopped at seven moments, four folders that must be refused, and the full tests, all with fictional data. Not checked: a real loss of power. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Merging while hosted Mac checks wait
 
 Hosted Mac checks can wait for hours. The next merge now needs passing Linux and Windows jobs on main and a full local Mac run. Only the hosted Mac jobs may still be pending. Any failure pauses merging, except for its repair. Before a tag every job must pass. The rule reads the same in both guides and in the list of checks. Text only. No deployment.

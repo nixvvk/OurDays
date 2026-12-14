@@ -141,6 +141,7 @@ flowchart TD
 |---|---|
 | `Port 8770 is taken...` | Another program or album uses the port. Stop it or pass `--port`. |
 | `Our Days needs Python 3.12 or newer...` | Install a newer Python and recreate the environment. |
+| First start stopped before it finished | Run the same command with the same settings and folder. A marked, empty setup can resume. If it refuses, keep every file and check the folder before trying a new one. Never remove a database or create a marker by hand. |
 | `... already holds other files` | `--folder` points at a folder without an album that has other content. Choose a new or empty folder. |
 | `config/family.json: not found` | The file does not exist. Copy the example (step 2). |
 | A message naming a key such as `members[1].aliases` | The file is invalid. The number counts from zero. |
