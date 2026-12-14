@@ -187,46 +187,57 @@ class RestoreGuideTests(unittest.TestCase):
         shutil.rmtree(orig)
         return drive / 'album-backup', before, fid
 
-    def restore_using_guide(self, backup_root, rows, label, expected_counts, uploaded_id, check_restart=False):
+    def restore_using_guide(self, backup_root, rows, label, expected_counts, uploaded_id=None, check_restart=False, expect_archive_media=True):
         record = json.loads((backup_root / 'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+        archive = record['archive']
         restored = self.base / f'{label}-restored'
         restored.mkdir()
         private_cfg = self.base / f'{label}-private' / 'family.json'
         family_copied = False
         for kind, src, dst in row_pairs(rows):
             if kind == 'database':
-                shutil.copyfile(backup_root / 'database' / record['database'], restored / dst)
+                db_src = backup_root / 'database' / record['database']
+                if not db_src.is_file():
+                    raise FileNotFoundError(f'Required backup database missing: {db_src}')
+                shutil.copyfile(db_src, restored / dst)
             elif kind == 'family':
+                fam_src = backup_root / src
+                if not fam_src.is_file():
+                    raise FileNotFoundError(f'Required private family file missing: {fam_src}')
                 private_cfg.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(backup_root / src, private_cfg)
+                shutil.copyfile(fam_src, private_cfg)
                 family_copied = True
             elif kind == 'tree':
                 source_tree = backup_root / src
-                if source_tree.is_dir():
-                    shutil.copytree(source_tree, restored / dst, dirs_exist_ok=True)
+                if not source_tree.is_dir():
+                    if src == 'site/assets' and archive['mode'] == 'files':
+                        raise FileNotFoundError('Required files-mode site/assets folder missing from backup')
+                    continue
+                shutil.copytree(source_tree, restored / dst, dirs_exist_ok=True)
         # Disconnect backup settings in the restored copy if the database was copied.
         db_path = restored / 'album.sqlite3'
         if db_path.is_file():
             with opened(db_path) as con, con:
                 con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
-        archive = record['archive']
         catalog = archive['path'] if archive['mode'] == 'files' else None
         family_arg = private_cfg if family_copied else (self.base / f'{label}-missing-family.json')
         server, _ = self.launch(restored, family_arg, catalog=catalog)
         try:
             after = restore_check.totals(db_path, server.server_port)
             self.assertEqual(after, expected_counts)
-            # First-archive photo (site/media -> web/media) must be served.
-            status, body = self.get(server, '/media/archive-1.jpg')
-            self.assertEqual(status, 200, 'archive media photo missing after restore')
-            self.assertTrue(body.startswith(b'\xff\xd8'))
-            # Uploaded display photo (uploads/images) and kept original (uploads/originals) must both exist.
-            status, body = self.get(server, f'/api/upload-media/{uploaded_id}/full')
-            self.assertEqual(status, 200, 'uploaded display image missing after restore')
-            self.assertTrue(body.startswith(b'\xff\xd8'))
-            self.assertIsNotNone(server.uploads.original(uploaded_id), 'uploaded original missing after restore')
-            status, body = self.get(server, f'/api/download/photo/upload-{uploaded_id}')
-            self.assertEqual(status, 200, 'uploaded print download failed after restore')
+            if expect_archive_media:
+                # First-archive photo (site/media -> web/media) must be served.
+                status, body = self.get(server, '/media/archive-1.jpg')
+                self.assertEqual(status, 200, 'archive media photo missing after restore')
+                self.assertTrue(body.startswith(b'\xff\xd8'))
+            if uploaded_id:
+                # Uploaded display photo (uploads/images) and kept original (uploads/originals) must both exist.
+                status, body = self.get(server, f'/api/upload-media/{uploaded_id}/full')
+                self.assertEqual(status, 200, 'uploaded display image missing after restore')
+                self.assertTrue(body.startswith(b'\xff\xd8'))
+                self.assertIsNotNone(server.uploads.original(uploaded_id), 'uploaded original missing after restore')
+                status, body = self.get(server, f'/api/download/photo/upload-{uploaded_id}')
+                self.assertEqual(status, 200, 'uploaded print download failed after restore')
         finally:
             self.stop(*self.servers.pop())
         if check_restart:
@@ -243,7 +254,30 @@ class RestoreGuideTests(unittest.TestCase):
         backup_files, counts_files, fid_files = self.build_backup('files', folded=False)
         self.restore_using_guide(backup_files, rows, 'files', counts_files, fid_files, check_restart=True)
         backup_db, counts_db, fid_db = self.build_backup('db', folded=True)
+        self.assertFalse((backup_db / 'site' / 'assets').exists())
         self.restore_using_guide(backup_db, rows, 'db', counts_db, fid_db)
+
+    def test_restore_brand_new_home_album_without_site_media(self):
+        rows = parse_restore_table(GUIDE.read_text(encoding='utf-8'))
+        orig = self.base / 'fresh-orig'
+        drive = self.base / 'fresh-drive'
+        drive.mkdir()
+        server, _ = self.launch(orig, FAMILY)
+        server.backup.set_folder(str(drive))
+        self.assertTrue(server.backup.run()['ok'])
+        before = restore_check.totals(orig / 'album.sqlite3', server.server_port)
+        self.stop(*self.servers.pop())
+        shutil.rmtree(orig)
+        backup_root = drive / 'album-backup'
+        self.assertFalse((backup_root / 'site' / 'media').exists())
+        self.restore_using_guide(backup_root, rows, 'fresh', before, uploaded_id=None, expect_archive_media=False)
+
+    def test_missing_required_folder_in_backup_fails(self):
+        rows = parse_restore_table(GUIDE.read_text(encoding='utf-8'))
+        backup_files, counts_files, fid_files = self.build_backup('missing-req', folded=False)
+        shutil.rmtree(backup_files / 'site' / 'assets')
+        with self.assertRaises(FileNotFoundError):
+            self.restore_using_guide(backup_files, rows, 'missing-req', counts_files, fid_files)
 
     def test_removing_any_row_or_either_site_folder_from_guide_fails(self):
         guide_text = GUIDE.read_text(encoding='utf-8')

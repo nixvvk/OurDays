@@ -31,6 +31,21 @@ ROUTE_HEADING = re.compile(r'^#{2,6}\s+(?:GET|POST|PUT|DELETE|PATCH|HEAD)\s+(/ap
 HEX_REV = re.compile(r'^[0-9a-f]{7,40}$')
 problems = []
 _rev_cache = {}
+_full_history = True
+
+
+def has_full_history():
+    inside = subprocess.run(
+        ['git', '-C', str(ROOT), 'rev-parse', '--is-inside-work-tree'],
+        capture_output=True, text=True,
+    )
+    if inside.returncode != 0 or inside.stdout.strip() != 'true':
+        return False
+    shallow = subprocess.run(
+        ['git', '-C', str(ROOT), 'rev-parse', '--is-shallow-repository'],
+        capture_output=True, text=True,
+    )
+    return shallow.returncode == 0 and shallow.stdout.strip() == 'false'
 
 
 def read(path):
@@ -109,7 +124,7 @@ def check_page(path, meta):
         return
     if meta['type'] not in TYPES:
         say(path, f"unknown type {meta['type']}")
-    if not revision_exists(meta['verified']):
+    if _full_history and not revision_exists(meta['verified']):
         say(path, f"verified revision does not exist: {meta['verified']}")
     for source in meta['sources']:
         if not (ROOT / source).exists():
@@ -176,11 +191,14 @@ def llms(pages):
 
 
 def check_repo(root=ROOT, write=False):
-    global ROOT, DOCS
+    global ROOT, DOCS, _full_history
     ROOT = Path(root)
     DOCS = ROOT / 'docs'
     problems.clear()
     _rev_cache.clear()
+    _full_history = has_full_history()
+    if not _full_history:
+        say(DOCS, 'this copy has no full git history, so verified revisions cannot be checked (use a full clone / fetch-depth: 0)')
     index_file = DOCS / 'llms.txt'
     if write and not index_file.exists():
         index_file.touch()  # the index page links to it

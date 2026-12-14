@@ -203,6 +203,33 @@ class CheckDocsTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertTrue(any('unlisted-note.md' in p and 'header' in p.lower() for p in problems), problems)
 
+    def test_missing_full_git_history_reports_once_and_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'full'
+            make_repo(repo)
+            # Commit docs and add a second commit so a --depth 1 shallow clone lacks the verified initial commit.
+            subprocess.run(['git', 'add', 'docs'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-q', '-m', 'Add docs'], cwd=repo, check=True)
+            (repo / 'README.md').write_text('# Example updated\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-q', '-m', 'Second'], cwd=repo, check=True)
+            shallow = Path(tmp) / 'shallow'
+            subprocess.run(['git', 'clone', '-q', '--depth', '1', repo.as_uri(), str(shallow)], check=True)
+            code, problems, _ = run_checker(shallow)
+            self.assertEqual(code, 1)
+            history_msgs = [p for p in problems if 'full git history' in p]
+            self.assertEqual(len(history_msgs), 1, problems)
+            self.assertFalse(any('verified revision does not exist' in p for p in problems), problems)
+            # Plain download without .git behaves the same way.
+            plain = Path(tmp) / 'plain'
+            import shutil
+            shutil.copytree(repo, plain, ignore=shutil.ignore_patterns('.git'))
+            code, problems, _ = run_checker(plain)
+            self.assertEqual(code, 1)
+            history_msgs = [p for p in problems if 'full git history' in p]
+            self.assertEqual(len(history_msgs), 1, problems)
+            self.assertFalse(any('verified revision does not exist' in p for p in problems), problems)
+
     def test_real_checkout_passes(self):
         code, problems, _ = run_checker(ROOT)
         self.assertEqual(code, 0, problems)
