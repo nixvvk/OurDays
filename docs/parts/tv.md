@@ -58,7 +58,7 @@ An event with no photo left is not listed. If an event's chosen cover is no long
 
 ### Series on the TV
 
-Photos behind a series' shown photo are not played. The slideshow shows one photo per series. A series whose shown photo is hidden is not drawn by the service; its remaining photos show as separate pictures (see [Hide, restore and delete](../flows/hide-restore-delete.md)).
+Photos behind a series' shown photo are not played. The slideshow shows one photo per series. If a people filter (or a shared edit before reload) takes away the shown photo and at least two others remain, the next photo in the series' existing order stands in so the series stays one slide. A series whose shown photo is hidden on the server is handled as described in [Hide, restore and delete](../flows/hide-restore-delete.md).
 
 ### Screens
 

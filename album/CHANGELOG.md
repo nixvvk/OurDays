@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — A series stays together when its shown photo is filtered out
+
+A series of near-identical photos is one tile on the album page and one picture on the TV. When a filter took away the photo chosen to stand for the series, the whole series fell apart: a series of 12 became 11 separate tiles. Now the next photo of the series, in its existing order, stands in as long as at least two are left. With one left, it is a single photo. The saved series and the chosen photo are not changed, and the chosen photo is shown again when it returns. Checked: page and TV tests with a series of 12, and the album page in a browser with a made-up album, including the series window and the viewer. Not checked: a real TV. A series whose shown photo an administrator has hidden is still taken apart by the service; that is a separate change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Keep the choices of each upload apart on the upload page
 
 Switching to another unfinished upload, or starting a new one, carried the choices of the previous upload along, and adding the photos then failed. The upload page now keeps the choices of each upload separately while the page is open and shows them again on return. If an upload cannot be opened, the page says why. Checked: page tests in both languages and several uploads in a browser, with fictional data. Not checked: the optional privacy check and a phone. No deployment.
