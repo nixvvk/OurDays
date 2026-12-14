@@ -1,22 +1,22 @@
-# Runs the album's tests on Windows, Mac and Linux, with the oldest and the newest Python the album supports,
-# after installing exactly what album/SETUP.md tells a family to install. Made-up data only; no secrets are used.
+# Reviewers run the full suite locally on a Mac. Main and manual runs cover all platforms.
+# Every job uses a fictional album and the packages in SETUP.md.
 # A second job runs the optional recognition worker's tests with the extra packages its README installs.
 # The album itself is tested without them on purpose: it must never need them.
 name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
-    paths: ['album/**', 'scripts/*support-report.py', '.github/workflows/album.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: album-${{ github.ref }}
+  # Keep the existing branch and pull request groups. Manual checks run independently.
+  group: album-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,14 +26,21 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ['3.10', '3.13', '3.15']
+      matrix: >-
+        ${{ fromJSON(github.event_name == 'pull_request'
+          && '{"os":["ubuntu-latest","windows-latest"],"python":["3.12","3.15"],"exclude":[{"os":"windows-latest","python":"3.12"}]}'
+          || '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python":["3.12","3.15"]}') }}
     defaults:
       run:
         working-directory: album
     steps:
       - uses: actions/checkout@v7
+        if: runner.os == 'Linux'
+        with:
+          # The documentation checker verifies revisions against Git history.
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        if: runner.os != 'Linux'
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
@@ -42,6 +49,12 @@ jobs:
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+      - name: Check documentation and rehearse the restore guide
+        if: runner.os == 'Linux'
+        run: |
+          python -B ../scripts/check-docs.py
+          python -B ../scripts/test_check_docs.py
+          python -B -m unittest test_restore_guide
       - name: Support report privacy checks
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
@@ -61,7 +74,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+            && '["ubuntu-latest","windows-latest"]'
+            || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     defaults:
       run:
         working-directory: album
@@ -69,7 +85,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - name: Install what recognition/README.md installs
         run: python -m pip install -r hosting/requirements.txt numpy opencv-python-headless
       - name: Show the versions that were installed

@@ -1,4 +1,4 @@
-"""Offline split and scoring for an album trial. Python 3.10+, standard library."""
+"""Offline split and scoring for an album trial. Python 3.12+, standard library."""
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass

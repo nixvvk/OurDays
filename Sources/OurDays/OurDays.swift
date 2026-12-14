@@ -312,6 +312,37 @@ struct WizardView: View {
         HStack { Text(label); Spacer(); Text(count, format: .number).monospacedDigit().bold() }
     }
 
+    private var comparisonPanel: some View {
+        let count = model.plan.ready.count
+        let matches = model.comparison?.count(at: model.address)
+        return VStack(alignment: .leading, spacing: 9) {
+            if let matches {
+                total(previewText("Known to this album from this library", "Альбом уже отримав із цієї медіатеки"), matches)
+                total(previewText("No matching import record", "Без запису про попередній імпорт"), count - matches)
+            } else {
+                Label(model.comparisonFailed
+                    ? previewText("Check incomplete. Retry or reconnect in Rules.", "Перевірку не завершено. Повторіть або під’єднайтесь у правилах.")
+                    : previewText("Not checked yet", "Ще не перевірено"), systemImage: "info.circle").bold()
+            }
+            total(previewText("Still to check", "Залишилось перевірити"), matches == nil ? count : 0)
+            Text(previewText("This checks import records, including photos held for review. A new Mac or an older export may have no matching records even when the photos are in the album.",
+                             "Перевіряються записи імпорту, зокрема фото на розгляді. На новому Mac або після давнього експорту записів може не бути, навіть якщо фото вже в альбомі."))
+            if model.comparing {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Button(previewText("Stop checking", "Зупинити перевірку")) { model.clearComparison() }
+                }
+            } else if matches == nil {
+                Text(previewText("Check shares library and photo IDs and edit dates only. No pictures are sent.",
+                                 "Для перевірки надсилаються лише ідентифікатори медіатеки й фото та дати змін. Зображення залишаються на Mac."))
+                Button(previewText("Check this album", "Перевірити альбом")) { model.compareOnly() }
+                    .disabled(!model.mapped)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14).background(pine.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private var preview: some View {
         Group {
             title("\(model.plan.ready.count.formatted()) photos selected.",
@@ -325,7 +356,9 @@ struct WizardView: View {
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
                 total("Other filters", model.plan[.skip] + model.plan[.hidden])
-                if !model.demo { total("Already in this album", model.plan[.known]) }
+                if !model.demo && model.plan[.known] > 0 {
+                    total(previewText("Skipped using this Mac’s import history", "Пропущено за історією імпорту на цьому Mac"), model.plan[.known])
+                }
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
                 }
@@ -333,11 +366,14 @@ struct WizardView: View {
             if model.demo {
                 note("Run a simulation with synthetic records. No Photos access, files or uploads.")
             } else {
-                Text("A sample of recent matches").font(.headline)
-                ScrollView(.horizontal) {
-                 HStack(spacing: 6) {
-                    ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
-                 }
+                if model.album != nil && !model.plan.ready.isEmpty { comparisonPanel }
+                if !model.plan.ready.isEmpty {
+                    Text("A sample of recent matches").font(.headline)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id) }
+                        }
+                    }
                 }
                 if let album = model.album {
                     note("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", warning: true)
@@ -389,12 +425,12 @@ struct WizardView: View {
                 if model.album != nil {
                     Button(model.history.pending == nil ? "Send to album" : "Resume import") { model.send() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(!model.allowed || !model.mapped || model.plan.ready.isEmpty)
+                        .disabled(model.comparing || !model.allowed || !model.mapped || model.plan.ready.isEmpty)
                 }
                 Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)
             default:
-                Button(model.stage == .rules ? (model.history.receipts.isEmpty ? "Preview" : "Add new photos") : "Continue") {
+                Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : "Continue") {
                     if model.stage == .rules { Task { await model.preview() }; return }
                     model.stage = Stage.allCases[model.stage.number]
                 }

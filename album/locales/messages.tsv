@@ -142,6 +142,8 @@ No backup folder is set	Теку для резервної копії не вк�
 Not enough free space in the backup folder: {} GB needed, {} GB free	У теці резервної копії замало місця: потрібно {} ГБ, вільно {} ГБ
 The copy of the database did not pass its check; the backup was stopped	Копія бази даних не пройшла перевірку; резервне копіювання зупинено
 The backup was stopped	Резервне копіювання зупинено
+Photo files in the backup differ from the album. Check both drives and try again	Файли фотографій у резервній копії відрізняються від файлів альбому. Перевірте обидва диски та повторіть спробу
+Review pending removals before checking every photo	Перегляньте заплановані видалення перед перевіркою всіх фото
 After copying, {} files in the backup differ from the album; the backup is not complete	Після копіювання {} файлів у резервній копії відрізняються від альбому; копія неповна
 The backup folder could not be read or written. Check that the disk or the network folder is connected	Не вдалося прочитати або записати теку резервної копії. Перевірте, чи під’єднано диск або мережеву теку
 Backups are not available in this installation	Резервні копії недоступні в цьому встановленні
@@ -173,3 +175,8 @@ Free space on the album computer is too low to make a local database copy	На �
 The saved database differs from its local copy. Check the backup drive and try again	Збережена база даних відрізняється від локальної копії. Перевірте диск для резервних копій і повторіть спробу
 The local database copy failed. Check free space and retry when the album is idle	Не вдалося створити локальну копію бази даних. Перевірте вільне місце й повторіть спробу, коли альбом не використовується
 Backup stopped unexpectedly. Check the album computer and try again	Резервне копіювання несподівано зупинилось. Перевірте комп’ютер з альбомом і повторіть спробу
+The album catalog or a year file is missing or unreadable. Check the album files and try again	Каталог альбому або файл за рік відсутній чи недоступний для читання. Перевірте файли альбому та спробуйте ще раз
+The catalog and its year files must be regular JSON files inside the album assets folder	Каталог і файли за роки мають бути звичайними файлами JSON у папці assets альбому
+The album catalog or a year file changed during backup. Pause updates and try again	Під час резервного копіювання змінився каталог або файл за рік. Призупиніть оновлення та спробуйте ще раз
+Could not store the original. Check storage and try again.	Не вдалося зберегти оригінал. Перевірте сховище та спробуйте ще раз.
+The backup disk could not be checked. Reconnect it and try again.	Не вдалося перевірити диск для резервних копій. Під’єднайте його ще раз і повторіть спробу.

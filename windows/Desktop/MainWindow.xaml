@@ -56,6 +56,7 @@
                         <Border Background="#EDF3EE" Padding="20,12" CornerRadius="10">
                             <StackPanel>
                                 <TextBlock Name="Report" LineHeight="22"/>
+                                <TextBlock Name="LocalStatus" FontWeight="SemiBold" Margin="0,3,0,9"/>
                                 <Button HorizontalAlignment="Left" Click="CopyCounts" Content="Copy counts only"/>
                             </StackPanel>
                         </Border>
@@ -115,6 +116,13 @@
                     <StackPanel Name="SendPage" Visibility="Collapsed">
                         <TextBlock x:Name="DestinationName" Style="{StaticResource Section}"/>
                         <TextBlock x:Name="Details" FontSize="17" LineHeight="29" Margin="0,8,0,18"/>
+                        <Border x:Name="Comparison" Background="#EDF3EE" Padding="16" CornerRadius="10" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Name="ComparisonStatus" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock Name="ComparisonNote" Margin="0,7,0,4"/>
+                                <Button Name="CheckAlbum" HorizontalAlignment="Left" Click="CheckClick"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="Notice" Background="#F9EBE1" CornerRadius="10" Padding="16">
                             <TextBlock Name="Warning" Foreground="#883913"/>
                         </Border>

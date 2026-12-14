@@ -20,7 +20,7 @@
 You need a terminal on the owner's computer or a trusted host on their LAN. A chat-only assistant can guide the owner through the same steps. Never ask them to upload a library or publish a local port for access.
 
 1. Ask whether the family already has an album. If so, skip the demo unless requested. Check that specific origin using section 3 and the matching installed revision. An importer is a client. It cannot provide the album service.
-2. On a new machine check Git and Python 3.10+ with venv and pip. In a new workspace run `git clone https://github.com/nixvvk/OurDays.git`, then `cd OurDays`. Inspect the checkout and its instructions. Linux distributions may package venv separately. On Windows use `py` for `python3`.
+2. On a new machine check Git and Python 3.12+ with venv and pip. In a new workspace run `git clone https://github.com/nixvvk/OurDays.git`, then `cd OurDays`. Inspect the checkout and its instructions. Linux distributions may package venv separately. On Windows use `py` for `python3`.
 3. For a **demo only**, run `python3 scripts/try-demo.py --install`. It downloads the two declared dependencies into a temporary environment. Use `--port 8872` for an occupied port. Keep the terminal and temporary login with the owner. For an unattended test add `--check`. It starts the real demo, runs the nine installation probes and exits. This checks only this computer. Stop the interactive demo before continuing.
 4. For a **lasting album**, go straight to section 1 for a reusable environment. Skip the last demo command if you have already tried it. Follow section 2 and have the owner create an administrator locally. Verify the backup and a second device before a real import. Choose [built-in HTTPS](../album/SETUP.md#built-in-https) when the household wants a standalone encrypted service.
 5. For **TV only**, test the existing album's `/tv.html` first. The Samsung package is optional. Its signing profile and server address belong to the family.
@@ -35,7 +35,7 @@ You need a terminal on the owner's computer or a trusted host on their LAN. A ch
 
 ## 1. Run the demo
 
-If no checkout exists, clone `https://github.com/nixvvk/OurDays.git` with Git and enter `OurDays`. Use Python 3.10 or later. These steps install the album dependencies in a local virtual environment. Reuse a suitable existing environment.
+If no checkout exists, clone `https://github.com/nixvvk/OurDays.git` with Git and enter `OurDays`. Use Python 3.12 or later. These steps install the album dependencies in a local virtual environment. Reuse a suitable existing environment.
 
 **macOS or Linux**
 

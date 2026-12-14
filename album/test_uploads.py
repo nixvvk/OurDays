@@ -86,7 +86,52 @@ def photo(seed=1,date=True):
  if date:exif[36867]='2025:07:18 12:34:56'
  exif[270]='private caption';exif[315]='PRIVATE NAME';out=io.BytesIO();im.save(out,'JPEG',exif=exif,quality=95);return out.getvalue()
 
+def rgb_profile(adobe=False):
+ # Synthetic matrix profiles. Start with a generated sRGB white point and
+ # transfer curves, and set the three D50-adapted colourants.
+ import struct
+ from PIL import ImageCms
+ raw=bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes())
+ columns=((.609756,.311124,.019481),(.205240,.625656,.060890),(.149224,.063220,.744839)) if adobe else (
+  (.51512,.2412,-.00105),(.29198,.69225,.04188),(.1571,.06655,.78407))
+ colours=dict(zip((b'rXYZ',b'gXYZ',b'bXYZ'),columns))
+ for i in range(struct.unpack_from('>I',raw,128)[0]):
+  index=132+12*i
+  tag,start,length=struct.unpack_from('>4sII',raw,index)
+  if tag in colours:struct.pack_into('>iii',raw,start+8,*(round(x*65536) for x in colours[tag]))
+  if adobe and tag in (b'rTRC',b'gTRC',b'bTRC'):
+   # One curve sample encodes an 8.8 fixed point gamma of 2.2.
+   assert length>=16
+   struct.pack_into('>4sIIHxx',raw,start,b'curv',0,1,563)
+   struct.pack_into('>I',raw,index+8,14)
+ return bytes(raw)
+
 class UploadTests(unittest.TestCase):
+ def test_upload_display_profiles_preserve_original_and_fingerprint(self):
+  from hosting.uploads import fingerprint
+  for label,rgb,profile,expected in (
+    ('Display P3',(231,70,50),rgb_profile(),(251,49,32)),
+    ('Adobe RGB',(124,195,170),rgb_profile(adobe=True),(72,196,170)),
+    ('plain',(180,60,30),None,(180,60,30)),
+    ('damaged',(62,106,212),b'broken profile',(62,106,212))):
+   with self.subTest(profile=label):
+    im=Image.new('RGB',(480,320),rgb)
+    out=io.BytesIO();exif=Image.Exif();exif[315]='Example'
+    im.save(out,'PNG',icc_profile=profile,exif=exif)
+    batch=self.batch();ident=self.add(batch,out.getvalue())
+    self.assertEqual(self.store.original(ident).read_bytes(),out.getvalue())
+    with self.store.connect() as con:
+     data=json.loads(con.execute('SELECT payload FROM upload_files WHERE id=?',(ident,)).fetchone()[0])
+    self.assertEqual(data['fingerprint'],fingerprint(im))
+    for size in ('full','preview','thumb'):
+     with Image.open(self.store.media(ident,size)) as copy:
+      self.assertFalse(copy.info.get('icc_profile'));self.assertFalse(copy.getexif())
+      for actual,want in zip(copy.getpixel((100,100)),expected):self.assertAlmostEqual(actual,want,delta=3)
+    # A previous version saw the unconverted pixels. An untagged repeat
+    # must still match even though its bytes differ from this original.
+    again=io.BytesIO();im.save(again,'PNG')
+    repeat=self.batch();self.add(repeat,again.getvalue())
+    self.assertEqual(self.store.batch(repeat)['files'][0]['status'],'duplicate')
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(photo(1));self.event={'id':'base-event','title':'Existing trip','place':'Porto','kind':'trip','start':'2025-07-18','end':'2025-07-18','cover':'base-photo','photos':[{'id':'base-photo','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':'2025-07-18T12:34:56','country':'Portugal','people':['Anna'],'lat':41.15,'lon':-8.61}]}
@@ -97,6 +142,148 @@ class UploadTests(unittest.TestCase):
  def add(self,batch,content=None,client=None):
   content=content if content is not None else photo(7);answer=self.store.receive(batch,client or hashlib.sha256(content).hexdigest(),'family.jpg',io.BytesIO(content),len(content));self.store.process_one();checked(self.store,batch);return answer['id']
  def selection(self,ident,**kw):return {'id':ident,'members':['ben','mia'],'date':'2025-07-18T12:34:56',**kw}
+ def test_hash_shortlist_matches_full_check_across_changes(self):
+  from unittest.mock import patch
+  from hosting.uploads import fingerprint
+  store=self.store;batch=self.batch();other=self.batch()
+  probe=fingerprint(Image.new('RGB',(90,60),(20,30,40)))
+  states=('published','ready','similar','document','dismissed','removed','deleted','error','processing','queued','duplicate')
+  def key(n):return f'{n:032x}'
+  from contextlib import closing
+  with closing(store.connect()) as con,con:
+   for n in range(440):
+    # Both sides of the hash boundary, tied scores and exact pixels.
+    bits=n%12 if n<110 else 32
+    fp={**probe,'hash':f'{(1<<bits)-1:016x}','pixels':key(n) if n else probe['pixels']}
+    data={'fingerprint':fp,'thumb':'/sample','privacy':'clear','date':'2024-06-05'}
+    con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(key(n),batch,key(n),'test',key(n),states[n%len(states)],json.dumps(data)))
+  def compare():
+   row={'id':'checking','batch':batch}
+   active={'base-photo':{}}
+   full=store.match_candidates(probe,row,active,indexed=False)
+   fast=store.match_candidates(probe,row,active)
+   self.assertEqual(full,fast)
+   return {item['id']:item for score,item in fast}
+  matches=compare()
+  self.assertTrue(any(int(item['hash'],16).bit_count()==8 for item in matches.values()))
+  self.assertFalse(any(int(item['hash'],16).bit_count()>8 for item in matches.values()))
+  self.assertTrue(matches[key(1)]['canCompare'])
+  self.assertIn(key(2),matches)
+  store.held_dismiss([key(2)],'undo-group')
+  self.assertNotIn(key(2),compare())
+  store.held_return('undo-group')
+  self.assertIn(key(2),compare())
+  with closing(store.connect()) as con,con:
+   con.execute("UPDATE upload_files SET batch=? WHERE id=?",(other,key(1)))
+   con.execute("UPDATE upload_files SET status='published' WHERE id=?",(key(3),))
+  moved=compare()
+  self.assertEqual(other,moved[key(1)]['batch']);self.assertFalse(moved[key(1)]['canCompare'])
+  self.assertTrue(moved[key(3)]['canCompare'])
+  store.remove_photo('upload-'+key(0))
+  self.assertNotIn(key(0),store.match_hashes[1])
+  self.assertNotIn(key(0),compare())
+  self.assertEqual(store.removed_match(probe),'upload-'+key(0))
+  store.remove_photo('base-photo')
+  self.assertNotIn('base-photo',store.match_hashes[0])
+  self.assertNotIn('base-photo',compare())
+  store.match_hashes=None
+  with patch.object(store,'build_match_hashes',side_effect=MemoryError):
+   self.assertEqual(set(moved)-{key(0)},set(compare()))
+  self.assertEqual(set(moved)-{key(0)},set(compare()))
+  self.assertNotIn(key(0),store.match_hashes[1])
+  self.assertNotIn('base-photo',store.match_hashes[0])
+ def test_slow_phone_does_not_block_checks_or_race_a_second_sender(self):
+  from concurrent.futures import ThreadPoolExecutor
+  batch=self.batch();data=photo(17);waiting=threading.Event();resume=threading.Event()
+  first=self.store.receive(batch,'first','first.jpg',io.BytesIO(photo(3)),len(photo(3)))
+  class Phone(io.BytesIO):
+   def read(self,n):
+    waiting.set();resume.wait(10);return super().read(n)
+  def send(reader):return self.store.receive(batch,'same','second.jpg',reader,len(data))
+  with ThreadPoolExecutor(3) as pool:
+   slow=pool.submit(send,Phone(data))
+   try:
+    self.assertTrue(waiting.wait(3))
+    self.assertTrue(pool.submit(self.store.process_one).result(timeout=3))
+    fast=pool.submit(send,io.BytesIO(data)).result(timeout=3)
+    self.assertNotEqual(first['id'],fast['id'])
+   finally:resume.set()
+   self.assertEqual({'id':fast['id'],'alreadyReceived':True},slow.result(timeout=3))
+  self.assertEqual(2,len(self.store.batch(batch)['files']))
+  self.assertEqual([fast['id']],sorted(p.name for p in (self.store.root/'raw').iterdir()))
+ def test_batch_is_checked_again_after_streaming(self):
+  batch=self.batch();data=photo(5);store=self.store
+  class Finish(io.BytesIO):
+   def read(self,n):
+    with store.connect() as db:db.execute('UPDATE upload_batches SET published=1 WHERE id=?',(batch,))
+    return super().read(n)
+  with self.assertRaisesRegex(ValueError,'already been published'):
+   store.receive(batch,'item','one.jpg',Finish(data),len(data))
+  self.assertEqual([],store.batch(batch)['files'])
+  self.assertEqual([],list((store.root/'raw').iterdir()))
+  batch=self.batch()
+  with self.assertRaisesRegex(ValueError,'interrupted'):
+   store.receive(batch,'short','one.jpg',io.BytesIO(data[:12]),len(data))
+  self.assertEqual([],list((store.root/'raw').iterdir()))
+ def test_repeated_storage_failures_keep_one_verified_retry_per_digest(self):
+  from unittest.mock import patch
+  raw=self.store.root/'raw';content=photo(36);different=photo(37)
+  batches=[self.batch() for _ in range(5)]
+  with patch.object(self.store,'store_original',side_effect=PermissionError()):
+   other=self.add(self.batch(),different)
+   ids=[self.add(batch,content,'item') for batch in batches]
+  self.assertEqual({p.name for p in raw.iterdir()},{ids[-1],other})
+  self.assertEqual((raw/ids[-1]).read_bytes(),content)
+  for batch in batches:self.assertEqual(self.store.batch(batch)['files'][0]['status'],'error')
+  # A stopped retransmission must never be treated as a complete file.
+  class Interrupted(io.BytesIO):
+   def read(self,n):
+    if self.tell():raise InterruptedError('disconnected')
+    return super().read(12)
+  with self.assertRaises(InterruptedError):
+   self.store.receive(batches[0],'item','image.jpg',Interrupted(content),len(content))
+  self.assertFalse((raw/ids[0]).exists())
+  # A retry from the earlier window can only resend its own bytes.
+  with self.assertRaises(ValueError):self.add(batches[0],different,'item')
+  self.assertFalse((raw/ids[0]).exists())
+  self.assertEqual((raw/ids[-1]).read_bytes(),content)
+  self.assertEqual(self.add(batches[0],content,'item'),ids[0])
+  self.assertEqual(self.store.original(ids[0]).read_bytes(),content)
+  self.assertEqual([p.name for p in raw.iterdir()],[other])
+  self.assertEqual((raw/other).read_bytes(),different)
+  self.assertEqual(len(self.store.batch(batches[0])['files']),1)
+
+ def test_a_damaged_retry_cannot_replace_the_last_intact_copy(self):
+  from unittest.mock import patch
+  raw=self.store.root/'raw';content=photo(38)
+  with patch.object(self.store,'store_original',side_effect=PermissionError()):
+   previous=self.add(self.batch(),content)
+  def damage(path,*args):
+   path.write_bytes(b'bad write')
+   raise OSError()
+  with patch.object(self.store,'store_original',side_effect=damage):
+   self.add(self.batch(),content)
+  self.assertEqual((raw/previous).read_bytes(),content)
+  self.assertEqual(len(list(raw.iterdir())),1)
+
+ def test_storage_read_failure_keeps_the_only_received_file(self):
+  from unittest.mock import patch
+  content=photo(39)
+  with patch.object(self.store,'store_original',side_effect=PermissionError()),patch.object(hashlib,'file_digest',side_effect=OSError()):
+   ident=self.add(self.batch(),content)
+  self.assertEqual((self.store.root/'raw'/ident).read_bytes(),content)
+
+ def test_retry_open_batch_after_failed_storage(self):
+  from unittest.mock import patch
+  batch=self.batch()
+  with patch.object(self.store,'store_original',side_effect=PermissionError()):
+   ident=self.add(batch,photo(33),'same')
+  self.assertEqual(self.store.batch(batch)['files'][0]['status'],'error')
+  self.assertEqual(self.add(batch,photo(33),'same'),ident)
+  self.assertEqual(self.store.original(ident).read_bytes(),photo(33))
+  self.assertFalse((self.store.root/'raw'/ident).exists())
+  self.assertEqual(len(self.store.batch(batch)['files']),1)
+
  def test_held_batch_with_spilled_pages_uses_its_own_transaction(self):
   # A small cache reproduces the exclusive lock a large batch can acquire
   # halfway through publication, without a large fixture or a long timeout.
@@ -224,7 +411,8 @@ class UploadTests(unittest.TestCase):
  def test_heic_can_be_reviewed_and_converted_to_jpeg(self):
   import pillow_heif
   raw=Image.open(io.BytesIO(photo(7)));out=io.BytesIO();pillow_heif.from_pillow(raw).save(out,quality=85)
-  b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertEqual(Image.open(self.store.media(i,'full')).format,'JPEG')
+  b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertTrue(self.store.media(i,'full').is_file())
+  with Image.open(self.store.media(i,'full')) as display:self.assertEqual(display.format,'JPEG')
 
 class HTTPUploadTests(unittest.TestCase):
  def setUp(self):

@@ -19,8 +19,8 @@ Stop with Ctrl+C; start it again with the same command. Everything is kept in th
 import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
 from pathlib import Path
 
-if sys.version_info < (3, 10):
-    sys.exit(f'Our Days needs Python 3.10 or newer; this one is {sys.version_info[0]}.{sys.version_info[1]}. Install a current Python and make the environment of SETUP.md, step 1, with it.')
+if sys.version_info < (3, 12):
+    sys.exit(f'Our Days needs Python 3.12 or newer. You are using {sys.version_info[0]}.{sys.version_info[1]}. Install a supported Python and recreate the environment in step 1 of SETUP.md.')
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -103,12 +103,73 @@ def family_for_home(source, folder, address, prepare=None):
     return target, raw, settings
 
 
-def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False):
+EMPTY_CATALOG = json.dumps({'schema': 2, 'years': []}).encode('utf-8')
+SETUP_TOKEN = b'Our Days initial setup v1'
+
+
+def interrupted_setup(folder):
+    """Only reopen an unfinished new album. A populated folder with a missing database is never a first start."""
+    marker = folder / '.creating-album'
+    try:
+        if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != SETUP_TOKEN:
+            return False
+        allowed = {marker.name, 'web', 'family.json', 'family.json.new', 'pages-build', 'https'}
+        if any(f.name not in allowed or f.is_symlink() for f in folder.iterdir()):
+            return False
+        web = folder / 'web'
+        if any(f.is_symlink() for f in web.rglob('*')):
+            return False
+        catalog = web / 'assets/manifest.json'
+        if not catalog.exists():
+            # No pages are built before the catalog. Only the two empty
+            # directories of a new album can be present at this point.
+            return (not web.exists() or (web.is_dir() and all(
+                item.is_dir() and item.name in {'assets', 'media'} and not any(item.iterdir())
+                for item in web.iterdir())))
+        return not any((web / 'media').iterdir()) and catalog.read_bytes() == EMPTY_CATALOG
+    except OSError:
+        return False
+
+
+def select_catalog(web, db, catalog):
+    from hosting import shared_edits
+    if not db.exists():
+        if catalog is not None:
+            raise SystemExit('A restored catalog requires its database.')
+        url = '/assets/manifest.json'
+        try:
+            with (web / url[1:]).open('xb') as out:
+                out.write(EMPTY_CATALOG)
+        except FileExistsError:
+            if shared_edits.catalog_file(web, url).read_bytes() != EMPTY_CATALOG:
+                raise SystemExit('Existing album catalog is not empty. Check the album folder.') from None
+        return url
+    # Keep the choice on the next restart. Never create an empty first
+    # archive to make an existing database open.
+    try:
+        with shared_edits.opened(db.resolve().as_uri() + '?mode=ro', uri=True) as con:
+            if con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone():
+                return '/api/library'
+            if catalog is None:
+                catalog = shared_edits.archive_key(web, con)
+        path = shared_edits.catalog_file(web, catalog)
+        for year in json.loads(path.read_text(encoding='utf-8'))['years']:
+            shared_edits.catalog_file(web, year['url'])
+        return catalog
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit('Check the recorded album catalog and year files before starting.') from None
+
+
+def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
-    if folder.exists() and not db.exists() and any(folder.iterdir()):
+    first_start = not db.exists()
+    marker = folder / '.creating-album'
+    if first_start and catalog is not None:
+        raise SystemExit('A restored catalog requires its database.')
+    if folder.exists() and first_start and any(folder.iterdir()) and not interrupted_setup(folder):
         raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
     shared_edits.check_compatible(db)  # before rebuilding pages or replacing settings
     network = '127.0.0.1' if this_computer_only else network_address()
@@ -137,12 +198,23 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
         except (OSError, ValueError) as exc:
             raise SystemExit(f'HTTPS setup failed. {exc}') from exc
 
-    settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+    if first_start and not marker.exists():
+        with marker.open('xb') as out:
+            out.write(SETUP_TOKEN)
+    try:
+        settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+    except SystemExit:
+        # A refused settings file or TLS configuration has not started an album.
+        if first_start and list(folder.iterdir()) == [marker]:
+            marker.unlink()
+        raise
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
-    if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
-    local.build_pages(folder / 'pages-build', web, settings_file)
+    catalog = select_catalog(web, db, catalog)
+    local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
+    if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == len(SETUP_TOKEN) and marker.read_bytes() == SETUP_TOKEN:
+        marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
     if https:
         server.home_tls = context
@@ -179,6 +251,7 @@ def main():
     p.add_argument('name', nargs='?')
     p.add_argument('--family', default=str(ROOT / 'config/family.json'), help='your family settings file (default: config/family.json)')
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
+    p.add_argument('--catalog', help='recorded /assets/ catalog path for a restored album')
     p.add_argument('--port', type=int, default=PORT)
     p.add_argument('--this-computer-only', action='store_true', help='answer this computer only, not the home network')
     p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
@@ -198,7 +271,7 @@ def main():
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
-    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https)
+    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog)
     except OSError as e:
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise

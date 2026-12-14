@@ -48,6 +48,35 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_storage_errors_do_not_create_receipts(self):
+  import errno
+  from unittest.mock import patch
+  move=Path.replace
+  for seed,fault in enumerate(('full','refused','corrupt'),41):
+   with self.subTest(fault=fault):
+    def fail(source,dst):
+     if Path(dst).parent.name!='originals':return move(source,dst)
+     if fault=='full':raise OSError(errno.ENOSPC,'Disk full')
+     if fault=='refused':raise PermissionError('Move refused')
+     target=move(source,dst);target.write_bytes(b'changed');return target
+    content=base.photo_at(seed,'2018-06-08T12:00:00')
+    batch=self.open();asset='item-'+fault
+    with patch.object(Path,'replace',fail):
+     item=self.send(batch,asset,content)
+    self.assertEqual(item['status'],'error')
+    self.assertNotIn('thumb',item)
+    staged=self.store.root/'raw'/item['file']
+    self.assertEqual(staged.read_bytes(),content)
+    self.assertIsNone(self.store.original(item['file']))
+    self.assertEqual(self.counts(self.finish(batch,{asset:self.ids[:1]})),(0,0,0,1))
+    query={'source':'apple-photos','library':'LIB-1','photos':[{'id':asset+'/L0/001','rev':'2021-05-05T10:00:00Z'}]}
+    self.assertEqual(self.store.known(query)['known'],[])
+    retry=self.open();stored=self.send(retry,asset,content)
+    self.assertEqual(self.store.original(stored['file']).read_bytes(),content)
+    self.assertEqual(self.counts(self.finish(retry,{asset:self.ids[:1]})),(1,0,0,0))
+    self.assertEqual(self.store.known(query)['known'],[asset+'/L0/001'])
+    self.assertFalse(staged.exists())
+
  def test_visual_reader_can_only_add_document_holds(self):
   from privacy_worker import paper_or_screen
   self.assertEqual(paper_or_screen(.99,.001),'document')
@@ -205,7 +234,10 @@ class ImportTests(unittest.TestCase):
   a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME);first=self.open();self.send(first,'x',a)    # read by the album; then the app was removed
   b=self.open();self.assertEqual(self.send(b,'again',a)['status'],'duplicate')
   answer=self.finish(b,{'again':[self.ids[1]]});self.assertEqual(self.counts(answer),(1,0,0,0))
-  self.assertEqual(self.store.sender_view(first)['files'],[]);self.assertEqual([f['status'] for f in self.store.sender_view(b)['files']],['published'])
+  self.assertEqual([(f['id'],f['status']) for f in self.store.sender_view(first)['files']],[('x','duplicate')])
+  self.assertEqual([f['status'] for f in self.store.sender_view(b)['files']],['published'])
+  self.assertEqual(self.counts(self.finish(first,{'x':[self.ids[1]]})),(0,1,0,0))
+  self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'x/L0/001','rev':'2021-05-05T10:00:00Z' } ]})['known'],['x/L0/001'])
   self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'again/L0/001','rev':'2021-05-05T10:00:00Z'}]})['known'],['again/L0/001'])
 
  def test_a_pet_photo_needs_no_person_and_everything_else_is_checked(self):
@@ -263,6 +295,27 @@ class ImportHTTPTests(unittest.TestCase):
   sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
   status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
 
+ def test_import_summary_only_reports_visible_capture_days(self):
+  def summary():
+   status,info=self.get('/api/import/info')
+   self.assertEqual((status,info['contract']),(200,2))
+   return info['photos'],info.get('newest')
+  self.assertEqual(summary(),(7,'2015-09-15'))
+  edits=self.server.store
+  edits.save('archive-trip',{'revision':0,'hiddenPhotos':['trip-5']})
+  self.assertEqual(summary(),(6,'2015-09-14'))
+  edits.save('archive-trip',{'revision':1,'deleted':True})
+  edits.save('archive-week',{'revision':0,'deleted':True})
+  self.assertEqual(summary(),(0,None))
+  self.assertNotIn('newest',self.get('/api/import/info')[1])
+  self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT
+  batch=self.get('/api/import/batches',{'source':'apple-photos','library':'scan'})[1]['id']
+  self.assertEqual(self.put(batch,'paper',base.photo_at(11,'2020-03-08T10:00:00',self.HOME))[0],202)
+  member=self.get('/api/import/info')[1]['members'][0]['id']
+  result=self.get(f'/api/import/batches/{batch}/finish',{'photos':[{'id':'paper','members':[member],'pet':False}]})[1]
+  self.assertEqual(result['waiting'],1)
+  self.assertEqual(summary(),(0,None))
+
  def test_the_exchange_an_import_app_has_with_the_album(self):
   status,info=self.get('/api/import/info');self.assertEqual((status,info['contract'],info['album']),(200,2,album_config.load().title['en']))
   self.assertEqual([sorted(m) for m in info['members']],[['aliases','id','kind','name']]*len(info['members']))
@@ -278,6 +331,8 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual((files[0]['date'],files[2]['date'],files[2]['lat'],files[2]['dateFrom']),('2016-03-08T10:00:00','2016-03-10T08:00:00',10.0,'sender'))
   finish={'photos':[{'id':f'PHOTO-{n}','members':[info['members'][0]['id']],'pet':False} for n in range(3)]}
   status,answer=self.get(f'/api/import/batches/{b}/finish',finish);self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(3,0,0,0)))
+  current=self.get('/api/import/info')[1]
+  self.assertEqual((current['photos'],current['newest']),(10,'2016-03-10'))
   self.assertEqual(answer['events'],[{'id':'uploaded-event-week-hometown-2016-03-07','title':'Hometown · 7–13 March 2016','new':True,'photos':3}])
   self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
   self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[p['id'] for p in ask['photos']]}))
@@ -337,7 +392,9 @@ class ImportHTTPTests(unittest.TestCase):
   second=send('b-');self.assertEqual({f['status'] for f in self.checked(second)},{'duplicate'})
   status,answer=finish(second,'b-');self.assertEqual((status,tuple(answer[k] for k in COUNTS)),(200,(2,1,1,0)))
   files={f['id']:f for f in self.checked(second)};self.assertEqual({k:f['status'] for k,f in files.items()},{'b-shot':'published','b-frame':'published','b-copy':'dismissed','b-paper':'document'})
-  self.assertEqual(self.checked(first),[])
+  # No original or held media remains on the first batch. Keep only duplicate receipts.
+  self.assertEqual({f['id']:f['status'] for f in self.checked(first)},{'a-'+n:'duplicate' for n in names})
+  self.assertEqual(tuple(finish(first,'a-')[1][k] for k in COUNTS),(0,4,0,0))
   event=next(e for e in self.store.events() if e['id']==week)
   self.assertEqual({p['id']:p['people'] for p in event['photos']},{'upload-'+files['b-shot']['file']:[self.names[1]],'upload-'+files['b-frame']['file']:[self.names[2]]})
   with self.server.store.connect() as db:stacks=[json.loads(m) for m, in db.execute('SELECT members FROM photo_stacks')]

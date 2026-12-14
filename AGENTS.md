@@ -13,6 +13,8 @@ Start with [the setup playbook](docs/Agent-setup.md). It covers a disposable dem
 
 Read [the Preview 3 release checklist](docs/Preview-3.md). There is no feature freeze: `main` keeps being built. Nothing is tagged, released or given to another family until the maintainer has tested `main` and gives the green light. Keep branches on a separate fictional test instance. The family installation follows reviewed main only, after the owner approves an update.
 
+Find the part you are changing in [the documentation](docs/README.md): each page names the code it describes. A change in behavior updates its page in the same pull request. Run `python3 scripts/check-docs.py --write` before you push.
+
 Read [album/AGENTS.md](album/AGENTS.md) before touching the album or TV. Its review, privacy, testing, change-record and localization rules apply there. Keep examples and test fixtures fictional. A guide should work for a new household from a clean checkout, without relying on the maintainer's machine, SSH aliases or domain.
 
 ## Review and merging
@@ -22,10 +24,14 @@ These rules apply to everyone who changes this repository: the owner, collaborat
 1. Nothing goes to `main` or `gh-pages` directly. Every change is a pull request from a branch or a fork. A draft is not merged.
 2. Every pull request is reviewed by Claude, the reviewing agent the owner works with, before it is merged. Nobody reviews or merges their own pull request: a change written by Claude is reviewed by the owner or by a collaborator the owner names.
 3. Mark a pull request ready when it is ready. The owner passes ready pull requests to the reviewer, so reviews come in rounds and not at once.
-4. The review reads the whole change, runs every test on the result of combining it with `main` and with the other pull requests waiting to merge, and searches files, commit messages and pull request text for real family data. Sign-in, anything that serves, hides, deletes or sends photos, upload checks, installers, workflows and these rules get a line-by-line read.
+4. The reviewer reads the whole change, runs the full suite locally on a Mac against the exact combined result with `main` and the other pull requests waiting to merge, and searches files, commit messages and pull request text for real family data. Sign-in, anything that serves, hides, deletes or sends photos, upload checks, installers, workflows and these rules get a line-by-line read.
 5. The review ends with a note on the pull request: the verdict, what was checked, what was not, and any follow-up. Fix findings on the same branch. A branch that changes after its review is reviewed again.
 6. A passed review merges nothing. The owner says yes to each merge, and the reviewer then merges it as one commit per pull request. When that commit is made by hand on top of `main`, GitHub shows the pull request as closed and the closing note names the commit.
-7. Checks must be green on the last commit. A cancelled or skipped check is run again, not waved through.
+7. All applicable pull request checks must pass on the latest commit. Rerun any cancelled or skipped pull request check. A Markdown-only pull request has no scheduled checks. Record the local Mac result in the closing note for every merge. Read each job on `main`, even if the run still shows as queued. The next merge requires passing Linux and Windows jobs on `main` and a passing full local Mac run on the exact combined result. Only the hosted Mac jobs on `main` may still be pending. For a merge, count a cancelled Mac job on `main` as pending only if it ran zero steps, GitHub reports “not acquired by Runner” and the same checks passed locally on that exact commit. This exception never applies to a pull request or a job that ran and failed. Any failure, including a later Mac failure, pauses all merges except an owner-approved repair for that failure. Before a tag, every applicable job must run and pass on the exact commit.
 8. One pull request does one thing and stays small enough to read. Say what changed and why, what you checked and what you did not.
 9. Everything pushed here is public at once, a branch included. Search what you push before you push it, and use a GitHub no-reply address for your commits unless you want your own address public.
 10. Changing these rules is itself a pull request under these rules.
+
+## Change record
+
+Put a proposed `Change record:` sentence in the pull request description. For changes recorded in `album/CHANGELOG.md`, the reviewer adds the line at merge. Leave that file to the reviewer so independent branches can be reviewed together.

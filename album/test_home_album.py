@@ -7,6 +7,12 @@ import home_album,local_album
 
 FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
 
+def drill(root,scratch):
+ # The pre-versioned fixture has an explicit, independently known selector.
+ import restore_check
+ marker=json.loads((root/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+ return restore_check.rehearse(root,scratch,None if 'version' in marker else '/assets/manifest.json')
+
 class HomeAlbumTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.tmp.name)/'album';self.servers=[]
@@ -74,9 +80,9 @@ class HomeAlbumTests(unittest.TestCase):
   server.backup.set_folder(str(drive));self.assertTrue(server.backup.run()['ok'])
   before=restore_check.totals(self.folder/'album.sqlite3',server.server_port)
   self.stop(*self.servers.pop())
-  self.assertEqual(restore_check.rehearse(drive/'album-backup',drive.parent),before)
+  self.assertEqual(drill(drive/'album-backup',drive.parent),before)
   next((drive/'album-backup'/'uploads'/'images').iterdir()).unlink()
-  with self.assertRaises(ValueError):restore_check.rehearse(drive/'album-backup',drive.parent)
+  with self.assertRaises(ValueError):drill(drive/'album-backup',drive.parent)
 
  def test_automatic_backup_and_private_rehearsal(self):
   import restore_check
@@ -95,13 +101,137 @@ class HomeAlbumTests(unittest.TestCase):
   self.assertEqual([before[k] for k in ('stacks','answers','administrators','birthdays')],[1,1,1,1])
   self.stop(*self.servers.pop())
   scratch=drive.parent/'scratch';scratch.mkdir()
-  self.assertEqual(restore_check.rehearse(root,scratch),before)
+  self.assertEqual(drill(root,scratch),before)
+  # Also run as a script under isolated Python, without an ambient import path.
+  import subprocess,sys
+  cmd=[sys.executable,'-I','-B',str(home_album.ROOT/'restore_check.py'),'--backup',str(root),'--scratch',str(scratch)]
+  if 'version' not in json.loads((root/'ALBUM-BACKUP.json').read_text(encoding='utf-8')):
+   cmd+=['--catalog','/assets/manifest.json']
+  run=subprocess.run(cmd,cwd=scratch,capture_output=True,timeout=90)
+  self.assertEqual(run.returncode,3 if "--catalog" in cmd else 0,run.stderr)
+  self.assertEqual(json.loads(run.stdout),before)
   self.assertEqual(list(scratch.iterdir()),[])
-  with self.assertRaises(ValueError):restore_check.rehearse(root,root)
+  with self.assertRaises(ValueError):drill(root,root)
   config.write_bytes(b'{}')
-  with self.assertRaises(ValueError):restore_check.rehearse(root,scratch)
+  with self.assertRaises(ValueError):drill(root,scratch)
   keeper.family_path=drive/'missing.json'
   self.assertFalse(keeper.run()['ok'])
+
+ def test_record_comparison_names_only_failed_checks(self):
+  import restore_check as rc
+  counts={key:1 for key in rc.COUNTS}
+  response={**counts,'visibleSHA256':'a'*64,'hiddenSHA256':'b'*64}
+  record={'counts':counts,'visibleSHA256':'a'*64,'hiddenSHA256':'b'*64}
+  rc.compare(record,response)
+  for key in rc.COUNTS:
+   with self.assertRaisesRegex(rc.DrillFailure,key):rc.compare(record,{**response,key:2})
+  with self.assertRaisesRegex(rc.DrillFailure,'visible photos, hidden photos') as caught:
+   rc.compare(record,{**response,'visibleSHA256':'b'*64,'hiddenSHA256':'a'*64})
+  self.assertNotIn('a'*64,str(caught.exception))
+  with self.assertRaisesRegex(rc.DrillFailure,'stacks'):rc.compare({**record,'counts':{**counts,'stacks':True}},response)
+  with self.assertRaises(rc.DrillFailure):rc.archive_choice({'version':3},None)
+  with self.assertRaises(rc.DrillFailure):rc.archive_choice({'version':2,'archive':{'mode':'database'}},'/assets/other.json')
+  with self.assertRaises(rc.DrillFailure):rc.archive_choice({'counts':{}},'/assets/other.json')
+
+ def test_resume_first_start_at_each_boundary(self):
+  from unittest.mock import patch
+  def after(action):
+   def stop(*args,**kwargs):
+    action(*args,**kwargs)
+    raise RuntimeError('interrupted')
+   return stop
+  for step,owner,method,done in (
+    ('before settings',home_album,'family_for_home',False),
+    ('settings saved',home_album,'family_for_home',True),
+    ('before catalog',home_album,'select_catalog',False),
+    ('catalog saved',home_album,'select_catalog',True),
+    ('building pages',local_album,'build_pages',False),
+    ('pages saved',local_album,'build_pages',True)):
+   with self.subTest(step=step):
+    self.folder=Path(self.tmp.name)/step
+    stop=after(getattr(owner,method)) if done else RuntimeError('interrupted')
+    with patch.object(owner,method,side_effect=stop):
+     with self.assertRaisesRegex(RuntimeError,'interrupted'):self.start()
+    _,facts=self.start()
+    self.assertEqual((facts['photos'],facts['events']),(0,0))
+    self.assertFalse((self.folder/'.creating-album').exists())
+    self.stop(*self.servers.pop())
+
+ def test_resume_while_writing_first_settings(self):
+  self.folder.mkdir();(self.folder/'.creating-album').write_bytes(home_album.SETUP_TOKEN)
+  (self.folder/'family.json.new').write_bytes(b'{')
+  self.start()
+  self.assertFalse((self.folder/'family.json.new').exists())
+
+ def test_restart_after_database_creation_clears_only_the_setup_marker(self):
+  self.start();self.stop(*self.servers.pop())
+  marker=self.folder/'.creating-album'
+  marker.write_bytes(home_album.SETUP_TOKEN)
+  self.start();self.stop(*self.servers.pop())
+  self.assertFalse(marker.exists())
+  marker.write_bytes(b'other')
+  self.start()
+  self.assertEqual(marker.read_bytes(),b'other')
+
+ def test_missing_first_catalog_cannot_admit_existing_media_or_another_catalog(self):
+  self.folder.mkdir();(self.folder/'.creating-album').write_bytes(home_album.SETUP_TOKEN)
+  for relative in ('web/media/one.jpg','web/assets/years.json','web/other','unrelated'):
+   item=self.folder/relative;item.parent.mkdir(parents=True,exist_ok=True);item.write_bytes(b'keep')
+   with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+   self.assertEqual(item.read_bytes(),b'keep');item.unlink()
+
+ def test_retry_after_interrupted_first_page_build(self):
+  from unittest.mock import patch
+  with patch.object(local_album,'build_pages',side_effect=RuntimeError('interrupted')):
+   with self.assertRaisesRegex(RuntimeError,'interrupted'):self.start()
+  self.assertFalse((self.folder/'album.sqlite3').exists())
+  path=self.folder/'web/assets/manifest.json'
+  original=path.read_bytes()
+  # A nonempty archive or unrelated user file must never be overwritten.
+  path.write_bytes(b'{"schema": 2, "years": [{}]}')
+  with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+  self.assertIn(b'[{}]',path.read_bytes())
+  path.write_bytes(original)
+  other=self.folder/'personal.txt';other.write_bytes(b'keep')
+  with self.assertRaisesRegex(SystemExit,'already holds'):self.start()
+  self.assertEqual(other.read_bytes(),b'keep');other.unlink()
+  _,facts=self.start()
+  self.assertEqual((facts['photos'],facts['events']),(0,0))
+  self.assertFalse((self.folder/'.creating-album').exists())
+  self.assertEqual(path.read_bytes(),original)
+
+ def test_page_rebuild_retains_the_verified_choice_on_restart(self):
+  server,_=self.start();self.stop(*self.servers.pop())
+  web=self.folder/'web'
+  path=web/'assets/shelf.json'
+  (web/'assets/manifest.json').rename(path)
+  server,_=self.start(catalog='/assets/shelf.json')
+  self.stop(*self.servers.pop())
+  self.start()
+  for name in ('index.html','uk.html'):
+   self.assertIn('data-album-url="/assets/shelf.json"',(web/name).read_text(encoding='utf-8'))
+  self.assertFalse((web/'assets/manifest.json').exists())
+  self.stop(*self.servers.pop())
+  path.unlink()
+  with self.assertRaises(SystemExit):self.start()
+  self.assertFalse((web/'assets/manifest.json').exists())
+
+ def test_catalog_must_be_inside_assets_and_all_years_must_match(self):
+  import restore_check as rc
+  web=self.folder/'web';(web/'assets').mkdir(parents=True)
+  master=web/'assets/book.json';year=web/'assets/spring.json'
+  master.write_text('{"years":[{"url":"/assets/spring.json"}]}',encoding='utf-8')
+  year.write_text('{"events":[]}',encoding='utf-8')
+  archive={'mode':'files','path':'/assets/book.json','sha256':rc.digest(master),'years':{'/assets/spring.json':rc.digest(year)}}
+  self.assertEqual(rc.check_catalog(web,archive,False,False),archive['path'])
+  for link in ('/assets/../book.json','/assets/a"b.json','/assets/a:b.json','/assets/absent.json','/outside.json'):
+   with self.assertRaises(rc.DrillFailure):rc.check_catalog(web,{**archive,'path':link},False,True)
+  with self.assertRaisesRegex(rc.DrillFailure,'mode'):rc.check_catalog(web,archive,True,False)
+  with self.assertRaisesRegex(rc.DrillFailure,'Year'):rc.check_catalog(web,{**archive,'years':{}},False,False)
+  year.write_text('{"events":{}}',encoding='utf-8')
+  with self.assertRaisesRegex(rc.DrillFailure,'Year'):rc.check_catalog(web,archive,False,False)
+  master.write_text('{"years":[]}',encoding='utf-8')
+  with self.assertRaisesRegex(rc.DrillFailure,'Catalog'):rc.check_catalog(web,archive,False,False)
 
  def test_callers_from_outside_the_home_network_get_nothing(self):
   server,_=self.start(client_check=lambda address:False)
@@ -179,5 +309,20 @@ class HomeAlbumTests(unittest.TestCase):
   with patch('home_tls.shutil.which',return_value=None):
    with self.assertRaisesRegex(SystemExit,'OpenSSL'):self.start(https=True)
   self.assertEqual(list(self.folder.iterdir()),[])
+
+class PythonVersionTests(unittest.TestCase):
+ def test_launchers_reject_an_older_python_before_setup(self):
+  import contextlib,runpy,sys
+  from unittest.mock import patch
+  root=home_album.ROOT
+  with patch.object(sys,'version_info',(3,11,0)):
+   with self.assertRaisesRegex(SystemExit,'Python 3[.]12'):
+    runpy.run_path(str(root/'home_album.py'))
+   demo=root.parent/'scripts/try-demo.py'
+   errors=io.StringIO()
+   with patch.object(sys,'argv',[str(demo),'--port','0']),contextlib.redirect_stderr(errors):
+    with self.assertRaises(SystemExit):
+     runpy.run_path(str(demo),run_name='__main__')
+   self.assertIn('Python 3.12',errors.getvalue())
 
 if __name__=='__main__':unittest.main()

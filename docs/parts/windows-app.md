@@ -1,0 +1,191 @@
+---
+title: Windows import app
+summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
+type: part
+audience: [family, developer, agent]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
+verified: f4e97d8
+---
+
+# Windows import app
+
+The Windows app is a window with five steps. It scans a folder on the PC, either an extracted Google Photos Takeout export or an ordinary photo folder, lets a person choose which photos to share and who is in them, and sends the original files to the family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). It is a Windows x64 preview built with WPF and .NET 10 and has no third-party packages.
+
+## What it does
+
+- Scans a local folder and its subfolders for photos. For a Takeout export it also reads the JSON sidecar files beside the photos.
+- Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
+- Connects to the album, reads its name, members and limits.
+- For Takeout: maps Google people labels to album members, or marks a label "Keep out".
+- For both sources: lets a person check photos on a page and tag them with members, one page at a time.
+- Handles Takeout capture times: a time zone for the whole import and exceptions for single photos.
+- Sends the selected originals to the album in batches and can stop and resume while the app stays open.
+
+## What it does not do
+
+- It does not detect faces and does not sign in to Google. For an ordinary folder nobody is labelled, so every photo is tagged by hand. For Takeout it uses only the labels that Google wrote into the sidecar files.
+- It does not read photos from Apple Photos, a network drive or a cloud-synced folder. Choosing a network path fails with "Choose a local folder on this PC."
+- It does not send videos, links, hidden files, system files, offline cloud placeholders, dot-files or files with names that look like screenshots.
+- It cannot send a pet-only photo. A pet appears only if the person tags it as a named album member. The app always sends `pet: false`.
+- It does not screen documents or private content. The album checks files after it receives them. The app says "Check the pictures yourself for private content."
+- It does not remember anything about an import between runs, except a random key (see below). Closing the app loses the selection and the open batch.
+- It cannot add names to photos that are already in the album. See [Import again](../flows/import-again.md).
+
+## How it works
+
+The app has three projects. `windows/Import` is the engine (scan, Takeout reader, selection rules, album client). `windows/Desktop` is the WPF window. `windows/Checks` is a console test program. The engine has no user interface code.
+
+1. Library. The person chooses "Google Photos Takeout" or "Photo folder on this PC", then "Choose folder…". The engine scans the folder in a background task.
+2. Album. The page "N photos found" shows the counts, up to five thumbnails and "Not checked yet" for previous imports. The person pastes the album address and presses "Connect". The engine reads `/api/import/info` and `/api/uploads/status`.
+3. People. For Takeout the person sets a rule per Google label. For an ordinary folder this step says that no people labels exist.
+4. Review. The person checks photos, applies tags, and sets time zones.
+5. Send. The page shows the destination, the number and size of the selected photos and the count per member. "Check this album" can compare the selection first. "Send to album" checks again and starts the transfer.
+
+### How a scan reads a folder
+
+- It walks the folder and all subfolders. A subfolder, file or link that is hidden, a system file, offline, a reparse point (link), a cloud placeholder, or named with a leading dot is skipped and counted under "Files or folders skipped". A name that starts with "screenshot", "screen shot" or "screen capture", or with the Ukrainian or Russian words for a screenshot, is skipped too (case-insensitive).
+- It takes files with the extensions `.jpg`, `.jpeg`, `.png`, `.heic`, `.heif`, `.webp` that are not empty. Everything else is ignored.
+- The scan is read-only. Files are read in place and never moved.
+- The app never reads the EXIF date of a photo. The album does that after receiving the file.
+
+For Takeout the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
+
+- `people[].name`, trimmed, unique ignoring case;
+- `photoTakenTime.timestamp`, as an instant;
+- `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range.
+
+The report on the Album page lists these counts: photos found, files skipped, Matched, Missing, Ambiguous and Invalid sidecars, photos with labels, photos with sidecar dates, photos with sidecar locations. It contains no names or paths.
+
+### Selection rules
+
+The Selection object holds the choices of one review.
+
+- Available photos. A photo is available when its size is within the album's `maxFileBytes` and its format is in the album's format list. Other photos count under "over limits or unsupported" and can never be selected.
+- Nothing starts selected.
+- Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", or "Include · member". A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. Any other photo with at least one label that is mapped to a member is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
+- Applying rules (pressing "Review photos" after a change) clears every earlier choice, including manual tagging on the Review step. The page says "Changing rules resets manual edits."
+- Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member. Excluded photos cannot be tagged. "Remove checked" unselects them.
+- Each page shows 24 photos. Checks apply to the current page only. "Check page" ticks all on the page and "Clear checks" clears them. "Review import" is refused while any check mark is set ("Apply or clear the checkmarks on this page first.").
+- Filter: "All available", "Selected only", "Not selected". The search box matches the relative path.
+- Double-click on a photo opens a larger preview.
+- The counter reads "N selected in total · N in view · N blocked · N over limits or unsupported".
+
+### Capture dates
+
+The album uses the date inside the photo first. The app adds a fallback only when it has one:
+
+- For a Takeout photo with a sidecar time, the app sends `X-Taken-At` made from that instant in a time zone. The zone is the PC's zone at first. The offset is the one in force on the photo's own date, so daylight saving is applied correctly. The card shows the date that will be sent: the local time and the offset on a second line (for example `2026-07-04 18:30` then `UTC+01:00`), or only the day for a fallback date. The tooltip reads "Used only when the file has no capture date."
+- "Takeout dates and time zones" appears when the Takeout export has sidecar times. "Set zone for checked" sets a zone for the checked photos that have a sidecar time. "Set zone for all" replaces the zone for the whole import and clears the exceptions, after a confirmation.
+- The optional "Missing date" picker in the Review step sets a fallback date at 12:00 noon on the chosen day. It is stored only with "Apply to checked" and only for photos that are tagged then. It is used only when the file and the sidecar have no date. A Takeout photo with a sidecar time never uses it.
+- A photo with no date in the file, no sidecar time and no fallback date is sent with no date. The album then cannot place it, and the photo fails. The result page says "Check missing dates or unreadable files before retrying."
+
+### What it reads
+
+| Source | What |
+|---|---|
+| The chosen folder | Names, sizes, modified times, attributes; for the photos selected, the bytes; for Takeout, the JSON sidecars |
+| Windows imaging codecs | Thumbnails on screen (3 decodes at a time). If Windows has no codec for a format, the card says "Preview unavailable. Check the file or Windows codec." |
+| `%LOCALAPPDATA%\OurDays\import.key` | The random key |
+| The album | `/api/import/info`, `/api/uploads/status`, the batch state |
+
+### What it sends
+
+"Connect" reads the settings at the album address the person typed. "Check this album" rechecks those settings and asks for matching import records. The check creates no batch and sends no pictures. Only "Send to album" starts a transfer.
+
+Until every page of the reply arrives, previous imports stay "Not checked yet". After a cancelled or incomplete check, retry or reconnect. A complete answer counts matching records, including photos held for review. Zero means the album found no matching records for this library. The same pictures may already be there under a different key or folder path. Changing the selection clears the result.
+
+| Request | Content |
+|---|---|
+| `GET /api/import/info`, `GET /api/uploads/status` | Nothing |
+| `POST /api/import/known` | `source` (`google-takeout` or `windows-folder`), a library ID, and for each selected photo an opaque ID and the file's modified time. Up to 2,000 per request |
+| `POST /api/import/batches` | `source` and the library ID |
+| `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
+| `GET /api/uploads/batches/<batch>` | Batch state |
+| `POST /api/import/batches/<batch>/finish` | For each photo: opaque ID, member IDs, `pet: false` |
+
+The opaque ID is a SHA-256 of the library key and the photo's path relative to the chosen folder. The library ID is a SHA-256 of the random key, the source type and the full folder path. These values reveal no path.
+
+The app never sends:
+
+- local paths or file names (the original name is replaced by the opaque ID);
+- the Google label list, the person names from Google, or the keep-out rules;
+- sidecar JSON text, other than the date and location it turns into headers.
+
+The original bytes can themselves contain personal information, such as embedded GPS or names. The album reads and removes this from the copies it shows.
+
+Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for a private IPv4 literal (10.x, 127.x, 172.16 to 172.31, 192.168) or loopback; no path, query, user or fragment; redirects are refused; no proxy; no cookies.
+
+### What it remembers on the PC
+
+- On disk: only `%LOCALAPPDATA%\OurDays\import.key`, 32 random bytes created on the first album comparison or send. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
+- In memory while the window is open: the selection, the choices, and a table of batches that were created but not finished. Nothing else is saved. There are no settings, no receipts, no log.
+
+### Pause and resume
+
+- "Stop" cancels the running scan, connect or send. A connection loss does the same and shows a message. The button changes to "Resume" on the Send page.
+- Resume in the same open window reuses the same selection. The app rescans the folder, compares the selected files with the earlier scan (size, modified time, labels, dates, locations), and stops with "Files or labels changed. Choose the folder again and review the new selection." if anything differs. Then it reconnects, asks `known` again (photos in finished batches are skipped), and for each remaining chunk of up to 100 photos reuses the batch it already created for that exact chunk. Files already received by that batch are not sent again.
+- Closing the app loses the table of unfinished batches. After reopening, the same folder and choices make a new batch. The album then finds files it already read as duplicates of the earlier unfinished batch and settles them at finish. Check the result counts before trying again. See [Import again](../flows/import-again.md#an-interrupted-import).
+- Completed batches stay in the album and may be visible to the family at once. "Stop" cannot undo them.
+
+## Its functions
+
+| Function | Where | What it does |
+|---|---|---|
+| "Google Photos Takeout" / "Photo folder on this PC" | Step 1 | Chooses how the folder is read |
+| "Choose folder…" | Step 1 | Opens the folder picker ("Choose a local photo folder") and starts the scan |
+| "Copy counts only" | Step 2 | Copies the counts report to the clipboard |
+| "Home album address" box and "Connect" | Step 2 | Reads album name, members and limits. Needs at least one member and `enabled`, `indexReady` and `keepsOriginals` all true |
+| "Filter labels" | Step 3 | Filters the label list. Labels list 24 per page with "Previous" and "Next page" |
+| Per-label menu | Step 3 | "No rule", "Keep out", or "Include · member" |
+| "Review photos" | Step 3 | Applies the rules (if they changed) and opens the review |
+| "Photo filter" menu, search box, "Search" | Step 4 | Narrows the cards |
+| Member check boxes, "Apply to checked", "Remove checked" | Step 4 | Tags or untags the checked photos |
+| "Check page", "Clear checks" | Step 4 | Ticks or clears the page's boxes |
+| "Missing date" picker | Step 4 | Fallback date at noon for photos with no date from any source |
+| "Takeout dates and time zones": zone menu, "Set zone for checked", "Set zone for all" | Step 4, Takeout only | Time zone for sidecar times |
+| Double-click on a photo | Step 4 | Larger preview window |
+| "Review import" | Step 4 | Moves to the Send page. Needs at least one selected photo |
+| "Check this album" | Step 5 | Compares the selected import records without uploading pictures |
+| "Send to album" | Step 5 | Checks again before sending |
+| "Stop", then "Resume" | Step 5 | Pauses and resumes |
+| "Open album" | After sending | Opens the album address in the browser |
+| "New import" | After sending | Resets to step 1 |
+| "Back", "Start over" | Footer | Back one step; reset. Going back from People with photos selected asks "Reconnecting resets this selection. Continue?" |
+
+The result page lists: "added", "already handled by this album", "waiting for review", "failed". "Waiting for review" are photos held on the album's admin page. See [review inbox](../flows/review-inbox.md).
+
+## How it connects to other parts
+
+- The [album service](album-service.md) answers the same `/api/import/*` and `/api/uploads/*` routes as for the Mac app and does the checks and placement. See [http-api](../reference/http-api.md).
+- The [Mac app](mac-app.md) is the sibling for Apple Photos. Differences: it has no folder source, it keeps a receipt file, it reads names from Photos, and it can send pet-only photos.
+- `windows/check_service.py` starts a disposable album and runs the engine against it (see [scripts and demo](scripts-and-demo.md)).
+
+## Limits
+
+- Windows x64. The build is unsigned. A Mac can run the engine checks but not the window.
+- 40 MB per file and 300 files per batch on the album, but the app sends at most 100 files per batch. The formats come from the album: JPEG, PNG, HEIC, HEIF and WebP.
+- Each original has 15 minutes to upload. Other requests time out after 3 minutes. The checks of one batch are polled every 0.75 seconds for up to 30 minutes.
+- Reading a response is capped at 4 MB. A sidecar over 2 MiB is invalid.
+- Takeout labels depend on what Google wrote. Real export compatibility is still under test, according to the app's own guide ([windows/README.md](../../windows/README.md)).
+- Time zones of Takeout times are a guess unless the person chooses the zone.
+- Before each send the app rescans the whole folder. A folder with many photos takes time.
+- The album address is typed by hand. The app does not look for albums.
+
+## Where the code is
+
+| Path | Names |
+|---|---|
+| `windows/Import/Library.cs` | `Library.Scan`, `Library.Recheck`, `Library.Counts`, `Photo`, `ImportProblem` |
+| `windows/Import/Takeout.cs` | `Takeout` (`Find`, `Variants`, `Parse`), `Metadata`, `Match` |
+| `windows/Import/Selection.cs` | `Selection` (`ApplyRules`, `Assign`, `Remove`, `SetTimeZone`, `DateHint`, `Reviewed`), `LabelRule`, `Choice`, `AlbumInfo`, `Member`, `Limits` |
+| `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Send`, `Upload`), `Summary` |
+| `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
+| `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
+
+## Tests that cover it
+
+| Check | How to run | Covers |
+|---|---|---|
+| `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default |
+| `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: originals, dates, tags, and a repeat import |
+| `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |
