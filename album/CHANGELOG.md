@@ -26,6 +26,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Families should know when pictures leave their device and find the next step from any screen.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fictional browser flow, localized pages, TV controls and importer builds. No TV access or real Windows desktop confirmation.
+## 2026-12-13 — Start an isolated sample from one command
+
+- **What changed** — Give agents and owners a temporary setup with anonymous readiness checks and a clear route to a persistent album.
+- **Why** — Let a household inspect a demo before creating settings, granting Photos access or running a home service.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Fresh virtual environment on macOS and all nine HTTP probes. No fresh user, Linux VM or outside installer yet.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers
