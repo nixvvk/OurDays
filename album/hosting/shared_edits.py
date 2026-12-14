@@ -491,6 +491,7 @@ BACKUP_FOLDER='album-backup'   # the album writes only inside this folder of the
 BACKUP_MARK='ALBUM-BACKUP.json'
 BACKUP_DATABASES=7             # dated copies of the database kept
 BACKUP_EVERY=24*3600           # a backup is due this long after the last good one
+BACKUP_SILENCE=15*60          # warn after 15 minutes without measurable progress
 BACKUP_RETRY=3600              # ... and this long after a failed one (a network folder may be offline for a while)
 BACKUP_README="""This folder is a backup of a family photo album, written by the album itself.
 
@@ -511,7 +512,7 @@ To restore on the computer that runs the album:
 
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
-def tree(folder,keep=None):
+def tree(folder,keep=None,advance=None):
  """{relative path: (size, whole seconds of the modification time)} for the files under a folder."""
  found={};folder=Path(folder)
  if not folder.is_dir():return found
@@ -522,11 +523,14 @@ def tree(folder,keep=None):
    try:info=path.stat()
    except OSError:continue
    found[path.relative_to(folder).as_posix()]=(info.st_size,int(info.st_mtime))
+   if advance:advance()
  return found
-def file_sha256(path):
+def file_sha256(path,advance=None):
  value=hashlib.sha256()
  with path.open('rb') as f:
-  for part in iter(lambda:f.read(1024*1024),b''):value.update(part)
+  for part in iter(lambda:f.read(1024*1024),b''):
+   value.update(part)
+   if advance:advance()
  return value.hexdigest()
 def same_file(name,here,there):
  """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
@@ -538,7 +542,7 @@ class Backup:
  is on this computer or on a network share this computer has connected; nothing is sent anywhere else.
  Settings and the result of the last run are kept in the album database and are shown to administrators only."""
  def __init__(self,store):
-  self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None
+  self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None;self.activity=None
  # --- settings -----------------------------------------------------------------------------------------------
  def read(self,key,default=None):
   with self.store.connect() as db:row=db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
@@ -608,9 +612,17 @@ class Backup:
   if not (root/BACKUP_MARK).is_file() or (self.read('backup.home') is False and self.same_disk(folder)):
    raise ValueError('The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page')
   return root
+ def advance(self):
+  if self.activity:self.activity=(self.activity[0],time.monotonic())
+ def stalled(self):
+  current=self.activity
+  return bool(current and time.monotonic()-current[1]>=BACKUP_SILENCE)
  def status(self):
-  folder=self.folder()
-  return {'folder':folder,'running':self.lock.locked(),'progress':self.progress,'last':self.read('backup.last'),'sameDisk':bool(folder) and self.same_disk(folder),'everyHours':BACKUP_EVERY//3600}
+  # Never stat the destination from a status request. A stalled network
+  # mount can block that call just as long as it blocks the copy.
+  folder=self.folder();current=self.activity
+  return {'folder':folder,'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
+          'progress':self.progress,'last':self.read('backup.last'),'sameDisk':bool(folder and self.read('backup.home')),'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
  def copy_database(self,target):
   # SQLite locks belong on the same local disk as the active database. A network drive gets bytes only.
@@ -619,17 +631,20 @@ class Backup:
    raise ValueError('Free space on the album computer is too low to make a local database copy')
   with tempfile.TemporaryDirectory(dir=parent,prefix='.backup-') as local:
    snapshot=Path(local)/'snapshot.sqlite3'
-   with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst)
+   def copied(status,remaining,total):
+    if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
+   with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
    with opened(snapshot) as copy:
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
-   digest=file_sha256(snapshot)
+   digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
    try:
     with snapshot.open('rb') as source,part.open('xb') as out:
-     shutil.copyfileobj(source,out,1024*1024)
+     for block in iter(lambda:source.read(1024*1024),b''):
+      out.write(block);self.advance()
      out.flush();os.fsync(out.fileno())
-    if file_sha256(part)!=digest:raise ValueError('The saved database differs from its local copy. Check the backup drive and try again')
+    if file_sha256(part,self.advance)!=digest:raise ValueError('The saved database differs from its local copy. Check the backup drive and try again')
     os.replace(part,target)
    finally:part.unlink(missing_ok=True)
    return digest
@@ -637,30 +652,31 @@ class Backup:
   if not self.lock.acquire(blocking=False):raise ValueError('A backup is already running')
   return self._run(removals)
  def _run(self,removals):
+  self.activity=(now(),time.monotonic())
   try:return self._locked_run(removals)
-  finally:self.progress=None;self.lock.release()
+  finally:self.activity=None;self.progress=None;self.lock.release()
  def _locked_run(self,removals):
   """Copy what changed since the last run, then compare the backup with the album. Photos that left the album are
   removed from the backup too, unless there are suspiciously many of them: then they wait for an administrator
   (`removals`). Returns the record of the run, which is also kept for the admin page."""
   last=self.read('backup.last') or {}
   previous=last.get('at') if last.get('ok') else last.get('lastSuccess')
-  started=time.time();result={'at':now(),'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
+  started=time.time();result={'at':self.activity[0],'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
   try:
    root=self.connected();config=self.private_config()
    # The database first: it is small, and with it the newest edits are safe even if copying photos is interrupted.
    # The photos are listed after it, so every photo the copied database knows is in the listing.
-   self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
+   self.advance();self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
    for left in (root/'database').glob('*.part'):left.unlink()   # a copy that an earlier run did not finish
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
    digest=self.copy_database(target)
    copies=sorted((root/'database').glob('edits-*.sqlite3'))
    result['databases']=min(len(copies),BACKUP_DATABASES)
-   self.progress={'step':'compare','done':0,'of':0}
+   self.advance();self.progress={'step':'compare','done':0,'of':0}
    plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
    for name,source,keep in self.sources():
-    have=tree(source,keep);there=tree(root/name)
+    have=tree(source,keep,self.advance);there=tree(root/name,advance=self.advance)
     plan.append((source,root/name,[f for f,info in have.items() if not same_file(f,info,there.get(f))],[f for f in there if f not in have],have,len(there)))
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
@@ -669,16 +685,16 @@ class Backup:
     for f in todo:
      if self.stop.is_set():raise ValueError('The backup was stopped')
      out=dest/f;out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_name(out.name+'.part');shutil.copy2(source/f,tmp);os.replace(tmp,out)
-     done+=1;result['copied']+=1;self.progress={'step':'photos','done':done,'of':total}
+     done+=1;result['copied']+=1;self.advance();self.progress={'step':'photos','done':done,'of':total}
     # A few photos deleted for good leave the backup as well. Many at once is more likely a fault than a decision.
     if extra and (removals or len(extra)<=max(20,there//20)):
-     for f in extra:(dest/f).unlink(missing_ok=True)
+     for f in extra:(dest/f).unlink(missing_ok=True);self.advance()
      result['removed']+=len(extra)
     else:result['heldRemovals']+=len(extra)
-   self.progress={'step':'check','done':0,'of':0}
+   self.advance();self.progress={'step':'check','done':0,'of':0}
    for (name,source,keep),(_,dest,todo,extra,have,there) in zip(self.sources(),plan):
     # Compared with the album as it is now: a file that changed or left while the copy ran is settled by the next run.
-    now_here=tree(source,keep);now_there=tree(dest);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
+    now_here=tree(source,keep,self.advance);now_there=tree(dest,advance=self.advance);missing=[f for f in have if now_here.get(f)==have[f] and not same_file(f,have[f],now_there.get(f))]
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
     result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
    (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
@@ -1973,7 +1989,7 @@ class Admin:
   keeper=getattr(self.store,'backup',None)
   if keeper and keeper.folder():
    last=keeper.read('backup.last')
-   if last and not last.get('ok'):
+   if keeper.stalled() or (last and not last.get('ok')):
     result['backupFailed']=True;result['total']+=1
   if self.people.available():
    try:
