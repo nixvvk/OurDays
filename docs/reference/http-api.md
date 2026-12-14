@@ -276,7 +276,7 @@ Receives one file. This is the same route import apps use.
 
 ### POST /api/uploads/batches/<batch>/discard
 
-Send an empty JSON object with the private ID of an unfinished browser upload. Wait until checks finish. Returns `{"ok":true}` and sets the pictures aside privately. It does not publish or permanently erase files. App imports are excluded.
+Send an empty JSON object with the private ID of an unfinished browser upload. Wait until checks finish. Returns `{"ok":true}` and sets the pictures aside privately. Saved originals remain private. Discard removes failed staging files and retry hints for this upload only. A copy still needed by another unfinished upload stays available. App imports are excluded.
 
 ### GET /api/uploads/batches/<batch>/plan
 

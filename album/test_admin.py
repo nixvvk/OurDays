@@ -1771,6 +1771,37 @@ class HeldInboxTests(AdminBase):
   self.login()
   self.assertEqual(self.request('/api/admin/uploads/batches/'+batch+'/discard',{})[0],200)
 
+ def test_discard_forgets_failed_staging_only_for_its_own_sender(self):
+  from test_uploads import photo_at
+  from hosting.uploads import clean_hints
+  u=self.server.uploads
+  picture=photo_at(64,'2020-05-05T11:00:00')
+  def send(batch):
+   i=u.receive(batch,'sample','sample.jpg',io.BytesIO(picture),len(picture),clean_hints('sample','2025-01-03T00:00:00Z'))['id']
+   checked(u,batch)
+   return i
+  first,second,alone=[u.create({'title':'Day','kind':'day'})['id'] for _ in range(3)]
+  with patch.object(u,'store_original',side_effect=OSError('synthetic refusal')):
+   a=send(first);b=send(second)
+   self.assertTrue(self.state(a)[1]['retryStorage'] and self.state(b)[1]['retryStorage'])
+  raw=u.root/'raw'
+  self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
+  self.assertEqual(self.request('/api/uploads/batches/'+second+'/discard',{})[0],200)
+  self.assertFalse((raw/b).exists());self.assertEqual((raw/a).read_bytes(),picture)
+  self.assertNotIn('retryStorage',self.state(b)[1])
+  with u.connect() as con:
+   self.assertIsNone(con.execute('SELECT file FROM upload_hints WHERE file=?',(b,)).fetchone())
+   self.assertIsNotNone(con.execute('SELECT file FROM upload_hints WHERE file=?',(a,)).fetchone())
+  self.assertEqual(send(first),a)
+  self.assertEqual(u.original(a).read_bytes(),picture)
+  picture=photo_at(68,'2020-05-06T11:00:00')
+  with patch.object(u,'store_original',side_effect=OSError('synthetic refusal')):c=send(alone)
+  self.assertTrue((raw/c).is_file())
+  self.login()
+  self.assertEqual(self.request('/api/admin/uploads/batches/'+alone+'/discard',{})[0],200)
+  self.assertFalse((raw/c).exists())
+  self.assertNotIn('retryStorage',self.state(c)[1])
+
  def test_discard_closes_one_browser_draft_without_publishing(self):
   from test_uploads import photo_at
   batch,ident=self.send(photo_at(59,'2020-05-05T11:00:00'))

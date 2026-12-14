@@ -808,6 +808,19 @@ class UploadStore:
     raise LookupError('Batch not found')
    if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():
     raise ValueError('Wait until all files have been checked')
+   # Failed original writes may share one staging copy. Preserve the bytes
+   # under another waiting sender's key before removing this batch's retry.
+   raw=self.root/'raw'
+   waiting="status='error' AND json_extract(payload,'$.retryStorage')=1"
+   retries=con.execute("SELECT id,sha FROM upload_files WHERE batch=? AND "+waiting,(ident,)).fetchall()
+   for key,digest in retries:
+    path=raw/key
+    if path.is_file():
+     other=con.execute("SELECT id FROM upload_files WHERE batch!=? AND sha=? AND "+waiting+" ORDER BY rowid DESC LIMIT 1",(ident,digest)).fetchone()
+     if other and not (raw/other[0]).exists():path.replace(raw/other[0])
+     else:path.unlink()
+    con.execute("DELETE FROM upload_hints WHERE file=?",(key,))
+    con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(key,))
    con.execute("UPDATE upload_files SET status='dismissed' WHERE batch=? AND status IN ('document','similar','ready')",(ident,))
    con.execute("UPDATE upload_batches SET published=1,payload=json_set(payload,'$.discarded',1) WHERE id=?",(ident,))
   return {'ok':True}
