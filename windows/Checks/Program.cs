@@ -238,6 +238,10 @@ try
     // P2: resilience (damaged picture, locked file, missing folder, transient network/restart/sleep) + bilingual skip reports.
     await CheckResilience(root.FullName);
     Console.WriteLine("Windows resilience (bad file, file in use, missing folder, disconnect/restart retries) passed.");
+
+    // P3: EXIF capture date reading before send, 30-day start-date suggestion and filtering.
+    CheckStartDate(root.FullName);
+    Console.WriteLine("Windows start-date EXIF reader, 30-day overlap suggestion and filter passed.");
 }
 finally { root.Delete(true); }
 
@@ -631,6 +635,84 @@ static async Task CheckResilience(string parentRoot)
         Check(outcome.Summary == new Summary(2, 0, 0, 0) && outcome.Skipped.Length == 0, "transient failures recovered");
         Check(server.TransientDisconnects == 0 && server.Transient503s == 0, "both transient faults exercised");
     }
+}
+
+static void CheckStartDate(string parentRoot)
+{
+    static byte[] MakeTiff(string exifDate, bool bigEndian)
+    {
+        byte[] tiff = new byte[64];
+        tiff[0] = (byte)(bigEndian ? 'M' : 'I');
+        tiff[1] = (byte)(bigEndian ? 'M' : 'I');
+        void W16(int off, ushort v) { if (bigEndian) { tiff[off] = (byte)(v >> 8); tiff[off + 1] = (byte)v; } else { tiff[off] = (byte)v; tiff[off + 1] = (byte)(v >> 8); } }
+        void W32(int off, uint v) { if (bigEndian) { tiff[off] = (byte)(v >> 24); tiff[off + 1] = (byte)(v >> 16); tiff[off + 2] = (byte)(v >> 8); tiff[off + 3] = (byte)v; } else { tiff[off] = (byte)v; tiff[off + 1] = (byte)(v >> 8); tiff[off + 2] = (byte)(v >> 16); tiff[off + 3] = (byte)(v >> 24); } }
+        W16(2, 42); W32(4, 8);
+        W16(8, 1); W16(10, 0x8769); W16(12, 4); W32(14, 1); W32(18, 26); W32(22, 0);
+        W16(26, 1); W16(28, 0x9003); W16(30, 2); W32(32, 20); W32(36, 44); W32(40, 0);
+        Encoding.ASCII.GetBytes(exifDate + "\0", tiff.AsSpan(44, 20));
+        return tiff;
+    }
+
+    static byte[] MakeJpegWithExif(string exifDate, bool bigEndian)
+    {
+        byte[] tiff = MakeTiff(exifDate, bigEndian);
+        int segLen = 2 + 6 + tiff.Length;
+        byte[] jpg = new byte[2 + 2 + segLen + 2];
+        jpg[0] = 0xFF; jpg[1] = 0xD8; jpg[2] = 0xFF; jpg[3] = 0xE1;
+        jpg[4] = (byte)(segLen >> 8); jpg[5] = (byte)segLen;
+        Encoding.ASCII.GetBytes("Exif\0\0", jpg.AsSpan(6, 6));
+        tiff.CopyTo(jpg, 12);
+        jpg[^2] = 0xFF; jpg[^1] = 0xD9;
+        return jpg;
+    }
+
+    static byte[] MakePngWithExif(string exifDate, bool bigEndian)
+    {
+        byte[] tiff = MakeTiff(exifDate, bigEndian);
+        byte[] png = new byte[8 + 12 + tiff.Length + 12];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(png, 0);
+        png[11] = (byte)tiff.Length;
+        Encoding.ASCII.GetBytes("eXIf", png.AsSpan(12, 4));
+        tiff.CopyTo(png, 16);
+        int iend = 8 + 12 + tiff.Length;
+        Encoding.ASCII.GetBytes("IEND", png.AsSpan(iend + 4, 4));
+        return png;
+    }
+
+    Check(ExifDate.ReadBytes(MakeJpegWithExif("2026:07:15 10:20:30", true)) == new DateOnly(2026, 7, 15), "JPEG big-endian EXIF");
+    Check(ExifDate.ReadBytes(MakeJpegWithExif("2025:12:01 08:00:00", false)) == new DateOnly(2025, 12, 1), "JPEG little-endian EXIF");
+    Check(ExifDate.ReadBytes(MakePngWithExif("2026:08:02 18:45:00", true)) == new DateOnly(2026, 8, 2), "PNG eXIf chunk");
+    Check(ExifDate.ReadBytes(Encoding.ASCII.GetBytes("not an image")) == null, "non-image returns null");
+
+    var member = new Member("ivy", "Ivy", [], "person");
+    var emptyAlbum = new AlbumInfo(2, "Empty", [member], 0, null);
+    var populated = new AlbumInfo(2, "Populated", [member], 42, "2026-07-31");
+    Check(emptyAlbum.SuggestedStartDate(hasHistory: false) == null, "empty album suggests no start date");
+    Check(populated.SuggestedStartDate(hasHistory: false) == new DateOnly(2026, 7, 1), "non-empty album without history suggests 30 days earlier");
+    Check(populated.SuggestedStartDate(hasHistory: true) == null, "returning PC with history does not auto-suggest");
+
+    var folder = Path.Combine(parentRoot, "p3-dates");
+    Directory.CreateDirectory(folder);
+    File.WriteAllBytes(Path.Combine(folder, "old.jpg"), MakeJpegWithExif("2026:06:10 09:00:00", true));
+    File.WriteAllBytes(Path.Combine(folder, "new.jpg"), MakeJpegWithExif("2026:07:15 09:00:00", true));
+    File.WriteAllText(Path.Combine(folder, "nodate.jpg"), "plain-bytes");
+    var lib = Library.Scan(folder, false);
+    var dest = new Destination(new Uri("https://dates.test/"), populated, new Limits(true, true, true, 5000, 10, ["JPEG"]));
+    var sel = new Selection(lib, dest);
+    sel.SetStartDate(populated.SuggestedStartDate(hasHistory: false));
+    Check(sel.StartDate == new DateOnly(2026, 7, 1) && sel.BeforeStartDate == 2, "old and undated skipped before start date");
+    Check(sel.CanChoose(lib.Photos.Single(p => p.Relative == "new.jpg")), "photo after start date selectable");
+    Check(!sel.CanChoose(lib.Photos.Single(p => p.Relative == "old.jpg")), "photo before start date blocked");
+    Check(!sel.CanChoose(lib.Photos.Single(p => p.Relative == "nodate.jpg")), "undated photo skipped when start date is active");
+
+    // Start date persists in StateStore and restores cleanly.
+    var sdir = Path.Combine(parentRoot, "p3-state");
+    var st = new StateStore(sdir);
+    sel.Assign(lib.Photos.Single(p => p.Relative == "new.jpg"), [member]);
+    st.Save(sel.ExportState());
+    var restored = new Selection(lib, dest);
+    restored.RestoreFrom(st.Load(dest.Address)!);
+    Check(restored.StartDate == new DateOnly(2026, 7, 1) && restored.Count == 1, "start date persisted and restored");
 }
 
 sealed class ResumeSimulated : HttpMessageHandler

@@ -38,7 +38,8 @@ public sealed record SavedAlbumState(
     SavedZone[] TripZones,
     PendingBatch? Pending,
     Dictionary<string, SavedReceipt> Receipts,
-    string[]? KnownFiles = null)
+    string[]? KnownFiles = null,
+    string? StartDate = null)
 {
     public const int CurrentVersion = 1;
 }

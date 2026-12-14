@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
 verified: 17b0ddd
 ---
 
@@ -45,7 +45,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
 | Minimum included people & Favorites filter | Not needed | Takeout sidecars and ordinary folders do not reliably carry Photos favorites; manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
-| Start date filter (suggest 30 days before album's newest photo) | Will get (P3) | Reads dates before sending and offers the 30-day overlap suggestion on an existing album. |
+| Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG/PNG EXIF dates and Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
 | Persistent per-album state, receipts & Resume import across restarts | Has (P1) | Atomic per-album JSON in `%LOCALAPPDATA%\OurDays` (current Windows user only), reusing batch and upload IDs. |
 | Safe resume when files changed, deleted, deselected or now kept out (D3) | Has (P1) | Leaves changed/deleted/deselected/blocked files out of the old batch; never finishes a now-blocked photo; sends edited files in the next batch; keeps earlier receipts. |
@@ -70,7 +70,7 @@ The app has three projects. `windows/Import` is the engine (scan, Takeout reader
 - It walks the folder and all subfolders. A subfolder, file or link that is hidden, a system file, offline, a reparse point (link), a cloud placeholder, or named with a leading dot is skipped and counted under "Files or folders skipped". A name that starts with "screenshot", "screen shot" or "screen capture", or with the Ukrainian or Russian words for a screenshot, is skipped too (case-insensitive).
 - It takes files with the extensions `.jpg`, `.jpeg`, `.png`, `.heic`, `.heif`, `.webp` that are not empty. Everything else is ignored.
 - The scan is read-only. Files are read in place and never moved.
-- The app never reads the EXIF date of a photo. The album does that after receiving the file.
+- The scan reads JPEG (`APP1`) and PNG (`eXIf`) EXIF capture dates from file headers before sending so the start-date filter can skip older photos locally; the album still reads full EXIF timestamps after receiving each file.
 
 For Takeout the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
 
@@ -204,6 +204,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | Path | Names |
 |---|---|
 | `windows/Import/Library.cs` | `Library.Scan`, `Library.Recheck`, `Library.Counts`, `Photo`, `ImportProblem` |
+| `windows/Import/ExifDate.cs` | `ExifDate.Read`, `ExifDate.ReadBytes` (JPEG/PNG EXIF capture day reader) |
 | `windows/Import/Takeout.cs` | `Takeout` (`Find`, `Variants`, `Parse`), `Metadata`, `Match` |
 | `windows/Import/Selection.cs` | `Selection` (`ApplyRules`, `Assign`, `Remove`, `SetTimeZone`, `DateHint`, `ExportState`, `RestoreFrom`, `IsBlocked`, `Reviewed`), `LabelRule`, `Choice`, `AlbumInfo`, `Member`, `Limits` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |

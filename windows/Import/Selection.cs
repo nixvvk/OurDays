@@ -6,7 +6,17 @@ public sealed record Member(string Id, string Name, string[] Aliases, string Kin
     public override string ToString() => Kind == "pet" ? Name + " (pet)" : Name;
 }
 
-public sealed record AlbumInfo(int Contract, string Album, Member[] Members);
+public sealed record AlbumInfo(int Contract, string Album, Member[] Members, int? Photos = null, string? Newest = null)
+{
+    public DateOnly? SuggestedStartDate(bool hasHistory)
+    {
+        if (hasHistory || Photos is not > 0 || string.IsNullOrWhiteSpace(Newest)) return null;
+        return DateOnly.TryParseExact(Newest, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var day)
+            ? day.AddDays(-30)
+            : null;
+    }
+}
 public sealed record Limits(bool Enabled, bool IndexReady, bool KeepsOriginals, long MaxFileBytes, int MaxBatch, string[] Formats);
 public sealed record Destination(Uri Address, AlbumInfo Info, Limits Limits);
 
@@ -27,6 +37,7 @@ public sealed class Selection
     private readonly HashSet<Photo> available;
     private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
     private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
+    public DateOnly? StartDate { get; private set; }
     public int Count => chosen.Count;
     // This selection belongs to one connected album. No answer is different from zero matches.
     public int? Known { get; internal set; }
@@ -34,10 +45,41 @@ public sealed class Selection
     public void ClearComparison() => Known = null;
     public int Blocked => excluded.Count;
     public int Unsupported => Library.Photos.Count - available.Count;
+    public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && !MatchesStartDate(p));
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
-    public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo);
+    public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo) && MatchesStartDate(photo);
     public bool IsBlocked(Photo photo) => excluded.Contains(photo) || Veto(photo);
     public string DefaultTimeZoneId => defaultZone.Id;
+
+    public DateOnly? EffectiveDate(Photo photo)
+    {
+        if (photo.ExifDay is { } exif) return exif;
+        if (photo.Data.TakenAt is { } instant)
+        {
+            var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
+            return DateOnly.FromDateTime(local.DateTime);
+        }
+        if (Get(photo)?.FallbackDate is { Length: >= 10 } fallback
+            && DateOnly.TryParseExact(fallback[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var day))
+            return day;
+        return null;
+    }
+
+    public bool MatchesStartDate(Photo photo) =>
+        StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
+
+    public void SetStartDate(DateOnly? date)
+    {
+        if (StartDate == date) return;
+        ClearComparison();
+        StartDate = date;
+        if (date != null)
+        {
+            foreach (var photo in chosen.Keys.Where(p => !MatchesStartDate(p)).ToArray())
+                chosen.Remove(photo);
+        }
+    }
 
     public Selection(Library library, Destination album)
     {
@@ -60,6 +102,7 @@ public sealed class Selection
         foreach (var photo in available)
         {
             if (Veto(photo)) { excluded.Add(photo); continue; }
+            if (!MatchesStartDate(photo)) continue;
             var matches = photo.Data.People.Select(label => Rules[label].Include).OfType<Member>().ToArray();
             if (matches.Length != 0) Assign(photo, matches);
         }
@@ -132,12 +175,16 @@ public sealed class Selection
             zones,
             existing?.Pending,
             receipts,
-            knownFiles);
+            knownFiles,
+            StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public void RestoreFrom(SavedAlbumState saved)
     {
         ClearComparison();
+        StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
+            ? savedStart : null;
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         foreach (var rule in Rules.Values) { rule.KeepOut = false; rule.Include = null; }
         foreach (var savedRule in saved.Rules)
