@@ -32,6 +32,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — Let a household inspect a demo before creating settings, granting Photos access or running a home service.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Fresh virtual environment on macOS and all nine HTTP probes. No fresh user, Linux VM or outside installer yet.
+## 2026-12-13 — Make optional local tools explicit
+
+- **What changed** — Show the indexed and configured states separately in Album settings. Remove shortcuts for a missing or empty face index.
+- **Why** — A family can use the basic album without installing additional models. A previously enabled gate must keep protecting uploads when its files disappear.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Signed-out and administrator requests, empty and populated synthetic index, absent worker and localized UI checks.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers

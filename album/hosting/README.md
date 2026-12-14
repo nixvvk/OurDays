@@ -22,6 +22,12 @@ After an update, check the service: `curl -fsS http://127.0.0.1:8767/api/health`
 
 The web server, the service unit, the firewall and system packages belong to whoever administers the home server. Code changes never touch them.
 
+## Experimental features
+
+On a fresh album both sensitive-image screening and People suggestions are off. No models download automatically. Open **Album settings → Experimental tools** to see whether a face index is present and the screening worker files are installed. This is a configuration check. It cannot certify model quality or whether a worker can run. OCR and screenshot checks are separate.
+
+Only set up [People](../recognition/README.md) at the household's request. The sidebar hides People tools until a populated index is available. To opt in to screening, follow the procedure below while the service is stopped. Creating the private worker directory activates protection at startup. Do not create an empty placeholder. Once activated, losing worker files holds uploads for review. Repair the worker before accepting imports.
+
 ## Restore or install local upload screening
 
 This optional worker runs separately from the service. It applies to incoming photos, with possible private pictures held for a signed-in administrator. A model can miss content or flag an ordinary photo. See [the review rules](../IMPORT.md#optional-local-privacy-check). Installing it does not scan the existing album.

@@ -487,3 +487,9 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .admin-page .care-feature .care-coast{max-height:85px}
  .admin-page .care-suggestion h3{overflow-wrap:anywhere}
 }
+.experimental-tools{margin:22px 0;padding:16px 18px;border:1px solid #d5ded6;border-radius:14px;background:#fffdf8}
+.experimental-tools summary{font-weight:600;cursor:pointer}
+.experimental-tools p{line-height:1.55;margin:14px 0 0}
+.experimental-tools p.muted{margin-top:4px}
+#screen-capability,#people-capability{font-weight:600;color:#714621}
+#care-tools [hidden]{display:none!important}
