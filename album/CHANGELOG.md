@@ -2,13 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-14 — Compare candidate privacy checks offline
+## 2026-12-14 — One review rule for the whole repository
 
-- **What changed** — A separate, opt-in evaluation tool compares first-use screening with a model trained in memory from explicit owner decisions. It reports counts and has no publishing or database access.
-- **Why** — We need to measure missed privacy holds and avoidable reviews on independent events before changing the upload policy.
-- **Requested by the owner.** Codex on macOS.
-- **Checks** — Verified model hashes, CPU inference on synthetic JPEGs, telemetry opt-out at startup, input validation, separated folds and agreement between streamed and direct counts. Real-world accuracy remains unverified.
-- **Deployed** — No. Research only.
+- **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.
+- **Why** — Collaborators are joining. Until now the rule lived in handoff notes between two agents and the album rules named the owner as reviewer.
+- **Requested by the owner.** Claude.
+- **Checks** — Links in the new and changed files resolve; the configuration tests pass. Nothing on GitHub's side enforces the rule yet: `main` has no branch protection.
 
 ## 2026-12-14 — Restore conservative screening for new uploads
 
@@ -17,6 +16,15 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
 - **Deployed** — No. The optional worker is installed separately.
+
+## 2026-12-14 — Compare candidate privacy checks offline
+
+- **What changed** — A separate, opt-in evaluation tool compares first-use screening with a model trained in memory from explicit owner decisions. It reports counts and has no publishing or database access.
+- **Why** — We need to measure missed privacy holds and avoidable reviews on independent events before changing the upload policy.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Verified model hashes, CPU inference on synthetic JPEGs, telemetry opt-out at startup, input validation, separated folds and agreement between streamed and direct counts. Real-world accuracy remains unverified.
+- **Deployed** — No. Research only.
+
 ## 2026-12-14 — Warn about stalled backups without polling the network drive
 
 - **What changed** — Keep the current start time and elapsed time since progress locally. After 15 quiet minutes the dashboard, backup view and inbox flag the run. The same worker can finish and the previous result is preserved.
@@ -30,7 +38,6 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Generated guide for a fictional household and HTTPS with a temporary home authority. TV guidance uses the previously recorded Tizen 10 test. No new device registrations.
 - **Deployed** — No.
-
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
 - **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.
