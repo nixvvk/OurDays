@@ -594,3 +594,18 @@ Configured	Налаштовано
 Setup incomplete. Uploads stay in private review.	Налаштування не завершено. Завантажені фото чекають приватної перевірки.
 Preview limits	Обмеження версії
 Save the backup folder again to check which disk it uses.	Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.
+No restore check yet for the latest backup.	Відновлення з останньої копії ще не перевіряли.
+The check did not finish. Run it again.	Перевірку не завершено. Запустіть її ще раз.
+Restore check incomplete	Перевірку не завершено
+Last restore check	Остання перевірка відновлення
+Photo count	Кількість фото
+Event count	Кількість подій
+Stack count	Кількість серій
+People answers	Підтвердження людей
+Birthdays	Дні народження
+Visible photos	Видимі фото
+Passed	Успішно
+Failed	Помилка
+Unverified	Не перевірено
+Keep the original album. Check the backup before restoring.	Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.
+Restore check failed	Помилка перевірки відновлення
