@@ -165,16 +165,15 @@ final class Wizard: ObservableObject {
             else { message = ImportProblem.access.localizedDescription }
             return
         }
-        let candidate = chosenLibrary ?? LibraryChoice.usual
         let url: URL
-        if LibraryChoice.readable(candidate) {
-            url = candidate
-        } else {
-            guard let selected = LibraryChoice.browse(from: candidate, needsAccess: true) else { return }
-            chosenLibrary = selected
+        do {
+            guard let selected = try await LibraryChoice.resolve(suggestion: LibraryChoice.usual, chosen: chosenLibrary, pick: {
+                let manual = LibraryChoice.browse(from: LibraryChoice.usual, needsAccess: true)
+                chosenLibrary = manual
+                return manual
+            }) else { return }
             url = selected
-        }
-        guard LibraryChoice.readable(url) else {
+        } catch {
             message = Locale.preferredLanguages.first?.hasPrefix("uk") == true
                 ? "Не вдалося прочитати медіатеку. У Фото виберіть Параметри → Загальні → Показати у Finder і перетягніть медіатеку сюди."
                 : "We couldn’t read this library. Open Photos → Settings → General → Show in Finder, then drag the highlighted library into Our Days."

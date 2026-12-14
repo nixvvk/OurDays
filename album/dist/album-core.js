@@ -37,12 +37,12 @@
   return {title:short,dated};
  }
  function stackTiles(photos,stacks=[]){
-  // A stack shows one photo and keeps the others behind it. It needs its shown photo and at least one other among the
-  // photos given (filters and hidden photos may take some away); otherwise its photos render on their own.
+  // A stack shows one photo and keeps the others behind it. If filters or hiding take away the chosen shown photo
+  // and at least two others remain, the next photo in the stack's order stands in; one photo left renders on its own.
   const visible=new Map(photos.map(p=>[p.id,p])),member=new Map();
   for(const s of stacks){
-   const ids=[...new Set(s.photos||[s.cover,s.alternate])].filter(id=>visible.has(id));
-   if(ids[0]!==s.cover||ids.length<2||ids.some(id=>member.has(id)))continue;
+   const ids=[...new Set([s.cover,...(s.photos||[s.alternate])].filter(id=>id&&visible.has(id)))];
+   if(ids.length<2||ids.some(id=>member.has(id)))continue;
    for(const id of ids)member.set(id,{id:s.id,ids});
   }
   const tiles=[],shown=new Set();

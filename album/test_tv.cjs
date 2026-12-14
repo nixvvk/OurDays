@@ -83,6 +83,15 @@ test('filter before stacking so a matching alternate can replace an excluded cov
  assert.deepStrictEqual(visibleEvents([event],{stack:{hiddenPhotos:['b']}},options),[]);
 });
 
+test('a series of 12 without its shown photo stays one TV slide in existing order',()=>{
+ const frames=Array.from({length:12},(_,i)=>({...photo('p'+(i+1)),people:i===0?['Ben']:['Anna']}));
+ const event={id:'burst',start:'2026-06-01',cover:'p1',photos:frames,stacks:[{id:'s1',cover:'p1',alternate:'p2',photos:frames.map(p=>p.id)}]};
+ assert.deepStrictEqual(visibleEvents([event],{},{people:['anna']})[0].photos.map(p=>p.id),['p2']);
+ assert.deepStrictEqual(visibleEvents([event],{burst:{hiddenPhotos:['p1']}})[0].photos.map(p=>p.id),['p2']);
+ assert.deepStrictEqual(visibleEvents([event],{})[0].photos.map(p=>p.id),['p1']);
+ assert.strictEqual(event.stacks[0].cover,'p1');
+});
+
 test('unfiltered albums keep untagged pictures and one member can be selected alone',()=>{
  const label={...photo('one'),people:['Anna']},untagged=photo('two');
  const events=[{id:'old',photos:[label,untagged]}];
