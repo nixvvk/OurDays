@@ -56,6 +56,7 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 | `album` | The text `family photo album backup`. |
 | `albumId` | Random identity shared by this album database and its backup. When switching disks or upgrading from an older marker with no identity, preserve the old copy and choose a new empty folder. Never edit the marker. Older backups can still be rehearsed. |
 | `pendingUploads` | Number of unfinished transfers omitted from this copy. Resend them from the source library after recovery. |
+| `missingOriginals` | Earlier uploads published without a recorded original. Their three display copies are still backed up. A recorded original or archive file missing from disk stops the backup. Restore missing files from a previous backup before trying again. Delete affected photos only if you intend to lose them. |
 | `at` | Start time of the run. |
 | `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `site/media` and `site/assets` at the time of the run. |
 | `database` | Name of the database copy of this run. |

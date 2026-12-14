@@ -949,6 +949,9 @@ function stalledBackup(copy){
  const previous=saved?'Остання успішна резервна копія' + ': ' + new Date(saved).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
  return 'Копіювання не просувається вже 15 хвилин. Перевірте диск або з’єднання з мережею.'+' '+'Початок копіювання'+' '+started+'. '+previous;
 }
+function originalGaps(last){
+ return last?.ok&&Number.isInteger(last.missingOriginals)?'Фото без збереженого оригіналу'+' · '+last.missingOriginals:'';
+}
 function pendingTransfers(last){
  return last?.ok&&Number.isInteger(last.pendingUploads)?'Файлів для повторного надсилання після відновлення'+' · '+last.pendingUploads:'';
 }
@@ -988,6 +991,7 @@ function renderBackup(){
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
  const pending=$('#backup-pending');pending.textContent=b.folder&&!b.running?pendingTransfers(last):'';pending.hidden=!pending.textContent;
+ const gaps=$('#backup-originals');gaps.textContent=b.folder&&!b.running?originalGaps(last):'';gaps.hidden=!gaps.textContent;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
 }
 async function loadBackup(){try{backup=await api('/api/admin/backup');renderBackup()}catch(err){$('#backup-status').textContent=err.message}}

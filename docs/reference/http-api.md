@@ -423,7 +423,7 @@ Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sam
 Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.
 
 #### POST /api/admin/backup/run
-Request `{"removals": true?}`. `removals: true` confirms pending removals. A missing source folder or required photo always stops the run. Starts a run in the background. Response `{"ok", ...status}`. In the status of a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring.
+Request `{"removals": true?}`. `removals: true` confirms pending removals. A missing source folder or required photo always stops the run. Starts a run in the background. Response `{"ok", ...status}`. In the status of a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring. `last.missingOriginals` counts published uploads without a recorded original. A missing recorded file stops the backup.
 
 ### Hidden photos and removed events
 

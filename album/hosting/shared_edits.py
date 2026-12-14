@@ -638,6 +638,11 @@ To restore on the computer that runs the album:
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
 MISSING_SOURCE='An album source folder is unavailable. Reconnect the photo drive and try again'
+def missing_originals(db):
+ # Older versions could publish a picture without ever recording an original.
+ # A recorded file that has since disappeared is a separate, blocking error.
+ return db.execute("SELECT COUNT(*) FROM upload_files WHERE status='published' AND NOT coalesce(length(json_extract(payload,'$.original')),0)").fetchone()[0]
+
 def tree(folder,keep=None,advance=None):
  """{relative path: (size, whole seconds of the modification time)} for the files under a folder."""
  found={};folder=Path(folder)
@@ -837,7 +842,9 @@ class Backup:
    with opened(snapshot) as copy:
     owner=json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
     if not owner or owner!=self.read('albumId'):raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
+    legacy=0
     if hasattr(self.store,'uploads'):
+     legacy=missing_originals(copy)
      # Raw staging never travels. Remove these receipts from the local snapshot
      # only, so the very same sender key can be received after recovery.
      unfinished="status IN ('queued','processing') OR (status='error' AND json_extract(payload,'$.retryStorage')=1)"
@@ -847,7 +854,6 @@ class Backup:
       if state=='deleted':deleted.add(ident)
       elif state in ('published','ready','similar','document','dismissed') or ext:
        if ext:required['uploads/originals'].add(ident+'.'+ext)
-       elif state=='published':raise ValueError('An album file is missing. Check the source before backing up again')
        required['uploads/images'].update(ident+'-'+size+'.jpg' for size in ('full','preview','thumb'))
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
@@ -856,7 +862,7 @@ class Backup:
     except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
-   recovery.update(albumId=owner,pendingUploads=pending)
+   recovery.update(albumId=owner,pendingUploads=pending,missingOriginals=legacy)
    try:
     with snapshot.open('rb') as source,part.open('xb') as out:
      for block in iter(lambda:source.read(1024*1024),b''):
@@ -893,9 +899,11 @@ class Backup:
    digest,recovery,required,deleted=self.copy_database(target)
    part=target.with_name(target.name+'.part')
    result['pendingUploads']=recovery['pendingUploads']
+   result['missingOriginals']=recovery['missingOriginals']
    copies=sorted([*(root/'database').glob('edits-*.sqlite3'),target])
    result['databases']=min(len(copies),BACKUP_DATABASES)
    self.advance();self.progress={'step':'compare','done':0,'of':0}
+   missing_count=0
    plan=[]  # (source folder, backup folder, files to copy, files to remove, source listing, files in the backup before)
    for name,source,keep in sources:
     try:have=tree(source,keep,self.advance)
@@ -903,7 +911,8 @@ class Backup:
     there=tree(root/name,advance=self.advance)
     if there and not source.is_dir():raise ValueError(MISSING_SOURCE)
     if name in required:
-     if required[name]-have.keys():raise ValueError('An album file is missing. Check the source before backing up again')
+     missing_count+=len(required[name]-have.keys())
+     if missing_count:continue
      # Only copy the snapshot's files. Later arrivals and half-built previews
      # belong to a future snapshot, never this one.
      if name.startswith('uploads/'):have={f:have[f] for f in required[name]}
@@ -924,6 +933,8 @@ class Backup:
      result['heldRemovals']+=len(extra)
      raise ValueError('Check pending removals before completing the backup')
     plan.append((source,root/name,todo,extra,have,len(there)))
+   if missing_count:
+    raise ValueError(f'Missing source files · {missing_count}. Restore them from a backup or delete the affected photos on the admin page')
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
    total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0

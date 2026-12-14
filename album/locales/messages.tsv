@@ -181,4 +181,5 @@ The backup disk could not be checked. Reconnect it and try again.	Не вдал�
 This backup cannot be linked to this album. Keep it and choose a new empty folder	Не вдалося підтвердити, що це копія цього альбому. Збережіть її та виберіть нову порожню папку
 An album source folder is unavailable. Reconnect the photo drive and try again	Папка альбому недоступна. Під’єднайте диск із фотографіями й повторіть спробу
 An album file is missing. Check the source before backing up again	Бракує файлу альбому. Перевірте джерело перед наступним копіюванням
+Missing source files · {}. Restore them from a backup or delete the affected photos on the admin page	Відсутніх вихідних файлів · {}. Відновіть їх із резервної копії або видаліть відповідні фото на сторінці адміністратора
 Check pending removals before completing the backup	Перевірте заплановані видалення перед завершенням резервного копіювання

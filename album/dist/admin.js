@@ -949,6 +949,9 @@ function stalledBackup(copy){
  const previous=saved?'Last successful backup' + ': ' + new Date(saved).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
  return 'No backup progress for 15 minutes. Check the drive or network connection.'+' '+'Started at'+' '+started+'. '+previous;
 }
+function originalGaps(last){
+ return last?.ok&&Number.isInteger(last.missingOriginals)?'Photos without a saved original'+' · '+last.missingOriginals:'';
+}
 function pendingTransfers(last){
  return last?.ok&&Number.isInteger(last.pendingUploads)?'Files to resend after restoring'+' · '+last.pendingUploads:'';
 }
@@ -988,6 +991,7 @@ function renderBackup(){
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
  const pending=$('#backup-pending');pending.textContent=b.folder&&!b.running?pendingTransfers(last):'';pending.hidden=!pending.textContent;
+ const gaps=$('#backup-originals');gaps.textContent=b.folder&&!b.running?originalGaps(last):'';gaps.hidden=!gaps.textContent;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
 }
 async function loadBackup(){try{backup=await api('/api/admin/backup');renderBackup()}catch(err){$('#backup-status').textContent=err.message}}

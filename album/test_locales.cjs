@@ -44,6 +44,11 @@ for(const lang of ['en','uk']){
  test(lang+' pending transfers belong to the completed backup',()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/id="backup-pending"/);
+  assert.match(html,/id="backup-originals"/);
+  assert.equal(ctx.originalGaps({ok:false,missingOriginals:2}),'');
+  assert.equal(ctx.originalGaps({ok:true}),'');
+  for(const n of [0,2])assert.equal(ctx.originalGaps({ok:true,missingOriginals:n}),
+   (lang==='uk'?'Фото без збереженого оригіналу':'Photos without a saved original')+' · '+n);
   assert.equal(ctx.pendingTransfers({ok:false,pendingUploads:2}),'');
   assert.equal(ctx.pendingTransfers({ok:true}),'');
   for(const n of [0,2])assert.equal(ctx.pendingTransfers({ok:true,pendingUploads:n}),

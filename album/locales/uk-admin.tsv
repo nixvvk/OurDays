@@ -247,6 +247,7 @@ Copying files: 	Копіюю файли:
  of 	 з 
 Backing up…	Роблю резервну копію…
 Files to resend after restoring	Файлів для повторного надсилання після відновлення
+Photos without a saved original	Фото без збереженого оригіналу
 Last successful backup	Остання успішна резервна копія
 No backup has ever completed in this folder.	У цій теці ще не було жодної успішної резервної копії.
 No backup has ever completed in this folder. The first one starts automatically within a few minutes.	Резервної копії ще не було. Перша почнеться сама за кілька хвилин.

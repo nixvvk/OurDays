@@ -2147,6 +2147,27 @@ class BackupTests(AdminBase):
   with patch.dict('os.environ',{'OURDAYS_BACKUP_FAMILY':''}):
    with patch.object(self.keeper,'family_path',None):self.assertFalse(self.keeper.run()['ok'])
   (self.root/'media/a.jpg').unlink()
+  (self.root/'media/b.jpg').unlink()
+  failed=self.keeper.run(removals=True)
+  self.assertFalse(failed['ok'])
+  self.assertRegex(failed['error'],'2.*backup.*admin')
+
+ def test_older_upload_without_original_keeps_three_copies_and_reports_the_gap(self):
+  import restore_check
+  _,photo=self.new_event(22);key=photo.removeprefix('upload-')
+  with self.server.uploads.connect() as con:
+   con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.original') WHERE id=?",(key,))
+  (self.root/'uploads/originals'/(key+'.jpg')).unlink()
+  self.keeper.set_folder(str(self.folder))
+  result=self.keeper.run()
+  self.assertTrue(result['ok'],result['error'])
+  marker=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  self.assertEqual((1,1,1),(result['missingOriginals'],marker['missingOriginals'],self.keeper.status()['last']['missingOriginals']))
+  for size in ('full','preview','thumb'):
+   path='uploads/images/'+key+'-'+size+'.jpg'
+   self.assertEqual((self.root/path).read_bytes(),(self.copy()/path).read_bytes())
+  self.assertEqual(4,restore_check.rehearse(self.copy(),self.folder)['totalPhotos'])
+  (self.root/path).unlink()
   self.assertFalse(self.keeper.run(removals=True)['ok'])
 
  def test_missing_original_is_not_a_deletion(self):
@@ -2156,7 +2177,9 @@ class BackupTests(AdminBase):
   name=item.removeprefix('upload-')+'.jpg'
   source=self.root/'uploads/originals'/name;original=source.read_bytes();source.unlink()
   for confirm in (False,True):
-   self.assertFalse(self.keeper.run(removals=confirm)['ok'])
+   failed=self.keeper.run(removals=confirm)
+   self.assertFalse(failed['ok'])
+   self.assertRegex(failed['error'],'1.*backup.*admin')
    self.assertEqual(marker.read_bytes(),before)
    self.assertEqual((self.copy()/'uploads/originals'/name).read_bytes(),original)
 
