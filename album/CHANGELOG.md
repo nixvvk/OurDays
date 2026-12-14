@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Release the fictional source database before a restore test
+
+On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.
+
+Requested by the maintainer. Updated by the coding agent on a development computer. Test change only. No deployment.
+
 ## 2026-12-14 — Propose checking existing photos without uploading files
 
 The contract proposal separates administrator approval of names and links from sending photos. It describes exact evidence, retries, Undo and a separate offline archive tool. Contract 2 stays unchanged. Checked the examples and cross-references against the current intake and Family code. No new routes or clients were run.

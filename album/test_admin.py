@@ -2259,6 +2259,40 @@ class BackupTests(AdminBase):
     self.assertEqual(urllib.request.urlopen(base+'/api/download/photo/'+kept).read(),download)
    finally:server.uploads.close();server.shutdown();server.server_close();thread.join()
 
+def make_restore_source(source,drive,empty,folded,no_default):
+ """Build and back up the fictional source in a short-lived service process."""
+ import restore_check
+ tempfile.tempdir=str(source)
+ def write(path,value):
+  path.write_text(json.dumps(value),encoding='utf-8')
+ web=source/'web';assets=web/'assets';assets.mkdir(parents=True)
+ (web/'media').mkdir()
+ for n in 'abc':(web/'media'/f'{n}.jpg').write_bytes(album_jpeg(n))
+ (web/'index.html').write_text('<html data-album-url="/assets/book.json">',encoding='utf-8')
+ photos=[{'id':f'frame-{n}','src':f'/media/{n}.jpg','date':'2024-01-02T10:00:00'} for n in 'abc']
+ event={'id':'winter','title':'Snow','start':'2024-01-02','end':'2024-01-02','cover':'frame-a','photos':photos}
+ # The decoy has exactly the same number of events and visible photos.
+ for book,year,hidden in [('book','winter','c'),('manifest','decoy','b')]:
+  write(assets/(book+'.json'),{'schema':2,'years':[] if empty and book=='book' else
+             [{'year':'2024','url':'/assets/'+year+'.json'}]})
+  write(assets/(year+'.json'),{'events':[{**event,'hiddenPhotos':['frame-'+hidden]}]})
+ if no_default:(assets/'manifest.json').unlink()
+ db=source/'edits.sqlite3'
+ if folded:
+  if not archive_fold(web,db,apply=True)['applied']:raise AssertionError('Fixture archive was not folded')
+  (assets/'book.json').unlink();(assets/'winter.json').unlink()
+ server=serve(web,db,0,uploads=True)
+ thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
+ try:
+  keeper=server.backup;keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+  keeper.set_folder(str(drive))
+  expected=restore_check.totals(db,server.server_port)
+  result=keeper.run()
+  if not result['ok']:raise AssertionError(result['error'])
+ finally:
+  server.shutdown();thread.join();server.server_close();server.uploads.close()
+ return expected
+
 class RestoreFromBackupTests(unittest.TestCase):
  """Run the actual checker on the backup after the original service tree has gone."""
  def setUp(self):
@@ -2277,37 +2311,19 @@ class RestoreFromBackupTests(unittest.TestCase):
   path.write_text(json.dumps(value),encoding='utf-8')
 
  def prepare(self,empty=False,folded=False,no_default=False):
-  import hashlib,restore_check
-  from hosting import uploads
-  members,aliases=uploads.MEMBERS,uploads.ALIASES
-  self.addCleanup(lambda:(setattr(uploads,'MEMBERS',members),setattr(uploads,'ALIASES',aliases)))
+  import hashlib,subprocess,sys
+  # The source process must exit before its database is deleted. Otherwise Windows
+  # may still see SQLite handles even after the HTTP and upload threads have stopped.
+  command=('import sys,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); '
+           'from test_admin import make_restore_source; '
+           'print(json.dumps(make_restore_source(Path(sys.argv[2]),Path(sys.argv[3]),*json.loads(sys.argv[4]))))')
   with tempfile.TemporaryDirectory(dir=self.base) as temp:
-   web=Path(temp)/'web';assets=web/'assets';assets.mkdir(parents=True)
-   (web/'media').mkdir()
-   for n in 'abc':(web/'media'/f'{n}.jpg').write_bytes(album_jpeg(n))
-   (web/'index.html').write_text('<html data-album-url="/assets/book.json">',encoding='utf-8')
-   photos=[{'id':f'frame-{n}','src':f'/media/{n}.jpg','date':'2024-01-02T10:00:00'} for n in 'abc']
-   event={'id':'winter','title':'Snow','start':'2024-01-02','end':'2024-01-02','cover':'frame-a','photos':photos}
-   # The decoy has exactly the same number of events and visible photos.
-   for book,year,hidden in [('book','winter','c'),('manifest','decoy','b')]:
-    self.write(assets/(book+'.json'),{'schema':2,'years':[] if empty and book=='book' else
-               [{'year':'2024','url':'/assets/'+year+'.json'}]})
-    self.write(assets/(year+'.json'),{'events':[{**event,'hiddenPhotos':['frame-'+hidden]}]})
-   if no_default:(assets/'manifest.json').unlink()
-   db=Path(temp)/'edits.sqlite3'
-   if folded:
-    self.assertTrue(archive_fold(web,db,apply=True)['applied'])
-    (assets/'book.json').unlink();(assets/'winter.json').unlink()
-   server=serve(web,db,0,uploads=True)
-   thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
-   try:
-    keeper=server.backup;keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
-    keeper.set_folder(str(self.drive))
-    self.expected=restore_check.totals(db,server.server_port)
-    result=keeper.run();self.assertTrue(result['ok'],result['error'])
-   finally:
-    server.shutdown();thread.join();server.server_close();server.uploads.close()
-  self.assertFalse(web.exists())
+   result=subprocess.run([sys.executable,'-I','-B','-c',command,str(Path(__file__).resolve().parent),
+                          temp,str(self.drive),json.dumps([empty,folded,no_default])],capture_output=True,timeout=90)
+   self.assertEqual(result.returncode,0,result.stderr)
+   self.expected=json.loads(result.stdout)
+   self.assertTrue((Path(temp)/'edits.sqlite3').is_file())
+  self.assertFalse(Path(temp).exists())
   self.assertFalse((self.backup/'site/index.html').exists())
   self.record=json.loads(self.mark.read_text(encoding='utf-8'))
   self.assertEqual(self.record['version'],2)
