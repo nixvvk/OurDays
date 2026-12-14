@@ -874,7 +874,7 @@ class UploadStore:
     dst.flush();os.fsync(dst.fileno())
    pending.replace(target)
    with target.open('rb') as stored:
-    if hashlib.file_digest(stored,'sha256').hexdigest()!=sha:raise OSError('Original verification failed')
+    if hashlib.file_digest(stored,'sha256').hexdigest()!=sha:raise OSError()
   except OSError:
    for file in (pending,target):
     with suppress(OSError):file.unlink(missing_ok=True)
