@@ -1,0 +1,53 @@
+journey,contributor,input,byte_key,relation,expected_result,album_photo,detail
+J2,A,A01,b01,unique,add,A01,Home breakfast on day 1
+J2,A,A02,b02,unique,add,A02,Lookout on day 2 with Ivy and Kit
+J2,A,A03,b03,pose_A02,add,A03,Lookout on day 2 different smile
+J2,A,A04,b04,pose_A02,add,A04,Lookout on day 2 unnamed pet
+J2,A,A05,b05,unique,add,A05,Ordinary beach picture on day 3 unnamed pet
+J2,A,A06,b06,unique,add,A06,Back home on day 4
+J2,A,A07,b07,screen,hold,,Screenshot with family wallpaper flagged by album
+J2,A,A08,b08,private,local,,Device hold
+J2,A,A09,b09,veto,local,,Included and excluded together
+J2,A,A10,b10,hidden,local,,Hidden at source
+J3,B,B01,b02,exact,match,A02,Already has both names
+J3,B,B02,b12,unique,add,B02,Day 2 jetty with K
+J3,B,B03,b13,unique,add,B03,Day 2 jetty with K and Ivy
+J3,B,B04,b14,unique,add,B04,Camera left at home on day 2
+J3,B,B05,b15,crop_A03,review,,Edited copy with changed framing
+J3,B,B06,b16,document,hold,,Album detects a document
+J3,B,B07,b17,no_labels,local,,Unlabelled outside selected people scope
+J3,B,B08,b18,veto,local,,Takeout exclusion
+J5,C,C01,b12,exact,match,B02,Copy from second library
+J5,C,C02,b20,unique,add,C02,Another household occasion
+J5,C,C03,b21,race,add,C03,Winner of concurrent arrivals in this run
+J5,D,D01,b21,exact,match,C03,Same bytes during concurrent arrival
+J5,D,D02,b23,unique,add,D02,New home occasion
+J5,D,D03,b24,ambiguous,local,,Same display name as another person
+J6,A,F01,b25,unique,add,F01,Old print with Ivy and unnamed relative
+J6,A,F02,b26,unique,add,F02,Different year with same unnamed relative
+J6,A,F03,b27,unique,add,F03,Deliberately selected scenery
+J6,A,F04,b05,exact,match,A05,Copy with another filename
+J6,A,F05,b29,no_date,hold,,No reliable capture date
+J6,A,F06,b30,document,hold,,Photographed paper
+J7,B,P01,b31,unique,add,P01,Studio session with same unnamed relative
+J7,B,P02,b32,unique,add,P02,Studio guest who resembles the relative
+J7,B,P03,b33,unique,add,P03,Studio portrait with Kit
+J7,B,P04,b33,exact,match,P03,Second copy in the downloaded folder
+J7,B,P05,b35,unsupported,local,,Non-image file
+J9,C,L01,b36,unique,add,L01,Lookout day 2 with named relative
+J9,C,L02,b04,exact,match,A04,Friend sends a known original
+J9,C,L03,b38,pose_A02,add,L03,Another expression at the lookout
+J9,C,L04,b39,private,hold,,Album catches a missed privacy case
+J10,A,R01,b01,exact,current,A01,New computer
+J10,A,R02,b02,exact,current,A02,Name changed in album
+J10,A,R03,b03,exact,current,A03,Same source file
+J10,A,R04,b04,exact,names,A04,Add Pip
+J10,A,R05,b05,exact,names,A05,Add Pip
+J10,A,R06,b06,exact,current,A06,New computer
+J10,A,R07,b07,protected,unverified,,Generic result only
+J10,A,R08,b08,private,local,,Held on device again
+J10,A,R09,b09,veto,local,,Reconfirmed exclusion
+J10,A,R10,b10,hidden,local,,Still hidden at source
+J10,A,R11,b50,new_file,unverified,,Separate ordinary import only
+J10,A,R12,b51,crop_A02,review,,Changed rendition requiring comparison
+J10,A,R13,b52,missing_evidence,unverified,,Offline asset with no reliable link
