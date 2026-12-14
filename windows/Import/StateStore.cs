@@ -82,7 +82,50 @@ public sealed record ResumeReport(
     }
 }
 
-public sealed record SendOutcome(Summary Summary, ResumeReport Resume);
+public enum SkipReason
+{
+    FileInUse,
+    Missing,
+    Changed,
+    Unreadable,
+    RejectedByAlbum
+}
+
+public sealed record SkippedFile(string Relative, SkipReason Reason);
+
+public static class SkippedReport
+{
+    public static string Format(IReadOnlyList<SkippedFile> skipped, bool ukrainian = false)
+    {
+        if (skipped.Count == 0) return "";
+        var lines = new List<string>();
+        foreach (var group in skipped.GroupBy(s => s.Reason).OrderBy(g => g.Key))
+        {
+            int n = group.Count();
+            lines.Add(group.Key switch
+            {
+                SkipReason.FileInUse => ukrainian
+                    ? $"Пропущено (файл зайнятий іншою програмою): {n:N0}. Закрийте інші програми й повторіть імпорт."
+                    : $"Skipped (file in use by another program): {n:N0}. Close other programs using these files and run import again.",
+                SkipReason.Missing => ukrainian
+                    ? $"Пропущено (файл зник із папки під час надсилання): {n:N0}. Перевірте папку й повторіть імпорт."
+                    : $"Skipped (file disappeared from the folder during upload): {n:N0}. Check the folder and run import again.",
+                SkipReason.Changed => ukrainian
+                    ? $"Пропущено (файл змінився під час надсилання): {n:N0}. Повторіть імпорт, щоб надіслати оновлену версію."
+                    : $"Skipped (file changed during upload): {n:N0}. Run import again to send the updated version.",
+                SkipReason.RejectedByAlbum => ukrainian
+                    ? $"Пропущено (пошкоджений або непідтримуваний файл): {n:N0}. Перевірте файл перед повторною спробою."
+                    : $"Skipped (damaged or unsupported picture): {n:N0}. Check the file before trying again.",
+                _ => ukrainian
+                    ? $"Пропущено (не вдалося прочитати файл): {n:N0}. Перевірте права доступу й повторіть імпорт."
+                    : $"Skipped (could not read file): {n:N0}. Check file permissions and run import again."
+            });
+        }
+        return string.Join("\n", lines);
+    }
+}
+
+public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped);
 
 public sealed class StateStore
 {

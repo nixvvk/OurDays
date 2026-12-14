@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
 verified: 17b0ddd
 ---
 
@@ -49,7 +49,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
 | Persistent per-album state, receipts & Resume import across restarts | Has (P1) | Atomic per-album JSON in `%LOCALAPPDATA%\OurDays` (current Windows user only), reusing batch and upload IDs. |
 | Safe resume when files changed, deleted, deselected or now kept out (D3) | Has (P1) | Leaves changed/deleted/deselected/blocked files out of the old batch; never finishes a now-blocked photo; sends edited files in the next batch; keeps earlier receipts. |
-| Continue past one bad/locked file or brief disconnect, bilingual errors | Will get (P2) | Recovers cleanly per file/connection and translates all window messages to English and Ukrainian. |
+| Continue past one bad/locked file or brief disconnect, bilingual errors | Has (P2) | Skips locked/damaged/missing single files with counts & reasons on the final page, retries transient disconnects/restarts, and translates all window messages to English and Ukrainian. |
 | Album identity & restore generation memory (`albumId` / `generation`) | Will get (H5) | Re-checks everything when a new or restored album appears at the same address. |
 | Ask who is sending ("Who is sending these photos?") | Will get (E3) | Added after the album service records senders (B1). |
 | Scan-of-old-photos import option (ignore scanner dates, year or unknown) | Will get (I2) | Added after scan-import mode lands in the album service. |
@@ -210,6 +210,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
+| `windows/Desktop/Strings.cs` | Full English and Ukrainian window strings and error/progress translations |
 
 ## Tests that cover it
 

@@ -1,0 +1,132 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace OurDays.Desktop;
+
+internal static class Strings
+{
+    public static bool Uk => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk";
+
+    public static string T(string en, string uk) => Uk ? uk : en;
+
+    public static string[] StepTitles => Uk
+        ? ["Медіатека", "Альбом", "Люди", "Перевірка", "Надсилання"]
+        : ["Library", "Album", "People", "Review", "Send"];
+
+    public static string TranslateProblem(string message)
+    {
+        if (!Uk) return message;
+        return message switch
+        {
+            "Enter the album address with https:// and no path or sign-in details." =>
+                "Введіть адресу альбому з https:// без шляху й даних входу.",
+            "HTTP requires a private IPv4 address or loopback. Use HTTPS for a host name." =>
+                "HTTP дозволено лише для приватної IPv4-адреси або локального комп’ютера. Для доменного імені використовуйте HTTPS.",
+            "The album redirected the request. Enter the final address directly." =>
+                "Альбом перенаправив запит. Введіть кінцеву адресу напряму.",
+            "The photo upload timed out. Check your connection and choose Resume to continue this batch." =>
+                "Час завантаження фото вичерпано. Перевірте з’єднання й натисніть «Продовжити імпорт».",
+            "The album took too long to reply. Check your connection and try again." =>
+                "Альбом надто довго відповідає. Перевірте з’єднання й спробуйте ще раз.",
+            "Unexpected response from the album. Check its address and import version." =>
+                "Несподівана відповідь від альбому. Перевірте адресу й версію імпорту.",
+            "Connect to an Our Days v2 album with at least one family member." =>
+                "Під’єднайтеся до альбому Our Days версії 2 з принаймні одним членом сім’ї.",
+            "Uploads are unavailable. Check album indexing, original storage and upload settings." =>
+                "Завантаження недоступне. Перевірте індексацію альбому, сховище оригіналів і налаштування завантаження.",
+            "The album or its members changed. Reconnect and review your choices." =>
+                "Альбом або список членів сім’ї змінилися. Під’єднайтеся знову й перевірте вибір.",
+            "The current batch has changed. Retry to check the album again." =>
+                "Поточна партія змінилася. Повторіть спробу, щоб знову перевірити альбом.",
+            "Checks are taking longer than expected. Retry later." =>
+                "Перевірка триває довше, ніж очікувалося. Спробуйте продовжити пізніше.",
+            "Connection to the album was lost. Check the network and that the album is running, then choose Resume import." =>
+                "З’єднання з альбомом перервалося. Перевірте мережу й чи працює альбом, а потім натисніть «Продовжити імпорт».",
+            "The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import." =>
+                "Вибрана папка з фото більше недоступна. Під’єднайте диск або перевірте папку, а потім натисніть «Продовжити імпорт».",
+            "Choose a local folder on this PC." =>
+                "Виберіть локальну папку на цьому ПК.",
+            "Choose an available local folder, outside cloud sync and links." =>
+                "Виберіть доступну локальну папку поза хмарною синхронізацією й посиланнями.",
+            "This folder is unavailable. Check access and try again." =>
+                "Ця папка недоступна. Перевірте права доступу й спробуйте ще раз.",
+            "Files or labels changed. Choose the folder again and review the new selection." =>
+                "Файли або підписи змінилися. Виберіть папку ще раз і перевірте новий вибір.",
+            "This photo is excluded." =>
+                "Це фото виключено правилом «Не додавати».",
+            "Choose at least one family member or pet." =>
+                "Виберіть принаймні одного члена сім’ї або домашнього улюбленця.",
+            "Check the selected photos and exclusions again." =>
+                "Перевірте вибрані фото й винятки ще раз.",
+            "Saved import state could not be read. Review your choices again." =>
+                "Не вдалося прочитати збережений стан імпорту. Перевірте вибір ще раз.",
+            "Saved import state has an unsupported version. Review your choices again." =>
+                "Збережений стан імпорту має непідтримувану версію. Перевірте вибір ще раз.",
+            "Saved import state belongs to a different album address." =>
+                "Збережений стан імпорту належить іншій адресі альбому.",
+            "The local import key is incomplete." =>
+                "Локальний ключ імпорту пошкоджений або неповний.",
+            _ => message
+        };
+    }
+
+    public static string TranslateProgress(string message)
+    {
+        if (!Uk) return message;
+        if (message.StartsWith("Connection interrupted — retrying ", StringComparison.Ordinal))
+            return "З’єднання перервалося — повторна спроба" + message["Connection interrupted — retrying".Length..].Replace(" of ", " із ");
+        if (message.StartsWith("Sending photo ", StringComparison.Ordinal))
+            return "Надсилаємо фото " + message["Sending photo ".Length..].Replace(" of ", " із ");
+        if (message.StartsWith("Resuming batch · photo ", StringComparison.Ordinal))
+            return "Продовжуємо партію · фото " + message["Resuming batch · photo ".Length..].Replace(" of ", " із ");
+        if (message.StartsWith("Album checking resumed batch · ", StringComparison.Ordinal))
+            return "Альбом перевіряє відновлену партію · " + message["Album checking resumed batch · ".Length..].Replace(" photos", " фото");
+        if (message.StartsWith("Album checking photos · ", StringComparison.Ordinal))
+            return "Альбом перевіряє фото · " + message["Album checking photos · ".Length..].Replace(" of ", " із ");
+        return message switch
+        {
+            "Checking the folder for changes…" => "Перевіряємо папку на зміни…",
+            "Checking for earlier imports…" => "Перевіряємо попередні імпорти…",
+            _ => message
+        };
+    }
+
+    public static void ApplyStaticText(MainWindow w)
+    {
+        if (!Uk) return;
+        w.SidebarTitle.Text = "Приватний перегляд";
+        w.SidebarNote.Text = "Фото залишаються на цьому ПК, доки ви не натиснете «Надіслати».";
+        w.Restart.Content = "Почати спочатку";
+        w.Back.Content = "Назад";
+        w.Stop.Content = "Зупинити";
+        w.Google.Content = "Google Photos Takeout";
+        w.GoogleDesc.Text = "Спочатку розпакуйте всі частини архіву ZIP в одну папку. Залиште файли JSON поруч із фото, щоб визначити дати, місця й людей.";
+        w.FolderRadio.Content = "Папка з фото на цьому ПК";
+        w.FolderDesc.Text = "Перегляньте фото в папці та підпапках. Виберіть знімки й позначте членів сім’ї чи улюбленців вручну.";
+        w.SourceTryHeading.Text = "Спочатку спробуйте невелику папку";
+        w.SourceTryNote1.Text = "Тут можна перевірити сканування без під’єднання. Щоб поділитися фото пізніше, знадобиться адреса комп’ютера з домашнім альбомом.";
+        w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
+        w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
+        w.CopyCountsButton.Content = "Скопіювати лише підсумки";
+        w.AlbumAddressHeading.Text = "Адреса вашого домашнього альбому";
+        w.Address.ToolTip = "Вставте повну адресу разом із портом, якщо він указаний.";
+        w.AlbumAddressHint.Text = "Вставте адресу, яку показує комп’ютер із вашим альбомом. Під’єднання лише зчитує імена й обмеження. Фото ще не надсилаються.";
+        w.AlbumHttpWarning.Text = "Краще використовувати HTTPS. Локальна адреса HTTP передає фото й координати мережею без шифрування.";
+        w.LabelSearch.ToolTip = "Пошук підписів Google";
+        w.FilterAllItem.Content = "Усі доступні";
+        w.FilterSelectedItem.Content = "Лише вибрані";
+        w.FilterUnselectedItem.Content = "Не вибрані";
+        w.Search.ToolTip = "Назва файлу або папки";
+        w.SearchButton.Content = "Пошук";
+        w.MissingDateLabel.Text = "Відсутня дата";
+        w.ApplyCheckedButton.Content = "Застосувати до позначених";
+        w.RemoveCheckedButton.Content = "Зняти позначені";
+        w.TagsHelp.Text = "Позначки замінюють попередній вибір. Необов’язкова дата підставляється опівдні, лише якщо дати немає ні у файлі, ні в Takeout.";
+        w.ZoneTools.Header = "Дати й часові пояси Takeout";
+        w.ZoneHelp.Text = "Альбом насамперед бере дату з самого фото. Час із Takeout спершу береться в часовому поясі цього ПК. Для подорожей виберіть місце зйомки.";
+        w.ZoneCheckedButton.Content = "Задати пояс для позначених";
+        w.ZoneAllButton.Content = "Задати пояс для всіх";
+        w.OpenAlbum.Content = "Відкрити альбом";
+    }
+}

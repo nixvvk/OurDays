@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Security.AccessControl;
@@ -23,11 +22,11 @@ public partial class MainWindow : Window
     private SavedAlbumState? pendingResume;
     private int step;
     private bool finished, rulesChanged;
-    private static readonly string[] Titles = ["Library", "Album", "People", "Review", "Send"];
 
     public MainWindow()
     {
         InitializeComponent();
+        Strings.ApplyStaticText(this);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Closed += (_, _) => { active?.Cancel(); client.Dispose(); };
@@ -35,9 +34,9 @@ public partial class MainWindow : Window
         ShowStep(0);
     }
 
-    private static bool IsUkrainian => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk";
+    private static bool IsUkrainian => Strings.Uk;
 
-    private static string TextForPreview(string english, string ukrainian) => IsUkrainian ? ukrainian : english;
+    private static string TextForPreview(string english, string ukrainian) => Strings.T(english, ukrainian);
 
     private void RefreshResumeBanner()
     {
@@ -102,7 +101,8 @@ public partial class MainWindow : Window
         thumbnails.Dispose();
         thumbnails = new();
         Steps.Children.Clear();
-        for (int i = 0; i < Titles.Length; i++)
+        var titles = Strings.StepTitles;
+        for (int i = 0; i < titles.Length; i++)
         {
             Pages.Children[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
             Steps.Children.Add(new Border
@@ -110,71 +110,91 @@ public partial class MainWindow : Window
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 0, 11),
                 Margin = new Thickness(10, 4, 10, 4),
                 Background = i == step ? new SolidColorBrush(Color.FromRgb(54, 86, 79)) : Brushes.Transparent,
-                Child = new TextBlock { Text = $"{(i < step || finished ? "✓" : (i + 1).ToString())}    {Titles[i]}",
+                Child = new TextBlock { Text = $"{(i < step || finished ? "✓" : (i + 1).ToString())}    {titles[i]}",
                     FontWeight = FontWeights.SemiBold, FontSize = 17, Foreground = Brushes.White }
             });
         }
-        StepNumber.Text = $"STEP {number + 1} OF 5";
+        StepNumber.Text = Strings.T($"STEP {number + 1} OF 5", $"КРОК {number + 1} ІЗ 5");
         Back.Visibility = Restart.Visibility = step == 0 || finished ? Visibility.Collapsed : Visibility.Visible;
         Next.IsEnabled = true;
         switch (step)
         {
             case 0:
-                Heading.Text = "Where are your photos?";
-                Hint.Text = "Choose one source to scan on this computer.";
-                Next.Content = "Choose folder…";
+                Heading.Text = Strings.T("Where are your photos?", "Де ваші фото?");
+                Hint.Text = Strings.T("Choose one source to scan on this computer.", "Виберіть одне джерело для сканування на цьому комп’ютері.");
+                Next.Content = Strings.T("Choose folder…", "Вибрати папку…");
                 RefreshResumeBanner();
                 break;
             case 1:
-                Heading.Text = $"{library!.Photos.Count:N0} photos found";
-                Hint.Text = "This report stays local. You can stop here or connect to a family album.";
+                Heading.Text = Strings.T($"{library!.Photos.Count:N0} photos found", $"Знайдено фото: {library!.Photos.Count:N0}");
+                Hint.Text = Strings.T("This report stays local. You can stop here or connect to a family album.",
+                    "Цей звіт залишається на комп’ютері. Тут можна зупинитися або під’єднатися до сімейного альбому.");
                 Report.Text = library.Counts();
                 LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
                 Samples.Children.Clear();
                 foreach (var photo in library.Photos.Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
-                Next.Content = "Connect";
+                Next.Content = Strings.T("Connect", "Під’єднатися");
                 Next.IsEnabled = library.Photos.Count > 0;
                 break;
             case 2:
-                Heading.Text = "Who belongs in the album?";
-                Hint.Text = $"Connected to {selection!.Album.Info.Album} at {selection.Album.Address}";
+                Heading.Text = Strings.T("Who belongs in the album?", "Кого додати до альбому?");
+                Hint.Text = Strings.T($"Connected to {selection!.Album.Info.Album} at {selection.Album.Address}",
+                    $"Під’єднано до «{selection!.Album.Info.Album}» за адресою {selection.Album.Address}");
                 bool labeled = selection.Rules.Count > 0;
                 LabelSearch.Visibility = labeled ? Visibility.Visible : Visibility.Collapsed;
                 LabelsNote.Text = labeled
-                    ? "Search Google labels below. Choose an album member to select matching photos. Keep out blocks the entire picture. Changing rules resets manual edits."
-                    : "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.";
-                LabelsNote.Text += " Missing or incorrect labels can let someone through. Add missing members in the album settings.";
+                    ? Strings.T(
+                        "Search Google labels below. Choose an album member to select matching photos. Keep out blocks the entire picture. Changing rules resets manual edits.",
+                        "Шукайте підписи Google нижче. Виберіть члена сім’ї, щоб додати відповідні фото. «Не додавати» блокує весь знімок. Зміна правил скидає ручні правки.")
+                    : Strings.T(
+                        "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.",
+                        "Тут немає придатних підписів людей. Перегляньте фото й позначте людей або улюбленців на наступному кроці.");
+                LabelsNote.Text += Strings.T(
+                    " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
+                    " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
                 RenderLabels();
-                Next.Content = "Review photos";
+                Next.Content = Strings.T("Review photos", "Переглянути фото");
                 break;
             case 3:
-                Heading.Text = "Review your photos";
-                Hint.Text = "Check pictures, choose who’s in them, then apply. Double-click a picture for a larger preview.";
-                Next.Content = "Review import";
+                Heading.Text = Strings.T("Review your photos", "Перевірте вибрані фото");
+                Hint.Text = Strings.T("Check pictures, choose who’s in them, then apply. Double-click a picture for a larger preview.",
+                    "Позначте фото, виберіть, хто на них, і застосуйте. Подвійний клік відкриває більший перегляд.");
+                Next.Content = Strings.T("Review import", "Перевірити імпорт");
                 RefreshPhotos();
                 break;
             case 4:
                 var s = selection!;
                 DestinationName.Text = $"{s.Album.Info.Album}  ·  {s.Album.Address}";
-                Heading.Text = finished ? "Import complete" : TextForPreview($"{s.Count:N0} photos selected", $"Вибрано фото  ·  {s.Count:N0}");
-                Hint.Text = finished ? "Check held photos on the album’s admin page." : "Check the destination before you share.";
+                Heading.Text = finished
+                    ? Strings.T("Import complete", "Імпорт завершено")
+                    : TextForPreview($"{s.Count:N0} photos selected", $"Вибрано фото  ·  {s.Count:N0}");
+                Hint.Text = finished
+                    ? Strings.T("Check held photos on the album’s admin page.", "Перевірте затримані фото на сторінці адміністратора альбому.")
+                    : Strings.T("Check the destination before you share.", "Перевірте адресу призначення перед надсиланням.");
                 OpenAlbum.Visibility = finished ? Visibility.Visible : Visibility.Collapsed;
                 Comparison.Visibility = Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
                 if (!finished)
                 {
                     ShowComparison();
                     var items = s.Library.Photos.Where(p => s.Get(p) != null).ToArray();
-                    Details.Text = $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n" +
+                    Details.Text = Strings.T(
+                        $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
+                        $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
                         string.Join("\n", s.Album.Info.Members.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
                             .Where(x => x.count > 0).Select(x => $"{x.m.Name}    {x.count:N0}"));
-                    Warning.Text = (s.Album.Address.Scheme == "http" ? "HTTP is unencrypted on your network. " : "") +
-                        "Send checks selected IDs and revisions, then transfers new original files, embedded metadata, dates, locations and member tags. Each completed batch can appear in the family album. Stop cannot undo completed uploads.";
+                    Warning.Text = (s.Album.Address.Scheme == "http"
+                        ? Strings.T("HTTP is unencrypted on your network. ", "HTTP передає дані мережею без шифрування. ")
+                        : "") +
+                        Strings.T(
+                            "Send checks selected IDs and revisions, then transfers new original files, embedded metadata, dates, locations and member tags. Each completed batch can appear in the family album. Stop cannot undo completed uploads.",
+                            "Надсилання перевіряє вибрані ідентифікатори й версії, а потім передає нові оригінали, вбудовані метадані, дати, координати й позначки людей. Кожна завершена партія одразу з’являється в сімейному альбомі. Зупинка не скасовує вже завершені завантаження.");
                 }
                 bool hasPending = false;
                 try { hasPending = !finished && store.Load(s.Album.Address)?.Pending != null; }
                 catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
-                Next.Content = finished ? "New import"
-                    : hasPending ? TextForPreview("Resume import", "Продовжити імпорт") : "Send to album";
+                Next.Content = finished ? Strings.T("New import", "Новий імпорт")
+                    : hasPending ? TextForPreview("Resume import", "Продовжити імпорт")
+                    : Strings.T("Send to album", "Надіслати в альбом");
                 break;
         }
     }
@@ -198,14 +218,14 @@ public partial class MainWindow : Window
         {
             if (marked.Values.Any(box => box.IsChecked == true))
             {
-                Feedback.Text = "Apply or clear the checkmarks on this page first.";
+                Feedback.Text = Strings.T("Apply or clear the checkmarks on this page first.", "Спочатку застосуйте або зніміть позначки на цій сторінці.");
                 return;
             }
             SaveChoices();
             if (selection!.Count > 0) ShowStep(4);
             return;
         }
-        var picker = new OpenFolderDialog { Title = "Choose a local photo folder" };
+        var picker = new OpenFolderDialog { Title = Strings.T("Choose a local photo folder", "Виберіть локальну папку з фото") };
         if (step == 0 && picker.ShowDialog(this) != true) return;
         using var operation = new CancellationTokenSource();
         active = operation;
@@ -217,16 +237,16 @@ public partial class MainWindow : Window
         {
             if (step == 0)
             {
-                Feedback.Text = "Reading this folder…";
+                Feedback.Text = Strings.T("Reading this folder…", "Читаємо цю папку…");
                 var path = picker.FolderName;
                 bool takeout = Google.IsChecked == true;
-                var count = new Progress<int>(n => { if (active == operation) Feedback.Text = $"Scanning · {n:N0} photos"; });
+                var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
                 library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
             else if (step == 1)
             {
-                Feedback.Text = "Reading album settings…";
+                Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
                 var prior = store.Load(target.Address);
@@ -267,16 +287,20 @@ public partial class MainWindow : Window
             {
                 selection!.ClearComparison();
                 ShowComparison();
-                var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = text; });
+                var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
                 var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop);
                 var result = outcome.Summary;
                 finished = true;
                 ShowStep(4);
                 string resumeNote = outcome.Resume.Note(IsUkrainian);
-                Details.Text = $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n" +
-                    $"{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
-                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : "") +
-                    (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote);
+                string skippedNote = SkippedReport.Format(outcome.Skipped, IsUkrainian);
+                Details.Text = Strings.T(
+                    $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
+                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : ""),
+                    $"Додано: {result.Added:N0}\nУже є в альбомі або оброблено раніше: {result.AlreadyInAlbum:N0}\nОчікує на розгляд: {result.Waiting:N0}\nНе вдалося додати: {result.Failed:N0}" +
+                    (result.Failed > 0 ? "\nПеревірте відсутні дати або пошкоджені файли перед повторною спробою." : "")) +
+                    (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote) +
+                    (string.IsNullOrEmpty(skippedNote) ? "" : "\n" + skippedNote);
             }
         }
         catch (Exception ex)
@@ -292,14 +316,21 @@ public partial class MainWindow : Window
             }
             Feedback.Text = ex switch
             {
-                ImportProblem problem => problem.Message,
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
                 OperationCanceledException when stop.IsCancellationRequested => step == 4 ?
-                    "Stopped. Choose Resume to continue with the same photos. Earlier batches may already be visible." : "Stopped.",
+                    Strings.T(
+                        "Stopped. Choose Resume import to continue with the same photos. Earlier batches may already be visible.",
+                        "Зупинено. Натисніть «Продовжити імпорт», щоб продовжити з тими самими фото. Попередні партії вже можуть бути видимі.")
+                    : Strings.T("Stopped.", "Зупинено."),
                 HttpRequestException or OperationCanceledException =>
-                    "Could not reach the album. Check its address, trusted certificate and network connection.",
-                _ => "Could not read the selected files or local settings. Check permissions and try again."
+                    Strings.T(
+                        "Could not reach the album. Check its address, trusted certificate and network connection, then choose Resume import.",
+                        "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім натисніть «Продовжити імпорт»."),
+                _ => Strings.T(
+                    "Could not read the selected files or local settings. Check permissions and try again.",
+                    "Не вдалося прочитати вибрані файли або локальні налаштування. Перевірте права доступу й спробуйте ще раз.")
             };
-            if (step == 4) Next.Content = "Resume";
+            if (step == 4) Next.Content = Strings.T("Resume import", "Продовжити імпорт");
         }
         finally
         {
@@ -339,11 +370,15 @@ public partial class MainWindow : Window
         {
             Feedback.Text = ex switch
             {
-                ImportProblem problem => problem.Message,
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
                 OperationCanceledException when stop.IsCancellationRequested => TextForPreview("Stopped.", "Зупинено."),
                 HttpRequestException or OperationCanceledException =>
-                    "Could not reach the album. Check its address, trusted certificate and network connection.",
-                _ => "Could not read the selected files or local settings. Check permissions and try again."
+                    Strings.T(
+                        "Could not reach the album. Check its address, trusted certificate and network connection, then try again.",
+                        "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім спробуйте ще раз."),
+                _ => Strings.T(
+                    "Could not read the selected files or local settings. Check permissions and try again.",
+                    "Не вдалося прочитати вибрані файли або локальні налаштування. Перевірте права доступу й спробуйте ще раз.")
             };
         }
         finally
@@ -424,7 +459,8 @@ public partial class MainWindow : Window
 
     private void BackClick(object sender, RoutedEventArgs e)
     {
-        if (step == 2 && selection!.Count > 0 && MessageBox.Show(this, "Reconnecting resets this selection. Continue?",
+        if (step == 2 && selection!.Count > 0 && MessageBox.Show(this,
+            Strings.T("Reconnecting resets this selection. Continue?", "Повторне під’єднання скине цей вибір. Продовжити?"),
             "Our Days", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (step == 1) Reset();
         else ShowStep(step - 1);
@@ -433,12 +469,12 @@ public partial class MainWindow : Window
     private void StopClick(object sender, RoutedEventArgs e) => active?.Cancel();
     private void CopyCounts(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(Report.Text); Feedback.Text = "Counts copied. No names or file paths included."; }
-        catch (System.Runtime.InteropServices.COMException) { Feedback.Text = "Clipboard busy. Try again."; }
+        try { Clipboard.SetText(Report.Text); Feedback.Text = Strings.T("Counts copied. No names or file paths included.", "Підсумки скопійовано. Імена й шляхи до файлів не включено."); }
+        catch (System.Runtime.InteropServices.COMException) { Feedback.Text = Strings.T("Clipboard busy. Try again.", "Буфер обміну зайнятий. Спробуйте ще раз."); }
     }
     private void OpenClick(object sender, RoutedEventArgs e)
     {
         try { Process.Start(new ProcessStartInfo(selection!.Album.Address.AbsoluteUri) { UseShellExecute = true }); }
-        catch (System.ComponentModel.Win32Exception) { Feedback.Text = "Open the address above in your browser."; }
+        catch (System.ComponentModel.Win32Exception) { Feedback.Text = Strings.T("Open the address above in your browser.", "Відкрийте адресу вище у вашому браузері."); }
     }
 }
