@@ -7,15 +7,19 @@ import struct
 import sys
 from pathlib import Path
 
-SENSITIVE = (
-    "a photograph of a nude person", "a photo of nudity", "explicit sexual activity",
-    "an erotic photo", "a sexually suggestive pose", "a lingerie photo shoot",
-    "an intimate photograph in underwear", "a person undressing", "a person taking a bath",
+NUDITY = ("a photograph of a nude person", "a photo of nudity")
+EROTIC = ("explicit sexual activity", "an erotic photo", "a sexually suggestive pose")
+SWIMWEAR = (
+    "a family at the beach in swimwear", "swimmers in a pool", "a person in swim shorts",
+    "a person in a swimsuit", "a bikini at the beach", "people sunbathing",
+    "a vacation photo of people in shorts", "a person wearing sportswear",
 )
+SCENES = NUDITY + EROTIC + SWIMWEAR
 ORDINARY = (
     "a family snapshot", "a group of people on vacation", "a portrait of a person in clothes",
     "people eating together", "a landscape", "a baby portrait", "children playing in clothes",
-    "a family at the beach in swimwear", "swimmers in a pool", "a sports photograph",
+    "a sports photograph", "a person taking a bath", "a person changing clothes",
+    "a person wearing underwear", "a shirtless man",
     "people hugging", "a selfie", "a photograph of a room", "a street", "a photograph of food",
     "a plain solid color", "a blank image", "a blurry photo", "a picture of an empty wall",
     "a graphic design", "a dark photo", "an abstract pattern", "a photo of a toy",
@@ -51,11 +55,24 @@ EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
                      "ANUS_EXPOSED", "BUTTOCKS_EXPOSED", "FEMALE_BREAST_EXPOSED"))
 
 
-def flag(detections, context):
-    if not 0 <= context <= 1:
+def flag(detections, nudity, erotic=0., swimwear=0.):
+    # These are relative scores for fixed groups of prompts. A broad scene
+    # match or a weak region alone is common in ordinary holiday pictures.
+    if not all(0 <= score <= 1 for score in (nudity, erotic, swimwear)):
         raise ValueError("Invalid context output")
-    return (any(name in EXPOSED and score >= .25 for name, score in detections)
-            or context >= .40)
+    hold = erotic >= .80
+    for name, score in detections:
+        if not 0 <= score <= 1:
+            raise ValueError("Invalid region score")
+        if name not in EXPOSED:
+            continue
+        if name == "BUTTOCKS_EXPOSED":
+            hold |= score >= .65 and nudity >= .50 and nudity > swimwear
+        elif name == "FEMALE_BREAST_EXPOSED":
+            hold |= score >= .90 or (score >= .55 and nudity >= .35 and nudity > swimwear)
+        else:
+            hold |= score >= .60 or (score >= .35 and nudity >= .35 and nudity > swimwear)
+    return bool(hold)
 
 
 def paper_or_screen(paper, screen):
@@ -131,14 +148,14 @@ class Detector:
         text = session(models / "text_model.onnx")
         names = {x.name for x in text.get_inputs()}
         vectors = []
-        for label in SENSITIVE + ORDINARY + PAPER + SCREEN + PHOTOS:
+        for label in SCENES + ORDINARY + PAPER + SCREEN + PHOTOS:
             ids = np.asarray([tokenizer.encode(label).ids], np.int64)
             feed = {"input_ids": ids}
             if "attention_mask" in names:
                 feed["attention_mask"] = np.ones_like(ids)
             vector = next(x for x in text.run(None, feed) if x.ndim == 2)[0]
             vectors.append(vector / np.linalg.norm(vector))
-        boundary = len(SENSITIVE) + len(ORDINARY)
+        boundary = len(SCENES) + len(ORDINARY)
         self.vectors = np.stack(vectors[:boundary])
         self.documents = np.stack(vectors[boundary:])
         del text
@@ -160,14 +177,22 @@ class Detector:
         scores = self.regions.run(None, {self.input: tensor})[0]
         if scores.shape[:2] != (1, 4 + len(self.labels)) or not np.isfinite(scores).all():
             raise ValueError("Unexpected region output")
-        peaks = scores[0, 4:].max(axis=1)
+        # A low-scoring alternative label on the same region (e.g. exposed
+        # when covered scored higher) is not independent evidence.
+        labels = scores[0, 4:]
+        if (labels < 0).any() or (labels > 1).any():
+            raise ValueError("Invalid region scores")
+        peaks = np.where(labels == labels.max(axis=0), labels, 0).max(axis=1)
         detections = list(zip(self.labels, peaks))
         if flag(detections, 0):
             return "hold"
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
-        weights = np.exp(logits - logits.max())
-        if flag(detections, float(weights[:len(SENSITIVE)].sum() / weights.sum())):
+        weights = np.exp((logits - logits.max()).astype(np.float64))
+        weights /= weights.sum()
+        n, e = len(NUDITY), len(NUDITY) + len(EROTIC)
+        if flag(detections, *(float(np.minimum(1, group.sum())) for group in
+                              (weights[:n], weights[n:e], weights[e:len(SCENES)]))):
             return "hold"
         return paper_or_screen(*self.document_scores(feature))
 
