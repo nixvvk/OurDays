@@ -1,0 +1,147 @@
+---
+title: People flow
+summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
+type: flow
+audience: [family, developer, agent]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin.py]
+verified: f4e97d8
+---
+
+# People flow
+
+A photo gets a person's name in four ways: from the photo library's own tags, from the person who imports or uploads it, by an administrator's explicit confirmation of a face, or by an administrator tagging an upload by hand. The album never adds a name by itself. Face suggestions come only from the optional [recognition worker](../parts/recognition.md), and each one waits for a person to say yes.
+
+## Who and goal
+
+An administrator who wants the family filter ("Anna", "Leo") to find more photos than the library tags alone, without trusting a machine to name anyone.
+
+## Before you start
+
+- The family list exists in "Family" on the admin page. Each member has a name in the album's main language and "photo-library names" (aliases): the names the family's photo apps use for that person, for example "Hanna" for Anna. Two members cannot share an alias.
+- For suggestions: the optional index is built (`recognition.build_index`) and the album was restarted. Without an index the People tools stay hidden. See [recognition worker](../parts/recognition.md).
+- Pets are family members of kind `pet`. They never appear in People review.
+- Optional: a birth year or full date per person ("Family" page). Photos taken before it never get that person suggested.
+
+## Which source of a name wins
+
+A photo can carry a member's name from several places. The rules, in code order:
+
+| Source | Where it lives | Priority |
+|---|---|---|
+| Tags from the photo library (first archive): `people` and `selections` on the photo | Album files | The baseline. Never rewritten or removed by People review. |
+| Names sent by an import app or chosen on the upload page (`members`) | Stored as `people` on the photo when it is published (`UploadStore._publish`) | Same as library tags once published. |
+| Names added later to uploaded photos by `POST /api/uploads/people` | `people` of the upload row. Only adds, never removes | Same as library tags. No administrator sign-in, home network only. |
+| A confirmed face (`person_choice`, action `confirm`) | Album database | Overlaid at read time by `Store.confirmed_names`. Added only if the photo does not already carry that member under any alias. |
+| A suggestion | Index plus current decisions | Never a name. It is a question. |
+
+Consequences:
+
+- A confirmation never replaces or hides a library tag. It adds a name where there is none.
+- Reopening a decision removes the added name. The original tag stays.
+- Names are matched by `person_key`: Unicode NFC, trimmed, lower case.
+- Where a face has both a library hint and an explicit answer, the explicit answer wins as an example for later suggestions. A rejected name cannot serve as library evidence for that face.
+- A confirmed name uses the member's display name in the album's main language.
+
+## Steps
+
+### 1. A name enters from import
+
+| Person does | System does |
+|---|---|
+| Adds family members with aliases ("Family"). | `Admin.save_members` checks names and aliases, stores them, and updates the upload checks (`UploadStore.set_members`). Refuses to drop a name that photos carry. |
+| Runs an import app (see [import flow](import.md)). The app reads `GET /api/import/info` to match its own people to members. | Returns member ids, names, aliases and `kind`. |
+| The app sends photos, then calls finish with `members` for each photo. | `UploadStore.import_finish` checks every id is a member (a photo needs at least one member or `pet: true`) and stores the names as `people`. |
+| On the web upload page, uploads a file with IPTC keywords. | `metadata` keeps keywords that equal an alias. The page pre-ticks those members. The person can change them before publishing. |
+| Opens "Sort imports" for a held photo. | The card shows the people the app named. The administrator picks the members when adding the photo (`POST /api/admin/held/add`). |
+
+### 2. Suggestions appear
+
+| Person does | System does |
+|---|---|
+| Builds or refreshes the index while the album is stopped. | `recognition.build_index` scans visible photos, chooses reference faces (one strong face, one tagged member, three events), and links look-alike faces. |
+| Opens "Confirm people" and "Quick setup". | `PeopleReview.queue` builds cards: a suggested member and up to 12 faces, at most one per photo. |
+
+A face gets a suggestion in two ways (`PeopleReview.queue`):
+
+- **Library hint.** Three reference faces from three events agree on one member (score at least 0.30 at index time). Strength "sure" needs score at least 0.70 and a lead of at least 0.12. With a lead under 0.05 the name is still shown but gets quality 0, so Quick setup does not pick it (it needs quality of at least 0.40). A "sure" hint that only repeats a name the photo already carries is not asked about.
+- **Confirmed neighbours.** Faces linked by similarity (score at least 0.5) to a face you confirmed. For each member, only the best link per event counts. The three best events are weighted 0.5, 0.3, 0.2. The winner needs a lead of 0.06 over the next member, else no name is suggested.
+
+A suggestion is dropped if the name is already confirmed on that photo, was rejected for that face, is not a member, or the photo predates the member's birth date.
+
+### 3. Confirm
+
+| Person does | System does |
+|---|---|
+| Opens a card. Optionally opens a full photo to see the highlighted face. Unticks wrong faces. Chooses the name in the list. Presses "Confirm selected". | `POST /api/admin/people/decide` with `action: confirm`. Requires a member that exists, at most one face per photo, and that the photo does not already have that member confirmed. Saves the face position (`person_face`) and the choice in one transaction. |
+| Continues. | The next queue uses the new example. No model is trained or downloaded. |
+
+Quick setup limits (`PeopleReview.guide`): ten groups a round (`ROUND_SIZE`), three normal rounds (`NORMAL_ROUNDS`), five at most (`MAX_ROUNDS`). People with 24 or more confirmed faces from 6 or more events leave the rotation. A person with fewer than 3 events gets "seed" cards first, then "missing" (photos not yet tagged with that name), then "era" (a new five-year period). An extra round is offered only if the last one added a name or covered at least three new person-and-event pairs.
+
+### 4. Reject, postpone, "not a family member"
+
+| Button | `action` | Effect |
+|---|---|---|
+| "None of these are …" (one face: "This isn’t …") | `reject` | Rules the suggested name out for every face of the card, stored in `person_exclusion`. The faces move to "Later" for naming. It needs the whole card and the card's own suggestion. A rejected name is never replaced by the runner-up. |
+| "Review later" | `later` | Postpones. In Quick setup it uses up one question. |
+| "Not a family member" | `dismiss` | A negative example. Similar faces are no longer suggested for anyone. No photo is removed. |
+| "Return to review" (in "Reviewed" and "Later") | `reopen` | Puts a decision back to the queue. Removes the confirmed name from the photo. |
+
+### 5. "Find a relative"
+
+| Person does | System does |
+|---|---|
+| Opens "Find a relative". | Shows 12 groups at a time of recurring faces with no proposed name (`cards['discover']`), best-covered first. A group needs at least two faces that are not reference anchors. |
+| Opens a group, unticks faces that are not the same person. | |
+| If the person is not in "Family": types a name in "New relative’s name" and presses "Add to family". | `POST /api/admin/people/relative` appends a member with a new code `person-<12 hex>`, the name in the main language and no aliases. Adding a name tags nothing. The page asks for confirmation first. |
+| Chooses the name and presses "Confirm selected". | Same as step 3. In this view only `confirm`, `dismiss` and `later` are allowed. |
+| Chooses a person under "Follow up on one person" and presses "Review matches". | Opens the `focus` view: short rounds for that one person. It confirms only that person. Rounds count with the family rounds, so the limit is five in total. |
+
+### 6. Face checks (optional)
+
+A separate blinded sample can be prepared with `recognition.prepare_checks --save`. The page then shows "Face checks": up to four rounds of ten. Buttons: "Yes, confirm", "No", "Not sure", "Choose a different person". Only "Yes" and "Choose a different person" add a name. Answers to random checks do not train suggestions while the draw is open. See [recognition worker](../parts/recognition.md).
+
+## Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> Tagged: library or import tag
+    [*] --> Face: index finds a face
+    Face --> Suggested: hint or confirmed neighbours
+    Suggested --> Confirmed: Confirm selected
+    Suggested --> Ruled_out: None of these are
+    Suggested --> Later: Review later
+    Suggested --> Not_family: Not a family member
+    Confirmed --> Face: Return to review or Undo
+    Later --> Confirmed: Confirm selected
+    Tagged --> [*]
+    Confirmed --> Name_on_photo: shown by the album
+```
+
+## What can go wrong and what the person sees
+
+| Problem | What happens |
+|---|---|
+| Someone else answered, or the index or album changed | HTTP 409. The page shows "This group changed. Refresh groups before confirming." Press "Refresh groups". |
+| The same member already confirmed on that photo, or two selected faces are in one photo | 400 "Invalid name". Untick the extra face. |
+| More than 12 faces, or a face that is not on the card | 400 or 409. Reload the card. |
+| A face position cannot be saved (the picture file changed since indexing) | 409. Rebuild the index. |
+| The suggested member is not in "Family" | No suggestion. Add the person first, in "Find a relative" or "Family". |
+| Removing a member in "Family" who has confirmed faces | "This person has confirmed faces. Reopen their decisions first." |
+| Removing a name that photos carry | Refused: "The name … is on N photos". |
+| New photos are missing from review | They are not in the index yet. The page shows how many wait. Run the build again. |
+| A real match is missing | The photo date may be before the member's birth date, or the date is wrong. |
+
+## How to undo
+
+- "Undo last decision" reverses the signed-in administrator's last batch (confirm, reject, later, dismiss) if it is still in force and in the same round. It restores the previous state of those faces and removes a rule-out made by that batch.
+- "Return to review" in "Reviewed" or "Later" reopens one decision.
+- To turn the whole feature off: stop the album, move the `.people.sqlite3` file out of the data folder, restart. Confirmations stay. Reopen them first if you want the names gone.
+- Hiding a photo removes it from review. Deleting it for good also deletes its decisions and face records.
+
+## Code and routes involved
+
+- `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`) in `album/hosting/shared_edits.py`.
+- `Store.confirmed_names`, `before_birth`, `birth_date`, `person_key`, `Admin.add_relative`, `Admin.save_members`, `Admin.inbox`.
+- `UploadStore.import_finish`, `_publish`, `add_people`, `metadata`, `set_members` in `album/hosting/uploads.py`.
+- Routes: `GET /api/admin/people`, `POST /api/admin/people/decide`, `POST /api/admin/people/relative`, `GET /api/admin/people/{id}/crop`, `GET /api/admin/people/{id}/picture`, `GET /api/import/info`, `POST /api/import/batches/{id}/finish`, `POST /api/uploads/people`.
+- Tests: `album/test_admin.py` `PeopleReviewTests`; `album/recognition/test_*.py`.

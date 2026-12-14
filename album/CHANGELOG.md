@@ -2,11 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-14 — Clarify when merges pause
+## 2026-12-14 — Release the fictional source database before a restore test
 
-A queued or running check on `main` used to hold up the next merge while waiting for a Mac. Both agent guides now pause merges on a failed check until `main` recovers. Pull request checks and local Mac review still apply. Checked both guides and the Markdown path filters.
+On Windows the backup tests tried to remove a database the source service still had open. The fixture now runs that service in a separate process and waits for it to exit. The tests verify that the source database existed and that the entire source folder is gone before running the restore. Checked file and database archives with fictional data.
 
-Requested by the maintainer. Updated by the coding agent on a development computer. Documentation only. No deployment.
+Requested by the maintainer. Updated by the coding agent on a development computer. Test change only. No deployment.
 
 ## 2026-12-14 — Propose checking existing photos without uploading files
 
