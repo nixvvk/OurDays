@@ -28,6 +28,8 @@ This downloads the two image packages into a temporary environment and opens a *
 
 To browse the family album from the sofa, see the [Samsung TV guide](tv/README.md). Contributors can start with the [plan for other TV platforms](docs/TV-platforms.md).
 
+Before installing optional tools, review [the third-party notices](THIRD-PARTY-NOTICES.md), including the differing license statements for the optional screening model.
+
 ## Build on another Mac
 
 On macOS 14 or newer, start from a clean checkout with Apple’s Command Line Tools installed. Full Xcode and third-party packages are unnecessary. From the repository root, run one command.
