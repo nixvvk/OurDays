@@ -1,0 +1,22 @@
+name: Fictional family weekend
+on:
+  pull_request:
+    paths: ['album/**', 'demo/**', 'Sources/**', 'Package.swift', 'scripts/check-*', '.github/workflows/journey.yml']
+  push:
+    branches: [main]
+    paths: ['album/**', 'demo/**', 'Sources/**', 'Package.swift', 'scripts/check-*', '.github/workflows/journey.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  weekend:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python3 -m pip install -r album/hosting/requirements.txt
+      - run: command -v tesseract || brew install tesseract
+      - run: bash scripts/check-journey.sh
