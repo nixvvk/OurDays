@@ -28,7 +28,7 @@ This page lists every command line program of the repository. Each entry gives i
 | Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
 | Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
 | `scripts/` | 21 files |
-| `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py` |
+| `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py`, `scans.mjs`, `test_scans.mjs`, `test_scans.py` |
 | Native apps | Swift and .NET commands |
 
 ## Album launchers
@@ -324,6 +324,9 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `node demo/weekend.mjs DIR` | Write the fictional weekend (nine drawn PNG files and `weekend.json`) into a new directory. Fails if DIR exists. | Writes DIR |
 | `node demo/test.mjs` | Check the generated fixture. No dependencies or network. | Temporary folder |
 | `python3 -B demo/test_reconnect.py` | Check a returning computer against a temporary album: counts requests and bytes. | Temporary data |
+| `node demo/scans.mjs DIR` | Write six fictional scanned paper photos across two subfolders (`box-1994/`, `loose-prints/`) and `scans.json` into a new directory. Fails if DIR exists. | Writes DIR |
+| `node demo/test_scans.mjs` | Check the generated scan fixture and its PNG `eXIf` chunks. No dependencies or network. | Temporary folder |
+| `python3 -B demo/test_scans.py` | Check that the album reads each generated scan's EXIF date and keeps all six scans visually distinct. | Temporary folder |
 
 ## Native apps
 

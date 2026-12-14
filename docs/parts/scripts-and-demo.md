@@ -41,6 +41,7 @@ The demo households:
 | The drawn starting photos | `local_album.starting_photos` | Sixteen pictures: a week at home, a trip of five photos with one photo taken at home meanwhile, three near-identical frames of one moment, a garden photo, and a picture that looks like an invoice. Sent through the import routes, so the album places them as it places any import. |
 | Lantern Bay | `album/fixtures/lantern-bay-family.json` | The family of the upgrade drill. |
 | A weekend at Lantern Bay | `demo/weekend.mjs` | Nine drawn PNG files and `weekend.json`: members Ivy, Kit and the pet Pip; two cameras; a trip to Lantern Bay and home days at Acorn Quay; three similar frames at a lookout; one frame that arrives late. Both places are fictional and offshore. |
+| Made-up scanned paper photos | `demo/scans.mjs` | Six drawn PNG files across two subfolders (`box-1994/`, `loose-prints/`) and `scans.json`: three with a scanner's EXIF date (`2026`), two with no EXIF date, and one with a real old date (`1994`). |
 
 ## Its functions
 
@@ -103,6 +104,9 @@ The demo households:
 | `demo/weekend.mjs` | Generates the weekend; also exports `draw`, `members`, `photos` and `generate` for tests. |
 | `demo/test.mjs` | Checks the generated files. |
 | `demo/test_reconnect.py` | Checks that a returning computer does not send known files again. |
+| `demo/scans.mjs` | Generates the made-up scan folder; also exports `draw`, `exifPayload`, `folders`, `members`, `photos`, `scanYear` and `generate`. |
+| `demo/test_scans.mjs` | Checks the generated scan folder and PNG `eXIf` chunks. |
+| `demo/test_scans.py` | Checks that the album reads each scan's EXIF date and keeps all six scans distinct. |
 
 Options, exit codes and what each command changes are in [commands](../reference/commands.md#scripts). How they are run in GitHub is in [checks](../reference/checks.md).
 
@@ -130,4 +134,4 @@ Options, exit codes and what each command changes are in [commands](../reference
 
 ## Tests that cover it
 
-`scripts/test-support-report.py`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `demo/test.mjs`, `demo/test_reconnect.py` and the journeys above. The rehearsals and `try-demo.py --check` run in the "Clean install rehearsal" workflow.
+`scripts/test-support-report.py`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `demo/test.mjs`, `demo/test_reconnect.py`, `demo/test_scans.mjs`, `demo/test_scans.py` and the journeys above. The rehearsals and `try-demo.py --check` run in the "Clean install rehearsal" workflow.
