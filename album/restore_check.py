@@ -1,6 +1,8 @@
 """Rehearse a restore on loopback. Standard output contains counts only."""
 import argparse
 import contextlib
+import datetime
+import os
 import hashlib
 import http.client
 import json
@@ -50,10 +52,45 @@ class DrillFailure(ValueError):
     """Fixed messages only. Never echo marker contents, file names or photo IDs."""
 
 
+class BackupFault(DrillFailure):
+    """Evidence of a missing or inconsistent backup component."""
+
+
+class ReportError(DrillFailure):
+    def __init__(self, counts):
+        self.counts = counts
+        super().__init__('The check finished but the report folder could not be updated. Check access and free space.')
+
+
+class Mismatch(BackupFault):
+    def __init__(self, checks):
+        self.checks = checks
+        super().__init__('Restore mismatch in ' + ', '.join(checks) + '.')
+
+
+def save_report(directory, raw, state, checks=()):
+    """Write a small private result atomically. The digest binds it to this exact backup."""
+    data = {'at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            'proof': hashlib.sha256(raw).hexdigest(), 'state': state, 'checks': list(checks)}
+    target = directory / '.ourdays-drill.json'
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise DrillFailure('Choose a private report folder.')
+    stream = tempfile.NamedTemporaryFile(dir=directory, delete=False)
+    draft = Path(stream.name)
+    try:
+        with stream:
+            stream.write(json.dumps(data).encode('ascii'))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(draft, target)
+    finally:
+        draft.unlink(missing_ok=True)
+
+
 def archive_choice(record, explicit):
     if 'version' not in record:
         if any(key in record for key in ('archive', 'counts', *SETS)):
-            raise DrillFailure('Incomplete backup version.')
+            raise BackupFault('Incomplete backup version.')
         if not explicit:
             raise DrillFailure('Older backup. Supply --catalog with the verified original /assets/ path.')
         return {'mode': 'files', 'path': explicit}
@@ -61,22 +98,22 @@ def archive_choice(record, explicit):
         raise DrillFailure('Unsupported backup version or catalog override.')
     archive = record.get('archive')
     if not isinstance(archive, dict) or archive.get('mode') not in ('files', 'database'):
-        raise DrillFailure('Invalid archive mode.')
+        raise BackupFault('Invalid archive mode.')
     return archive
 
 
 def check_catalog(web, archive, folded, legacy):
     from hosting.shared_edits import catalog_file
     if not legacy and folded != (archive['mode'] == 'database'):
-        raise DrillFailure('Archive mode mismatch.')
+        raise BackupFault('Archive mode mismatch.')
     if folded and not legacy:
         if set(archive) != {'mode'}:
-            raise DrillFailure('Conflicting database archive record.')
+            raise BackupFault('Conflicting database archive record.')
         return None
     try:
         path = catalog_file(web, archive['path'])
         if not legacy and digest(path) != archive['sha256']:
-            raise DrillFailure('Catalog digest mismatch.')
+            raise BackupFault('Catalog digest mismatch.')
         years = json.loads(path.read_text(encoding='utf-8'))['years']
         if not isinstance(years, list):
             raise ValueError
@@ -87,24 +124,24 @@ def check_catalog(web, archive, folded, legacy):
                 raise ValueError
             checked[url] = digest(catalog_file(web, url))
         if not legacy and checked != archive['years']:
-            raise DrillFailure('Year file digest mismatch.')
+            raise BackupFault('Year file digest mismatch.')
     except DrillFailure:
         raise
-    except (OSError, KeyError, TypeError, ValueError):
-        raise DrillFailure('Missing or invalid catalog or year file.') from None
+    except (FileNotFoundError, KeyError, TypeError, ValueError):
+        raise BackupFault('Missing or invalid catalog or year file.') from None
     return archive['path']
 
 
 def compare(record, result):
     expected = record.get('counts')
     if not isinstance(expected, dict):
-        raise DrillFailure('Missing backup counts.')
+        raise BackupFault('Missing backup counts.')
     different = [key for key in COUNTS if type(expected.get(key)) is not int or expected[key] != result[key]]
     for key in SETS:
         if record.get(key) != result[key]:
             different.append('visible photos' if key == 'visibleSHA256' else 'hidden photos')
     if different:
-        raise DrillFailure('Restore mismatch in ' + ', '.join(different) + '.')
+        raise Mismatch(different)
 
 
 def visibility(server):
@@ -122,32 +159,85 @@ def visibility(server):
     return {'visibleSHA256': ids(visible), 'hiddenSHA256': ids(hidden | (removed - visible))}
 
 
-def rehearse(source, scratch, catalog=None):
+def work_folder(path, root, kind, needed):
+    try:
+        folder = path.resolve(strict=True)
+        if not folder.is_dir() or folder.is_relative_to(root):
+            raise DrillFailure(f'Choose a private {kind} folder outside the backup.')
+        if shutil.disk_usage(folder).free < needed:
+            raise DrillFailure(f'Not enough free space in the {kind} folder.')
+        with tempfile.NamedTemporaryFile(dir=folder) as probe:
+            probe.write(b'check')
+            probe.flush()
+            os.fsync(probe.fileno())
+        return folder
+    except FileNotFoundError:
+        raise DrillFailure(f'The {kind} folder does not exist.') from None
+    except OSError:
+        raise DrillFailure(f'Cannot write to the {kind} folder. Check access and free space.') from None
+
+
+def rehearse(source, scratch, catalog=None, report_dir=None):
     root = source.resolve(strict=True)
-    if scratch.resolve().is_relative_to(root):
-        raise ValueError('Use another disk')
     mark = root / 'ALBUM-BACKUP.json'
     if mark.is_symlink():
         raise ValueError('Linked marker')
     raw = mark.read_bytes()
-    record = json.loads(raw)
+    if report_dir is not None:
+        report_dir = work_folder(report_dir, root, 'report', 4096)
+        target = report_dir / '.ourdays-drill.json'
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise DrillFailure('Choose a private report folder with a replaceable report file.')
+    try:
+        record = json.loads(raw)
+        if not isinstance(record, dict) or type(record.get('bytes')) is not int or record['bytes'] < 0:
+            raise BackupFault('Invalid backup size.')
+        name = record.get('database')
+        if not isinstance(name, str) or not re.fullmatch(r'edits-[0-9-]+\.sqlite3', name):
+            raise BackupFault('Invalid backup database name.')
+        try:
+            required = (record['bytes'] + (root / 'database' / name).stat().st_size
+                        + (root / 'private/family.json').stat().st_size)
+        except FileNotFoundError:
+            raise BackupFault('The backup is missing its database or private settings.') from None
+        scratch = work_folder(scratch, root, 'scratch', required + 50 * 1024 * 1024)
+        counts = check_copy(root, scratch, catalog, mark, raw, record)
+    except (BackupFault, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        if report_dir is not None:
+            save_report(report_dir, raw, 'failed', exc.checks if isinstance(exc, Mismatch) else ())
+        if isinstance(exc, BackupFault):
+            raise
+        raise DrillFailure('Invalid backup record.') from None
+    except DrillFailure:
+        raise  # An invalid option or work folder leaves the previous report intact.
+    except Exception:
+        if report_dir is not None:
+            save_report(report_dir, raw, 'incomplete')
+        raise DrillFailure('The restore check did not finish. Check free space, access and the local service, then run it again.') from None
+    if report_dir is not None:
+        try:
+            save_report(report_dir, raw, 'passed' if catalog is None else 'unverified')
+        except OSError:
+            raise ReportError(counts) from None
+    return counts
+
+
+def check_copy(root, scratch, catalog, mark, raw, record):
     archive = archive_choice(record, catalog)
     name = record['database']
-    if not re.fullmatch(r'edits-[0-9-]+\.sqlite3', name):
-        raise ValueError('Invalid database name')
     with tempfile.TemporaryDirectory(dir=scratch) as fresh:
         folder = Path(fresh)
         db, family = folder / 'album.sqlite3', folder / 'family.json'
         for path, target, key in [(root / 'database' / name, db, 'databaseSHA256'),
                                   (root / 'private/family.json', family, 'familySHA256')]:
             if path.resolve(strict=True) != path:
-                raise ValueError('Linked file')
+                raise BackupFault('Linked file')
             shutil.copyfile(path, target)
-            if digest(target) != record[key]:
-                raise ValueError('Check failed')
+            if digest(target) != record.get(key):
+                raise BackupFault('Database or family file digest mismatch.')
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-                raise ValueError('Damaged database')
+                raise BackupFault('Damaged database')
             folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
             identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
             if identity or 'albumId' in record:
@@ -155,16 +245,16 @@ def rehearse(source, scratch, catalog=None):
                     raise DrillFailure('Backup and database belong to different albums.')
             con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
             if con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
-                raise ValueError('Unfinished uploads')
+                raise BackupFault('Unfinished uploads')
         count = size = 0
         for part in ('uploads/images', 'uploads/originals', 'site/assets', 'site/media'):
             tree = root / part
             if tree.resolve() != tree:
-                raise ValueError('Linked folder')
+                raise BackupFault('Linked folder')
             dest = folder / part.replace('site/', 'web/')
             for entry in tree.rglob('*'):
                 if entry.is_symlink() or entry.resolve() != entry:
-                    raise ValueError('Linked entry')
+                    raise BackupFault('Linked entry')
                 if entry.is_dir() or entry.name.endswith('.part'):
                     continue
                 target = dest / entry.relative_to(tree)
@@ -173,8 +263,10 @@ def rehearse(source, scratch, catalog=None):
                 size += target.stat().st_size
                 count += 1
         catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
-        if (count, size) != (record['files'], record['bytes']) or mark.read_bytes() != raw:
-            raise ValueError('Incomplete or changing backup')
+        if mark.read_bytes() != raw:
+            raise ValueError('Changing backup')
+        if (count, size) != (record.get('files'), record['bytes']):
+            raise BackupFault('Backup file count or size mismatch.')
         # The worker must exit before deleting its data. Windows locks live SQLite handles.
         command = ('import sys; sys.path.insert(0,sys.argv[1]); '
                    'from restore_check import inspect_copy, Path, json; '
@@ -184,7 +276,10 @@ def rehearse(source, scratch, catalog=None):
                                capture_output=True, timeout=600)
         if child.returncode:
             raise ValueError('Restored service did not start')
-        result = json.loads(child.stdout)
+        try:
+            result = json.loads(child.stdout)
+        except ValueError:
+            raise ValueError('Unexpected restore response') from None
         if (not isinstance(result, dict) or set(result) != set(COUNTS + SETS)
                 or not all(type(result[key]) is int for key in COUNTS)
                 or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
@@ -221,13 +316,19 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8770)
     parser.add_argument('--scratch', type=Path)
     parser.add_argument('--catalog', help='verified original /assets/ path for older backups only')
+    parser.add_argument('--report-dir', type=Path, help='save a private drill result outside the backup')
     args = parser.parse_args()
+    if args.report_dir and not args.backup:
+        parser.error('--report-dir requires --backup')
     if args.catalog and not args.backup:
         parser.error('--catalog requires --backup')
     try:
         if args.backup and not args.scratch:
             parser.error('Choose an existing private scratch directory with --scratch')
-        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog)
+        report = totals(args.live_db, args.port) if args.live_db else rehearse(args.backup, args.scratch, args.catalog, args.report_dir)
+    except ReportError as exc:
+        print(json.dumps(exc.counts, sort_keys=True))
+        raise SystemExit(str(exc)) from None
     except DrillFailure as exc:
         raise SystemExit(str(exc)) from None
     except (Exception, SystemExit):
