@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## Unreleased — Shorter checks for album changes and Python 3.12 or newer
+
+Album pull requests now run six Linux and Windows checks. Reviewers record the local Mac result at merge. The full checks run on the main branch and on manual request. Markdown-only pull requests skip CI. The home launcher, demo and guides now require Python 3.12 or newer. Tests cover both version gates and the workflow choices.
+
+Requested by the maintainer to reduce waiting for hosted Macs. Prepared by the coding agent on a development computer. No deployment.
+
 ## 2026-12-14 — No feature freeze; a release waits for the maintainer's green light
 
 - **What changed** — The Preview 3 checklist no longer freezes features. `main` keeps being built, fixes and features alike, each as a reviewed pull request. Nothing becomes public from it (no tag, no release, no new download, no invitation to another family) until the maintainer has tested `main` on the household album and gives the green light. The six conditions before inviting an outside family stay; the green light is added as the seventh.

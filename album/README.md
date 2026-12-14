@@ -35,7 +35,7 @@ It prints an address on `127.0.0.1`. Open it in a browser: an album of a made-up
 
 ## Try the tests
 
-Python 3.10 or newer and Node 18 or newer. From this folder:
+Python 3.12 or newer and Node 18 or newer. From this folder:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt
@@ -45,7 +45,7 @@ node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.c
 
 The tests use the made-up family in `config/family.example.json` and pictures they draw themselves. They need no text reader (tesseract): the one test that reads real text is skipped without it.
 
-GitHub runs the same tests on Windows, Mac and Linux with Python 3.10, 3.13 and 3.15 for every change under `album/` (`.github/workflows/album.yml`).
+Album code changes run on Linux with Python 3.12 and 3.15 and on Windows with 3.15. Reviewers run the combined changes locally on a Mac. After each merge, [the full suite](../.github/workflows/album.yml) covers all three systems with both Python versions.
 
 ## Not here yet
 
