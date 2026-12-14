@@ -8,6 +8,13 @@ The backup service records the source catalog and verifies the files needed to o
 
 Requested by the maintainer. Prepared by the coding agent on a development computer. No deployment.
 
+## 2026-12-14 — No feature freeze; a release waits for the maintainer's green light
+
+- **What changed** — The Preview 3 checklist no longer freezes features. `main` keeps being built, fixes and features alike, each as a reviewed pull request. Nothing becomes public from it (no tag, no release, no new download, no invitation to another family) until the maintainer has tested `main` on the household album and gives the green light. The six conditions before inviting an outside family stay; the green light is added as the seventh.
+- **Why** — The maintainer found more problems while using the album at home and decided that building continues until he has tested the result himself. A freeze that holds features back for a tag no longer fits: the tag is not near, and the decision to go public is his.
+- **Requested by the owner.** Claude.
+- **Checks** — The configuration tests pass; links in the changed files resolve. Text only: no code, page or workflow changes.
+
 ## 2026-12-14 — One review rule for the whole repository
 
 - **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.

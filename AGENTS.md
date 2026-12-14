@@ -11,7 +11,7 @@ Start with [the setup playbook](docs/Agent-setup.md). It covers a disposable dem
 
 ## When changing the project
 
-Read [the Preview 3 release checklist](docs/Preview-3.md). The feature freeze applies until the Preview 3 tag. Keep branches on a separate fictional test instance. The family installation follows reviewed main only, after the owner approves an update.
+Read [the Preview 3 release checklist](docs/Preview-3.md). There is no feature freeze: `main` keeps being built. Nothing is tagged, released or given to another family until the maintainer has tested `main` and gives the green light. Keep branches on a separate fictional test instance. The family installation follows reviewed main only, after the owner approves an update.
 
 Read [album/AGENTS.md](album/AGENTS.md) before touching the album or TV. Its review, privacy, testing, change-record and localization rules apply there. Keep examples and test fixtures fictional. A guide should work for a new household from a clean checkout, without relying on the maintainer's machine, SSH aliases or domain.
 
