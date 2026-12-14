@@ -1,0 +1,212 @@
+"""Tests for scripts/check-docs.py: route headings, verified revisions, and doc headers."""
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK_DOCS = ROOT / 'scripts' / 'check-docs.py'
+
+
+def load_checker():
+    spec = importlib.util.spec_from_file_location('check_docs_module', CHECK_DOCS)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def run_checker(repo, write=False):
+    mod = load_checker()
+    buf = io.StringIO()
+    if hasattr(mod, 'check_repo'):
+        with redirect_stdout(buf):
+            code = mod.check_repo(repo, write=write)
+        return code, list(mod.problems), buf.getvalue()
+    mod.ROOT = repo
+    mod.DOCS = repo / 'docs'
+    mod.problems.clear()
+    old_argv = sys.argv
+    sys.argv = [str(CHECK_DOCS)] + (['--write'] if write else [])
+    try:
+        with redirect_stdout(buf):
+            code = mod.main()
+    finally:
+        sys.argv = old_argv
+    return code, list(mod.problems), buf.getvalue()
+
+
+def make_repo(root):
+    """Build a minimal valid checkout with a real git commit for check-docs.py."""
+    for rel in (
+        'docs/reference',
+        'docs/parts',
+        'album/hosting',
+        'album/config',
+        'album/dist',
+        'scripts',
+        '.github/workflows',
+    ):
+        (root / rel).mkdir(parents=True, exist_ok=True)
+    (root / 'README.md').write_text('# Example\n', encoding='utf-8')
+    (root / 'AGENTS.md').write_text('# Rules\n', encoding='utf-8')
+    (root / 'CONTRIBUTING.md').write_text('# Contributing\n', encoding='utf-8')
+    (root / 'album/hosting/shared_edits.py').write_text(
+        "if path == '/api/example': pass\n"
+        "if path == '/api/admin/login': pass\n"
+        "CREATE TABLE IF NOT EXISTS sample (id TEXT)\n"
+        "if sys.argv[1:2] == ['hello']:\n    pass\n",
+        encoding='utf-8',
+    )
+    (root / 'album/hosting/uploads.py').write_text('', encoding='utf-8')
+    (root / 'album/config/family.example.json').write_text(
+        json.dumps({'site': {'title': 'Demo'}}), encoding='utf-8'
+    )
+    (root / 'album/dist/admin.html').write_text(
+        '<a data-tool="overview">Overview</a>\n', encoding='utf-8'
+    )
+    (root / 'scripts/check-docs.py').write_text('# stub\n', encoding='utf-8')
+    (root / '.github/workflows/album.yml').write_text('name: Album\n', encoding='utf-8')
+
+    subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+    subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=root, check=True)
+    subprocess.run(['git', 'config', 'user.email', 'test@example.invalid'], cwd=root, check=True)
+    subprocess.run(['git', 'config', 'commit.gpgsign', 'false'], cwd=root, check=True)
+    subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+    subprocess.run(['git', 'commit', '-q', '-m', 'Initial'], cwd=root, check=True)
+    rev = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=root, text=True).strip()
+
+    def page(title, kind, sources, body, verified=rev):
+        return (
+            f'---\n'
+            f'title: {title}\n'
+            f'summary: Summary for {title}.\n'
+            f'type: {kind}\n'
+            f'audience: [developer]\n'
+            f'sources: [{", ".join(sources)}]\n'
+            f'verified: {verified}\n'
+            f'---\n\n'
+            f'{body}\n'
+        )
+
+    (root / 'docs/README.md').write_text(
+        page(
+            'Docs',
+            'index',
+            ['README.md'],
+            '# Docs\n'
+            '- [HTTP](reference/http-api.md)\n'
+            '- [Data](reference/data-model.md)\n'
+            '- [Commands](reference/commands.md)\n'
+            '- [Settings](reference/settings.md)\n'
+            '- [Checks](reference/checks.md)\n'
+            '- [Admin](parts/admin-page.md)\n'
+            '- [Agent](Agent-setup.md)\n',
+        ),
+        encoding='utf-8',
+    )
+    (root / 'docs/Agent-setup.md').write_text('# Legacy guide\n', encoding='utf-8')
+    (root / 'docs/reference/http-api.md').write_text(
+        page(
+            'HTTP API',
+            'reference',
+            ['album/hosting/shared_edits.py'],
+            '# HTTP API\n\n### GET /api/example\nExample.\n\n#### POST /api/admin/login\nSign in.\n',
+        ),
+        encoding='utf-8',
+    )
+    (root / 'docs/reference/data-model.md').write_text(
+        page('Data', 'reference', ['album/hosting/shared_edits.py'], '# Data\n\n`sample`\n'),
+        encoding='utf-8',
+    )
+    (root / 'docs/reference/commands.md').write_text(
+        page('Commands', 'reference', ['scripts/check-docs.py'], '# Commands\n\n`hello` `check-docs.py`\n'),
+        encoding='utf-8',
+    )
+    (root / 'docs/reference/settings.md').write_text(
+        page('Settings', 'reference', ['album/config/family.example.json'], '# Settings\n\n`site` `site.title`\n'),
+        encoding='utf-8',
+    )
+    (root / 'docs/reference/checks.md').write_text(
+        page('Checks', 'reference', ['.github/workflows/album.yml'], '# Checks\n\n`album.yml`\n'),
+        encoding='utf-8',
+    )
+    (root / 'docs/parts/admin-page.md').write_text(
+        page('Admin', 'part', ['album/dist/admin.html'], '# Admin\n\n`#admin-overview`\n'),
+        encoding='utf-8',
+    )
+    code, problems, _ = run_checker(root, write=True)
+    if code != 0:
+        raise AssertionError(f'fixture setup failed: {problems}')
+    return rev
+
+
+class CheckDocsTests(unittest.TestCase):
+    def test_route_must_have_own_heading_with_method_and_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            rev = make_repo(repo)
+            api = repo / 'docs/reference/http-api.md'
+            # Mentioning the route only in a table (no heading) must fail.
+            api.write_text(
+                f'---\ntitle: HTTP API\nsummary: Summary for HTTP API.\ntype: reference\naudience: [developer]\n'
+                f'sources: [album/hosting/shared_edits.py]\nverified: {rev}\n---\n\n'
+                '# HTTP API\n\n### GET /api/example\nExample.\n\n'
+                '| Route |\n|---|\n| `POST /api/admin/login` |\n',
+                encoding='utf-8',
+            )
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('/api/admin/login' in p for p in problems), problems)
+
+            # A heading with a path but no HTTP method must also fail.
+            api.write_text(
+                f'---\ntitle: HTTP API\nsummary: Summary for HTTP API.\ntype: reference\naudience: [developer]\n'
+                f'sources: [album/hosting/shared_edits.py]\nverified: {rev}\n---\n\n'
+                '# HTTP API\n\n### GET /api/example\nExample.\n\n### /api/admin/login\nSign in.\n',
+                encoding='utf-8',
+            )
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('/api/admin/login' in p for p in problems), problems)
+
+    def test_verified_must_be_an_existing_git_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            target = repo / 'docs/parts/admin-page.md'
+            for bad in ('deadbee', 'not-a-rev', 'HEAD'):
+                with self.subTest(verified=bad):
+                    text = target.read_text(encoding='utf-8')
+                    updated = '\n'.join(
+                        f'verified: {bad}' if line.startswith('verified: ') else line
+                        for line in text.splitlines()
+                    ) + '\n'
+                    target.write_text(updated, encoding='utf-8')
+                    code, problems, _ = run_checker(repo)
+                    self.assertEqual(code, 1)
+                    self.assertTrue(any('verified' in p for p in problems), problems)
+
+    def test_unlisted_doc_without_front_matter_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            extra = repo / 'docs/unlisted-note.md'
+            extra.write_text('# Unlisted note without header\n', encoding='utf-8')
+            index = repo / 'docs/README.md'
+            index.write_text(index.read_text(encoding='utf-8') + '- [Note](unlisted-note.md)\n', encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('unlisted-note.md' in p and 'header' in p.lower() for p in problems), problems)
+
+    def test_real_checkout_passes(self):
+        code, problems, _ = run_checker(ROOT)
+        self.assertEqual(code, 0, problems)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -18,7 +18,7 @@ A family member picks, on their own computer, the people whose photos should go 
 
 ## Before you start
 
-- The album runs and answers on the home network. Its admin page shows that uploads are on. The service needs the text checker (Tesseract) installed, or the album refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
+- The album runs and answers on the home network. Its admin page shows that uploads are on. Without the text checker (Tesseract), a standalone home album (`home_album.py`) still accepts photos and skips document checks (holding nothing back as a document); only the managed server (`shared_edits.py --uploads`) refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
 - The family members, their kinds (person or pet) and their aliases are set in the family settings. An alias is a name that photo libraries use for that member, such as "Hanna" for Anna. The app uses aliases to match its cards to members.
 - The photo library has the people named in its own People cards. The album never recognises faces.
 - The import app is installed: [Mac app](../parts/mac-app.md) or [Windows app](../parts/windows-app.md). Step-by-step install and run commands are in [Agent-setup.md](../Agent-setup.md) and [First-install.md](../First-install.md).
@@ -202,8 +202,8 @@ When to use which:
 | Settling plain repeats | `album/hosting/shared_edits.py`: `Admin.import_settle`, `Admin.import_finish`, `held_undo` |
 | Mac client | `Sources/AlbumCore/Transfer.swift`, `Finish.swift`, `Known.swift`; `Sources/OurDays/Send.swift` |
 | Windows client | `windows/Import/AlbumClient.cs` |
-| Browser page | `album/dist/upload.html`, `upload.js`; routes `POST /api/uploads/batches`, `.../publish`, `GET .../plan` |
-| Helper | `album/hosting/agent_upload.py`; guide `album/dist/upload-guide.txt` |
+| Browser page | `album/dist/upload.html`, `upload.js`; routes `POST /api/uploads/batches`, `.../publish` |
+| Helper | `album/hosting/agent_upload.py`; guide `album/dist/upload-guide.txt`; routes `POST /api/uploads/batches`, `GET .../plan`, `.../publish` |
 | Tests | `album/test_import.py`, `album/test_uploads.py`, `demo/test_reconnect.py`, `scripts/check-weekend.sh --service`, `windows/check_service.py` |
 
 Related pages: [Mac app](../parts/mac-app.md), [Windows app](../parts/windows-app.md), [import again](import-again.md), [review inbox](review-inbox.md), [events and trips](events-and-trips.md), [http-api](../reference/http-api.md).

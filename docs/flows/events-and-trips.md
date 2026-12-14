@@ -49,9 +49,10 @@ New away event: becomes a trip if it has at least 3 photos, or spans more than o
 
 Trip rule enforcement (`trip_doubts`): publishing, moving or merging into a trip is refused (`TripDoubt`, HTTP 400 with `tripDoubt`) for a photo taken at home, or for a photo without coordinates that shows no traveller once the trip has at least 5 away photos with people (`TRIP_EVIDENCE`). `import_finish` retries up to 6 times, placing refused photos as if no trip existed. With `onTrip: true` the sender confirms a photo for the trip.
 
-### The web upload page and held photos
+### The browser upload page, upload helper and held photos
 
-- The upload page asks for a plan (`UploadStore.plan`, `GET /api/uploads/batches/{id}/plan`). It is more cautious: an existing event of the same day within 35 km, if exactly one; else a group of photos with the same place name, the same day or within 3 days of the last photo, at most 14 days from the first, and less than 120 km apart. The person edits the groups and publishes.
+- The browser upload page (`/upload.html`) does not ask for a plan. It puts every selected photo in the batch into the one event the person chose (an existing event or one new event).
+- The upload helper (`agent_upload.py`) asks for a plan (`UploadStore.plan`, `GET /api/uploads/batches/{id}/plan`). It is more cautious: an existing event of the same day within 35 km, if exactly one; else a group of photos with the same place name, the same day or within 3 days of the last photo, at most 14 days from the first, and less than 120 km apart. The person reviews the plan file and approves it before publishing.
 - A held photo added by an administrator (`UploadStore._place_held`) goes to the one event of its day that has a photo within 35 km (a photo without coordinates: the one event that covers its day). If several events qualify, the event of the look-alike photo is chosen. Otherwise it starts a new day event named "<place or Family day> · <day> <month> <year>". A trip that refuses the photo is skipped.
 
 ## How a late photo joins an event
@@ -71,7 +72,7 @@ A later batch to the same occasion should use the event id returned by the first
 |---|---|
 | Home week group | `<home name> · <days>` |
 | Day or trip made by import | `<name> · <days>`. The name is a place the album already uses within about 20 km, else the country, else "Family day" (one day) or "Family days". |
-| Plan for the web upload page | `<place> · <first day> — <last day>` with dates as `YYYY-MM-DD` |
+| Plan for the upload helper | `<place> · <first day> — <last day>` with dates as `YYYY-MM-DD` |
 | An event a person renamed | What the person typed |
 
 `<days>` is `uploads.span`: "4 July 2026", "7–13 July 2026", "28 June — 3 July 2026". A title the system made is marked `titleSource = auto`. A title a person typed is marked `person`. This decides what regrouping may change:

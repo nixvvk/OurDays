@@ -186,7 +186,7 @@ Files that were received but whose batch is never finished are not published and
 ## How to undo
 
 - A photo added twice by mistake: a parent hides or deletes one on the admin page. See [hide, restore, delete](hide-restore-delete.md). Deleting for good blocks that picture from coming back.
-- A wrong name on a photo that is in the album: change it in the album's edit tools. The admin API `POST /api/uploads/people` can add members to published uploaded photos and never removes a name. No app calls it. It is meant for a tag sync by an assistant (see `album/skills/album-add-photos/SKILL.md`).
+- A wrong name on a photo that is in the album: the names route `POST /api/uploads/people` only adds members to published uploaded photos and cannot remove or correct a wrong name. No app calls it; it is meant for a tag sync by an assistant (see `album/skills/album-add-photos/SKILL.md`). Only face confirmations in People review on the admin page can be reopened and changed.
 - The Mac's receipts: deleting the history file for the library in `~/Library/Application Support/OurDays/` makes the app forget what it sent, including its library ID. The next run makes a new library ID, so the album does not know the earlier photos for it and every file is uploaded again, then compared by bytes and pixels.
 - A stopped batch: nothing to undo. Completed batches stay in the album.
 

@@ -6,6 +6,7 @@
 Standard library only. Reads the checkout, starts nothing and sends nothing."""
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,7 +14,23 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / 'docs'
 TYPES = {'index', 'overview', 'part', 'flow', 'reference'}
 KEYS = ['title', 'summary', 'type', 'audience', 'sources', 'verified']
+# Older standalone guides kept without front matter. Any new page under docs/ must carry a header.
+PLAIN_DOCS = {
+    'Agent-setup.md',
+    'First-install.md',
+    'Import.md',
+    'LibraryCheck.md',
+    'Package-preview.md',
+    'Preview-3.md',
+    'Series.md',
+    'TV-platforms.md',
+    'TV-testing.md',
+    'Update-drill.md',
+}
+ROUTE_HEADING = re.compile(r'^#{2,6}\s+(?:GET|POST|PUT|DELETE|PATCH|HEAD)\s+(/api/(?:[^\s<>]+|<[^>\n]+>)+)\s*$', flags=re.M)
+HEX_REV = re.compile(r'^[0-9a-f]{7,40}$')
 problems = []
+_rev_cache = {}
 
 
 def read(path):
@@ -29,13 +46,30 @@ def front(path):
     text = path.read_text(encoding='utf-8')
     if not text.startswith('---\n'):
         return None
-    head = text[4:text.index('\n---\n', 4)]
+    end = text.find('\n---\n', 4)
+    if end < 0:
+        say(path, 'front matter header is not closed')
+        return {}
+    head = text[4:end]
     out = {}
     for line in head.splitlines():
         key, _, value = line.partition(': ')
         value = value.strip()
         out[key] = [v.strip() for v in value[1:-1].split(',') if v.strip()] if value.startswith('[') else value.strip('"')
     return out
+
+
+def revision_exists(rev):
+    if not HEX_REV.fullmatch(rev):
+        return False
+    key = (ROOT, rev)
+    if key not in _rev_cache:
+        run = subprocess.run(
+            ['git', '-C', str(ROOT), 'cat-file', '-e', f'{rev}^{{commit}}'],
+            capture_output=True,
+        )
+        _rev_cache[key] = run.returncode == 0
+    return _rev_cache[key]
 
 
 def without_code(text):
@@ -75,6 +109,8 @@ def check_page(path, meta):
         return
     if meta['type'] not in TYPES:
         say(path, f"unknown type {meta['type']}")
+    if not revision_exists(meta['verified']):
+        say(path, f"verified revision does not exist: {meta['verified']}")
     for source in meta['sources']:
         if not (ROOT / source).exists():
             say(path, f'source does not exist: {source}')
@@ -83,6 +119,17 @@ def check_page(path, meta):
         say(path, 'a code block is not closed')
     if meta['type'] == 'flow' and '```mermaid' not in text:
         say(path, 'a flow page needs a diagram')
+
+
+def check_routes(page, routes):
+    path = DOCS / page
+    if not path.exists():
+        return say(path, 'page is missing')
+    body = re.sub(r'^```.*?^```', '', path.read_text(encoding='utf-8'), flags=re.S | re.M)
+    headings = [m[1].rstrip('/') for m in ROUTE_HEADING.finditer(body)]
+    for route in sorted(routes):
+        if not any(h == route or h.startswith(route + '/<') for h in headings):
+            say(path, f'route has no method/path heading: {route}')
 
 
 def check_covered(page, names, what):
@@ -99,7 +146,7 @@ def coverage():
     """Everything a reader would look up must be on its reference page."""
     service = read('album/hosting/shared_edits.py') + read('album/hosting/uploads.py')
     routes = {r.rstrip('/') for r in re.findall(r"'(/api/[a-z][a-z0-9/.-]*)'", service)}
-    check_covered('reference/http-api.md', routes - {'/api/admin', '/api/import', '/api/uploads'}, 'route')
+    check_routes('reference/http-api.md', routes - {'/api/admin', '/api/import', '/api/uploads'})
     tables = set(re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)', service))
     check_covered('reference/data-model.md', tables, 'table')
     commands = {c for group in re.findall(r"sys\.argv\[1:2\]\s*(?:==|in)\s*(\([^\n]*?\)|\[[^\n]*?\]):", service)
@@ -128,17 +175,29 @@ def llms(pages):
     return '\n'.join(out)
 
 
-def main():
+def check_repo(root=ROOT, write=False):
+    global ROOT, DOCS
+    ROOT = Path(root)
+    DOCS = ROOT / 'docs'
+    problems.clear()
+    _rev_cache.clear()
     index_file = DOCS / 'llms.txt'
-    if '--write' in sys.argv[1:] and not index_file.exists():
+    if write and not index_file.exists():
         index_file.touch()  # the index page links to it
     pages = []
     for path in sorted(DOCS.rglob('*.md')):
         check_links(path)
+        rel = path.relative_to(DOCS).as_posix()
         meta = front(path)
-        if meta is not None:
-            check_page(path, meta)
-            pages.append((path, meta))
+        if meta is None:
+            if rel not in PLAIN_DOCS:
+                say(path, 'missing front matter header (add a header or list in PLAIN_DOCS)')
+        else:
+            if rel in PLAIN_DOCS:
+                say(path, 'listed in PLAIN_DOCS but has a front matter header')
+            if meta:
+                check_page(path, meta)
+                pages.append((path, meta))
     for path in (ROOT / 'README.md', ROOT / 'AGENTS.md', ROOT / 'CONTRIBUTING.md'):
         check_links(path)
     index = (DOCS / 'README.md').read_text(encoding='utf-8')
@@ -149,7 +208,7 @@ def main():
     coverage()
     if not problems:
         text = llms(pages)
-        if '--write' in sys.argv[1:]:
+        if write:
             index_file.write_text(text, encoding='utf-8', newline='\n')
         elif not index_file.exists() or index_file.read_text(encoding='utf-8') != text:
             say(index_file, 'out of date: run scripts/check-docs.py --write')
@@ -157,6 +216,10 @@ def main():
         print(line)
     print(f'{len(pages)} pages, {len(problems)} problems')
     return 1 if problems else 0
+
+
+def main():
+    return check_repo(ROOT, write='--write' in sys.argv[1:])
 
 
 if __name__ == '__main__':
