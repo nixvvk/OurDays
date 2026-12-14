@@ -412,7 +412,7 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?
 Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
 #### GET /api/admin/backup
-Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the folder, so a stuck network drive cannot block it.
+Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
 
 #### POST /api/admin/backup
 Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.

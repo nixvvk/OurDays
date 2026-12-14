@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Backup warns when it shares a disk with the photos
+
+The admin page warned only when the backup was on the same volume as the database. An album that keeps its photos on another disk could have its backup next to those photos without any warning. Saving the backup folder and every run now compare the backup with the database, both upload folders and the site folders. "Back up now" still works with the warning. An installation that only compared the database shows the status as unknown until the folder is saved again or the next backup runs. The status page itself still never touches the backup disk. Checked: service and page tests, and a made-up album with database, photos and backup on three separate volumes, with the backup volume pulled out and plugged in again. Not checked: a network folder, Windows with several disks, and two volumes on one physical disk, which can look separate. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — A series stays together when its shown photo is filtered out
 
 A series of near-identical photos is one tile on the album page and one picture on the TV. When a filter took away the photo chosen to stand for the series, the whole series fell apart: a series of 12 became 11 separate tiles. Now the next photo of the series, in its existing order, stands in as long as at least two are left. With one left, it is a single photo. The saved series and the chosen photo are not changed, and the chosen photo is shown again when it returns. Checked: page and TV tests with a series of 12, and the album page in a browser with a made-up album, including the series window and the viewer. Not checked: a real TV. A series whose shown photo an administrator has hidden is still taken apart by the service; that is a separate change. No deployment.

@@ -281,7 +281,8 @@ The `settings` table. Values are JSON text.
 | `archive.folded` | `{"at", "from", "events", "photos"}`: present when the first archive lives in `archive_events` | `archive-fold` | Yes: `archive-fold --undo` |
 | `archive.manifest` | the archive manifest with `years` emptied | `archive-fold` | Yes, as above |
 | `backup.folder` | absolute path of the backup folder | admin page "Backup" | Yes, by saving the folder again |
-| `backup.home` | `true` when the folder was on the same disk as the album when saved | admin page | Yes |
+| `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
+| `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
 | `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` | `Backup` | Yes |
 
 A key that the service does not list in `SETTING_KEYS` cannot be set from the admin page (`site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `members` only). The other keys are written by commands or by the service itself.

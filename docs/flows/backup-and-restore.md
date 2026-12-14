@@ -101,7 +101,7 @@ A run stops with a message on the admin page and writes nothing more. The overvi
 | The disk or network folder fails | The folder could not be read or written. |
 | The service is stopping | The backup was stopped. |
 
-After 15 minutes without progress the page shows "Backup stalled". The run keeps its lock, so two runs never overlap. The page also warns when the folder is on the same disk as the album.
+After 15 minutes without progress the page shows "Backup stalled". The run keeps its lock, so two runs never overlap. Saving the folder and running a backup compare the backup volume with the database, uploaded photos and site data. A warning still lets you back up. Choose another physical disk for protection against a drive failure. Two volumes on one drive can look separate.
 
 ## Rehearse a restore
 
