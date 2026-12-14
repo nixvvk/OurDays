@@ -16,6 +16,14 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Claude.
 - **Checks** — Links in the new and changed files resolve; the configuration tests pass. Nothing on GitHub's side enforces the rule yet: `main` has no branch protection.
 
+## 2026-12-14 — Check what happens when an event and a stack lose their cover
+
+- **What changed** — `test_admin.py` hides the photo that represents both a fictional event and its three-frame stack, then reads the public year again.
+- **Why** — Two photos remain. The event and stack should each have a visible cover immediately.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — The event gets a new cover and both remaining photos stay visible. The response has zero stacks instead of one, so only that assertion is marked as an expected failure. No browser or TV device was tested.
+- **Deployed** — Tests only. Product behaviour is unchanged.
+
 ## 2026-12-14 — Restore conservative screening for new uploads
 
 - **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Disable runtime telemetry before loading the model runtime. Document checks and existing decisions are unchanged.

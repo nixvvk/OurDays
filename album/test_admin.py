@@ -1420,6 +1420,40 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(self.request(self.queue+'/decide',{'event':group['event'],'series':group['id'],'keep':[]})[0],409)
   self.assertEqual(len(self.request(self.queue)[1]['series'][0]['photos']),2)
 
+class HiddenCoverTests(AdminBase):
+ """The same photo represents a three-frame stack and its event."""
+ uploads=True
+ extra_events=AllYearsSeriesTests.extra_events
+ def setUp(self):
+  super().setUp()
+  self.server.uploads.rebuild_index()
+  self.login()
+  status,result=self.request('/api/admin/stacks/run',{})
+  self.assertEqual(status,200,result)
+  self.cookie=''  # Read and hide as an ordinary album visitor.
+  def event():
+   status,year=self.request('/api/library/year/2014')
+   self.assertEqual(status,200,year)
+   return next(e for e in year['events'] if e['id']=='trip-2014')
+  before=event()
+  stack,=before['stacks']
+  self.assertEqual(stack['cover'],before['cover'])
+  self.assertCountEqual(stack['photos'],[p['id'] for p in before['photos']])
+  self.remaining=set(stack['photos'])-{stack['cover']}
+  self.assertEqual(len(self.remaining),2)
+  status,result=self.request('/api/events/trip-2014',{'revision':0,'hiddenPhotos':[stack['cover']]})
+  self.assertEqual(status,200,result)
+  self.after=event()
+ def test_event_immediately_uses_a_visible_cover(self):
+  self.assertCountEqual([p['id'] for p in self.after['photos']],self.remaining)
+  self.assertIn(self.after['cover'],self.remaining)
+  for stack in self.after.get('stacks',[]):
+   self.assertCountEqual(stack['photos'],self.remaining)
+   self.assertEqual({stack['cover'],stack['alternate']},self.remaining)
+ @unittest.expectedFailure  # The year response drops the stack when its cover is hidden.
+ def test_two_visible_frames_stay_stacked_with_a_new_cover(self):
+  self.assertEqual(len(self.after.get('stacks',[])),1)
+
 class AdminUploadTests(AdminBase):
  uploads=True
  def test_upload_checks_use_members_changed_on_the_admin_page(self):
