@@ -7,17 +7,17 @@ struct SourceLibrary: Sendable {
 
     // PhotoKit identifiers are opaque. Support only libraries whose asset
     // UUIDs can actually be matched to the local identifiers on this Mac.
-    func scan() throws -> Catalog {
-        try scan(namedCards: [:]).catalog
+    func scan(savedCards: Set<String> = []) throws -> Catalog {
+        try scan(namedCards: [:], savedCards: savedCards).catalog
     }
 
-    private func scan(namedCards: [String: Set<String>]) throws
+    private func scan(namedCards: [String: Set<String>], savedCards: Set<String> = []) throws
         -> (catalog: Catalog, index: PeopleIndex, adjusted: Set<String>) {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard package.pathExtension.lowercased() == "photoslibrary" else { throw ImportProblem.unavailable }
         let db = package.appendingPathComponent("database/Photos.sqlite")
-        let index = try PeopleIndex.read(database: db, namedCards: namedCards)
+        let index = try PeopleIndex.read(database: db, namedCards: namedCards, savedCards: savedCards)
         let options = PHFetchOptions()
         options.includeHiddenAssets = false
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
@@ -66,6 +66,9 @@ struct SourceLibrary: Sendable {
         let counts = result.counts
         result.people += groups.sorted {
             (-(counts[$0.id] ?? 0), $0.id) < (-(counts[$1.id] ?? 0), $1.id)
+        }
+        for id in savedCards.subtracting(available) {
+            result.unavailableNames[id] = index.names[id] ?? index.savedNames[id]
         }
         result.crops = crops
         return (result, index, adjusted)

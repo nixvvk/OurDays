@@ -11,6 +11,16 @@ public struct History: Codable, Sendable {
     public private(set) var library = UUID().uuidString
     public var pending: PendingBatch?
     public var policy = Policy()
+    // Older histories contain IDs only. These display hints are local and
+    // limited to included cards. Never retain excluded names or face crops.
+    public private(set) var includedCards: [String: Person]?
+
+    public mutating func rememberIncluded(in catalog: Catalog) {
+        let included = policy.included
+        includedCards = Dictionary(uniqueKeysWithValues:
+            catalog.people.filter { included.contains($0.id) }.map { ($0.id, $0) })
+    }
+
     public private(set) var address = ""
     public private(set) var receipts = [String: Receipt]()
     public init() {}

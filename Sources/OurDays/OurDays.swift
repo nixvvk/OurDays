@@ -62,7 +62,9 @@ struct WizardView: View {
                 } else {
                     switch model.stage {
                     case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
-                    case .people: people
+                    case .people:
+                        if model.issues.isEmpty { people }
+                        else { CardRepairView(model: model) }
                     case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
                     case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
@@ -195,6 +197,10 @@ struct WizardView: View {
                 if model.demo { Button("Select sample family") { model.selectExamples() } }
                 Button("Refresh") { Task { await model.refresh() } }
             }
+            if model.policy.included.count < model.policy.minimum && model.policy.minimum > 1 {
+                note(cardText("Choose another person or change the minimum in Rules.",
+                              "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
+            }
             if model.plan.paused {
                 note("A saved card could not be verified. Refresh or start over before continuing.", warning: true)
             } else if model.refreshed {
@@ -270,9 +276,13 @@ struct WizardView: View {
     private var rules: some View {
         Group {
             title("Choose your rules.", "Apply these settings to this run. Hidden photos stay out.")
+            if model.policy.minimum > model.policy.included.count && model.policy.minimum > 1 {
+                note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
+                              "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
+            }
             Picker("Included people per photo", selection: $model.policy.minimum) {
-                Text("At least one").tag(1)
-                Text("At least two").tag(2).disabled(model.policy.included.count < 2)
+                Text(cardText("At least one", "Принаймні одна")).tag(1)
+                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.policy.included.count < 2)
             }.fixedSize()
             if !model.demo {
                 Toggle("Start on a specific date", isOn: Binding(
@@ -425,7 +435,7 @@ struct WizardView: View {
                     model.stage = Stage.allCases[model.stage.number]
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.allowed || (model.stage == .privacy && model.needsNaming != false))
+                .disabled(!model.canAdvance || (model.stage == .privacy && model.needsNaming != false))
             }
         }.controlSize(.large)
     }

@@ -66,13 +66,16 @@ func fixture(_ suffix: String) throws {
     CREATE TABLE ZDETECTEDFACE(ZASSET\(suffix), ZPERSON\(suffix));
     CREATE TABLE ZPERSON(Z_PK INTEGER PRIMARY KEY,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
     INSERT INTO ZASSET VALUES(1,'abc');
-    INSERT INTO ZPERSON VALUES(1,'AA','Alex','Alex'), (2,'BB',NULL,'Alex');
+    INSERT INTO ZPERSON VALUES(1,'AA','Alex','Alex'), (2,'BB',NULL,'Alex'), (3,'orphan',NULL,'Ren'), (4,'other','Dana',NULL);
     INSERT INTO ZDETECTEDFACE VALUES(1,1),(1,1),(1,2),(1,NULL);
     """
     precondition(sqlite3_exec(db, query, nil, nil, nil) == SQLITE_OK)
     sqlite3_close(db)
     let before = try Data(contentsOf: url)
     let index = try PeopleIndex.read(database: url)
+    let recovered = try PeopleIndex.read(database: url, savedCards: ["orphan", "unknown", "AA"])
+    precondition(index.savedNames.isEmpty && recovered.savedNames == ["orphan":"Ren"])
+    precondition(recovered.names == index.names && recovered.membership == index.membership)
     let after = try Data(contentsOf: url)
     precondition(before == after)
     precondition(index.names.count == 2 && index.membership["ABC"] == Set(["AA", "BB"]))
@@ -159,6 +162,56 @@ try storage.save(history)
 var savedHistory = try storage.load()
 precondition(savedHistory.library == history.library && savedHistory.policy.blocked == ["B"])
 precondition(savedHistory.policy.aliases["A"] == "ivy" && savedHistory.address == history.address)
+// A legacy save contains only IDs. No name or match is invented.
+do {
+    var legacy = savedHistory
+    precondition(legacy.includedCards == nil)
+    var rules = legacy.policy
+    rules.minimum = 2
+    let stale = Person(id: "old", name: "Orin")
+    let replacement = Person(id: "new", name: "Orin")
+    let visible = Catalog(people: cards + [replacement], shots: [old])
+    rules.rules[stale.id] = .include
+    rules.aliases[stale.id] = "outdated"
+    let issue = rules.cardIssues(in: visible, previous: [:]).first!
+    precondition(issue.rule == .include && issue.before == nil && issue.now == nil)
+    precondition(!rules.resolve(issue, using: cards[1], in: visible, previous: [:]))
+    precondition(!rules.resolve(issue, using: stale, in: visible, previous: [:]))
+    var removed = rules
+    precondition(removed.resolve(issue, using: nil, in: visible, previous: [:]))
+    precondition(removed.minimum == 2 && removed.aliases == ["A":"ivy"] && removed.blocked == ["B"])
+    precondition(!removed.resolve(issue, using: replacement, in: visible, previous: [:]))
+    precondition(rules.resolve(issue, using: replacement, in: visible, previous: [:]))
+    precondition(rules.included == ["A", "new"] && rules.blocked == ["B"] && rules.minimum == 2)
+    precondition(rules.aliases == ["A":"ivy"])
+    legacy.policy = rules
+    legacy.rememberIncluded(in: visible)
+    let restored = try JSONDecoder().decode(History.self, from: JSONEncoder().encode(legacy))
+    precondition(restored.includedCards == ["A":cards[0], "new":replacement])
+    struct OlderHistory: Decodable {
+        let library, address: String
+        let policy: Policy
+        let receipts: [String: History.Receipt]
+        let pending: PendingBatch?
+    }
+    let oldReader = try JSONDecoder().decode(OlderHistory.self, from: JSONEncoder().encode(restored))
+    precondition(oldReader.library == legacy.library && oldReader.policy == legacy.policy)
+    precondition(oldReader.address == legacy.address && oldReader.receipts.count == 1 && oldReader.pending == nil)
+    precondition(restored.receipts.count == 1 && restored.library == history.library)
+    let renamed = Person(id: "A", name: "Ivy Lee")
+    let changed = Catalog(people: [renamed, replacement, stale], shots: [old])
+    let previous = restored.includedCards!
+    let issues = rules.cardIssues(in: changed, previous: previous)
+    precondition(issues.count == 2 && issues[0].before == cards[0] && issues[0].now == renamed)
+    precondition(!rules.resolve(issues[1], using: nil, in: changed, previous: previous))
+    precondition(!rules.resolve(issues[1], using: replacement, in: changed, previous: previous))
+    precondition(rules.plan(changed).paused)
+    precondition(rules.resolve(issues[1], using: stale, in: changed, previous: previous))
+    precondition(rules.blocked == ["old"])
+    precondition(rules.resolve(issues[0], using: renamed, in: changed, previous: previous))
+    precondition(rules.aliases.isEmpty && rules.included == ["A","new"])
+    print("Legacy People recovery, missing exclusions, replacements and local display labels passed")
+}
 func nextRun(_ items: [Shot]) -> [String] {
     savedHistory.policy.plan(savedHistory.applying(to: Catalog(people: cards, shots: items))).ready.map(\.id)
 }
@@ -257,10 +310,10 @@ let infoPayload = Data("""
  {"id":"p","name":"Pip","aliases":[],"kind":"pet"}]}
 """.utf8)
 for bad in ["http://outside.invalid", "http://172.32.0.1", "http://10.0.0.1@outside.invalid",
-            "https://album.invalid/path", "http://10.0.0.1?foo", "file:///tmp", "http://192.168.1.1.invalid"] {
+            "https://album.invalid/path", "http://10.0.0.1?foo", "file:///tmp", "http://192.168.42.23.invalid"] {
     do { _ = try AlbumClient(bad); fatalError("invalid origin") } catch TransferError.address {}
 }
-_ = try AlbumClient("http://192.168.1.2:8080")
+_ = try AlbumClient("http://192.168.42.23:8080")
 let fakeAlbum = try AlbumClient("https://album.invalid/") { request in
     precondition(request.url?.absoluteString == "https://album.invalid/api/import/info")
     precondition(request.httpMethod == "GET" && request.httpBody == nil)

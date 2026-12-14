@@ -22,6 +22,43 @@ func verifyDemo(_ wizard: Wizard) async {
     wizard.chosenLibrary = nil
     wizard.sample()
     wizard.selectExamples()
+    let catalog = wizard.library, excluded = catalog.people[5]
+    wizard.role(excluded).wrappedValue = .exclude
+    let old = catalog.people[0], new = catalog.people[6]
+    var partial = catalog
+    partial.people.removeAll { $0 == old || $0 == excluded }
+    wizard.acceptScan(partial)
+    precondition(!wizard.allowed && wizard.issues.count == 2 && wizard.message == nil)
+    wizard.resolve(wizard.issues.first { $0.rule == .exclude }!, using: nil)
+    precondition(!wizard.allowed && wizard.issues.count == 2)
+    wizard.resolve(wizard.issues.first { $0.rule == .include }!, using: new)
+    precondition(!wizard.allowed && wizard.policy.included.contains(new.id))
+    wizard.acceptScan(catalog)
+    precondition(wizard.issues.isEmpty && wizard.policy.blocked == [excluded.id])
+    // Dropping a missing inclusion must not relax the threshold later, even
+    // when the user edits another card or pet matching is switched on.
+    wizard.reset()
+    wizard.sample()
+    wizard.role(old).wrappedValue = .include
+    wizard.role(new).wrappedValue = .include
+    wizard.policy.minimum = 2
+    wizard.acceptScan(partial)
+    wizard.resolve(wizard.issues[0], using: nil)
+    wizard.role(catalog.people[2]).wrappedValue = .exclude
+    guard wizard.policy.minimum == 2, wizard.canAdvance, !wizard.allowed else {
+        print("Repair changed the two-person rule after editing an exclusion")
+        exit(4)
+    }
+    wizard.source = SourceLibrary(package: package) // no scan or Photos permission
+    guard wizard.policy.includePets, !wizard.allowed else {
+        print("Pet matching bypassed the unresolved minimum")
+        exit(5)
+    }
+    wizard.policy.minimum = 1
+    precondition(wizard.allowed)
+    wizard.reset()
+    wizard.sample()
+    wizard.selectExamples()
     let count = wizard.plan.ready.count
     wizard.role(wizard.library.people[4]).wrappedValue = .exclude
     precondition(wizard.plan.ready.count < count && wizard.allowed)

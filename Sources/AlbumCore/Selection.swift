@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Person: Identifiable, Hashable, Sendable {
+public struct Person: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let name: String
     public let pet: Bool
@@ -45,6 +45,8 @@ public struct Shot: Equatable, Sendable {
 }
 
 public struct Catalog: Sendable {
+    // Hints only for saved selections that lost all visible stills.
+    public var unavailableNames = [String: String]()
     public var crops = [String: (id: String, region: PeopleIndex.Region)]()
     public var people: [Person]
     public var shots: [Shot]
