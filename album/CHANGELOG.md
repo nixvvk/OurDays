@@ -38,6 +38,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why** — A family can use the basic album without installing additional models. A previously enabled gate must keep protecting uploads when its files disappear.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Signed-out and administrator requests, empty and populated synthetic index, absent worker and localized UI checks.
+## 2026-12-13 — Keep preview limits next to the album
+
+- **What changed** — Add one bilingual limits sheet to the admin menu, served locally and linked from the repository.
+- **Why** — Give testers the actual scope of the preview and the checks to do before sending real pictures.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Localized admin pages, local hosting and setup tests. No new platform claims.
 - **Deployed** — No.
 
 ## 2026-12-13 — One place for similar photos and their covers

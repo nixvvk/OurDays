@@ -44,6 +44,7 @@ class HomeAlbumTests(unittest.TestCase):
   status,page=self.get(server,'/');self.assertEqual(status,200);self.assertIn(b'Lantern Bay',page)
   scripts=[self.get(server,name.decode())[1] for name in re.findall(rb'src="(/assets/[^"]+\.js)"',page)];self.assertTrue(any(b'The album is empty' in script for script in scripts))
   for path in ('/upload.html','/admin.html','/tv.html','/uk.html','/api/health','/api/import/info'):self.assertEqual(self.get(server,path)[0],200,path)
+  self.assertIn(b'Our Days',self.get(server,'/known-limits.txt')[1])
   for path in ('/family.json','/../family.json','/album.sqlite3','/../album.sqlite3','/uploads/'):self.assertEqual(self.get(server,path)[0],404,path)
   self.assertEqual(json.loads(self.get(server,'/api/library')[1])['totalPhotos'],0)
   self.assertFalse(json.loads(self.get(server,'/api/admin/session')[1])['configured'])
