@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — One review rule for the whole repository
+
+- **What changed** — The repository rules gain "Review and merging": every change is a pull request, Claude reviews each one, nobody reviews or merges their own, the owner approves each merge, and a cancelled check is run again. The album rules point at it instead of naming a second reviewer. New: a short `CONTRIBUTING.md` and a pull request form.
+- **Why** — Collaborators are joining. Until now the rule lived in handoff notes between two agents and the album rules named the owner as reviewer.
+- **Requested by the owner.** Claude.
+- **Checks** — Links in the new and changed files resolve; the configuration tests pass. Nothing on GitHub's side enforces the rule yet: `main` has no branch protection.
+
 ## 2026-12-14 — Restore conservative screening for new uploads
 
 - **What changed** — Restore independent region and scene holds in the optional worker. Keep the specific scene check as extra protection. Disable runtime telemetry before loading the model runtime. Document checks and existing decisions are unchanged.
@@ -22,7 +29,6 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Generated guide for a fictional household and HTTPS with a temporary home authority. TV guidance uses the previously recorded Tizen 10 test. No new device registrations.
 - **Deployed** — No.
-
 ## 2026-12-14 — Keep SQLite snapshots local before copying to network storage
 
 - **What changed** — The service checks the database next to the live file, then writes, flushes and verifies bytes on the destination. It retains the last success time on failure, adds one failed backup to the administrator inbox and starts scheduled checks for a configured quick-start folder.

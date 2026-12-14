@@ -14,3 +14,18 @@ Start with [the setup playbook](docs/Agent-setup.md). It covers a disposable dem
 Read [the Preview 3 release checklist](docs/Preview-3.md). The feature freeze applies until the Preview 3 tag. Keep branches on a separate fictional test instance. The family installation follows reviewed main only, after the owner approves an update.
 
 Read [album/AGENTS.md](album/AGENTS.md) before touching the album or TV. Its review, privacy, testing, change-record and localization rules apply there. Keep examples and test fixtures fictional. A guide should work for a new household from a clean checkout, without relying on the maintainer's machine, SSH aliases or domain.
+
+## Review and merging
+
+These rules apply to everyone who changes this repository: the owner, collaborators and AI agents.
+
+1. Nothing goes to `main` or `gh-pages` directly. Every change is a pull request from a branch or a fork. A draft is not merged.
+2. Every pull request is reviewed by Claude, the reviewing agent the owner works with, before it is merged. Nobody reviews or merges their own pull request: a change written by Claude is reviewed by the owner or by a collaborator the owner names.
+3. Mark a pull request ready when it is ready. The owner passes ready pull requests to the reviewer, so reviews come in rounds and not at once.
+4. The review reads the whole change, runs every test on the result of combining it with `main` and with the other pull requests waiting to merge, and searches files, commit messages and pull request text for real family data. Sign-in, anything that serves, hides, deletes or sends photos, upload checks, installers, workflows and these rules get a line-by-line read.
+5. The review ends with a note on the pull request: the verdict, what was checked, what was not, and any follow-up. Fix findings on the same branch. A branch that changes after its review is reviewed again.
+6. A passed review merges nothing. The owner says yes to each merge, and the reviewer then merges it as one commit per pull request. When that commit is made by hand on top of `main`, GitHub shows the pull request as closed and the closing note names the commit.
+7. Checks must be green on the last commit. A cancelled or skipped check is run again, not waved through.
+8. One pull request does one thing and stays small enough to read. Say what changed and why, what you checked and what you did not.
+9. Everything pushed here is public at once, a branch included. Search what you push before you push it, and use a GitHub no-reply address for your commits unless you want your own address public.
+10. Changing these rules is itself a pull request under these rules.
