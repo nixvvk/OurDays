@@ -412,7 +412,7 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?
 Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
 #### GET /api/admin/backup
-Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the folder, so a stuck network drive cannot block it.
+Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "everyHours": 24}`. It never touches the folder, so a stuck network drive cannot block it. On a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring. This is separate from the result of a restore rehearsal.
 
 #### POST /api/admin/backup
 Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the setting. Response `{"ok", ...status}`. `400` when a run is going, the folder does not exist, is inside the album's own folders, or cannot be written.

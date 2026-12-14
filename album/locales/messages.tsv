@@ -176,3 +176,6 @@ Backup stopped unexpectedly. Check the album computer and try again	Резерв
 The album catalog or a year file is missing or unreadable. Check the album files and try again	Каталог альбому або файл за рік відсутній чи недоступний для читання. Перевірте файли альбому та спробуйте ще раз
 The catalog and its year files must be regular JSON files inside the album assets folder	Каталог і файли за роки мають бути звичайними файлами JSON у папці assets альбому
 The album catalog or a year file changed during backup. Pause updates and try again	Під час резервного копіювання змінився каталог або файл за рік. Призупиніть оновлення та спробуйте ще раз
+This backup cannot be linked to this album. Keep it and choose a new empty folder	Не вдалося підтвердити, що це копія цього альбому. Збережіть її та виберіть нову порожню папку
+An album file is missing. Check the source before backing up again	Бракує файлу альбому. Перевірте джерело перед наступним копіюванням
+Check pending removals before completing the backup	Перевірте заплановані видалення перед завершенням резервного копіювання
