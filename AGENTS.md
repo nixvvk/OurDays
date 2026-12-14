@@ -31,3 +31,7 @@ These rules apply to everyone who changes this repository: the owner, collaborat
 8. One pull request does one thing and stays small enough to read. Say what changed and why, what you checked and what you did not.
 9. Everything pushed here is public at once, a branch included. Search what you push before you push it, and use a GitHub no-reply address for your commits unless you want your own address public.
 10. Changing these rules is itself a pull request under these rules.
+
+## Change record
+
+Put a proposed `Change record:` sentence in the pull request description. For changes recorded in `album/CHANGELOG.md`, the reviewer adds the line at merge. Leave that file to the reviewer so independent branches can be reviewed together.
