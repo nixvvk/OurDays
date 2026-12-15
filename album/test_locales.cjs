@@ -1665,16 +1665,48 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].url,'/api/admin/training/nudity/back');
   assert.equal(calls[0].body.question,101);
 
-  // Processing summary shows failed count and blocked stages by module name (A3).
+  // Processing summary shows failed count and blocked stages by module name (A3), plus Retry failed jobs when jobs.revision is present.
   nodes['#training-summary']=el();
   nodes['#training-summary-lead']=el();
   nodes['#training-summary-detail']=el();
   nodes['#training-summary-review']=el();
+  nodes['#training-summary-retry']=el();
+  nodes['#training-jobs-retry']=el();
   ctx.drawTrainingSummary({modules:[],jobs:{ready:5,waiting:0,background:0,failed:2,blocked:1,blockedModules:['documents','series']}});
   assert.equal(nodes['#training-summary'].hidden,false);
+  assert.equal(nodes['#training-summary-retry'].hidden,true,'Retry stays hidden when jobs.revision is absent');
+  assert.equal(nodes['#training-jobs-retry'].hidden,true);
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Технічні збої: 2':'Technical failures: 2'));
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Заблоковані етапи':'Blocked stages'));
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Схожі фото':'Similar photos'));
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:5,waiting:0,background:0,failed:2,revision:14}});
+  assert.equal(nodes['#training-summary-retry'].hidden,false);
+  assert.equal(nodes['#training-jobs-retry'].hidden,false);
+  const prevFetch=ctx.fetch;
+  let retryConflict=true;
+  calls.length=0;
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/processing/retry'){
+    if(retryConflict){retryConflict=false;return res(409,{error:'stale'})}
+    return res(200,{ok:true,retried:2});
+   }
+   if(url==='/api/admin/training')return res(200,{modules:[],jobs:{ready:5,waiting:0,background:0,failed:0}});
+   return res(404,{error:'Not found'});
+  };
+  await ctx.retryProcessingJobs(14);
+  assert.equal(calls[0].url,'/api/admin/processing/retry');
+  assert.equal(calls[0].body.revision,14);
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+  assert.equal(calls[1].url,'/api/admin/training','409 reloads training status');
+  calls.length=0;
+  await ctx.retryProcessingJobs(15);
+  assert.equal(calls[0].url,'/api/admin/processing/retry');
+  assert.equal(calls[0].body.revision,15);
+  assert.ok(nodes['#toast'].textContent.includes('2'));
+  ctx.fetch=prevFetch;
 
   // canBack from server controls Back button visibility across reload and second administrator (#188).
   vm.runInContext(`trainingLastQuestions.clear();trainingRound={module:'nudity',revision:8,round:'n-1',total:10,answered:1,canBack:false,question:{id:103,position:2,kind:'nudity',photos:['p-n3'],choices:['hide','keep','unsure'],private:true}};drawTrainingRound();`,ctx);

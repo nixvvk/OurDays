@@ -27,6 +27,7 @@ function showLogin(message=''){
  $('#toast').classList.remove('show');
  for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs','training-cards','training-stage','training-choices','training-runs'])$('#'+id)?.replaceChildren();
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
+ const trainingJobsRetry=$('#training-jobs-retry');if(trainingJobsRetry)trainingJobsRetry.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
  trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();trainingLastQuestions.clear();
@@ -1830,8 +1831,9 @@ function drawTrainingSummary(data){
  if(!box)return;
  const jobs=data&&data.jobs;
  const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
+ const trainingJobsRetry=$('#training-jobs-retry');
  if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length)){
-  box.hidden=true;return;
+  box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;return;
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  $('#training-summary-lead').textContent=`Ready to view: ${photoWord(ready)}. ${waiting?`${waiting} waiting for your decision.`:'Nothing waiting for review.'}${bg?` Checking the rest in the background (${bg}).`:''}`;
@@ -1861,7 +1863,32 @@ function drawTrainingSummary(data){
    else location.hash='#admin-training';
   };
  }
+ const retryBtn=$('#training-summary-retry');
+ const canRetry=failed>0&&jobs.revision!==undefined&&jobs.revision!==null;
+ if(retryBtn){retryBtn.hidden=!canRetry;retryBtn.onclick=()=>retryProcessingJobs(jobs.revision)}
+ if(trainingJobsRetry){trainingJobsRetry.hidden=!canRetry;trainingJobsRetry.onclick=()=>retryProcessingJobs(jobs.revision)}
  box.hidden=false;
+}
+async function retryProcessingJobs(revision){
+ if(trainingBusy||revision===undefined||revision===null)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`proc-retry:${revision}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const res=await api('/api/admin/processing/retry',{revision,retry});
+  clearTrainingRetry(slot);
+  const n=Number(res&&res.retried)||0;
+  toast(n>0?`Queued ${n} failed jobs for retry.`:'No failed jobs left to retry.');
+  await loadTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   toast('The album changed. Showing the latest processing status.');
+   await loadTraining();
+  }else{
+   $('#training-error').textContent=err.message;
+  }
+ }finally{trainingBusy=false}
 }
 function drawTrainingCards(){
  const container=$('#training-cards');

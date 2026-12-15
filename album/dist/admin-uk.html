@@ -114,7 +114,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><a class="care-add" href="/upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button></div></div>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -173,6 +173,7 @@
   <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Спробувати ще раз</button>
+  <button type="button" class="text-button" id="training-jobs-retry" hidden>Повторити невдалі завдання</button>
   <div id="training-cards" class="training-cards"></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Назад</button><button type="button" class="text-button" id="training-round-later">На потім</button><button type="button" class="text-button" id="training-round-done">Завершити на сьогодні</button></div></div>

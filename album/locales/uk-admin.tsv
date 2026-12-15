@@ -345,6 +345,11 @@ Optional improvements:	Необов’язкові покращення:
 Technical failures:	Технічні збої:
 Blocked stages (	Заблоковані етапи (
 Blocked stages:	Заблоковані етапи:
+Retry failed jobs	Повторити невдалі завдання
+Queued 	Поставлено в чергу на повтор: 
+ failed jobs for retry.	 невдалих завдань.
+No failed jobs left to retry.	Не залишилось невдалих завдань для повтору.
+The album changed. Showing the latest processing status.	Альбом змінився. Показуємо актуальний стан обробки.
 Open training	Відкрити навчання
 Review	Перевірити
 rounds	раундів
