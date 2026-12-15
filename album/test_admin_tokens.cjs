@@ -178,6 +178,23 @@ test('admin.html has no hardcoded SVG or inline style colours (excluding meta th
   assert.deepEqual(matches, [], `Hardcoded hex colours in admin.html: ${matches.join(', ')}`);
 });
 
+test('admin.html and admin-uk.html only use var(...) inside style attributes, never presentation attributes', () => {
+  for (const file of ['admin.html', 'admin-uk.html']) {
+    const html = fs.readFileSync(path.join(DIST, file), 'utf8');
+    const bad = [];
+    const re = /\b([a-zA-Z][a-zA-Z0-9:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      const attr = m[1].toLowerCase();
+      const val = m[2] ?? m[3] ?? '';
+      if (attr !== 'style' && /\bvar\s*\(/i.test(val)) {
+        bad.push(`${file}: ${attr}="${val}"`);
+      }
+    }
+    assert.deepEqual(bad, [], `CSS var() used in non-style SVG/HTML attributes:\n${bad.join('\n')}`);
+  }
+});
+
 test('every CSS variable used in admin.css and admin.html is defined in admin.css or style.css', () => {
   const styleCss = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
   const adminCss = fs.readFileSync(path.join(DIST, 'admin.css'), 'utf8');
