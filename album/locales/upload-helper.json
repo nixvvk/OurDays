@@ -1,4 +1,5 @@
 {
-  "en": "Cannot connect to {}. Check the address and port for upload --server.",
-  "uk": "Не вдалося підключитися до {}. Перевірте адресу й порт для upload --server."
+  "Cannot connect to {}. Check the address and port for upload --server.": "Не вдалося підключитися до {}. Перевірте адресу й порт для upload --server.",
+  "Give the address of the home album. Check --server against the upload guide.": "Вкажіть адресу домашнього альбому. Звірте --server з інструкцією для завантаження.",
+  "This log belongs to a different folder or album. Check --server and choose the matching --state file.": "Цей журнал належить іншій папці або альбому. Перевірте --server і виберіть відповідний файл --state."
 }
