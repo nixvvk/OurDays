@@ -4123,6 +4123,23 @@ class BackupTests(AdminBase):
      before=pb.proof(db)['decisionsSHA256']
      db.execute(change)
      self.assertNotEqual(pb.proof(db)['decisionsSHA256'],before)
+
+ def test_processing_proof_stays_bound_to_the_source_schema_after_an_upgrade(self):
+  from hosting import processing_backup as pb,shared_edits
+  import restore_check as rc
+  from contextlib import closing
+  for source in range(pb.FIRST_SCHEMA,shared_edits.SCHEMA_VERSION):
+   with self.subTest(source=source),closing(sqlite3.connect(':memory:')) as db:
+    with patch.object(shared_edits,'SCHEMA_VERSION',source),db:
+     Store.upgrade(db)
+     db.execute("INSERT INTO person_choice VALUES(1,'photo-a','confirm','member',1,'','now','{}')")
+    saved={'processing':pb.proof(db)}
+    self.assertEqual(rc.verify_processing(db,saved),saved['processing'])
+    with db:Store.upgrade(db)
+    self.assertEqual(rc.verify_processing(db,saved,source),saved['processing'])
+    db.execute("UPDATE person_choice SET photo='photo-b'")
+    with self.assertRaises(rc.Mismatch):rc.verify_processing(db,saved,source)
+
  def test_decision_identity_changes_with_constant_totals_and_old_source_is_allowed(self):
   import restore_check as rc
   from hosting import processing_backup as pb
