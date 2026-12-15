@@ -756,8 +756,12 @@ Everyone will see this cover. You can undo your last choice.	Усі бачити
 Group similar photos across all years?	Згрупувати схожі фото за всі роки?
 Originals stay in expandable stacks. After ten answers or the last group, the album learns and checks again.	Оригінали залишаться в стосах, які можна розгорнути. Після десяти відповідей або останньої групи альбом врахує ваш вибір і повторить перевірку.
 Undo grouping	Скасувати групування
-Every photo in these stacks (	Усі фото з цих стосів (
-) will show separately again. Nothing will be hidden or deleted.	) знову відображатимуться окремо. Нічого не буде приховано чи видалено.
+Stacks from this run (	Стоси з цього запуску (
+) will be undone. Earlier stacks come back as they were, and photos that were separate show separately again. Groups changed later stay as they are. Nothing will be hidden or deleted.	) буде скасовано. Раніші стоси повернуться як були, а фото, які були окремо, знову показуватимуться окремо. Групи, змінені пізніше, залишаться як є. Нічого не буде приховано чи видалено.
+Earlier stacks restored:	Відновлено раніших стосів:
+Left as they are:	Залишено як є:
+Too few photos to check yet (	Замало фото для перевірки (
+ Too few photos to check yet (	 Замало фото для перевірки (
 Hide the other photos in this stack?	Приховати решту фото в цьому стосі?
 Only the cover will stay visible. You can restore the other photos later from Hidden photos.	Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото».
 Return all	Повернути всі

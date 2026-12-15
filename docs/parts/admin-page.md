@@ -170,7 +170,7 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 | "Show all separately" | Ends the stack. The photos show on their own. The group is not stacked again. | None. |
 | "Hide the others" | Keeps the shown photo and hides the others. Asks first. | Return them on "Hidden photos" |
 | "Show more stacks" | Lists more. | n/a |
-| "Undo the last automatic run" | Opens the stacks of the last automatic run again. Every photo shows on its own. Nothing is hidden or deleted. Asks first. Refused if later decisions touch those photos. | None |
+| "Undo the last automatic run" | Undoes the stacks of the last automatic run group by group: earlier stacks come back as they were, photos that were separate show separately again, and groups changed later stay as they are (reported as restored and skipped counts). Nothing is hidden or deleted. Asks first. | None |
 
 #### Event covers (`#admin-covers`)
 
