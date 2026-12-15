@@ -1730,5 +1730,36 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.collapse,false);
   assert.equal(ctx.trainingChoiceText('compact'),lang==='uk'?'Згорнути в одне':'Collapse into one');
   assert.equal(ctx.trainingChoiceText('all'),lang==='uk'?'Залишити всі':'Keep all');
+
+  // Series training card lets admin optionally pick a cover sent only with 'compact', omitted on 'all'.
+  const trNodes={
+   '#training-round':{hidden:true},'#training-round-title':{textContent:''},
+   '#training-round-progress':{textContent:''},'#training-round-back':{hidden:true},
+   '#training-conflict':{hidden:true,textContent:''},'#training-stage':{innerHTML:'',replaceChildren(){this.innerHTML=''}},
+   '#training-choices':{innerHTML:'',replaceChildren(){this.innerHTML=''}},'#training-error':{textContent:''},
+   '#training-cards':{innerHTML:'',replaceChildren(){this.innerHTML=''}},'#training-summary':{hidden:true},
+   '#admin-training':{hidden:true}
+  };
+  const prevQ2=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>trNodes[sel]||prevQ2(sel);
+  calls.length=0;
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({url,body:opts.body?JSON.parse(opts.body):null});
+   if(url==='/api/admin/training')return {ok:true,status:200,json:async()=>({modules:[],jobs:{}})};
+   if(url==='/api/admin/training/series/round')return {ok:true,status:200,json:async()=>({module:'series',revision:4,round:'sr-1',total:10,answered:0,question:{id:301,position:1,kind:'width-2',photos:['ps1','ps2'],choices:['compact','all','different','unsure'],private:false}})};
+   return {ok:true,status:200,json:async()=>({ok:true,revision:5})};
+  };
+  await ctx.openTrainingRound('series',false);
+  assert.match(trNodes['#training-stage'].innerHTML,/data-series-cover="ps2"/);
+  vm.runInContext(`trainingSeriesCover='ps2'`,ctx);
+  calls.length=0;
+  await ctx.submitTrainingAnswer('compact');
+  assert.equal(calls[0].body.answer,'compact');
+  assert.equal(calls[0].body.cover,'ps2');
+  vm.runInContext(`trainingSeriesCover='ps2'`,ctx);
+  calls.length=0;
+  await ctx.submitTrainingAnswer('all');
+  assert.equal(calls[0].body.answer,'all');
+  assert.equal(calls[0].body.cover,undefined);
  });
 }

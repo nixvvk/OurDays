@@ -29,7 +29,7 @@ function showLogin(message=''){
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
- trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();trainingLastQuestions.clear();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1803,7 +1803,7 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Залишити поточну',
  unsure:'Не знаю'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='';
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
 const trainingRetryKeys=new Map();
@@ -1912,6 +1912,7 @@ function drawTrainingRound(conflictNote=''){
  const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
  if(!box||!stage||!choicesBox)return;
  if(!trainingRound){
+  trainingSeriesCover='';
   box.hidden=true;stage.replaceChildren();choicesBox.replaceChildren();
   if(conflict){conflict.textContent='';conflict.hidden=true}
   return;
@@ -1947,6 +1948,7 @@ function drawTrainingRound(conflictNote=''){
  }
  // Closed images never set img.src until Show is clicked, so mobile browsers fetch zero bytes beforehand.
  const photos=Array.isArray(q.photos)?q.photos:[];
+ if(r.module!=='series'||!photos.includes(trainingSeriesCover))trainingSeriesCover='';
  const faceCrop=q.subject&&q.subject.face?`/api/admin/people/${encodeURIComponent(q.subject.face)}/crop`:'';
  if(faceCrop){
   if(isPrivate){
@@ -1959,6 +1961,10 @@ function drawTrainingRound(conflictNote=''){
    const url=`/api/admin/training/photo/${encodeURIComponent(id)}/preview`;
    if(isPrivate){
     return `<div class="training-media-item is-closed"><button type="button" class="private-reveal" data-training-reveal>Показати фото</button><img class="training-photo" hidden data-src="${esc(url)}" alt="Фото для перевірки"></div>`;
+   }
+   if(r.module==='series'&&photos.length>1){
+    const picked=trainingSeriesCover===id;
+    return `<div class="training-media-item${picked?' is-cover':''}"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"><button type="button" class="text-button training-cover-pick" data-series-cover="${esc(id)}">${picked?'Обрано обкладинкою':'Зробити обкладинкою'}</button></div>`;
    }
    return `<div class="training-media-item"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"></div>`;
   }).join('');
@@ -2075,10 +2081,12 @@ async function submitTrainingAnswer(answer){
  trainingBusy=true;$('#training-error').textContent='';
  const reason=mod==='nudity'&&answer==='hide'?($('#nudity-hide-reason')?.value||''):'';
  const validReason=reason==='female'||reason==='male'||reason==='breast'?reason:'';
- const slot=`answer:${mod}:${q.id}:${answer}:${validReason}`;
+ const cover=mod==='series'&&answer==='compact'&&trainingSeriesCover&&Array.isArray(q.photos)&&q.photos.includes(trainingSeriesCover)?trainingSeriesCover:'';
+ const slot=`answer:${mod}:${q.id}:${answer}:${validReason}:${cover}`;
  const retry=trainingRetryFor(slot);
  const payload={revision:trainingRound.revision,retry,question:q.id,answer};
  if(validReason)payload.reason=validReason;
+ if(cover)payload.cover=cover;
  try{
   await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,payload);
   clearTrainingRetry(slot);
@@ -2277,7 +2285,13 @@ $('#training-hidden-return-many')?.addEventListener('click',async()=>{
  for(const [mod,ids] of byMod)await returnHiddenFilter(mod,ids);
 });
 $('#training-stage')?.addEventListener('click',ev=>{
- if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
+ if(ev.target.closest('[data-training-reveal]')){revealTrainingPhotos();return}
+ const pick=ev.target.closest('[data-series-cover]');
+ if(pick&&trainingRound?.module==='series'){
+  const id=pick.dataset.seriesCover||'';
+  trainingSeriesCover=trainingSeriesCover===id?'':id;
+  drawTrainingRound();
+ }
 });
 $('#training-choices')?.addEventListener('click',ev=>{
  const more=ev.target.closest('[data-training-more]');
