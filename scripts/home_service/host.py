@@ -8,7 +8,15 @@ import time
 
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    # A Windows reader can briefly lose access during an atomic replacement.
+    # Reopen the file each time. Never reuse an earlier control message.
+    for attempt in range(25):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError:
+            if os.name != "nt" or attempt == 24:
+                raise
+            time.sleep(.04)
 
 
 def write(path, value):
