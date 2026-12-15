@@ -43,13 +43,17 @@ class UploadCommandTests(unittest.TestCase):
                 self.assertEqual(out.stdout.split(), [cfg.server_url, *cfg.server_hosts])
 
     def test_upload_connection_error_identifies_the_address(self):
-        import os, socket
+        import os, socket, album_config, refresh_static_frontend as r
         ROOT = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, socket.socket() as reserved:
             reserved.bind(('127.0.0.1', 0))  # intentionally no listener
             server = 'http://127.0.0.1:' + str(reserved.getsockname()[1])
-            for lang, phrase in [('en', 'Cannot connect'), ('uk', 'Не вдалося')]:
-                run = subprocess.run([sys.executable, '-X', 'utf8', str(ROOT / 'hosting/agent_upload.py'), 'upload', tmp, '--server', server],
+            downloaded = Path(tmp) / 'agent_upload.py'
+            source = ROOT / 'hosting/agent_upload.py'
+            cfg = album_config.load(ROOT / 'fixtures/small-family.json')
+            downloaded.write_text(r.agent_upload_for(cfg, source.read_text(encoding='utf-8')), encoding='utf-8')
+            for tool, lang, phrase in [(source, 'en', 'Cannot connect'), (downloaded, 'uk', 'Не вдалося')]:
+                run = subprocess.run([sys.executable, '-X', 'utf8', str(tool), 'upload', tmp, '--server', server],
                                      env=dict(os.environ, LANGUAGE=lang), capture_output=True, encoding='utf-8', timeout=20)
                 self.assertEqual(run.returncode, 1)
                 self.assertEqual(len(run.stderr.splitlines()), 1)

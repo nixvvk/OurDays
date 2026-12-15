@@ -13,9 +13,10 @@ def hashed_copy(source,directory):
 
 def agent_upload_for(family,text):
  """The upload helper agents download from the site: a standalone file, so the family's server is written into it."""
- line="SERVER,HOSTS='http://album.local',{'album.local'}\nCHECKOUT=True\n"
+ line="SERVER,HOSTS='http://album.local',{'album.local'}\nUPLOAD_TEXT=None\n"
  if text.count(line)!=1:raise ValueError('hosting/agent_upload.py: the server line was not found')
- return text.replace(line,f'SERVER,HOSTS={family.server_url!r},{{'+','.join(map(repr,family.server_hosts))+'}\nCHECKOUT=False\n')
+ messages=json.loads((Path(__file__).resolve().parent/'locales/upload-helper.json').read_text(encoding='utf-8'))
+ return text.replace(line,f'SERVER,HOSTS={family.server_url!r},{{'+','.join(map(repr,family.server_hosts))+'}\n'+f'UPLOAD_TEXT={messages!r}\n')
 
 def guide_for(family,text):
  """The guides assistants and family members read on the site are written once for any family; the build writes in

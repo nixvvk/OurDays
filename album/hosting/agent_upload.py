@@ -9,9 +9,10 @@ from pathlib import Path
 # values (written by the site build from the family settings); in a checkout they are read from config/family.json,
 # or from the example family when that file does not exist yet.
 SERVER,HOSTS='http://album.local',{'album.local'}
-CHECKOUT=True
+UPLOAD_TEXT=None
 _here=Path(__file__).resolve().parent
-if CHECKOUT and _here.name=='hosting' and (_here.parent/'album_config.py').is_file():
+if UPLOAD_TEXT is None and _here.name=='hosting' and (_here.parent/'album_config.py').is_file():
+ UPLOAD_TEXT=json.loads((_here.parent/'locales/upload-helper.json').read_text(encoding='utf-8'))
  try:
   _c=_here.parent/'config'
   _s=json.loads((_c/'family.json' if (_c/'family.json').is_file() else _c/'family.example.json').read_text(encoding='utf-8'))['server']
@@ -80,11 +81,9 @@ class Client:
   except (OSError,http.client.HTTPException):
    if __name__!='__main__':raise  # callers can still inspect the original TLS or connection error
    language=next((os.environ[k] for k in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)),'en')
-   if language.lower().startswith('uk'):
-    message=f'Не вдалося підключитися до {self.url}. Перевірте адресу й порт для upload --server.'
-   else:
-    message=f'Cannot connect to {self.url}. Check the address and port for upload --server.'
-   raise SystemExit(message) from None
+   lang='uk' if language.lower().startswith('uk') else 'en'
+   hint=UPLOAD_TEXT[lang] if UPLOAD_TEXT else 'Cannot connect to {}. Check the address and port for upload --server.'
+   raise SystemExit(hint.format(self.url)) from None
 
 def save(path,data):
  tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');tmp.replace(path)
