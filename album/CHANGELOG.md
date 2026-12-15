@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Training answers are saved once
+
+The album service now keeps the questions the Training tab asks. If two administrators answer the same question, one answer is kept and the other person is told who answered. A lost connection never records an answer twice. A private photo can be opened only while it is the question on screen. Rounds start only when someone asks for more; the checks that supply questions come next. The database moves to version 5. To go back, restore the backup taken before the update. Checked: 213 admin service tests, including two people answering at once. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Privacy check: "Keep for this check"
 
 The Privacy check on the admin page now matches how hiding works since schema 3. Keeping a photo clears only that check, and the page says how many photos stay hidden for another reason. To return a photo completely, use Hidden photos. Checked: page tests in English and Ukrainian. No deployment.

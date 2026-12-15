@@ -44,6 +44,84 @@ class AdminBase(unittest.TestCase):
   status,_=self.request('/api/admin/login',{'password':PASSWORD});self.assertEqual(status,200);self.assertTrue(self.cookie.startswith('album_admin='))
  def hide(self,ids,revision=0):
   status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
+class TrainingTests(AdminBase):
+ root_url='/api/admin/training'
+ def test_failed_stage_shows_which_jobs_cannot_start(self):
+  from hosting import processing
+  self.login()
+  with opened(self.server.store.db,timeout=10) as db:
+   db.execute('BEGIN IMMEDIATE')
+   processing.published(db,['sample'])
+   db.commit()
+   for _ in range(3):processing.finish(db,processing.take(db,processing.STAGES),None)
+  jobs=self.request(self.root_url)[1]['jobs']
+  self.assertEqual((jobs['failed'],jobs['blocked']),(1,4))
+  self.assertEqual(set(jobs['blockedModules']),set(processing.STAGES[1:]))
+  self.assertNotIn('sample',str(jobs))
+ def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
+  api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
+  self.assertEqual(self.request(api)[0],401)
+  self.login()
+  for _ in range(2):
+   self.assertIsNone(self.request(module+'/round')[1]['round'])
+   self.assertEqual(self.request(api)[1]['modules'][0]['revision'],0)
+  self.assertEqual(self.request(photo)[0],404)
+  from hosting import training
+  self.server.admin.training_sources={'documents':lambda db: [
+    training.Card(('photo-'+p,), 'border',.42,'day',p) for p in 'abc']}
+  more={'retry':'first','revision':0}
+  result=self.request(module+'/more',more)
+  self.assertEqual(result[0],200)
+  self.assertEqual(result,self.request(module+'/more',more))
+  self.assertEqual(self.request(module+'/more',dict(more,retry='again'))[0],409)
+  current=self.request(module+'/round')[1];card=current['question']
+  self.assertEqual(current['total'],2)
+  self.assertTrue(card['private'])
+  preview=api+'/photo/'+card['photos'][0]+'/preview'
+  self.assertEqual(self.request(preview,raw=True)[0],200)
+  answer={'revision':1,'retry':'step','question':card['id'],'answer':'unsure'}
+  sent=self.request(module+'/answer',answer)
+  self.assertEqual(sent[0],200)
+  self.assertEqual(sent,self.request(module+'/answer',answer))
+  self.assertEqual(self.request(preview)[0],404)
+  resumed=self.request(module+'/round')[1]
+  self.assertEqual((resumed['canBack'],resumed['lastQuestion']),(True,card['id']))
+  self.assertNotEqual(resumed['question']['id'],resumed['lastQuestion'])
+  with patch.object(self.server.admin,'who',return_value='Fern'):
+   other=self.request(module+'/round')[1]
+   self.assertEqual((other['canBack'],other['lastQuestion']),(False,None))
+   status,other=self.request(module+'/answer',dict(answer,retry='other',answer='document'))
+   self.assertEqual((status,other['answer'],other['answeredBy']),(409,'unsure',''))
+   self.assertEqual(self.request(module+'/back',{'retry':'back','revision':2,'question':card['id']})[0],409)
+  self.assertEqual(self.request(module+'/back',{'retry':'back','revision':2,'question':card['id']})[0],200)
+  self.assertFalse(self.request(module+'/round')[1]['canBack'])
+  for n in range(2):
+   q=self.request(module+'/round')[1]['question']
+   self.assertEqual(self.request(module+'/answer',dict(answer,retry=str(n),revision=3+n,question=q['id']))[0],200)
+  self.assertIsNone(self.request(module+'/round')[1]['round'])
+  self.assertEqual(self.request(api)[1]['modules'][0]['answers'],0)
+  self.assertEqual(self.request(module+'/runs')[1]['versions'],[1])
+
+ def test_sample_and_concurrent_administrators(self):
+  from hosting import training as t
+  from concurrent.futures import ThreadPoolExecutor
+  cards=[t.Card((str(n),),k,.2,str(n)) for n in range(60) for k in [['border','sure-yes','sure-no'][n%3]]]
+  sample=list(t.select(cards,set()))
+  self.assertEqual([k for _,k in sample],['random']+['sure-yes']*2+['border']*5+['sure-no']*2)
+  faces=[t.Card(('a',),'border',.2,'day',face=f) for f in ('one','two')]
+  self.assertEqual(len(list(t.select(faces,set()))),2)
+  admin=self.server.admin
+  with opened(admin.store.db,timeout=10) as db:
+   t.open_round(db,'documents',1,'Sky',cards)
+   q=t.current(db,'documents',0)['question']['id']
+  def submit(name):
+   admin.actor.name=name
+   with opened(admin.store.db,timeout=10) as db:
+    return t.request(admin,db,'documents/answer',True,dict(revision=0,question=q,answer='document',retry='click'))
+  with ThreadPoolExecutor(2) as pool:
+   results=list(pool.map(submit,('Fern','Sky')))
+  self.assertEqual(sorted(status for status,_ in results),[200,409])
+  self.assertEqual(dict(results)[409]['answeredBy'],('Fern','Sky')[[s for s,_ in results].index(200)])
 class PeopleReviewTests(AdminBase):
  """No face model or real people needed. Numeric links stand in for the offline worker."""
  def setUp(self):
