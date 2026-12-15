@@ -3,7 +3,7 @@ title: Start the album automatically
 summary: Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
 type: part
 audience: [family, developer, agent]
-sources: [scripts/album-service.py, scripts/home_service/manager.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py]
+sources: [scripts/album-service.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py]
 verified: 17b0ddd
 ---
 
@@ -75,3 +75,16 @@ Use `stop` to pause and `start` to resume in place of `status`. For certificate 
 Use `remove` to stop and unregister. This keeps the data, certificates, settings and code. Secure those files and retire any device trust separately. For a failed first install inspect the registration, private service directory and album before retrying. Never overwrite or discard a partial album. If staging failed before creating an album or registering a job, move the incomplete private service directory aside before retrying.
 
 If the computer loses power, stopping is unconfirmed or rollback itself fails, stop imports. Preserve the private service folder, the album and any adjacent `.ourdays-recovery-*` directory. A `before` folder may contain the only complete pre-update copy. Protect it like the originals. Do not clear maintenance locks or start another writer. Confirm the job is stopped, check a copy in isolation and recover with the prior recorded release and a verified backup. A temporary upgrade copy does not replace off-computer backups.
+
+## Permanently erase a retired album
+
+Use this only for an album installed with this tool. An administrator with an older managed installation needs its own removal procedure. **Deletion cannot be undone.** Check an independent restore first if anyone may need the photos again. Stop imports, give the backup time to finish and keep the folders private. Do this at the computer, with the owner's explicit agreement.
+
+1. Run `python3 scripts/album-service.py remove` once. Wait for successful removal of the startup job. If it fails, stop here. This leaves all the files in place. Check that nobody is running a separate copy or editing the folders.
+2. Run **one** of these commands, using `py` on Windows. The second form also deletes the current backup. Give the absolute destination from the backup settings, **without** its `album-backup` child.
+   - Keep backups with `python3 scripts/album-service.py erase`.
+   - Include the current backup with `python3 scripts/album-service.py erase --backup "/path/to/backup-disk"`.
+3. Check every path and file count on the screen. The site and its media, generated pages, database including names and sign-ins, all uploads including held pictures and originals, and the installation's private family file will go. The optional target includes all dated databases and private settings inside that one backup folder. Type `ERASE` once to proceed. Anything else cancels deletion and leaves the job unregistered.
+4. Wait for “Verified removal”. The command checks the remaining album folders and, if selected, the backup destination. It refuses unexpected top-level items, links within the deletion list, changes during confirmation and backups without a matching successful check. If interrupted or verification fails, some files may be gone. Keep the service off, inspect the listed paths privately and use a separate verified copy for recovery.
+
+Computer settings, the address, certificates, screening software and service code remain. Secure the retained keys. Other backup destinations, recovery folders, the setup file you provided, source libraries, files on other devices and browser caches are outside this check. Remove those separately only if intended. This is file deletion and does not securely wipe a disk. Before a new installation, move the retired service state and the remaining album directory to private storage. Use a fresh folder and verify certificate trust again.

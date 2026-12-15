@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — A retired home album can be erased after checking the exact list
+
+`album-service.py erase` permanently removes the site, database, uploads and originals of a home album that was installed with this tool and has already been unregistered with `remove`. It first lists every folder with its file count and asks for `ERASE`. Then it checks every file again, deletes only what it listed, and confirms what remains. The address, certificates and service code stay. A backup is removed only when it is named and matches the album's last successful backup. Checked: 14 service tests with made-up albums, including a cancel, a change during the question, a link, a wrong backup and kept certificates. Not checked: real disks, power loss, Windows registration. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — An unfinished browser upload can be discarded
 
 The upload page has "Discard this upload" for a batch that is not yet in the album. It first asks, with the number of photos, and "Keep" is the default. Administrators see older unfinished browser uploads under Sort imports and can discard them after the usual confirmation. Both pages are in English and Ukrainian. Checked: page tests for both languages, including that one tap without confirming sends nothing. Not checked: a phone browser. No deployment.
