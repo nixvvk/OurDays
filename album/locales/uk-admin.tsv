@@ -569,6 +569,38 @@ Photos to hide: 	Буде приховано фото:
 . You can undo this step or restore them later from Hidden photos.	. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото».
 Photos also sent in another import will stay visible: 	Фото, які також надіслані в іншому імпорті, залишаться видимими: 
 Hide photos from this import (	Приховати фото з цього імпорту (
+Homes and trips	Доми та поїздки
+List where the family lived so the album knows which photos are trips. Home places stay private and are visible only to administrators.	Вкажіть, де жила родина, щоб альбом розрізняв поїздки й домашні дні. Домашні адреси залишаються приватними й видимі лише адміністраторам.
+Add a home place	Додати дім
+Grouping rules	Правила групування
+Distance that counts as away (km, 1–2000)	Відстань, що вважається поїздкою (км, 1–2000)
+Group everyday photos near home by week	Групувати щоденні домашні фото по тижнях
+Apply changes	Застосувати зміни
+Preview changes	Переглянути зміни
+Undo last grouping change	Скасувати останню зміну групування
+Updated homes and grouping rules	Оновлено доми та правила групування
+Undid grouping change	Скасовано зміну групування
+Home place	Дім
+Home label	Назва дому
+Place name	Місце
+Latitude	Широта
+Longitude	Довгота
+From date	З дати
+Until date	До дати
+Remove home place	Прибрати дім
+Enter a label for each home place.	Введіть назву для кожного дому.
+Enter valid coordinates for each home place.	Введіть правильні координати для кожного дому.
+The start date must be on or before the end date.	Дата початку не може бути пізнішою за дату завершення.
+Enter a distance between 1 and 2000 km.	Введіть відстань від 1 до 2000 км.
+Preview: 	Попередній перегляд: 
+ would change event	 змінять подію
+Events before: 	Подій до: 
+ · Events after: 	 · Подій після: 
+. Manual titles, splits and merges stay intact.	. Ручні назви, поділи й об’єднання залишаться без змін.
+Grouping updated. Events now: 	Групування оновлено. Подій тепер: 
+Events changed while previewing. Run Preview changes again.	Події змінилися під час перегляду. Натисніть «Переглянути зміни» ще раз.
+Grouping change undone.	Зміну групування скасовано.
+Homes and trips settings are unavailable on this server version.	Налаштування домів і поїздок недоступні в цій версії сервера.
 Archive photos (	Фото з архіву (
 ) will stay hidden permanently. Their files stay on the server.	) будуть приховані назавжди. Файли залишаться на сервері.
 Restore “	Повернути «
