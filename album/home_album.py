@@ -160,7 +160,7 @@ def select_catalog(web, db, catalog):
         raise SystemExit('Check the recorded album catalog and year files before starting.') from None
 
 
-def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None):
+def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
@@ -212,7 +212,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
-    server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind)
+    server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind, rehearsal=rehearsal)
     if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == len(SETUP_TOKEN) and marker.read_bytes() == SETUP_TOKEN:
         marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
@@ -224,7 +224,8 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
     if document_check or not store.available:       # without text recognition, photos still go in; none is held back as a document
         store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()
-    local.wait(lambda: store.index_ready, 'the album index')
+    if not rehearsal:
+        local.wait(lambda: store.index_ready, 'the album index')
     totals = store.catalog(); port = server.server_address[1]
     # The album's name and members as they are now: what was changed on the admin page replaces what the file says.
     live = server.store.site_settings(); source = settings.source_language; name = lambda labels: labels.get(source) or next(iter(labels.values()), '')

@@ -118,7 +118,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT):
         row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
-                    AND j.module IN ({placeholders}) ORDER BY j.id LIMIT 1""", tuple(handlers)).fetchone()
+                    AND j.module IN ({placeholders}) ORDER BY (j.kind='rescore-all') DESC,j.id LIMIT 1""", tuple(handlers)).fetchone()
         if not row:
             return None
         job, module, version, cursor = row

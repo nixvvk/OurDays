@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=6
+SCHEMA_VERSION=7
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,9 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_7(db):
+  db.execute('CREATE TABLE processing_rebuild(id INTEGER PRIMARY KEY CHECK(id=1),epoch TEXT NOT NULL)')
  @staticmethod
  def _schema_6(db):
   try:from . import training_journal
@@ -896,6 +899,7 @@ class Backup:
     try:from . import processing
     except ImportError:import processing
     processing.restored(db)
+    db.execute('INSERT OR REPLACE INTO processing_rebuild VALUES(1,?)',(processing.epoch(db),))
    if not row or pending:
     # A sequence from the snapshot alone would repeat on a second restore.
     # UTC microseconds fit exactly in a JSON number on all current clients.
@@ -1042,6 +1046,9 @@ class Backup:
     try:
      recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'),required['site/media'])
     except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None
+    try:from . import processing_backup
+    except ImportError:import processing_backup
+    recovery['processing']=processing_backup.proof(copy)
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
    recovery.update(albumId=owner,pendingUploads=pending,missingOriginals=legacy)
@@ -3913,7 +3920,7 @@ def family_hosts(webroot):
  if not hosts:raise RuntimeError('Family settings: no server names (server.url, server.host)')
  return hosts|{'localhost','127.0.0.1'}
 
-def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None,bind='127.0.0.1'):
+def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None,bind='127.0.0.1',rehearsal=False):
  # `bind`: 127.0.0.1 when a web server in front hands requests over; home_album.py passes the home network's side.
  check_compatible(db)
  server=ThreadingHTTPServer((bind,port),Handler)
@@ -3923,7 +3930,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  if uploads:
   try:from .uploads import UploadStore
   except ImportError:from uploads import UploadStore
-  server.uploads=UploadStore(webroot,db);server.store.uploads=server.uploads;server.uploads.edits_store=server.store
+  server.uploads=UploadStore(webroot,db,start_worker=not rehearsal);server.store.uploads=server.uploads;server.uploads.edits_store=server.store
   # Members changed on the admin page win over the family settings file the upload checks started with.
   live=server.store.site_settings();server.uploads.set_members(live['members'],live['site']['sourceLanguage'])
  server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup
@@ -3931,7 +3938,11 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   try:from .import_update import Checks
   except ImportError:from import_update import Checks
   server.backup.album_id()
-  server.backup.initialize_generation()
+  if not rehearsal:
+   try:from . import processing_backup
+   except ImportError:import processing_backup
+   server.backup.initialize_generation()
+   processing_backup.rebuild(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():

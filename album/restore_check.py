@@ -134,6 +134,24 @@ def check_catalog(web, archive, folded, legacy):
     return archive['path']
 
 
+def verify_processing(db, record):
+    """Use the source schema before any upgrades. No names or object ids in reports."""
+    from hosting import processing_backup
+    schema = db.execute('PRAGMA user_version').fetchone()[0]
+    if schema < processing_backup.FIRST_SCHEMA and 'processing' not in record:
+        return None
+    block = record.get('processing')
+    if not isinstance(block, dict) or type(block.get('version')) is not int or block['version'] != 1:
+        raise BackupFault('Missing or unsupported processing checks.')
+    try:
+        actual = processing_backup.proof(db)
+    except (sqlite3.Error, TypeError, ValueError):
+        raise BackupFault('Unreadable processing decisions.') from None
+    if any(block.get(key) != value for key, value in actual.items()):
+        raise Mismatch(['processing decisions'])
+    return actual
+
+
 def compare(record, result):
     expected = record.get('counts')
     if not isinstance(expected, dict):
@@ -249,6 +267,7 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise BackupFault('Damaged database')
+            proof = verify_processing(con, record)
             folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
             identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
             if identity or 'albumId' in record:
@@ -301,6 +320,9 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
                 or not all(type(result[key]) is int for key in COUNTS)
                 or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
             raise ValueError('Unexpected restore response')
+        if proof is not None:
+            with contextlib.closing(sqlite3.connect(db)) as con:
+                verify_processing(con, record)
         if 'version' in record:
             compare(record, result)
         else:
@@ -311,7 +333,7 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
 def inspect_copy(folder, catalog=None):
     import home_album
     server, _ = home_album.build(folder, folder / 'family.json', port=0,
-                                 this_computer_only=True, catalog=catalog)
+                                 this_computer_only=True, catalog=catalog, rehearsal=True)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
