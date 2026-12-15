@@ -47,14 +47,7 @@ class Series:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     def request(self, db):
-        if db.execute("""SELECT 1 FROM processing_job WHERE module='series' AND state IN ('working','queued')
-                          AND (kind='run' OR retry LIKE 'round:%')""").fetchone():
-            raise FileExistsError
-        ids = self.targets(db)
-        if ids:
-            rev, version = db.execute("SELECT revision,version FROM training_module WHERE module='series'").fetchone()
-            processing.enqueue(db, 'rescore-all', self.module, f'round:series:{rev}', str(version), ids)
-        return ()
+        return training.Rescore(tuple(self.targets(db)))
 
     def targets(self, db):
         self.admin.hidden_ids()
@@ -121,6 +114,7 @@ class Series:
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
                                              (part.job,))} if part.kind == 'index-new' else None
             cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
+            chosen = training.choose(db, self.module, cards) if cards else ()
             stamp = self.admin.scene_version(db)
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
         plan = self.admin.scene_run(prepare=run) if run and (rounds >= 3 or not cards) else None
@@ -133,6 +127,6 @@ class Series:
             elif run:
                 journal.complete(db, run)
             if cards and not training.pending(db, self.module):
-                if training.open_round(db, self.module, version, '', cards):
+                if training.save_round(db, self.module, version, '', chosen):
                     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
         return apply
