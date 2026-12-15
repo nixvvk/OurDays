@@ -114,7 +114,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Album overview</h2><p id="care-totals"></p></div><a class="care-add" href="/upload.html"><span aria-hidden="true">+</span> Add photos</a></div>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button></div></div>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Retry failed jobs</button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -173,6 +173,7 @@
   <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Try again</button>
+  <button type="button" class="text-button" id="training-jobs-retry" hidden>Retry failed jobs</button>
   <div id="training-cards" class="training-cards"></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Back</button><button type="button" class="text-button" id="training-round-later">Later</button><button type="button" class="text-button" id="training-round-done">Finish for today</button></div></div>
@@ -181,6 +182,12 @@
    <div id="training-choices" class="training-choices"></div>
   </div>
   <div id="training-runs" class="training-runs" hidden></div>
+  <div id="training-hidden" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Hidden by filter</h3><div class="people-tabs" id="training-hidden-tabs"><button type="button" class="text-button" data-hidden-tab="all" aria-pressed="true">All</button><button type="button" class="text-button" data-hidden-tab="documents" aria-pressed="false">Documents and screenshots</button><button type="button" class="text-button" data-hidden-tab="nudity" aria-pressed="false">Private content</button></div><button type="button" class="admin-restore" id="training-hidden-return-many" hidden>Return selected</button></div>
+   <p id="training-hidden-status" class="muted" role="status"></p>
+   <div id="training-hidden-list" class="admin-grid"></div>
+   <button type="button" class="text-button" id="training-hidden-more" hidden>Show more</button>
+  </div>
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Privacy check</h2><p class="muted">These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">These uploads are private. Set aside keeps a photo out of the album. Only an administrator can release a photo held for privacy, one at a time.</p>

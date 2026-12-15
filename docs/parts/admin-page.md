@@ -85,6 +85,7 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 | Answer buttons (`1–4` hotkeys on desktop) | Submits the decision (`POST /answer`) with an idempotent retry key. If another administrator already answered the same card, shows their decision and moves on. | "Back" (`POST /back`) |
 | "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
 | "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run (`POST /runs/<id>/undo`), or restores an earlier rule version (`POST /restore`). | n/a |
+| "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), kept closed until "Show photo". "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
 
 #### Sort imports (`#admin-held`)
 

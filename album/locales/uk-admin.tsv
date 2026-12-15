@@ -334,7 +334,6 @@ Show photo	Показати фото
 Back	Назад
 No open questions in this round right now.	Зараз у цьому раунді немає відкритих запитань.
 Saved for now. You can continue any time.	Збережено. Можна продовжити будь-коли.
-Run undone	Прогін скасовано
 Previous rule restored	Минуле правило повернуто
 Training is unavailable on this server version.	Навчання недоступне в цій версії сервісу.
 Ready to view:	Готово до перегляду:
@@ -344,6 +343,11 @@ Checking the rest in the background	Решту перевіряємо у фон�
 Held files:	Затримані файли:
 Optional improvements:	Необов’язкові покращення:
 Technical failures:	Технічні збої:
+Blocked stages (	Заблоковані етапи (
+Blocked stages:	Заблоковані етапи:
+Retry failed jobs	Повторити невдалі завдання
+No failed jobs left to retry.	Не залишилось невдалих завдань для повтору.
+The album changed. Showing the latest processing status.	Альбом змінився. Показуємо актуальний стан обробки.
 Open training	Відкрити навчання
 Review	Перевірити
 rounds	раундів
@@ -361,6 +365,33 @@ Run #	Прогін №
 Rule v	Правило v
 Photo for review	Фото для перевірки
 Face for review	Обличчя для перевірки
+Hidden by filter	Приховано фільтром
+Hidden by filter:	Приховано фільтром:
+Auto-hide active	Автоприховування активне
+Suggestions only	Лише підказки
+Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи розпізнаються гірше.
+Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this filter until it is verified again.	Повернення знімає лише приховування цим фільтром, доповнює правило й призупиняє автоприховування для цього фільтра, доки його не перевірять знову.
+No photos are hidden by automatic filters.	Немає фото, прихованих автоматичними фільтрами.
+Return selected photos (	Повернути вибрані фото (
+Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише приховування цим фільтром і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Returned from filter:	Повернуто з фільтра:
+All	Усі
+Select this photo	Вибрати це фото
+Likely ordinary photos	Імовірно звичайні фото
+Start verification	Почати перевірку
+Verification paused — suggestions only until verified again.	Перевірку призупинено — лише підказки до нової перевірки.
+Private screening is turned off on this computer.	Перевірка приватних фото вимкнена на цьому комп’ютері.
+Scoring in the background (	Оцінювання у фоні (
+Verification	Перевірка
+Some photos could not be checked by the model.	Деякі фото модель не змогла перевірити.
+Reason when hiding (optional)	Причина приховування (необов’язково)
+No specific reason (hide this photo only)	Без конкретної причини (приховати лише це фото)
+Female zone	Жіноча зона
+Male zone	Чоловіча зона
+Breast zone	Зона грудей
+High sensitivity	Висока чутливість
+Medium sensitivity	Середня чутливість
+Low sensitivity	Низька чутливість
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями
@@ -819,3 +850,16 @@ Optional privacy check	Додаткова перевірка приватнос�
 Checks new uploads for private content.	Перевіряє нові завантаження на приватний вміст.
 Privacy check failed or needs attention.	Перевірка приватності завершилася помилкою або потребує уваги.
 Off. Optional — check uploads yourself.	Вимкнено. Необов’язково — перевіряйте завантаження самостійно.
+Auto-hide for this filter is paused until it is verified again.	Автоприховування для цього фільтра призупинено, доки його не перевірять знову.
+Removes only each filter’s own hold and teaches it not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише власне приховування кожного фільтра й учить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Show more	Показати ще
+changed later by a person:	пізніше змінила людина:
+already changed back when a newer run was undone:	вже повернуто під час скасування новішого прогону:
+changed since this run:	змінено після цього прогону:
+Run undone.	Прогін скасовано.
+Run undone. Restored:	Прогін скасовано. Відновлено:
+Left as they are	Залишено як є
+Failed jobs queued again:	Невдалі завдання знову в черзі:
+Auto-hide for these filters is paused until they are verified again.	Автоприховування для цих фільтрів призупинено, доки їх не перевірять знову.
+Not returned:	Не повернуто:
+The album changed. Showing the latest list.	Альбом змінився. Показано актуальний список.

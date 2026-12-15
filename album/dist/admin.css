@@ -738,4 +738,9 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .training-runs{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .training-run-row,.training-restore-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .training-run-row:last-child,.training-restore-row:last-child{border-bottom:0}
+.training-mode-tag{display:inline-block;margin:6px 0 0;font-size:12px;font-weight:600;color:var(--muted)}
+.training-ocr-note{margin:8px 0;padding:8px 10px;border:1px solid var(--warn-border);border-radius:8px;color:var(--warn-text);font-size:13px}
+.training-hidden{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.training-hidden-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.training-hidden-card.is-blurred .training-hidden-img{filter:blur(18px)}
 @media(max-width:580px){.hotkey-hint{display:none}.training-choices{grid-template-columns:1fr}}

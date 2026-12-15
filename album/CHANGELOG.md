@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Hidden by filter list on the admin page
+
+The Training tab can now list photos that a filter hid, once the album service offers that list. Private photos stay closed until an administrator taps Show. Returning a photo removes only that filter's reason, so a photo hidden for another reason stays hidden, and the filter stops hiding on its own until it is checked again. Checked: 124 page tests, in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agents and merged by the reviewer.
 ## 2026-12-15 — Training runs can be undone safely
 
 The album service now keeps a journal of what each automatic run changes, so a run can be undone later without overwriting anything a person changed since. Changes made by hand are noticed whichever admin screen they come from. Nothing runs automatically yet: the checks that use this come next. The database moves to version 6. To go back, restore the backup taken before the update. Checked: 225 admin service tests and 9 queue tests. No deployment.
