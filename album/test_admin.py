@@ -2535,6 +2535,95 @@ class EventCoverTests(AdminBase):
   self.assertEqual(self.request('/api/library/year/2020')[1]['events'][0]['cover'],'photo-a')
   self.assertNotIn('photo-b',str(self.request(self.path)[1]))
 
+class SeriesRoundsJourney(AdminBase):
+ uploads=True
+ def test_checkpoint_avoids_catalog_lock(self):
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   before=admin.scene_version(db),admin.cover_stamp(db)
+   db.execute('BEGIN IMMEDIATE')
+   # Backup setup can already hold the catalogue lock while waiting for this writer.
+   with patch.object(admin.store,'catalog',side_effect=AssertionError('reversed lock order')):
+    self.assertEqual((admin.scene_version(db),admin.cover_stamp(db)),before)
+    db.execute("INSERT INTO favourites VALUES('photo-b','today')")
+    self.assertNotEqual(admin.scene_version(db),before[0])
+    self.assertNotEqual(admin.cover_stamp(db),before[1])
+
+ def extra_events(self,photos):
+  result=[]
+  for w in range(5):
+   for j in range(7):
+    key=f'scene-{w}-{j}'
+    pair=[dict(photos[0],id=key+'-'+str(i),people=['Ben'],date='2020-05-01T10:00:0'+str(i)) for i in range(2)]
+    result.append(dict(id=key,title='Day',place='Sea',start='2020-05-01',end='2020-05-01',cover=pair[0]['id'],photos=pair))
+  return result
+
+ def test_three_short_rounds_then_a_repeatable_pass_over_untouched_events(self):
+  self.try_policy(False)
+
+ def test_reversing_answers_changes_which_untouched_series_are_collapsed(self):
+  self.try_policy(True)
+
+ def try_policy(self,inverse):
+  from contextlib import closing
+  from hosting import processing
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.rebuild_index()
+  store.close()
+  def prints(items):
+   result={}
+   for item in items:
+    key=item['id']
+    if not key.startswith('scene-'):continue
+    _,width,day,second=key.split('-')
+    bits=(2,10,16,20,28)[int(width)]*int(second)
+    colour=(1,10,19,32,40)[int(width)]*int(second)
+    result[key]=dict(hash=format((1<<bits)-1,'x'),rgb=[colour]*768,ratio=1.5)
+   return result
+  api='/api/admin/training/series'
+  with closing(admin.store.connect()) as db,patch.object(store,'event_fingerprints',side_effect=prints):
+   self.assertEqual(self.request(api+'/more',dict(revision=0,retry='begin'))[0],200)
+   for step in range(3):
+    while processing.work(db,store.processing_handlers):pass
+    for _ in range(10):
+     row=self.request(api+'/round')[1]
+     self.assertEqual(row['total'],10,row)
+     question=row['question']
+     answer='compact' if (question['kind'] in ('width-1','width-2'))!=inverse else 'all'
+     self.assertEqual(self.request(api+'/answer',dict(question=question['id'],revision=row['revision'],
+                       answer=answer,retry=str(question['id'])))[0],200)
+   while processing.work(db,store.processing_handlers):pass
+   self.assertFalse(db.execute("SELECT id FROM processing_job WHERE state!='done'").fetchall())
+   self.assertEqual(self.request(api+'/round')[1]['round'],None)
+   depths=db.execute("""SELECT json_extract(subject,'$.depth') FROM training_question
+                      WHERE position=1 AND kind LIKE 'width-%' ORDER BY id""").fetchall()
+   self.assertEqual(depths,[(1,),(2,),(3,)])
+   stacks=admin.active_stacks(db)
+   self.assertEqual(['scene-'+str(i)+'-6' in stacks for i in range(4)],
+                    [not inverse,not inverse,inverse,inverse])
+   self.assertNotIn('scene-4-6',stacks)  # visual difference still protects this pair
+   self.assertEqual(admin.hidden_ids(),set())
+   state=self.request(api+'/runs')[1]
+   latest=state['runs'][0]
+   self.assertGreaterEqual(latest['report']['answers'],16)
+   admin.scene_run()
+   self.assertEqual(stacks,admin.active_stacks(db))
+   revision=self.request(api+'/runs')[1]['revision']
+   code,undo=self.request(api+'/runs/'+str(latest['id'])+'/undo',dict(revision=revision,retry='undo'))
+   self.assertEqual((code,undo['restored'],undo['skipped']),(200,2,[]))
+   remaining=admin.active_stacks(db)
+   self.assertEqual(len(remaining),18 if inverse else 12)
+   self.assertTrue(all(not key.endswith('-6') for key in remaining))
+   revision=self.request(api+'/runs')[1]['revision']
+   self.assertEqual(self.request(api+'/restore',dict(revision=revision,version=1,retry='restore'))[0],200)
+   while processing.work(db,store.processing_handlers):pass
+   self.assertIsNone(self.request(api+'/round')[1]['round'])
+   self.assertFalse(db.execute("SELECT id FROM processing_job WHERE state!='done'").fetchall())
+   self.assertEqual(self.request(api+'/runs')[1]['runs'][0]['report']['answers'],0)
+
+
 class AllYearsSeriesTests(AdminBase):
  uploads=True
  queue='/api/admin/series/wider'
@@ -2548,6 +2637,26 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_series_worker_keeps_a_scoped_plan_through_unrelated_edits(self):
+  from hosting import processing
+  self.login()
+  admin,store=self.server.admin,self.server.uploads
+  store.close()
+  handler=store.processing_handlers['series']
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'index-new','series','first','1',['frame-2014-0'])
+   def change(part):
+    apply=handler(part)
+    with db:
+     db.execute("""INSERT INTO edits VALUES('trip-2014','{"title":"Another day","notes":"Example"}',1,'now')""")
+     db.execute("""INSERT INTO edits VALUES('trip-2026','{"deleted":true}',1,'now')""")
+    return apply
+   change.admin=admin
+   self.assertTrue(processing.work(db,{'series':change}))
+   questions=db.execute("SELECT subject FROM training_question").fetchall()
+   self.assertEqual([json.loads(r[0])['event'] for r in questions],['trip-2014'])
  def test_series_lists_advertise_expandable_choices_at_the_top_level(self):
   self.login()
   for url in (self.queue,'/api/admin/event-series/trip-2014','/api/admin/event-series/trip-2014?match=wider'):
@@ -2653,6 +2762,53 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual((result['restored'],len(result['skipped'])),(1,1))
   self.assertEqual(admin.stack_list()['total'],1)
   self.assertIsNone(admin.stack_list()['last'])
+ def test_series_widths_and_explicit_cover_do_not_hide_any_frame(self):
+  from contextlib import closing
+  from collections import Counter
+  from hosting import processing,series_rounds as series,training
+  self.login()
+  admin=self.server.admin
+  cards=[training.Card(tuple(f'p-{w}-{i}-{j}' for j in range((2,4,7)[(i+w)%3])),
+                       series.band(width),width,f'event-{w}-{i}')
+         for w,width in enumerate((.05,.34,.65,.93,1.31)) for i in range(5)]
+  selected=list(series.select(cards,set()))
+  self.assertEqual(sorted(Counter(kind for c,kind in selected).values()),[2]*5)
+  self.assertEqual({len(c.photos) for c,k in selected},{2,4,7})
+  self.assertEqual(len({c.event for c,k in selected}),10)
+  store=self.server.uploads
+  store.close()
+  api='/api/admin/training/series'
+  with closing(admin.store.connect()) as db:
+   def drain():
+    while processing.work(db,store.processing_handlers):pass
+   self.assertTrue(self.request(api+'/more',dict(revision=0,retry='widths'))[1]['running'])
+   drain()
+   row=self.request(api+'/round')[1]
+   self.assertEqual(row['total'],2)
+   first=row['question']
+   cover=first['photos'][-1]
+   data=dict(revision=row['revision'],question=first['id'],answer='compact',retry='pick')
+   self.assertEqual(self.request(api+'/answer',dict(data,cover='unknown'))[0],400)
+   self.assertEqual(self.request(api+'/answer',dict(data,cover=cover))[0],200)
+   row=self.request(api+'/round')[1]
+   previous=admin.store.events
+   committed=[]
+   def publish_before_deciding():
+    if not committed:
+     with opened(admin.store.db,timeout=.1) as peer:
+      peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('other-frame',.5)")
+     committed.append(True)
+    return previous()
+   with patch.object(admin.store,'events',publish_before_deciding):
+    self.assertEqual(self.request(api+'/answer',dict(revision=row['revision'],question=row['question']['id'],
+                      answer='different',retry='different'))[0],200)
+   self.assertTrue(committed)
+   drain()
+   self.assertEqual([c for stacks in admin.active_stacks(db).values() for c,r in stacks.values()],[cover])
+   self.assertEqual(admin.hidden_ids(),set())
+   self.assertEqual(self.request(api+'/runs')[1]['runs'][0]['state'],'done')
+   self.assertIsNone(self.request(api+'/round')[1]['round'])
+   self.assertEqual(admin.scene_run()['tucked'],0)
  def test_compact_first_reuses_stacks_and_undo_restores_the_original_partition(self):
   self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],401)
   self.login();admin=self.server.admin

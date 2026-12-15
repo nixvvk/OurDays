@@ -1,18 +1,15 @@
 ---
 title: Training and post-import processing
-summary: What the admin Training page does on main today (processing summary, short read-only rounds, two administrators, closed private cards, independent hold reasons) and which parts of post-import processing are still to come.
+summary: What the admin Training page does on main today (processing summary, short rounds, two administrators, closed private cards, independent hold reasons) and which parts of post-import processing are still to come.
 type: flow
 audience: [family, developer, agent]
 sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
-verified: cff8d0b
+verified: 81fc4d6
 ---
 
 # Training and post-import processing
 
-After a family imports photos, the album checks new uploads right away. Ordinary memories appear in the album, and held files wait for an administrator. The Training page on the admin page is where the home server will learn the family's own rules in short rounds. This page says what works on `main` now and what is still being built.
-
-> [!NOTE]
-> On `main` the Training page, its rounds and the safety rules below are in place, but no module produces questions yet and no rule is learned or applied. The existing sections ("Sort imports", "Privacy check", "Similar photos", "Confirm people", "Event covers") keep working as before.
+The album screens uploads before publication. The Training page lets administrators answer short rounds, check progress and revisit earlier decisions. Opening the page does not answer any questions. The service can prepare the next round in the background.
 
 ## Who and goal
 
@@ -47,7 +44,7 @@ Five module cards follow:
 
 ### Short rounds
 
-- Opening a round only reads it (`GET /api/admin/training/<module>/round`). Starting another round is always an explicit action (`POST /more`).
+- Opening a round only reads it (`GET /api/admin/training/<module>/round`). New imports and answers can make the next round available automatically. Ask for another with `POST /more`.
 - A round has at most 10 cards. It offers **Later** and **Finish for today**, and keys `1–4` on a computer.
 - Every answer carries the current revision and a retry key. If another administrator already answered the same card, the page shows who answered and what they chose, and moves on without counting it twice.
 - **Back** undoes only your own last answer, and only while the round is open.
@@ -61,19 +58,16 @@ A photo can be held for more than one reason at once: a manual hide, a privacy c
 
 Background work uses a durable queue on the home server. A restore epoch makes sure that results from a worker started before a restore are rejected after it.
 
-## Coming later (not on main yet)
+### Similar photos
 
-These parts are planned and being built. None of them acts on `main` yet.
+A [series round](series.md#short-rounds) samples up to ten bursts. Choosing a cover leaves every other frame accessible. Only a separate, confirmed Hide action changes visibility. A background pass respects manual decisions. Undo skips groups changed since the pass.
 
-- **Module questions and learned rules.** Rounds will come from each module's own scores, and answers will tune the module's rule.
-- **Runs that can be undone.** Each run will keep a journal, so it can be undone without overwriting later edits by a person. An earlier rule version can be restored, and a restored version must be checked again before it may act.
-- **An honest check before anything happens automatically.** A module may hide, or name a person, without asking only after a fresh random sample passes:
-  - the one-sided 95% upper error bound must be at most 5% for filters and 3% for names;
-  - "Not sure" never counts as a pass;
-  - answers given during the check do not change the rule being checked;
-  - a confirmed error pauses the automatic action at once.
-- **Hidden by filter.** A list of photos hidden by the document or private-content filter. Private items stay closed until Show. Returning a photo releases only that filter's hold and pauses its automatic hiding.
-- **Similar photos as stacks.** Confirming a series will collapse the extra frames into a stack, and hiding them will stay a separate, confirmed action.
+### Checking filters
+
+Administrators can review automatic holds in Hidden by filter. Returning a photo releases only that filter's hold. A filter must pass a separate verification before it can hide anything automatically. That check applies only to the tested population. New arrivals still pass through admission checks.
+
+## Coming later
+
 - **People.** Planned: an **Other faces** list, a per-person automatic naming switch that is off until that person's check passes, **Set by the system** names with **Remove name**, and **Forget** for people who are not relatives.
 - **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
 - **Older backups and Forget.** Forget requests will be kept outside the files a restore replaces. Restoring an older backup will then pause recognition until an administrator applies the later Forget requests again or clears recognition data.

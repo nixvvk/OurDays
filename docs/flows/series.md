@@ -124,6 +124,14 @@ The service reserves one fifth of events, rounded down, in a repeatable order. I
 
 Questions (`pending`) appear under "Review groups". Compaction also leaves alone any group touching a photo that is hidden, already decided, in a stack an administrator ended or in a stack whose shown photo was changed by hand.
 
+## Short rounds
+
+For small rounds, the independent check can grow beyond the usual fifth to at most one third of whole events. This leaves enough checks after three rounds without weakening the minimum or using a training photo for validation. A restored width rule uses only surviving choices up to its original cutoff. Later choices still protect their stacks.
+
+A series round offers up to two bursts from each of five bands, from almost identical to visibly different. It varies the number of frames and shows at most two groups per event. Fewer than ten questions is normal when the album is small.
+
+Pick one cover for an expandable stack, show all frames from the moment, or mark different moments. Unsure uses a question without recording a preference. A concurrent edit takes precedence when the round closes. After three rounds, or earlier if no new questions remain, the service checks the events assigned to the run. The report and undo history apply to the stacks it actually changed.
+
 ## Steps
 
 | Person does | System does |

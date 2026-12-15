@@ -521,6 +521,8 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 
+The series module also returns `fallback`. True means the last completed pass kept the starter after the learned rule failed to improve on it in an independent check. The scores stay private.
+
 Both filter modules also return `hiddenCount`, the number of automatic holds that can be reviewed in the album. A photo held by both filters appears in each count.
 
 #### GET /api/admin/training/hidden
@@ -532,12 +534,14 @@ Send `module` (`documents` or `nudity`), `photos` (1–96 distinct IDs), the lis
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
 
+Series questions have a `kind` from `width-1` (closest) to `width-5` (most varied). The first ID in `photos` is the proposed cover. The choices are `compact`, `all`, `different` and `unsure`.
+
 #### GET /api/admin/training/photo/<id>/preview
 Private, uncached JPEG for a current question or a listed filter hold. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
 
 #### POST /api/admin/training/<module>/more
 All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Successful writes prune retry receipts older than 30 days. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
-When preparing documents takes background work, the response has a null round and `running: true`.
+When preparing documents or series takes background work, the response has a null round and `running: true`.
 Read the dashboard for `running`, optional `progress: {done, total}` and `ocr` on the documents module.
 Read the round again after the worker finishes. An ordinary answer releases only the document hold once the round closes.
 A separate manual or privacy hold still protects the picture.
@@ -551,6 +555,8 @@ While running, errors and the upper bound are withheld. An unsure answer counts 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
 
+For `series`, only `compact` accepts an optional `cover` ID from this question (otherwise 400). Omitting it uses the first photo. This creates an expandable stack. `all` keeps each frame visible and `different` records different moments. `unsure` records no decision about the frames. A newer manual decision wins. On closing a round the service returns the background `run` ID. Reload after processing to find the next round, if any.
+
 #### POST /api/admin/training/<module>/back
 After a reload, GET the round again. When `canBack` is true, send the returned `lastQuestion` as `question` to retract your latest answer. Older pages may send the current open card ID instead. Either ID retracts only the last answer in that round. Other administrators receive null for the previous ID and cannot undo it. A stale revision or a closed round returns 409.
 
@@ -558,7 +564,7 @@ After a reload, GET the round again. When `canBack` is true, send the returned `
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
 
 #### POST /api/admin/training/<module>/restore
-Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold.
+Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold. Restoring a series rule runs a pass with its earlier evidence cutoff and opens no new round.
 
 #### POST /api/admin/training/<module>/runs/<id>/undo
 Reverse actions that still belong to this completed or superseded run and whose current value matches. Returns `restored` and `skipped` (an array of object types, ids and reasons). A `laterEdit` or `laterUndo` supersedes this action. A `changed` object no longer matches the saved result. The run report retains its original counts and adds `undone`, `restored`, `skipped` and `laterUndo`. The current rule remains in effect.

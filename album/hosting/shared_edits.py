@@ -2148,7 +2148,7 @@ class Admin:
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
   self.log('logout')
- def fingerprint(self,current=None):
+ def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the
   # in-memory key and folded-archive marker without opening any album files.
   if current is None or not current.in_transaction:self.store.catalog()
@@ -2157,8 +2157,12 @@ class Admin:
    if current is not None:
     folded=db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
     if folded:catalog='db:'+json.loads(folded[0])['at']
+   # For an event job the queue already compares visibility for the
+   # affected events inside this transaction. Do not reintroduce a global
+   # title/notes revision here. Manual tools keep the full cache key.
+   edits=None if scope is not None else db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone()
    key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,edits,db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -3022,9 +3026,9 @@ class Admin:
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
   return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions')),'fallback':bool(model.get('fallback'))}
 
- def scene_version(self,db):
+ def scene_version(self,db,scope=None):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
-  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+  return (self.fingerprint(db,scope),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
@@ -3046,13 +3050,13 @@ class Admin:
   except FileExistsError:self.scene_progress={'busy':False,'stale':True}
   except Exception:self.scene_progress={'busy':False,'failed':True}
 
- def scene_run(self,apply=True,progress=None):
+ def scene_run(self,apply=True,progress=None,prepare=None,scope=None):
   """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
   try:from . import uploads as engine
   except ImportError:import uploads as engine
   self.store.uploads.load_base()
   with self.store.connect() as db:
-   version=self.scene_version(db)
+   version=self.scene_version(db,scope)
    reviewed,keepers=self.series_history(db,True)
    previous=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
    completed=json.loads(previous[1]).get('rounds',0) if previous else 0
@@ -3064,7 +3068,13 @@ class Admin:
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    keepers.update(r[0] for r in version[4])
    rows={r[0]:r for r in version[3]}
-   choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
+   # Replaying an older width rule can use only its surviving choices.
+   # All more recent human decisions still protect their groups from changes.
+   cutoff=db.execute("""SELECT coalesce(json_extract(r.rule,'$.choice'),0)
+       FROM training_module m JOIN training_rule r ON m.module=r.module AND m.version=r.version
+       WHERE m.module='series' AND r.source='restore'""").fetchone()
+   choices=db.execute("""SELECT photos,kept,event FROM event_series_choices WHERE kept!=''
+       AND action!='series-different' AND (? IS NULL OR id<=?) ORDER BY id""",cutoff*2 if cutoff else (None,None)).fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
   events=self.review_events();hidden=self.hidden_ids()
@@ -3094,7 +3104,10 @@ class Admin:
     frozen.update(keys)
    else:replaceable.setdefault(event,{})[shown]=(ident,keys)
   before=[];after=[];pending=[];gain=0;settled=0;separate=0;measured={}
+  if scope is not None and previous:
+   pending=[(event,group) for event,group in json.loads(previous[0])['pending'] if event not in scope[0]]
   for pos,event in enumerate(events,1):
+   if scope is not None and event['id'] not in scope[0]:continue
    if progress:progress(pos,len(events))
    elif self.scene_progress.get('busy'):self.scene_progress={'busy':True,'events':pos,'total':len(events)}
    if event.get('deleted'):continue
@@ -3149,21 +3162,25 @@ class Admin:
   report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
   report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
-  with self.import_review_lock,self.store.connect() as db:
-   db.execute('BEGIN IMMEDIATE')
-   if version!=self.scene_version(db):raise FileExistsError()
+  def commit(db):
+   if version!=self.scene_version(db,scope):raise FileExistsError()
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
-   if after:
+   if after or prepare:
     try:from . import scene_journal
     except ImportError:import scene_journal
-    scene_journal.record(db,batch,before,after,report,expected=dict(version[-1]))
+    scene_journal.record(db,batch,before,after,report,prepare,expected=dict(version[-1]))
+   if after:
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
    db.execute('DELETE FROM scene_review')
    db.execute('INSERT INTO scene_review VALUES(?,?,?,?)',(batch,json.dumps({'pending':pending,'retained':sorted(retained-hidden)}),json.dumps(report),version[1][1] or 0))
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'scene-auto',str(gain),'','series',getattr(self.actor,'name','')))
+  if prepare:return commit
+  with self.import_review_lock,self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   commit(db)
   return report
 
  def scene_undo(self,batch):
@@ -4062,6 +4079,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    except ImportError:import document_rounds, privacy_rounds
    server.uploads.processing_handlers['documents']=document_rounds.Documents(server.admin)
    server.uploads.processing_handlers['nudity']=privacy_rounds.Privacy(server.admin)
+   try:from . import series_rounds
+   except ImportError:import series_rounds
+   server.uploads.processing_handlers['series']=series_rounds.Series(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():
