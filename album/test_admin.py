@@ -2591,6 +2591,9 @@ class SeriesRoundsJourney(AdminBase):
    while processing.work(db,store.processing_handlers):pass
    self.assertFalse(db.execute("SELECT id FROM processing_job WHERE state!='done'").fetchall())
    self.assertEqual(self.request(api+'/round')[1]['round'],None)
+   depths=db.execute("""SELECT json_extract(subject,'$.depth') FROM training_question
+                      WHERE position=1 AND kind LIKE 'width-%' ORDER BY id""").fetchall()
+   self.assertEqual(depths,[(1,),(2,),(3,)])
    stacks=admin.active_stacks(db)
    self.assertIn('scene-0-6',stacks)
    self.assertNotIn('scene-4-6',stacks)
@@ -2766,8 +2769,18 @@ class AllYearsSeriesTests(AdminBase):
    self.assertEqual(self.request(api+'/answer',dict(data,cover='unknown'))[0],400)
    self.assertEqual(self.request(api+'/answer',dict(data,cover=cover))[0],200)
    row=self.request(api+'/round')[1]
-   self.assertEqual(self.request(api+'/answer',dict(revision=row['revision'],question=row['question']['id'],
-                     answer='different',retry='different'))[0],200)
+   previous=admin.store.events
+   committed=[]
+   def publish_before_deciding():
+    if not committed:
+     with opened(admin.store.db,timeout=.1) as peer:
+      peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('other-frame',.5)")
+     committed.append(True)
+    return previous()
+   with patch.object(admin.store,'events',publish_before_deciding):
+    self.assertEqual(self.request(api+'/answer',dict(revision=row['revision'],question=row['question']['id'],
+                      answer='different',retry='different'))[0],200)
+   self.assertTrue(committed)
    drain()
    self.assertEqual([c for stacks in admin.active_stacks(db).values() for c,r in stacks.values()],[cover])
    self.assertEqual(admin.hidden_ids(),set())

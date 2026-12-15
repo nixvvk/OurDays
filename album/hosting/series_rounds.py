@@ -1,6 +1,7 @@
 """Short, diverse series rounds using existing private fingerprints."""
 from contextlib import closing
 from collections import Counter
+from copy import copy
 import json
 
 try:
@@ -43,14 +44,28 @@ class Series:
     def __init__(self, admin):
         self.admin = admin
         self.store = admin.store
-        for group, method in [('sources', self.request), ('learners', self.learn),
+        for group, method in [('snapshots', self), ('sources', self.request), ('learners', self.learn),
                               ('targets', self.targets), ('decisions', self.decide)]:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     def request(self, db):
         return training.Rescore(tuple(self.targets(db)))
 
+    def snapshot(self, db, extra=()):
+        # Capture the catalogue before the writer starts. lock_decision checks
+        # data_version after locking and retries if another publisher committed.
+        view = copy(self)
+        events = self.store.events()
+        view.index = self.admin.review_index(events)
+        hidden = {photo for event in events for photo in event.get('hiddenPhotos', ())}
+        view.visible = frozenset(photo for photo, (event, _, _) in view.index.items()
+                                 if not event.get('deleted') and photo not in hidden)
+        view.restore = self.admin.training_restore[self.module]
+        return view
+
     def targets(self, db):
+        if hasattr(self, 'visible'):
+            return sorted(self.visible)
         self.admin.hidden_ids()
         return self.admin.live_photos
 
@@ -62,14 +77,14 @@ class Series:
     def decide(self, db, rid, actor):
         from datetime import datetime, timezone
         stamp = datetime.now(timezone.utc).isoformat()
-        index = self.admin.review_index()
+        index = self.index
         reviewed, _ = self.admin.series_history(db, True)
         for raw, answer in db.execute("""SELECT q.subject,a.answer FROM training_question q
                 JOIN training_answer a ON q.id=a.question WHERE q.round=? AND a.undone IS NULL
                 AND a.answer!='unsure'""", (rid,)):
             subject = json.loads(raw)
             photos, event = subject['photos'], subject['event']
-            if any(p in reviewed or p not in index or index[p][0]['id'] != event
+            if any(p in reviewed or p not in self.visible or index[p][0]['id'] != event
                    or index[p][0].get('deleted') or index[p][2] for p in photos):
                 continue  # a later manual edit wins
             if series_choices.linked(db, event, photos):
@@ -114,11 +129,11 @@ class Series:
             rounds = json.loads(rule).get('rounds', 0)
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
                                              (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
+            stamp = self.admin.scene_version(db, part.scope)
             cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
             chosen = training.choose(db, self.module, cards) if cards else ()
-            stamp = self.admin.scene_version(db, part.scope)
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
-        plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and (rounds >= 3 or not cards) else None
+        plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
 
         def apply(db):
             if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db, part.scope) != stamp:
@@ -128,6 +143,6 @@ class Series:
             elif run:
                 journal.complete(db, run)
             if cards and not training.pending(db, self.module):
-                if training.save_round(db, self.module, version, '', chosen):
+                if training.save_round(db, self.module, version, '', chosen, follow=part.kind == 'run'):
                     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
         return apply
