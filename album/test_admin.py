@@ -2928,6 +2928,12 @@ class BackupTests(AdminBase):
    self.assertTrue(q.finish(db,part,lambda con:save(con,'photo-b')))
    self.assertIsNone(q.take(db,{'documents'}))
    self.assertEqual(db.execute('SELECT count(*) FROM training_action').fetchone()[0],2)
+   from hosting import processing_backup as pb
+   from hosting.shared_edits import Admin
+   fresh=Admin(store,None)
+   pb.rebuild(fresh);pb.rebuild(fresh)
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all'").fetchone()[0],3)
+   self.assertFalse(db.execute("SELECT 1 FROM processing_item WHERE photo='photo-c'").fetchone())
 
  def test_decision_identity_changes_with_constant_totals_and_old_source_is_allowed(self):
   import restore_check as rc
