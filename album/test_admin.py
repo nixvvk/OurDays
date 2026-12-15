@@ -49,7 +49,7 @@ class TrainingTests(AdminBase):
  def test_failed_stage_shows_which_jobs_cannot_start(self):
   from hosting import processing
   self.login()
-  with self.server.store.connect() as db:
+  with opened(self.server.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    processing.published(db,['sample'])
    db.commit()
@@ -111,12 +111,12 @@ class TrainingTests(AdminBase):
   faces=[t.Card(('a',),'border',.2,'day',face=f) for f in ('one','two')]
   self.assertEqual(len(list(t.select(faces,set()))),2)
   admin=self.server.admin
-  with admin.store.connect() as db:
+  with opened(admin.store.db,timeout=10) as db:
    t.open_round(db,'documents',1,'Sky',cards)
    q=t.current(db,'documents',0)['question']['id']
   def submit(name):
    admin.actor.name=name
-   with admin.store.connect() as db:
+   with opened(admin.store.db,timeout=10) as db:
     return t.request(admin,db,'documents/answer',True,dict(revision=0,question=q,answer='document',retry='click'))
   with ThreadPoolExecutor(2) as pool:
    results=list(pool.map(submit,('Fern','Sky')))

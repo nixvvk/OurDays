@@ -2587,7 +2587,7 @@ class Admin:
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_for_review() or []:held[item['group']]+=1
   result={'review':review,'held':held,'total':review+sum(held.values())}
-  with self.store.connect() as db:
+  with opened(self.store.db,timeout=10) as db:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
     WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
   if waiting:result['training']=waiting;result['total']+=waiting
@@ -3793,7 +3793,7 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import training
     except ImportError:import training
     route=path[len('/api/admin/training/'):]
-    with admin.store.connect() as db:
+    with opened(admin.store.db,timeout=10) as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
      if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
      status,result=training.request(admin,db,route,method=='POST',payload)
