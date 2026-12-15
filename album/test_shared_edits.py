@@ -190,6 +190,34 @@ class ProcessingQueueTests(unittest.TestCase):
   with self.assertRaises(sqlite3.DatabaseError):q.finish(db,other,commit,clock=234)
   self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='early'").fetchone())
 
+ def test_busy_heartbeat_stops_at_absolute_deadline_and_late_results_are_discarded(self):
+  q,db=self.queue,self.db
+  self.submit()
+  lease=q.take(db,{('run','documents')},clock=0)
+  for t in range(100,600,100):self.assertTrue(q.renew(db,lease,clock=t))
+  self.assertFalse(q.renew(db,lease,clock=600))
+  self.assertEqual(q.progress(db)['failed'],1)
+  self.assertFalse(q.finish(db,lease,self.fail,clock=601))
+  self.assertEqual(db.execute("SELECT cursor,attempts FROM processing_job").fetchone(),(0,1))
+
+ def test_cover_and_event_edits_fence_late_series_and_cover_updates(self):
+  q,db=self.queue,self.db
+  for module in ('series','covers'):
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.enqueue(db,'run',module,'job-'+module,'1',['photo-a'])
+   for change in (
+       "INSERT OR REPLACE INTO edits VALUES('day','{\"deleted\":true}',1,'now')",
+       "UPDATE edits SET payload='{\"cover\":\"photo-a\"}' WHERE id='day'",
+       "INSERT OR REPLACE INTO event_cover_vote(event,photo,delta,actor) VALUES('day','photo-a','{}','admin')",
+       "DELETE FROM event_cover_vote WHERE event='day'"):
+    part=q.take(db,{('run',module)})
+    with db:db.execute(change)
+    self.assertFalse(q.finish(db,part,self.fail))
+   part=q.take(db,{('run',module)})
+   with db:db.execute("UPDATE edits SET payload=json_set(payload,'$.title','New') WHERE id='day'")
+   self.assertTrue(q.finish(db,part,lambda con:None))
+
  def test_child_priority_never_changes_the_parent(self):
   import os
   argv,kwargs=self.queue.worker_command(['worker','--check'])

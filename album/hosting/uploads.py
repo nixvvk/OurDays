@@ -770,6 +770,7 @@ class UploadStore:
   self.thread=None
   self.processing_handlers={}
   self.processing_commit=threading.RLock()
+  self.model_slot=threading.Lock()
   self.processing_error=False;self.processing_thread=None
   if start_worker:
    self.clear_old_transfers()
@@ -853,7 +854,7 @@ class UploadStore:
     # Editing service snapshots use tuples for optimistic version comparisons.
     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
     with closing(connect()) as db:
-     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot)
      self.processing_error=False
      if more:continue
    except Exception:
@@ -1114,6 +1115,10 @@ class UploadStore:
    if not row:return False
    # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
    if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
+  # Wait only after claiming and releasing the database. A queued upload
+  # prevents the background thread from taking another portion.
+  with self.model_slot:return self._inspect_claim(row)
+ def _inspect_claim(self,row):
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
   try:
    with self.connect() as con:

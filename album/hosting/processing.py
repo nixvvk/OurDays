@@ -13,6 +13,7 @@ import time
 
 STAGES = ('documents', 'nudity', 'faces', 'series', 'covers')
 LEASE = 120
+MAX_SECONDS = 600
 LIMIT = 32
 
 
@@ -68,7 +69,15 @@ def observe(db):
                 END""")
 
 
-def inputs(db, photos):
+def inputs(db, photos, module=None):
+    if module in ('series', 'covers'):
+        # The static archive can still live outside SQLite. Compare only the
+        # event decisions affecting these modules, including vote replacement.
+        edits = tuple(db.execute("""SELECT id,json_extract(payload,'$.deleted'),json_extract(payload,'$.cover')
+            FROM edits WHERE json_extract(payload,'$.deleted') OR json_extract(payload,'$.cover') IS NOT NULL
+            ORDER BY id"""))
+        votes = tuple(db.execute('SELECT id,event,photo FROM event_cover_vote ORDER BY id'))
+        return inputs(db, photos), edits, votes
     return tuple((p, rev) for p, rev in db.execute("""SELECT photo,rev FROM processing_input
         WHERE photo IN (SELECT value FROM json_each(?)) ORDER BY photo""", (json.dumps(photos),)))
 
@@ -210,6 +219,7 @@ class Portion:
     module: str
     version: str
     cursor: int
+    deadline: float
     photos: tuple
     epoch: str
     token: str
@@ -268,8 +278,17 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
         token = secrets.token_hex(16)
         db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
-        return Portion(job, module, version, cursor, photos, current, token, inputs(db, photos),
-                       kind, retry, cursor+len(photos) == total)
+        return Portion(job, module, version, cursor, moment + MAX_SECONDS, photos, current, token,
+                       inputs(db, photos, module), kind, retry, cursor+len(photos) == total)
+
+
+def expired(db, part, now):
+    if now < part.deadline:
+        return False
+    if epoch(db) == part.epoch:
+        db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,state='failed'
+                      WHERE id=? AND token=? AND state='working'""", (part.job, part.token))
+    return True
 
 
 def renew(db, part, *, clock=None):
@@ -277,9 +296,11 @@ def renew(db, part, *, clock=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         now = time.time() if clock is None else clock
+        if expired(db, part, now):
+            return False
         return epoch(db) == part.epoch and bool(db.execute("""UPDATE processing_job SET expiry=?
             WHERE id=? AND token=? AND state='working' AND expiry>?""",
-            (now + LEASE, part.job, part.token, now)).rowcount)
+            (min(now + LEASE, part.deadline), part.job, part.token, now)).rowcount)
 
 
 @contextmanager
@@ -288,7 +309,7 @@ def heartbeat(db, part, guard):
     stopped = threading.Event()
 
     def pulse():
-        while not stopped.wait(LEASE/3):
+        while not stopped.wait(min(LEASE/3, max(.05, part.deadline-time.time()))):
             try:
                 with guard, closing(sqlite3.connect(path, timeout=5)) as other:
                     if not renew(other, part):
@@ -326,7 +347,7 @@ def finish(db, part, apply, *, clock=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         moment = time.time() if clock is None else clock
-        if epoch(db) != part.epoch:
+        if epoch(db) != part.epoch or expired(db, part, moment):
             return False
         row = db.execute("""SELECT total,attempts FROM processing_job WHERE id=? AND token=? AND state='working'
                             AND expiry>? AND cursor=? AND version=?""",
@@ -342,7 +363,7 @@ def finish(db, part, apply, *, clock=None):
         if removed:
             invalidate(db, removed)
             return False
-        if part.inputs != inputs(db, part.photos):
+        if part.inputs != inputs(db, part.photos, part.module):
             db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
                          WHERE id=?""", (part.job,))
             return False
@@ -363,7 +384,7 @@ def finish(db, part, apply, *, clock=None):
         return True
 
 
-def work(db, handlers, guard=None, *, admission=True):
+def work(db, handlers, guard=None, *, admission=True, model_slot=None):
     """Each handler computes outside the lock and returns a small database callback."""
     registered = routes(handlers)
     guard = guard or nullcontext()
@@ -372,8 +393,11 @@ def work(db, handlers, guard=None, *, admission=True):
     if not part:
         return False
     try:
-        with heartbeat(db, part, guard):
-            apply = registered[part.kind, part.module](part)
+        handler = registered[part.kind, part.module]
+        heavy = part.module in ('documents', 'nudity', 'faces') and getattr(handler, 'uses_model', True)
+        slot = model_slot if heavy and model_slot is not None else nullcontext()
+        with heartbeat(db, part, guard), slot:
+            apply = handler(part) if time.time() < part.deadline else None
         with guard:
             return finish(db, part, apply)
     except Exception:
