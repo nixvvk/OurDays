@@ -4,7 +4,7 @@ summary: Every section and button of the admin page (admin.html), what each one 
 type: part
 audience: [family, developer, agent]
 sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
-verified: a408428
+verified: 6aa58bb
 ---
 
 # Admin page
@@ -209,7 +209,7 @@ Events someone removed whole. The list holds events whose photos are in no live 
 
 | Control | What it does | Undo |
 |---|---|---|
-| Person fields ("Person's name" per language, "Names in the photo library", "Birthday", "Person's code") | Edit one person. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
+| Person fields ("Person's name" per language, "Group", "Names in the photo library", "Birthday", "Person's code") | Edit one person. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
 | "Add a person" | Adds an empty person block. | Remove the block before saving |
 | "Remove from the family" | Shown only for a person with no tagged photos. Removes the block until saved. | Add the person again |
 | "Save family" | Saves names, aliases, birthdays and order. Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
