@@ -7,9 +7,9 @@ import re
 import time
 
 try:
-    from . import processing
+    from . import processing, training_journal as journal
 except ImportError:
-    import processing
+    import processing, training_journal as journal
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -169,7 +169,10 @@ def last_answer(db, module):
 
 def back(db, module, actor, question):
     last = last_answer(db, module)
-    if not last or last[1:] != (question, actor):
+    rows = pending(db, module)
+    # Older pages submit the open card. Only the last author can undo, and
+    # only their latest answer from this same open round is retracted.
+    if not last or last[2] != actor or not rows or question not in (last[1], rows[0][0]):
         raise FileExistsError
     db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), last[0]))
 
@@ -211,12 +214,22 @@ def request(admin, db, route, post, data):
         result['round'] = open_round(db, module, version, actor, provider(db) if provider else ())
     elif action == 'answer':
         result['closed'] = answer(db, module, rev, version, actor, data)
+        if result['closed']:
+            result['run'] = journal.recalculate(admin, db, module)
+    elif action == 'restore':
+        if pending(db, module):
+            raise FileExistsError
+        if type(data.get('version')) is not int:
+            raise ValueError('Invalid request')
+        result['run'] = journal.recalculate(admin, db, module, data['version'])
+    elif re.fullmatch(r'runs/[1-9][0-9]{0,17}/undo', action):
+        result.update(journal.undo(admin, db, module, int(action.split('/')[1]), actor))
     elif action == 'back':
         back(db, module, actor, question)
     else:
         raise LookupError('Not found')
     db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (module,))
-    db.execute('INSERT INTO training_receipt VALUES(?,?,?,?)', (actor, retry, digest, json.dumps(result)))
+    processing.save_receipt(db, actor, retry, digest, result)
     return 200, result
 
 
