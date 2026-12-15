@@ -10,7 +10,8 @@ from threading import local
 
 from .opencv import Extractor, SFACE, YUNET, _checked
 
-VERSION = "boxes-3:" + YUNET + SFACE
+from .pins import VERSION
+
 WORKER = local()
 
 
