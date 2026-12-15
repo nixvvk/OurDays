@@ -76,7 +76,7 @@ class TrainingTests(AdminBase):
    self.assertNotEqual(first,later)
    self.assertEqual(retry('one'),(200,{'ok':True,'retried':1}))
    self.assertEqual(retry('one',later)[0],409)
-   self.assertEqual(retry('two')[0],409)
+   self.assertEqual(retry('two'),(409,{'refresh':True}))
    self.assertEqual(retry('two',later)[0],200)
    task=q.take(db,q.STAGES)
    self.assertEqual(task.photos,('upload-sample-b',))

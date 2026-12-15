@@ -3794,7 +3794,7 @@ class Handler(BaseHTTPRequestHandler):
     except ImportError:import processing
     with contextlib.closing(admin.store.connect()) as db,db:
      try:result=processing.retry(db,admin.actor.name,payload)
-     except FileExistsError:return self.reply(409,{'error':'Refresh and try again.'},robots)
+     except FileExistsError:return self.reply(409,{'refresh':True},robots)
     return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/processing':
     try:from . import processing
