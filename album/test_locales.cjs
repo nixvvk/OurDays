@@ -1792,6 +1792,16 @@ for(const lang of ['en','uk']){
   // Neutral paused line when paused by a new version or return (errors: 0).
   assert.ok(ctx.trainingAuditLine({state:'paused',errors:0}).includes(lang==='uk'?'Перевірку призупинено':'Verification paused'));
   // Start verification stays hidden while a round is already pending.
+  // A sample already drawn, or no fresh candidates, means the service would refuse a new check (409): no button, and say why.
+  assert.equal(ctx.canStartTrainingAudit({state:'none',candidates:80}),true);
+  assert.equal(ctx.canStartTrainingAudit({state:'insufficient',planned:1,checked:1,candidates:0}),false);
+  assert.equal(ctx.canStartTrainingAudit({state:'paused',planned:60,candidates:40}),false);
+  assert.equal(ctx.canStartTrainingAudit({state:'insufficient',candidates:0}),false);
+  const roundNeeded=lang==='uk'?'потрібен ще один навчальний раунд':'Another learning round is needed';
+  assert.ok(ctx.trainingAuditLine({state:'insufficient',planned:1,checked:1,candidates:0}).includes(roundNeeded));
+  assert.ok(ctx.trainingAuditLine({state:'paused',errors:0,planned:60,candidates:40}).includes(roundNeeded));
+  assert.ok(ctx.trainingAuditLine({state:'failed',planned:60,checked:60,errors:4,bound:0.12,target:0.05}).includes(roundNeeded));
+  assert.ok(!ctx.trainingAuditLine({state:'insufficient',checked:12,candidates:100}).includes(roundNeeded));
   assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="nudity"/);
 
   // A9 nudity card shows plain-language sensitivity (no numeric scores) and optional hide reason.
