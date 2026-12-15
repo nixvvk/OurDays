@@ -2606,6 +2606,26 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_upload_document_evidence_is_private_and_preserves_a_second_hold(self):
+  from hosting import screening
+  from test_uploads import photo_at
+  store=self.server.uploads
+  values=dict.fromkeys(screening.FIELDS,0.)
+  values.update(paper=.9,erotic=.85)
+  class Reader:
+   def check(self,path):return screening.admission(values)
+   def close(self):pass
+  store.ocr_function=lambda p:{'suspected':False,'reason':''}
+  store.screening=Reader()
+  batch,ident=self.send(photo_at(77,'2020-05-04T11:00:00'))
+  status,data=self.state(ident)
+  self.assertEqual((status,data['privacy']),('document','hold'))
+  self.assertNotIn('paper',json.dumps(data))
+  docs=store.processing_handlers['documents']
+  saved=docs.cache.all('documents',docs.model)['upload-'+ident]
+  self.assertEqual((saved['ocr'],saved['paper']),(0,.9))
+  self.assertNotIn('erotic',saved)
+  self.assertEqual(self.request(f'/api/upload-media/{ident}/preview',raw=True)[0],404)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at
   store=self.server.uploads

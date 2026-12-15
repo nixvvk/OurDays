@@ -36,7 +36,8 @@ class Documents:
 
     @property
     def model(self):
-        return 'v1:' + (self.uploads.languages + ':' + self.uploads.reader_version if self.ocr else 'no-ocr')
+        vision = ':vision1' if self.uploads and self.uploads.screening else ''
+        return 'v1:' + (self.uploads.languages + ':' + self.uploads.reader_version if self.ocr else 'no-ocr') + vision
 
     def eligible(self, db):
         own = {p for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=? AND released IS NULL',
@@ -76,7 +77,23 @@ class Documents:
                 self.uploads.reader_failures.add(p.name)
                 raise
             self.uploads.reader_failures.discard(p.name)
-        return scores.extract(path, original, read if self.ocr else None)
+        def visual(p):
+            values = self.uploads.screening.exchange(p)
+            if not isinstance(values, dict):
+                raise ValueError('Invalid reply')
+            return values
+        return scores.extract(path, original, read if self.ocr else None,
+                              visual if self.uploads and self.uploads.screening else None)
+
+    def admit(self, features):
+        with closing(self.store.connect()) as db:
+            rule = json.loads(journal.rule(db, self.module)[1])
+        return scores.verdict(features, rule)
+
+    def remember(self, ident, features):
+        path = self.uploads.root/'images'/f'{ident}-full.jpg'
+        source = self.uploads.original(ident)
+        self.cache.write('upload-'+ident, self.module, self.model, scores.stamp(path, source), features)
 
     def paths(self, photo, entry):
         path = self.admin.file_of(entry, 'full')

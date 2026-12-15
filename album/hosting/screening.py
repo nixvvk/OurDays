@@ -48,6 +48,14 @@ def classify(scores, thresholds=None):
     return 'clear'
 
 
+class Admission(tuple):
+    """Only the pair is a verdict. The numeric evidence is for the private cache."""
+    def __new__(cls, privacy, document, scores):
+        value = super().__new__(cls, (privacy, document))
+        value.scores = scores
+        return value
+
+
 def admission(scores, thresholds=None):
     privacy = 'clear' if classify(scores, thresholds) == 'clear' else 'hold'
     document = 'clear'
@@ -55,4 +63,4 @@ def admission(scores, thresholds=None):
         document = 'screenshot'
     elif scores['paper'] >= .50:
         document = 'document'
-    return privacy, document
+    return Admission(privacy, document, scores)

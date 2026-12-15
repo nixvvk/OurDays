@@ -184,6 +184,7 @@ def probabilities(s, model):
     # Missing OCR leaves uncertainty even when the other checks found nothing.
     page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
                .14 if s.get('ocr') == 0 else 0,
+               .88 if s.get('paper', 0) >= .5 else 0,
                .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
     floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
     capture = max(floor, .32 if s.get('clock') else 0, s.get('screen', 0))
@@ -195,3 +196,14 @@ def probabilities(s, model):
         return (40*starter+n*logistic(model[label], features(s)))/(40+n)
     return (1. if s.get('mrz') or s.get('bank') else blend('document',page),
             max(floor, blend('screenshot',capture)))
+
+
+def verdict(values, rule):
+    if values.get('mrz') or values.get('bank'):
+        return 'document'
+    if values.get('marker'):
+        return 'screenshot'
+    page, capture = probabilities(values, rule)
+    if max(page, capture) >= .80:
+        return 'document' if page > capture else 'screenshot'
+    return 'question' if max(page, capture) >= .20 else 'clear'
