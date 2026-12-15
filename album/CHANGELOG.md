@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Stricter private photo check on upload
+
+The private check that runs on new uploads now accepts only a complete, well-formed answer from its local reader. If the reader fails or answers anything unexpected, the photo waits for a person instead of being published. A photo held for privacy and also flagged as a document stays held until both are cleared. Checked: the service tests with old and new readers. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-16 — First review rounds for documents and screenshots
 
 Administrators can now answer short review rounds about photos that look like documents or screenshots. A photo they mark as a document is kept out of the family album for that reason only; "keep" returns it unless something else still holds it. A photo that cannot be read is skipped instead of stopping the round. Nothing is hidden without a person's answer. Checked: the service tests, including restore and two administrators. No deployment.

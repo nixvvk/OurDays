@@ -1,7 +1,8 @@
 """Local screening worker. Protocol: a four-byte network-order length, then a JPEG.
-One verdict per line. Never send image paths, scores, text or pixels back.
+A legacy verdict or a private versioned numeric reply, never paths, text or pixels.
 """
 import hashlib
+import json
 import os
 import struct
 import sys
@@ -183,6 +184,24 @@ class Detector:
         return self.classify(data) == "hold"
 
     def classify(self, data):
+        # The previous service expects a single conservative verdict.
+        values = self.score(data)
+        if flag(((k, values[k]) for k in EXPOSED), values['context'], values['erotic']):
+            return "hold"
+        return paper_or_screen(values['paper'], values['screen'])
+
+    def score(self, data):
+        img, detections = self.regional_scores(data)
+        context, erotic, paper, screen = self.image_scores(img)
+        values = {k: float(v) for k, v in detections if k in EXPOSED}
+        if set(values) != EXPOSED:
+            raise ValueError("Missing regions")
+        values.update(context=context, erotic=erotic, paper=paper, screen=screen)
+        if not all(0 <= v <= 1 for v in values.values()):
+            raise ValueError("Unexpected scores")
+        return values
+
+    def regional_scores(self, data):
         np, cv = self.np, self.cv
         img = cv.imdecode(np.frombuffer(data, np.uint8), cv.IMREAD_COLOR)
         if img is None:
@@ -197,9 +216,10 @@ class Detector:
         if (labels < 0).any() or (labels > 1).any():
             raise ValueError("Invalid region scores")
         peaks = labels.max(axis=1)
-        detections = list(zip(self.labels, peaks))
-        if flag(detections, 0):
-            return "hold"
+        return img, list(zip(self.labels, peaks))
+
+    def image_scores(self, img):
+        np = self.np
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
         weights = np.exp(logits - logits.max())
@@ -208,9 +228,7 @@ class Detector:
         weights = np.exp((logits - logits.max()).astype(np.float64))
         weights /= weights.sum()
         erotic = float(np.minimum(1, weights[len(NUDITY):len(NUDITY) + len(EROTIC)].sum()))
-        if flag(detections, context, erotic):
-            return "hold"
-        return paper_or_screen(*self.document_scores(feature))
+        return context, erotic, *self.document_scores(feature)
 
     def features(self, img):
         np, cv = self.np, self.cv
@@ -231,6 +249,11 @@ class Detector:
                 float(weights[len(PAPER):len(PAPER) + len(SCREEN)].sum()))
 
 
+def response(request, values):
+    return json.dumps(dict(version=1, request=request.hex(), models=[REGION_FILE[2], CLIP_REVISION],
+                           scores=values), allow_nan=False, separators=(',', ':'))
+
+
 def main():
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", TOKENIZERS_PARALLELISM="false")
     import argparse
@@ -239,6 +262,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--scores-v1", action="store_true")
     args = parser.parse_args()
     try:
         if args.verify:
@@ -267,11 +291,14 @@ def main():
         size, = struct.unpack("!I", header)
         if not 0 < size <= 40 * 1024 * 1024:
             raise ValueError("Invalid length")
+        request = sys.stdin.buffer.read(16) if args.scores_v1 else None
+        if request is not None and len(request) != 16:
+            raise ValueError("Incomplete request")
         data = sys.stdin.buffer.read(size)
         if len(data) != size:
             raise ValueError("Incomplete image")
         try:
-            verdict = detector.classify(data)
+            verdict = response(request, detector.score(data)) if args.scores_v1 else detector.classify(data)
         except Exception:
             verdict = "unavailable"
         print(verdict, flush=True)

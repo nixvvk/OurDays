@@ -1,0 +1,58 @@
+"""Local score protocol. No paths, model text or scores in public responses."""
+import hashlib
+import json
+import math
+
+LIMIT = 2048
+MODELS = ['c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f',
+          '6b7c523703ae26e39be4b03774966f8571c7f523']
+ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
+FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
+
+
+def legacy(path):
+    # Only the previous shipped script can negotiate a word reply. Never retry
+    # a failed JSON exchange with a less strict parser.
+    with path.open('rb') as f:
+        digest = hashlib.sha256(f.read(256 * 1024).replace(b'\r\n', b'\n')).hexdigest()
+    return digest == '8ed0c9745c8ecbd9e07adf000612c77cf4cfac47ba40022c4a0ed7f922e4603d'
+
+
+def unique(fields):
+    result = dict(fields)
+    if len(result) != len(fields):
+        raise ValueError('Invalid reply')
+    return result
+
+
+def decode(raw, request):
+    if len(raw) > LIMIT or not raw.endswith(b'\n'):
+        raise ValueError('Invalid length')
+    data = json.loads(raw.decode('ascii'), object_pairs_hook=unique)
+    if (type(data) is not dict or set(data) != {'request', 'version', 'models', 'scores'}
+            or type(data['version']) is not int or data['version'] != 1
+            or data['request'] != request.hex() or data['models'] != MODELS):
+        raise ValueError('Invalid reply')
+    scores = data['scores']
+    if (type(scores) is not dict or set(scores) != set(FIELDS) or
+            not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in scores.values())):
+        raise ValueError('Invalid scores')
+    return scores
+
+
+def classify(scores, thresholds=None):
+    if any(scores[k] >= (thresholds or {}).get(k, .25) for k in ZONES):
+        return 'hold'
+    if scores['erotic'] >= .80:
+        return 'question'
+    return 'clear'
+
+
+def admission(scores, thresholds=None):
+    privacy = 'clear' if classify(scores, thresholds) == 'clear' else 'hold'
+    document = 'clear'
+    if scores['screen'] >= max(.80, scores['paper']):
+        document = 'screenshot'
+    elif scores['paper'] >= .50:
+        document = 'document'
+    return privacy, document
