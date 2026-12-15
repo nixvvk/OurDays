@@ -783,10 +783,14 @@ class SeveralModelTests(unittest.TestCase):
   with patch('hosting.uploads.several_probability',return_value=.5):
    self.assertTrue(scene_model(training+reserve)['fallback'])
 
- def test_inference_clips_extremes_just_like_training(self):
+ def test_starter_keeps_its_pause_signal_across_the_full_scene_window(self):
+  import math
   from hosting.uploads import several_probability,SEVERAL_DEFAULT as rule
-  self.assertEqual(several_probability(rule,[1e5]*7),
-                   several_probability(rule,[m+4*s for m,s in zip(rule['mean'],rule['scale'])]))
+  for seconds in range(151):
+   features=[2,2,2.,5.,5.,seconds,seconds]
+   expected=rule['bias']+sum(w*(f-m)/s for w,f,m,s in zip(rule['weights'],features,rule['mean'],rule['scale']))
+   self.assertAlmostEqual(several_probability(rule,features),1/(1+math.exp(-expected)),places=12,msg=seconds)
+  self.assertGreater(several_probability(rule,[2,2,2.,5.,5.,120,120]),.15)
 
  def test_early_bias_balanced_weights_and_held_out_fallback(self):
   from hosting.uploads import fit_several,several_probability,SEVERAL_DEFAULT,scene_model

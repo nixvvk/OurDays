@@ -209,7 +209,7 @@ def fit_several(rows,steps=80,rate=.18,penalty=.01):
  rows=[(f,bool(y)) for f,y in rows if f];positive=sum(y for _,y in rows)
  if min(positive,len(rows)-positive)<SEVERAL_MIN_EACH:return None
  base=SEVERAL_DEFAULT
- data=[([max(-4,min(4,(v-m)/s)) for v,m,s in zip(f,base['mean'],base['scale'])],y) for f,y in rows]
+ data=[([(v-m)/s for v,m,s in zip(f,base['mean'],base['scale'])],y) for f,y in rows]
  weights=base['weights'][:];bias=base['bias']
  for _ in range(steps):
   slope=[0.]*len(weights);lift=0.
@@ -225,7 +225,7 @@ def fit_several(rows,steps=80,rate=.18,penalty=.01):
 
 def several_probability(model,features):
  """Chance (0-1) that more than one frame of the group is worth keeping."""
- score=model['bias']+sum(w*max(-4,min(4,(f-m)/s)) for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
+ score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
  return 1/(1+math.exp(-max(-30,min(30,score))))
 
 # Scene compaction is independent of identity recognition. A face box, when
