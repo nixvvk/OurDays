@@ -2072,7 +2072,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
         if (path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal) && path.EndsWith("/files", StringComparison.Ordinal))
         {
             string batchId = path.Split('/')[4];
-            string uploadId = request.Headers.GetValues("X-Upload-Id").Single();
+            string uploadId = request.Content!.Headers.GetValues("X-Upload-Id").Single();
             byte[] bytes = await request.Content!.ReadAsByteArrayAsync(stop);
             string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             batches[batchId].Files.Add((uploadId, sha, bytes.LongLength));
