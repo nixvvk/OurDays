@@ -2006,6 +2006,7 @@ class AdminUploadTests(AdminBase):
    begun.set()
    if not release.wait(12):raise TimeoutError
    return lambda db:None
+  handler.uses_model=False  # Slow bookkeeping, no model slot needed.
   store.processing_handlers={'documents':handler}
   try:
    self.publish_upload()
@@ -2026,6 +2027,54 @@ class AdminUploadTests(AdminBase):
    self.assertTrue(seen.wait(6))
    self.assertFalse(store.index_error)
   finally:release.set()
+
+ def test_upload_and_background_model_share_one_slot_outside_writes(self):
+  from contextlib import closing
+  from hosting import processing
+  from test_uploads import photo
+  store=self.server.uploads
+  begun,release,read=threading.Event(),threading.Event(),threading.Event()
+  entered=[]
+  yielded=threading.Event()
+  process=store.process_one
+  def observe_admission():
+   result=process()
+   if begun.is_set() and not result:
+    with closing(self.server.store.connect()) as db:
+     if db.execute("SELECT 1 FROM upload_files WHERE status='queued'").fetchone():yielded.set()
+   return result
+  store.process_one=observe_admission
+  def compute(part):
+   entered.append(('worker',store.model_slot.locked()))
+   begun.set()
+   if not release.wait(12):raise TimeoutError
+   return lambda db:None
+  def admit(path):
+   entered.append(('admission',release.is_set()))
+   read.set()
+   return {'suspected':False,'reason':''}
+  store.ocr_function=admit
+  store.available=True
+  store.processing_handlers['faces']=compute
+  with closing(self.server.store.connect()) as db,db:
+   db.execute('BEGIN IMMEDIATE')
+   processing.enqueue(db,'index-new','faces','overlap','1',['photo-a'])
+  store.wake.set()
+  try:
+   self.assertTrue(begun.wait(6))
+   batch=store.create({'title':'','place':'','target':'event','kind':'day'})['id']
+   content=photo(19)
+   store.receive(batch,'second','other.jpg',io.BytesIO(content),len(content))
+   with closing(self.server.store.connect()) as db:
+    db.execute('BEGIN IMMEDIATE')
+    db.rollback()
+   self.assertTrue(yielded.wait(6))
+   self.assertFalse(read.is_set())
+   with closing(self.server.store.connect()) as db:
+    self.assertEqual(db.execute("SELECT status FROM upload_files WHERE batch=?",(batch,)).fetchone()[0],'queued')
+  finally:release.set()
+  self.assertTrue(read.wait(6))
+  self.assertEqual(entered,[('worker',True),('admission',True)])
 
  def test_published_upload_queues_ordered_work_once(self):
   from hosting import processing

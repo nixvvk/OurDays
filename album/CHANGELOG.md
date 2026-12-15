@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Background work no longer holds up uploads or overrides choices
+
+New uploads take priority over background processing, and no background step can run for more than ten minutes at a time; a step that runs over retries in smaller pieces. Results for photo series and event covers are thrown away if someone hid a photo, deleted an event, voted for a cover or decided on a series while they were being computed. Editing a title or a note does not interrupt the work. Checked: the service tests and repeated race probes. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Windows guide: archived photos are included
 
 The Windows import guide now says correctly that photos you archived in Google Photos are offered by default, with one switch to leave them out. Only the documentation changed. No deployment.

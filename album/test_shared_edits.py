@@ -52,6 +52,7 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertEqual(first.photos,('p1','p2'))
   self.assertIsNone(q.take(self.db,{('run','documents')},clock=2))
   replacement=q.take(self.db,{('run','documents')},limit=2,clock=400)
+  self.assertEqual(replacement.photos,('p1',))
   self.assertFalse(q.finish(self.db,first,self.fail,clock=401))
   def apply(db):
    self.assertTrue(db.in_transaction)
@@ -61,7 +62,7 @@ class ProcessingQueueTests(unittest.TestCase):
   from contextlib import closing
   with closing(Store(self.store.webroot,self.store.db).connect()) as db:
    last=q.take(db,{('run','documents')},clock=403)
-   self.assertEqual(last.photos,('p3',))
+   self.assertEqual(last.photos,('p2','p3'))
    self.assertTrue(q.finish(db,last,lambda db:None,clock=404))
    self.assertIsNone(q.take(db,{('run','documents')},clock=405))
    self.assertEqual(q.progress(db),{'done':1})
@@ -189,6 +190,130 @@ class ProcessingQueueTests(unittest.TestCase):
   import sqlite3
   with self.assertRaises(sqlite3.DatabaseError):q.finish(db,other,commit,clock=234)
   self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='early'").fetchone())
+
+ def test_deadlines_retry_smaller_portions_before_blocking_a_chain(self):
+  q,db=self.queue,self.db
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.published(db,[str(i) for i in range(12)])
+  handlers=set(q.STAGES)
+  for attempt,size in enumerate((12,8,4)):
+   start=attempt*700
+   part=q.take(db,handlers,clock=start,limit=16)
+   self.assertEqual(len(part.photos),size)
+   for t in range(100,600,100):self.assertTrue(q.renew(db,part,clock=start+t))
+   self.assertFalse(q.renew(db,part,clock=start+600))
+   self.assertFalse(q.finish(db,part,self.fail,clock=start+601))
+   self.assertEqual(q.progress(db).get('failed',0),int(attempt==2))
+   self.assertEqual(db.execute("SELECT cursor,attempts FROM processing_job WHERE id=?",(part.job,)).fetchone(),(0,attempt+1))
+  self.assertEqual(q.progress(db)['blocked'],4)
+
+ def test_wait_for_slot_does_not_consume_the_deadline(self):
+  from unittest.mock import Mock
+  q,db=self.queue,self.db
+  self.submit()
+  elapsed=[25.]
+  slot=Mock()
+  def enter(timeout):
+   elapsed[0]+=q.MAX_SECONDS+42
+   return True
+  slot.acquire.return_value=False
+  self.assertFalse(q.work(db,{('run','documents'):self.fail},model_slot=slot))
+  self.assertEqual(db.execute("SELECT state,attempts FROM processing_job").fetchone(),('queued',0))
+  slot.acquire.side_effect=enter
+  seen=[]
+  def compute(part):
+   seen.append(part.deadline-elapsed[0])
+   # Simulate an overrun while the stored lease still has time left.
+   elapsed[0]+=q.MAX_SECONDS+1
+   return self.fail
+  with patch.object(q.time,'monotonic',side_effect=lambda:elapsed[0]):
+   self.assertFalse(q.work(db,{('run','documents'):compute},model_slot=slot))
+  self.assertEqual(seen,[q.MAX_SECONDS])
+  self.assertEqual(q.progress(db),{'queued':1})
+  slot.release.assert_called_once()
+
+ def test_cover_and_event_edits_fence_late_series_and_cover_updates(self):
+  q,db=self.queue,self.db
+  for module in ('series','covers'):
+   for change in (
+       "INSERT OR REPLACE INTO edits VALUES('day',json_object('deleted',1),1,'now')",
+       "UPDATE edits SET revision=revision+1,payload=json_object('hiddenPhotos',json_array('photo-b')) WHERE id='day'",
+       "INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at) VALUES('day','[]','[]','keep','editor',1,'now')",
+       "INSERT OR REPLACE INTO series(id,event,photos,created_at) VALUES('set','day','[]','now')",
+       "UPDATE series SET state='skipped',decided_at='then' WHERE id='set'",
+       "UPDATE series SET state='done',decided_at='later' WHERE id='set'",
+       "INSERT OR REPLACE INTO photo_hold VALUES('photo-b','manual','admin','now',NULL)",
+       "DELETE FROM photo_hold",
+       "INSERT OR REPLACE INTO event_cover_vote(event,photo,delta,actor) VALUES('day','photo-a','{}','admin')",
+       "DELETE FROM event_cover_vote WHERE event='day'"):
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     q.enqueue(db,'run',module,module+change,'1',['photo-a'])
+    part=q.take(db,{('run',module)})
+    with db:db.execute(change)
+    self.assertFalse(q.finish(db,part,self.fail),change)
+    self.assertTrue(q.finish(db,q.take(db,{('run',module)}),lambda con:None))
+   with db:db.execute("DELETE FROM edits")
+
+ def test_steady_title_and_notes_edits_allow_all_event_jobs_to_finish(self):
+  from types import SimpleNamespace
+  q,db=self.queue,self.db
+  events=[dict(id='day',photos=[dict(id='one'),dict(id='two')]),dict(id='else',photos=[dict(id='three')])]
+  with db:db.executemany("INSERT INTO edits VALUES(?,'{}',1,'now')",[('day',),('else',)])
+  def compute(part):
+   with db:
+    db.execute("UPDATE edits SET revision=revision+1,payload=json_object('title',revision,'notes',revision)")
+    db.execute("UPDATE edits SET payload=json_set(payload,'$.deleted',revision%2) WHERE id='else'")
+   return lambda conn:applied.append(part.job)
+  compute.admin=SimpleNamespace(store=SimpleNamespace(events=lambda:events))
+  for module in ('series','covers'):
+   for kind in ('index-new','rescore-all','run'):
+    applied=[]
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     job=q.enqueue(db,kind,module,module+kind,'1',['one'])
+    self.assertTrue(q.work(db,{(kind,module):compute}),(module,kind))
+    self.assertEqual(applied,[job])
+  # Even without a catalogue, a title-only insertion carries no visibility decision.
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.enqueue(db,'rescore-all','covers','plain','1',['one'])
+  def title(part):
+   with db:db.execute("""INSERT INTO edits VALUES('new','{"title":"Another day"}',1,'now')""")
+   return lambda conn:None
+  self.assertTrue(q.work(db,{('rescore-all','covers'):title}))
+
+ def test_repeated_visibility_changes_cannot_loop_or_apply_stale_work(self):
+  q,db=self.queue,self.db
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.enqueue(db,'rescore-all','covers','visibility','1',['one'])
+  applied=[]
+  def compute(part):
+   with db:db.execute("INSERT OR REPLACE INTO event_cover_vote(event,photo,delta,actor) VALUES('day','one','{}','admin')")
+   return lambda conn:applied.append(1)
+  for _ in range(5):self.assertFalse(q.work(db,{('rescore-all','covers'):compute}))
+  self.assertEqual(applied,[])
+  self.assertEqual(db.execute('SELECT state,attempts FROM processing_job').fetchone(),('failed',3))
+  self.assertEqual(db.execute('SELECT max(id) FROM event_cover_vote').fetchone()[0],3)
+
+ def test_incoming_work_only_observes_its_events_and_includes_siblings(self):
+  from types import SimpleNamespace
+  q,db=self.queue,self.db
+  events=[dict(id='day',photos=[dict(id='one'),dict(id='two')]),dict(id='else',photos=[dict(id='three')])]
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.enqueue(db,'index-new','covers','incoming','1',['one'])
+  commits=[]
+  def work(part):
+   with db:db.execute("INSERT INTO photo_hold VALUES(?,'manual','admin','now',NULL)",(next(changes),))
+   return lambda conn:commits.append(1)
+  changes=iter(['two','three'])
+  work.admin=SimpleNamespace(store=SimpleNamespace(events=lambda:events))
+  self.assertFalse(q.work(db,{'covers':work}))
+  self.assertTrue(q.work(db,{'covers':work}))
+  self.assertEqual(commits,[1])
 
  def test_child_priority_never_changes_the_parent(self):
   import os
