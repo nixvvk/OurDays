@@ -54,6 +54,20 @@ func checkTakeoutZip() throws {
     refused([urls[1]])
     let export = try read(urls.reversed())
     precondition(export.catalog.shots.count == 2 && export.archived.count == 1)
+    let cached = try export.checkedCatalog(history:history)
+    precondition(cached.shots == export.catalog.shots)
+    let other = try HistoryFile(package:urls[2],root:dir,takeout:true).load()
+    do { _ = try export.checkedCatalog(history:other); preconditionFailure("Reused across libraries") }
+    catch ImportProblem.changed {}
+    let previous = try FileManager.default.attributesOfItem(atPath:urls[1].path)[.modificationDate] as! Date
+    let original = try Data(contentsOf: urls[1])
+    let revised = sampleZip(name+".json", Data(#"{"people":[{"name":"Sun"}],"favorited":true,"archived":true,"photoTakenTime":{"timestamp":"1704151800"}}"#.utf8))
+    precondition(original.count == revised.count)
+    try revised.write(to: urls[1])
+    try FileManager.default.setAttributes([.modificationDate:previous], ofItemAtPath:urls[1].path)
+    do { _ = try export.checkedCatalog(history:history); preconditionFailure("Changed sidecar in another part accepted") }
+    catch ImportProblem.changed {}
+
     let first = export.catalog.shots.first { $0.favorite }!
     precondition(!first.cards.isEmpty && export.catalog.shots.filter { $0.cards.isEmpty }.count == 1)
     precondition(Calendar.current.component(.day, from: first.date!) == 2)

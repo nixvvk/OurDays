@@ -160,7 +160,8 @@ public struct TakeoutLibrary: Sendable {
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.calendar = Calendar(identifier: .gregorian)
         clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        clock.timeZone = .current
+        let localZone = TimeZone.current
+        clock.timeZone = localZone
         let trip = clock.copy() as! DateFormatter
         trip.timeZone = zone
         let wire = ISO8601DateFormatter()
@@ -242,7 +243,7 @@ public struct TakeoutLibrary: Sendable {
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
                     archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
                     totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible,
-                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, skippedArchive: skippedArchive, localZone: .current)
+                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, skippedArchive: skippedArchive, localZone: localZone)
     }
 
     private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {
