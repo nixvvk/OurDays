@@ -28,7 +28,9 @@ enum TakeoutFolder {
         let file: ino_t
         let size, modified, changed: Int64
         let nanos, changeNanos: Int
-        init(_ value: stat) {
+        let available: Bool
+        init(_ value: stat, available: Bool = true) {
+            self.available = available
             device = value.st_dev
             file = value.st_ino
             size = value.st_size
@@ -42,11 +44,15 @@ enum TakeoutFolder {
     private static let keys: Set<URLResourceKey> = [.isPackageKey, .volumeIsLocalKey,
         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isSymbolicLinkKey]
 
-    private static func check(_ url: URL, _ info: URLResourceValues) throws -> stat {
+    private static func available(_ value: stat, _ info: URLResourceValues) -> Bool {
+        value.st_flags & UInt32(SF_DATALESS) == 0 &&
+            (info.isUbiquitousItem != true || info.ubiquitousItemDownloadingStatus == .current)
+    }
+
+    private static func check(_ url: URL, _ info: URLResourceValues, listing: Bool = false) throws -> stat {
         var value = stat()
         guard lstat(url.path, &value) == 0 else { throw ImportProblem.changed }
-        guard info.volumeIsLocal == true, value.st_flags & UInt32(SF_DATALESS) == 0,
-              info.isUbiquitousItem != true || info.ubiquitousItemDownloadingStatus == .current
+        guard info.volumeIsLocal == true, listing || available(value, info)
         else { throw TakeoutIssue.offline }
         return value
     }
@@ -59,7 +65,7 @@ enum TakeoutFolder {
         return String(cString:buffer)
     }
 
-    static func entries(_ url: URL) throws -> [TakeoutSource.Entry] {
+    static func entries(_ url: URL, skipping: inout Set<String>) throws -> [TakeoutSource.Entry] {
         let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
         guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })
         else { throw TakeoutIssue.layout }
@@ -69,24 +75,39 @@ enum TakeoutFolder {
         while let dir = dirs.popLast() {
             try Task.checkCancellation()
             guard try resolved(dir) == dir.path else { throw ImportProblem.changed }
-            let info = try dir.resourceValues(forKeys: keys)
-            guard info.isPackage != true else { throw TakeoutIssue.layout }
-            _ = try check(dir,info)
-            for entry in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys),
-                                                     options: .skipsHiddenFiles) {
+            let children: [URL]
+            do {
+                let info = try dir.resourceValues(forKeys: keys)
+                guard info.isPackage != true else { throw TakeoutIssue.layout }
+                _ = try check(dir,info)
+                children = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys),
+                                                      options: .skipsHiddenFiles)
+            } catch let error as CocoaError where error.code == .fileReadNoPermission && dir != root {
+                skipping.insert(dir.path)
+                continue
+            }
+            for entry in children {
                 try Task.checkCancellation()
                 let file = dir.appendingPathComponent(entry.lastPathComponent)
                 let meta = try entry.resourceValues(forKeys: keys)
                 if meta.isSymbolicLink == true || meta.isPackage == true ||
                    file.pathExtension.lowercased() == "photoslibrary" { continue }
-                let value = try check(file, meta)
+                let value = try check(file, meta, listing: true)
+                let local = available(value, meta)
+                if value.st_mode & S_IFMT == S_IFDIR && !local {
+                    skipping.insert(file.path)
+                    continue
+                }
                 if value.st_mode & S_IFMT == S_IFDIR { dirs.append(file); continue }
                 let ext = file.pathExtension.lowercased()
                 guard value.st_mode & S_IFMT == S_IFREG,
                       ext == "json" || TakeoutSource.formats.contains(ext) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
-                let stamp = Stamp(value)
+                let stamp = Stamp(value, available: local)
                 entries.append(.init(path: path, stamp: stamp) {
+                    // Leave cloud placeholders untouched. An empty JSON input
+                    // keeps its picture pending the same way damaged data does.
+                    guard stamp.available else { return Data() }
                     guard file.path.hasPrefix(root.path + "/"),
                           try Stamp(check(file, file.resourceValues(forKeys: keys))) == stamp
                     else { throw ImportProblem.changed }

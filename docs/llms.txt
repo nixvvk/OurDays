@@ -32,7 +32,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Admin page](parts/admin-page.md): Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 - [Album pages](parts/album-pages.md): What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 - [The album service](parts/album-service.md): What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
-- [Mac import app](parts/mac-app.md): What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+- [Mac import app](parts/mac-app.md): What the Mac app "Our Days" reads from Apple Photos or an extracted Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 - [Privacy check (picture screening)](parts/privacy-check.md): What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
 - [People recognition worker](parts/recognition.md): What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 - [Scripts and the demo household](parts/scripts-and-demo.md): What the scripts folder and the made-up demo households do, grouped by purpose, and how they connect to the album and the apps.

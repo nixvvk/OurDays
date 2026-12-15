@@ -56,6 +56,20 @@ func checkTakeoutFolder() async throws {
     let catalog = source.catalog
     precondition(catalog.people.map(\.name) == ["Fern","Sky"] && catalog.shots.count == 1)
     let shot = catalog.shots[0]
+    let days = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: shot.date!)
+    precondition(days.year == 2024 && days.month == 1 && days.day == 2 && days.hour == 1 && days.minute == 30)
+    precondition(shot.captureTimestamp == "2024-01-02T01:30:00+02:00", "Wrong capture offset")
+    let gap = root.appendingPathComponent("Gap")
+    try fm.createDirectory(at: gap, withIntermediateDirectories: false)
+    try blob.write(to: gap.appendingPathComponent("Morning.jpg"))
+    try Data(#"{"photoTakenTime":{"timestamp":"1711848600"}}"#.utf8)
+        .write(to: gap.appendingPathComponent("Morning.jpg.json"))
+    let almost = try TakeoutLibrary.read(.folder(gap), history: reopened, zone: TimeZone(secondsFromGMT: 0)!)
+    let morning = almost.catalog.shots[0]
+    precondition(morning.date != nil, "A gap on the Mac clock swallowed a valid UTC capture")
+    let day = Calendar.current.dateComponents([.year, .month, .day], from: morning.date!)
+    precondition(day.year == 2024 && day.month == 3 && day.day == 31)
+    precondition(morning.captureTimestamp == "2024-03-31T01:30:00Z")
     var policy = Policy()
     policy.indexAvailable = true
     policy.rules[catalog.people[0].id] = .withOthers

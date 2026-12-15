@@ -447,6 +447,10 @@ struct WizardView: View {
                     total(previewText("Screenshots", "Знімки екрана"), model.library.shots.filter { !$0.hidden && $0.screenshot }.count)
                     total(previewText("Invalid JSON files", "Пошкоджені файли JSON"), t.invalidJSON)
                     total(previewText("Unreadable or oversized images", "Нечитабельні або завеликі зображення"), t.skippedFiles)
+                    if t.skippedFolders > 0 {
+                        total(previewText("Folders skipped · check access and scan again",
+                                          "Пропущені папки · перевірте доступ і повторіть пошук"), t.skippedFolders)
+                    }
                 }
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {

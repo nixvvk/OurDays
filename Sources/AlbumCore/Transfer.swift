@@ -7,6 +7,16 @@ public struct UploadLimits: Decodable, Sendable {
     let error: String
 }
 
+extension Shot {
+    public var captureTimestamp: String? {
+        if let takeoutTimestamp { return takeoutTimestamp }
+        guard let date else { return nil }
+        let capture = ISO8601DateFormatter()
+        capture.timeZone = .current
+        return capture.string(from: date)
+    }
+}
+
 public struct ImportItem: Codable, Equatable, Sendable {
     let sourceID, id: String
     let revision: Date
@@ -92,13 +102,7 @@ extension AlbumClient {
             "X-File-Name": name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name,
             "X-Source-Id": item.sourceID, "X-Source-Rev": item.rev
         ]
-        if let date = shot.date {
-            // The album keeps the wall time for files without a date. Only
-            // this fallback is local. Source revisions remain UTC instants.
-            let capture = ISO8601DateFormatter()
-            capture.timeZone = .current
-            headers["X-Taken-At"] = capture.string(from: date)
-        }
+        if let timestamp = shot.captureTimestamp { headers["X-Taken-At"] = timestamp }
         if let point = shot.location { headers["X-Location"] = "\(point.latitude),\(point.longitude)" }
         _ = try await request("uploads/batches/\(batch)/files", body: file.bytes, headers: headers, expected: 202)
     }

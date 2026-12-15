@@ -20,10 +20,10 @@ public enum TakeoutSource: Sendable {
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
     static func limit(_ ext: String) -> Int { ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024 }
 
-    func entries() throws -> [Entry] {
+    func entries(skipping: inout Set<String>) throws -> [Entry] {
         switch self {
         case .folder(let url):
-            return try TakeoutFolder.entries(url)
+            return try TakeoutFolder.entries(url, skipping: &skipping)
         }
     }
 }
@@ -35,12 +35,13 @@ public struct TakeoutLibrary: Sendable {
     public let archived: Set<String>
     public let copies, conflicts: Int
     public struct Totals: Sendable {
-        public let trashed, archived, unlabelled, unreadable, skippedFiles, invalidJSON: Int
+        public let trashed, archived, unlabelled, unreadable, skippedFiles, skippedFolders, invalidJSON: Int
     }
     public let totals: Totals
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
     private let snapshot: [String:TakeoutFolder.Stamp]
+    private let skipped: Set<String>
     private let localZone: TimeZone
 
     private static func stamps(_ entries: [TakeoutSource.Entry]) throws -> [String:TakeoutFolder.Stamp] {
@@ -54,9 +55,11 @@ public struct TakeoutLibrary: Sendable {
     }
 
     public func checkedCatalog(history: History) throws -> Catalog {
+        var inaccessible = Set<String>()
         guard history.takeoutKey == secret, localZone == .current,
               history.takeoutZone == nil || history.takeoutZone == zone.identifier,
-              try Self.stamps(source.entries()) == snapshot else { throw ImportProblem.changed }
+              try Self.stamps(source.entries(skipping: &inaccessible)) == snapshot,
+              inaccessible == skipped else { throw ImportProblem.changed }
         return catalog
     }
 
@@ -76,7 +79,8 @@ public struct TakeoutLibrary: Sendable {
         guard let secret = history.takeoutKey else { throw ImportProblem.changed }
         guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
-        let listing = try source.entries()
+        var inaccessible = Set<String>()
+        let listing = try source.entries(skipping: &inaccessible)
         let snapshot = try stamps(listing)
         var used = 0, skipped = 0, invalid = 0
         for item in listing.sorted(by: { $0.path < $1.path }) {
@@ -105,6 +109,8 @@ public struct TakeoutLibrary: Sendable {
         clock.timeZone = .current
         let trip = clock.copy() as! DateFormatter
         trip.timeZone = zone
+        let wire = ISO8601DateFormatter()
+        wire.timeZone = zone
         for (i, entry) in entries.enumerated() {
             try Task.checkCancellation()
             if i.isMultiple(of: 10) { progress(i,entries.count) }
@@ -114,9 +120,21 @@ public struct TakeoutLibrary: Sendable {
                 let id = key(data, secret)
                 let meta = index.match(entry.path)
                 var item = shots[id] ?? Shot(id: id, cards: [])
-                let taken = localTime(data, fallback: meta.taken, formatter: clock, trip: trip)
+                var taken = cameraTime(data, formatter: clock)
+                var timestamp: String?
+                if taken == nil, let instant = meta.taken {
+                    // Date filters use the Mac calendar. In a local clock gap
+                    // keep the trip day for preview and the exact instant for upload.
+                    let wall = trip.string(from: instant)
+                    taken = clock.date(from: wall) ?? clock.date(from: String(wall.prefix(10)) + " 12:00:00")
+                    timestamp = wire.string(from: instant)
+                }
                 if let prior = item.date, let taken, prior != taken { conflicts.insert(id) }
-                item.date = item.date ?? taken
+                if let previous = item.takeoutTimestamp, let timestamp, previous != timestamp { conflicts.insert(id) }
+                if item.date == nil {
+                    item.date = taken
+                    item.takeoutTimestamp = timestamp
+                }
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)
                 if meta.match != "matched" { unreliable.insert(id) }
@@ -152,21 +170,19 @@ public struct TakeoutLibrary: Sendable {
                             archived: visibleShots.filter { archived.contains($0.id) }.count,
                             unlabelled: visibleShots.filter { $0.cards.isEmpty }.count,
                             unreadable: visibleShots.filter { unreliable.contains($0.id) }.count,
-                            skippedFiles: skipped, invalidJSON: invalid)
+                            skippedFiles: skipped, skippedFolders: inaccessible.count, invalidJSON: invalid)
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
                     archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
-                    totals: totals, files: files, secret: secret, snapshot: snapshot, localZone: .current)
+                    totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible, localZone: .current)
     }
 
-    /// Embedded capture dates are camera wall times. For a Takeout instant, use the chosen zone.
-    private static func localTime(_ bytes: Data, fallback: Date?, formatter: DateFormatter, trip: DateFormatter) -> Date? {
+    private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {
         if let source = CGImageSourceCreateWithData(bytes as CFData, nil),
            let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
            let exif = fields[kCGImagePropertyExifDictionary as String] as? [String:Any],
            let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
            let date = formatter.date(from: text) { return date }
-        guard let fallback else { return nil }
-        return formatter.date(from: trip.string(from: fallback))
+        return nil
     }
 
     public func thumbnail(_ id: String, size: Int) throws -> CGImage? {

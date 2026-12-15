@@ -21,6 +21,7 @@ func checkExportBoundaries() throws {
     try photo("ok.jpg",2,label)
     let first = try TakeoutLibrary.read(.folder(input), history: history)
     guard first.catalog.shots.count == 1 else { throw Failure("photo library was entered") }
+    try checkSkippedFolder(base, history: history, label: label)
     for url in [package, nested] {
         do { _ = try TakeoutLibrary.read(.folder(url), history: history) }
         catch { continue }
@@ -101,6 +102,39 @@ func checkExportBoundaries() throws {
         throw Failure("mismatched time zone reached the scan")
     } catch TakeoutIssue.zone {}
     print("Takeout boundaries, damaged items, veto across copies, pet and screenshot tests passed")
+}
+
+private func checkSkippedFolder(_ base: URL, history: History, label: Data) throws {
+    let fm = FileManager.default
+    let root = base.appendingPathComponent("Google Photos")
+    let blocked = root.appendingPathComponent("Locked")
+    try fm.createDirectory(at: blocked, withIntermediateDirectories: true)
+    for (folder, byte) in [(root, UInt8(11)), (blocked, UInt8(12))] {
+        let photo = folder.appendingPathComponent("lake.jpg")
+        try Data([byte]).write(to: photo)
+        try label.write(to: photo.appendingPathExtension("json"))
+    }
+    try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: blocked.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
+    let partial = try TakeoutLibrary.read(.folder(root), history: history)
+    guard partial.catalog.shots.count == 1 else { throw Failure("unreadable subfolder was read") }
+    precondition(partial.totals.skippedFolders == 1 && partial.totals.skippedFiles == 0)
+    _ = try partial.checkedCatalog(history: history)
+    do {
+        _ = try TakeoutLibrary.read(.folder(blocked), history: history)
+        throw Failure("unreadable root accepted")
+    } catch let error as CocoaError where error.code == .fileReadNoPermission {}
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+    do {
+        _ = try partial.checkedCatalog(history: history)
+        throw Failure("newly readable folder was missed")
+    } catch ImportProblem.changed {}
+    let companion = root.appendingPathComponent("lake.jpg.json")
+    try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: companion.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: companion.path) }
+    let missing = try TakeoutLibrary.read(.folder(root), history: history)
+    precondition(missing.totals.invalidJSON == 1 && missing.totals.skippedFolders == 0)
+    precondition(missing.catalog.shots.filter(\.needsReview).count == 1)
 }
 
 private struct Failure: Error {

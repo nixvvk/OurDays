@@ -30,6 +30,7 @@ public struct Shot: Equatable, Sendable {
     public var petCards = Set<String>()
     public var animal: Bool?
     var googleLabels = false
+    var takeoutTimestamp: String?
     public var location: Coordinates?
     public var width = 0
     public var height = 0
