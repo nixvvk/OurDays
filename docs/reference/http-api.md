@@ -525,6 +525,8 @@ The series module also returns `fallback`. True means the last completed pass ke
 
 Both filter modules also return `hiddenCount`, the number of automatic holds that can be reviewed in the album. A photo held by both filters appears in each count.
 
+The private `faces` module can return `agreement`, an array of `{member, checked, wrong, per100, policy}`. Each row compares review predictions with held-out library labels. The rate `per100` is null when `checked` is zero. The policy is `starter`, `family` or `person`. A stale or absent review index gives an empty list. Scores and thresholds stay private to the worker. These statistics never enable automatic naming.
+
 #### GET /api/admin/training/hidden
 Sign-in is required. Optional query parameters are `module` (`all`, `documents` or `nudity`), `offset` (default 0) and `limit` (1–96, default 48). The response contains `revision, total, offset, limit, items`. Each item has `module, photo, source, kind, run, private, date, eventTitle`. Use the training photo preview only after the administrator chooses to reveal that item.
 

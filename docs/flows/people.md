@@ -38,6 +38,12 @@ A completed review index has its own file. The queue checks it before starting a
 
 With administrator approval, the upload service can run the separate reader on visible pictures. Configure the two absolute paths in the [recognition guide](../../album/recognition/README.md) and restart. Without these settings the service uses the original index. A change to a birthday, name or decision can trigger a new plan without reading unchanged photos. A changed input cancels a stale result. The next fresh plan removes cached readings for photos no longer visible. Permanent deletion clears those readings and the rollback index entry as part of the deletion.
 
+### Checking agreement with library labels
+
+When the background reader is enabled, one clear face with one unambiguous label can serve as an example. Related photos, stacks and events stay together when the worker splits the data. It selects a household rule on validation examples and compares it against the starter on separate evidence. It can also test a personal rule against the one already selected. A switch requires at least 100 independent accepted checks, more correct answers or fewer errors, and no increase in wrong answers or false matches in the missing-person check. A tie keeps the existing rule.
+
+The administrator sees counts of checked predictions and disagreements. The labels can themselves be wrong. With no checks the rate is unknown. The separate decision about automatic names remains off.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:
