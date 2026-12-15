@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The album and the TV show photos with only a year or no date
+
+Photos known only by their year show the year alone, and photos with no date at all sit in a last section called "Old photos" (or the title the family chose). They never show a made-up day. The album pages and the TV use the same order. Checked: page and TV tests in both languages. Not checked: a real album with old scans. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app can send scans of old photos
 
 When the album supports it, the Windows app asks "Are these scans of old photos?". If so, it ignores the dates the scanner put in the files and sends either one year for the folder or "Year unknown", with the folder's name. Albums that do not support scans never show the question. In English and Ukrainian. Checked: on GitHub's Windows computers, with and without album support, a year, an unknown year and an invalid year. Not checked: a real PC. No deployment.

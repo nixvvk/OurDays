@@ -49,3 +49,33 @@ test('a crop is held where the faces are',()=>{
  // The same shape as the frame, or nonsense, needs no shift.
  near(C.cropPosition(4/3,4/3,[.1,.1]),[.5,.5]);near(C.cropPosition(0,4/3,[.1,.1]),[.5,.5]);
 });
+test('unknown year sorts last and uses configured or default old photos title in both languages',()=>{
+ const sorted=C.sortYears([{year:'unknown'},{year:'2020'},{year:'2026'},{year:'1975'}]);
+ assert.deepEqual(sorted.map(y=>y.year),['2026','2020','1975','unknown']);
+ assert.equal(C.yearLabel('unknown',null,'en'),'Old photos');
+ assert.equal(C.yearLabel('unknown',null,'uk'),'Старі фото');
+ assert.equal(C.yearLabel('2026',null,'en'),'2026');
+ const custom={site:{sourceLanguage:'en',oldPhotosTitle:{en:'Family archive',uk:'Родинний архів'}}};
+ assert.equal(C.yearLabel('unknown',custom,'en'),'Family archive');
+ assert.equal(C.yearLabel('unknown',custom,'uk'),'Родинний архів');
+ const fallback={site:{sourceLanguage:'en',oldPhotosTitle:{en:'Scanned prints'}}};
+ assert.equal(C.yearLabel('unknown',fallback,'uk'),'Scanned prints');
+});
+test('year-only and unknown dates never invent 1 January or Invalid Date',()=>{
+ assert.equal(C.datePrecision({date:'1975',datePrecision:'year'}),'year');
+ assert.equal(C.datePrecision({date:'',datePrecision:'unknown'}),'unknown');
+ assert.equal(C.datePrecision({start:'1975'}),'year');
+ assert.equal(C.datePrecision({start:''}),'unknown');
+ assert.equal(C.datePrecision({date:'2026-07-18'}),'exact');
+ assert.equal(C.formatDate('1975','year','en-GB'),'1975');
+ assert.equal(C.formatDate('1975-01-01','year','en-GB'),'1975');
+ assert.equal(C.formatDate('','unknown','en-GB'),'');
+ assert.equal(C.formatDate('bad-date','exact','en-GB'),'');
+ assert.equal(C.formatRange({start:'1975',end:'1975',datePrecision:'year'},'en-GB'),'1975');
+ assert.equal(C.formatRange({start:'1975',end:'1978',datePrecision:'year'},'en-GB'),'1975 — 1978');
+ assert.equal(C.formatRange({start:'',end:'',datePrecision:'unknown'},'en-GB'),'');
+ assert.equal(C.groupKey({start:'1975',datePrecision:'year'}),'year');
+ assert.equal(C.groupKey({start:'',datePrecision:'unknown'}),'unknown');
+ assert.equal(C.groupKey({start:'2026-07-18'}),6);
+ assert.deepEqual(C.cardTitle('Summer box','unknown',['January']),{title:'Summer box',dated:false});
+});

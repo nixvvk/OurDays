@@ -65,7 +65,7 @@ Photos behind a series' shown photo are not played. The slideshow shows one phot
 The page has two screens. The browse screen has three zones, from top to bottom: the filter row, the year row, and the event grid. The slideshow screen covers everything.
 
 - Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per family member, and "Any selected" or "Only together".
-- Year row: "★ Surprise me", "All years", then one button per year.
+- Year row: "★ Surprise me", "All years", then one button per year, with the unknown-year section (`unknown`, labelled from `site.oldPhotosTitle` or "Old photos") always last. Events with only a year show the year alone without a day, and events with no date omit the date from cards, captions and title cards.
 - A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
 - A hint bar shows the keys that work in the current zone.
 
