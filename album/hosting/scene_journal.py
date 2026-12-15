@@ -45,6 +45,11 @@ def record(db, batch, before, after, report, run=None, *, expected):
         key = hashlib.sha256(json.dumps(photos).encode()).hexdigest()[:32]
         value = dict(rows=new, log=log, choice=choice, holds=holds, photos=photos)
         journal.record(db, 'series', 'partition', key, 'partition', old, value, run=run, expected=expected.get(key, 0))
+    # Keep replaced admin rows in the private journal, never in the response.
+    prior = {table:db.execute('SELECT * FROM '+table).fetchone()
+             for table in ('scene_review','scene_restore')}
+    if any(prior.values()):
+        journal.record(db, 'series', 'checkpoint', batch, 'snapshot', prior, None, run=run, expected=0)
     journal.complete(db, run)
     db.execute('UPDATE training_run SET report=? WHERE id=?', (json.dumps(dict(report, batch=batch)), run))
     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
@@ -83,7 +88,7 @@ def undo(admin, db, batch):
     result = journal.undo(admin, db, 'series', row[0], actor)
     skipped = {item['id'] for item in result['skipped']}
     counts = [(n, m) for key, n, m in db.execute("""SELECT object_id,json_array_length(after,'$.rows'),
-            json_array_length(before) FROM training_action WHERE run=?""", row) if key not in skipped]
+            json_array_length(before) FROM training_action WHERE run=? AND object_type='partition'""", row) if key not in skipped]
     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
     return dict(ok=True, removed=sum(n for n, _ in counts), restored=sum(m for _, m in counts),
                 skipped=result['skipped'])

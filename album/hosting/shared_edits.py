@@ -2148,11 +2148,17 @@ class Admin:
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
   self.log('logout')
- def fingerprint(self):
-  self.store.catalog()
-  with self.store.connect() as db:
+ def fingerprint(self,current=None):
+  # Capture the catalogue key before the transaction. Writers compare the
+  # in-memory key and folded-archive marker without opening any album files.
+  if current is None or not current.in_transaction:self.store.catalog()
+  with contextlib.closing(self.store.connect()) if current is None else contextlib.nullcontext(current) as db:
+   catalog=self.store.catalog_key
+   if current is not None:
+    folded=db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
+    if folded:catalog='db:'+json.loads(folded[0])['at']
    key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -2169,7 +2175,7 @@ class Admin:
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
  def cover_stamp(self,db):
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','event-cover','event-cover-undo')").fetchone(),
@@ -3018,7 +3024,7 @@ class Admin:
 
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
@@ -3143,7 +3149,7 @@ class Admin:
   report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
   report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
-  with self.store.connect() as db:
+  with self.import_review_lock,self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    if version!=self.scene_version(db):raise FileExistsError()
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
@@ -3161,7 +3167,7 @@ class Admin:
   return report
 
  def scene_undo(self,batch):
-  with self.store.connect() as db:
+  with self.import_review_lock,self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    saved=db.execute('SELECT prior,installed FROM scene_restore WHERE batch=?',(batch,)).fetchone()
    if not saved:raise FileExistsError()

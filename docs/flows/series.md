@@ -130,8 +130,8 @@ Questions (`pending`) appear under "Review groups". Compaction also leaves alone
 |---|---|
 | Imports or uploads photos. | Fingerprints each photo, finds look-alikes (section 1), settles plain repeats or leaves them in "Sort imports". |
 | Opens "Similar photos" and presses "Group similar photos". | `scene_start` starts a background thread (`scene_worker`). Opening the page never starts it. The page polls `GET /api/admin/stacks/compact` for progress. |
-| Waits. May leave the page. | `scene_run` plans outside the write transaction, then replaces only untouched automatic stacks in one transaction. It writes a restore point (`scene_restore`) and the questions (`scene_review`). If the album changed meanwhile, it stops and the run is marked stale. |
-| Reads the summary: fewer covers, answers used, new answers. | The report holds `stacked`, `replaced`, `tucked`, `pending`, `separate`, `settled`, `answers`, `rounds`. |
+| Waits. May leave the page. | `scene_run` plans outside the write transaction, then replaces only untouched automatic stacks in one transaction. It journals each connected group, saves the previous questions and writes a restore point (`scene_restore`) and the questions (`scene_review`). If the album changed meanwhile, it stops and the run is marked stale. |
+| Reads the summary: fewer covers, answers used, new answers. | The report includes `collapsed`, `separated`, `unchanged`, `fallback`, `stacked`, `replaced`, `tucked`, `pending`, `separate`, `settled`, `answers`, `rounds`. |
 | Opens "Review groups". Looks at one group. Ticks the frames to keep. | `GET /api/admin/series/wider` returns one card. Frames start ticked: all of them in the all-years view and in the "wider" event view; in the standard event view, the cover and the sharpest frame (plus frames kept before). |
 | Chooses “Collapse into a stack” (default). | The selected frames stay in view. Each other frame stays expandable behind the nearest selection. Nothing is hidden. A stack the administrator ended contributes no extra frames. |
 | Chooses “Keep all frames” or confirms the separate Hide action. | Keep all leaves the group visible. Only confirmed Hide removes the unticked frames from view. |
@@ -179,7 +179,7 @@ flowchart TD
 
 ## How to undo
 
-- "Undo the last automatic run" (`POST /api/admin/stacks/undo`): restores the stack layout from before the last compaction. It is refused if a stack of that run was changed, moved, decided or deleted since.
+- “Undo the last automatic run” (`POST /api/admin/stacks/undo`) restores the prior stacks for each unchanged group. A split or merge stays together. If someone has since edited one of its frames, that whole group is skipped. A complete undo also puts back the previous questions and undo receipt if still applicable. The last receipt from before the upgrade keeps its original all-or-nothing check.
 - An older `auto-…` run: `stack_undo` removes its stacks, and every photo shows separately again.
 - “Undo last decision” in “Review groups” restores the previous stacks after a collapse or returns frames hidden by that decision. Only your last choice can be undone. Changes to the event or the affected stacks can prevent undo, including a new choice of shown frame.
 - A stack ended with `hide`: return the photos from "Hidden photos".

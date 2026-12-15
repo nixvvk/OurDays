@@ -2589,6 +2589,32 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(stacks(),{})
   admin.scene_run()
   self.assertEqual(stacks(),{})
+ def test_series_and_cover_checkpoints_never_open_the_catalogue_in_a_writer(self):
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   before=admin.scene_version(db),admin.cover_stamp(db)
+   db.execute('BEGIN IMMEDIATE')
+   with patch.object(admin.store,'catalog',side_effect=AssertionError('reversed lock order')),patch.object(Path,'read_text',side_effect=AssertionError('archive opened under write lock')):
+    self.assertEqual((admin.scene_version(db),admin.cover_stamp(db)),before)
+    db.execute("INSERT INTO favourites VALUES('photo-b','today')")
+    self.assertNotEqual(admin.scene_version(db),before[0])
+    self.assertNotEqual(admin.cover_stamp(db),before[1])
+
+ def test_undo_restores_the_overwritten_review_and_legacy_receipt(self):
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute("INSERT INTO scene_restore VALUES('prior','time','[]','[]')")
+    db.execute("INSERT INTO scene_review VALUES('prior',?,'{}',0)",(json.dumps(dict(pending=[],retained=[])),))
+   def state():return [db.execute('SELECT * FROM '+t).fetchall() for t in ('scene_review','scene_restore')]
+   old=state()
+   self.assertEqual(admin.scene_run()['stacked'],2)
+   batch=admin.stack_list()['last']['batch']
+   self.assertNotEqual(old,state())
+   self.assertEqual(admin.stack_undo(batch)['removed'],2)
+   self.assertEqual(old,state())
+
  def test_connected_partition_journal_keeps_a_merge_and_split_together(self):
   from hosting import scene_journal
   def row(key,*photos):
