@@ -228,6 +228,12 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     choice.policy.aliases = [:]
     choice.policy.rules[cloud] = .include
     let json = locked.appendingPathExtension("json")
+    try Data(#"{"archived":true}"#.utf8).write(to: json)
+    let archived = try scan()
+    _ = try archived.checkedCatalog(history: choice)
+    choice.policy.skipArchived = true
+    try requireBlocked(archived, choice)
+    choice.policy.skipArchived = false
     try Data(#"{"trashed":true}"#.utf8).write(to: json)
     try requireBlocked(scan(), choice)
     try Data("broken".utf8).write(to: json)

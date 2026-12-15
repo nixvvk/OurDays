@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Mac: archived and deleted Google Photos
+
+The Mac import app never sends photos that were in the Google Photos trash. Photos you archived in Google Photos are offered by default, with one switch to leave them out, the same as on Windows. Checked: the Mac import checks with made-up exports. No release.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — The Mac app reads Google Takeout ZIP files directly
 
 The Mac import app can now read a Google Takeout export as the ZIP files Google sends, in several parts, without unpacking them first. If a part is missing, unreadable or changed, nothing is sent. If the export was unpacked into folders such as "Takeout" and "Takeout 2", all of them are read, so a "Keep out" label in any copy still keeps the photo out. Checked: the Mac import checks with made-up exports. No release.

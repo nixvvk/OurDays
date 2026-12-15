@@ -44,13 +44,13 @@ public struct TakeoutLibrary: Sendable {
     private let secret: Data
     private let snapshot: [String:TakeoutFolder.Stamp]
     private let skipped, skippedCards: Set<String>
-    private let unsafeCopy: Bool
+    private let unsafeCopy, skippedArchive: Bool
 
     // Without readable bytes, an excluded copy could be any selected image.
     // Keep preview local, and evaluate against the final choices on every send.
     public func transferIssue(for policy: Policy) -> TakeoutIssue? {
         if !skipped.isEmpty { return .skippedFolder }
-        if unsafeCopy { return .uncheckedCopy }
+        if unsafeCopy || (skippedArchive && policy.skipArchived == true) { return .uncheckedCopy }
         if skippedCards.contains(where: { policy.effectiveRule($0) == .exclude }) { return .excludedCopy }
         if policy.includePets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
             return .skippedLabel
@@ -152,7 +152,7 @@ public struct TakeoutLibrary: Sendable {
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
         var unreliable = Set<String>(), skippedCards = Set<String>()
-        var unsafeCopy = false
+        var unsafeCopy = false, skippedArchive = false
         func cardID(_ label: String) -> String {
             key(Data(label.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
         }
@@ -182,6 +182,7 @@ public struct TakeoutLibrary: Sendable {
                             skippedCards.insert(card)
                         }
                     }
+                    if meta.archived == true { skippedArchive = true }
                     return
                 }
                 let id = key(data, secret)
@@ -209,7 +210,7 @@ public struct TakeoutLibrary: Sendable {
                 item.googleLabels = true
                 item.hidden = item.hidden || meta.trashed == true
                 item.favorite = item.favorite || meta.favorite == true
-                if meta.archived == true { archived.insert(id) }
+                if meta.archived == true { item.archived = true; archived.insert(id) }
                 if let point = meta.location?.split(separator:",").compactMap({ Double($0) }), point.count == 2 {
                     item.location = item.location ?? Coordinates(latitude: point[0], longitude: point[1])
                 }
@@ -241,7 +242,7 @@ public struct TakeoutLibrary: Sendable {
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
                     archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
                     totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible,
-                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, localZone: .current)
+                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, skippedArchive: skippedArchive, localZone: .current)
     }
 
     private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {
