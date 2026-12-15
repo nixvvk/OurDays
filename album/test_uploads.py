@@ -106,6 +106,111 @@ def rgb_profile(adobe=False):
    struct.pack_into('>I',raw,index+8,14)
  return bytes(raw)
 
+class DocumentScoreTests(unittest.TestCase):
+ def empty_album(self,path):
+  import sqlite3
+  from contextlib import closing
+  with closing(sqlite3.connect(path)) as db:db.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
+  return path
+
+ def test_repeated_ordinary_answers_never_erase_strong_evidence(self):
+  from hosting import document_scores as d
+  model=d.fit([({'ocr':1},'ordinary')]*400)
+  for flag in ('marker','screenshot','bar'):
+   self.assertGreaterEqual(d.probabilities({flag:1},model)[1],.95)
+  legacy={'count':400,'screenshot':[-12.]*len(d.features({}))}
+  for flag in ('marker','screenshot','bar'):
+   self.assertGreaterEqual(d.probabilities({flag:1},legacy)[1],.95)
+  self.assertFalse(model)
+  self.assertFalse(d.fit([({},'document')]*40))
+  self.assertFalse(d.fit([({},'document')]*7+[({},'ordinary')]*300))
+  self.assertNotEqual(d.probabilities({'ocr':0},{}),d.probabilities({'ocr':1},{}))
+  self.assertEqual(d.probabilities({'screen':4,'paper':2},{}),(1.,1.))
+ def test_only_the_validated_output_is_used(self):
+  from hosting import document_scores as d
+  yes={'ocr':1,'lines':12,'words':60}
+  no={'ocr':1}
+  # The most recent fifth contradicts the training set for both classes.
+  bad=[(no,'document'),(yes,'ordinary')]*16+[(yes,'document'),(no,'ordinary')]*4
+  self.assertEqual(d.fit(bad),{})
+  reliable=[(yes,'document'),(no,'ordinary')]*20
+  learned=d.fit(reliable)
+  self.assertIn('document',learned)
+  self.assertNotIn('screenshot',learned)
+  self.assertEqual(d.probabilities(no,learned)[1],d.probabilities(no,{})[1])
+  self.assertEqual(learned,d.fit(iter(reliable)))
+ def test_cache_expiry_versions_erasure_and_recovery(self):
+  from hosting import document_scores as d
+  with tempfile.TemporaryDirectory() as folder:
+   database=Path(folder)/'album.db'
+   cache=d.Cache(self.empty_album(database))
+   cache.write('one','documents','v1','old',{'ocr':1})
+   self.assertEqual(cache.all('documents','v1',current=lambda p:'new'),{})
+   cache.write('two','documents','v2','now',{'ocr':0})
+   self.assertIsNone(cache.read('one','documents','v1','old'))
+   cache.erase('two')
+   self.assertIsNone(cache.read('two','documents','v2','now'))
+   cache.path.write_bytes(b'broken cache')
+   self.assertIsNone(cache.read('two','documents','v2','now'))
+   cache.write('three','documents','v2','now',{'ocr':1})
+   self.assertEqual(cache.read('three','documents','v2','now'),{'ocr':1})
+   if __import__('os').name!='nt':
+    target=Path(folder)/'unchanged'
+    target.write_bytes(b'leave alone')
+    cache.path.unlink()
+    cache.path.symlink_to(target)
+    with self.assertRaises(ValueError):cache.write('x','documents','v2','t',{})
+    self.assertEqual(target.read_bytes(),b'leave alone')
+
+ def test_save_numbers_only_and_distinguish_missing_checks(self):
+  from hosting import document_scores as d
+  from hosting.uploads import read_document
+  with tempfile.TemporaryDirectory() as folder:
+   panel=Path(folder)/'scene.jpg';Image.new('RGB',(960,650),'navy').save(panel)
+   def fields(path,features):
+    lines=['header','1\t1\t0\t0\t0\t0\t0\t0\t960\t650\t-1\t']
+    for n in range(72):
+     lines.append(f'5\t1\t1\t1\t{n//4}\t{n}\t240\t{30+n//4*22}\t80\t20\t88\tfictional{n}')
+    return read_document('\n'.join(lines),path,features=features)
+   scores=d.extract(panel,reader=fields)
+   self.assertEqual((scores['lines'],scores['words'],scores['unique'],scores['dense']),(18,72,72,1))
+   self.assertNotIn('marker',scores)
+   self.assertTrue(all(type(v) in (float,int) for v in scores.values()))
+   no_ocr=d.extract(panel)
+   self.assertEqual(no_ocr['ocr'],0);self.assertNotIn('mrz',no_ocr)
+   clipped=d.extract(panel,vision=lambda path:dict(paper=-1,screen=2))
+   self.assertEqual((clipped['paper'],clipped['screen']),(0.,1.))
+   self.assertNotIn('fictional',str(scores))
+   cache=d.Cache(self.empty_album(Path(folder)/'state.db'))
+   stamp=d.stamp(panel,None)
+   cache.write('photo-a','documents','v1',stamp,scores)
+   self.assertEqual(cache.read('photo-a','documents','v1',stamp),scores)
+   self.assertIsNone(cache.read('photo-a','documents','v2',stamp))
+   self.assertNotIn(b'fictional',cache.path.read_bytes())
+   for value in ('sample',float('nan'),{'text':'secret'}):
+    with self.assertRaises(ValueError):cache.write('photo-a','documents','v1',stamp,{'words':value})
+   with self.assertRaises(ValueError):cache.write('photo-a','documents','v1',stamp,{'unknown':1})
+   Image.new('RGB',(600,960),'red').save(panel)
+   self.assertIsNone(cache.read('photo-a','documents','v1',d.stamp(panel,None)))
+   if __import__('os').name!='nt':self.assertEqual(cache.path.stat().st_mode&0o777,0o600)
+ def test_field_flags_and_two_independent_outputs(self):
+  from hosting import document_scores as d
+  for word,flag in [('TESTCODE<<EXAMPLE','mrz'),('IBAN AB12 3456 7890 1234 56','bank')]:
+   scores={};document_signals(word,features=scores)
+   self.assertEqual(scores[flag],1)
+   self.assertEqual(d.probabilities(scores,{})[0],1)
+  samples=[({'lines':10,'words':45,'unique':21,'height':.3,'ocr':1},'document'),
+           ({'lines':1,'words':4,'unique':4,'height':.1,'ocr':1},'ordinary'),
+           ({'ratio':2.05,'clock':1,'ocr':1},'screenshot')]
+  learned=d.fit(samples*10)
+  for n,(x,label) in enumerate(samples):
+   if label=='ordinary':continue
+   index=0 if label=='document' else 1
+   self.assertGreater(d.probabilities(x,learned)[index],d.probabilities(x,{})[index])
+   self.assertGreater(d.probabilities(x,learned)[index],d.probabilities(x,learned)[1-index])
+  self.assertEqual(d.fit([({},'unsure')]),{})
+  self.assertEqual(d.probabilities({'bank':1},learned)[0],1)
+
 class UploadTests(unittest.TestCase):
  def test_worker_start_forgets_old_incomplete_transfers_only(self):
   import os

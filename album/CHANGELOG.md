@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Groundwork for learning which photos are documents
+
+The album service can now keep a few numbers about each photo that help tell documents and screenshots apart, and learn from the answers a person gives in training rounds. Nothing uses them yet to hide or show a photo. The numbers live in a separate cache that can be rebuilt at any time and contain no text read from photos. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Restore checks that every decision came back
 
 When the album is restored from a backup, the restore rehearsal now checks not only how many photos are held or hidden, but exactly which ones, and every decision a person made: hides, removals, date fixes, favourites and import choices. A backup made by a newer version of Our Days is refused with a clear message. Background work restarts exactly once after a restore and never holds up new imports. Checked: the service tests and restore drills of older backup versions. No deployment.
