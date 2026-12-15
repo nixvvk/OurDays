@@ -2332,7 +2332,7 @@ class Admin:
   raise FileExistsError
  def unhide(self,photos,*,cleanup=False):
   """Explicit admin restore clears every reason and projection together."""
-  with opened(self.store.db,timeout=10) as db:
+  with self.import_review_lock,opened(self.store.db,timeout=10) as db:
    events=self.locked_events(db)
    # Deleted uploads leave stale ids in event edits. Only the purge path may tidy them.
    if not cleanup and photos&self.store.purged(db):raise FileExistsError
@@ -3587,7 +3587,7 @@ class Admin:
    self.log('series-skip','',row[1],'series');return {'ok':True,'series':ident,'hidden':0,'returned':0}
   # An empty list is a valid choice: none of the frames stays.
   if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
-  with opened(self.store.db,timeout=10) as db:
+  with self.import_review_lock,opened(self.store.db,timeout=10) as db:
    current=self.locked_events(db)
    if set(members)&self.store.purged(db):raise FileExistsError
    if not db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=? AND state='open'",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident)).rowcount:raise FileExistsError

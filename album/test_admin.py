@@ -3782,6 +3782,37 @@ class HeldInboxTests(AdminBase):
   self.server.store.save(changed,{'revision':0,'notes':'Later note'})
   self.assertEqual(self.request(api+'/undo',{'undo':receipt['undo']})[0],409)
   self.assertEqual(self.server.store.all()[changed]['notes'],'Later note')
+ def test_manual_restore_has_priority_over_background_scores(self):
+  from concurrent.futures import ThreadPoolExecutor
+  self.login()
+  admin=self.server.admin
+  self.server.uploads.processing_handlers.clear()
+  batch,ids=self.finished_import([held_scene(31)])
+  api='/api/admin/imports/'
+  ticket=self.request(api+'preview',dict(batch=batch))[1]['ticket']
+  self.assertEqual(self.request(api+'hide',dict(batch=batch,ticket=ticket))[0],200)
+  snapshot,events=admin.locked_events,admin.store.events
+  guard=self.server.uploads.processing_commit
+  attempts=[]
+  def score():
+   if not guard.acquire(blocking=False):return False
+   try:
+    with opened(admin.store.db) as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,0.5)',(ids[0],))
+    return True
+   finally:guard.release()
+  def read():
+   result=events()
+   attempts.append(writer.submit(score).result(timeout=5))
+   return result
+  def during(db):
+   with patch.object(admin.store,'events',side_effect=read):return snapshot(db)
+  with ThreadPoolExecutor(1) as writer,patch.object(admin,'locked_events',side_effect=during):
+   code,body=self.request('/api/admin/restore-many',dict(photos=ids))
+   self.assertEqual((code,body.get('restored')),(200,1))
+   self.assertTrue(attempts)
+   self.assertFalse(any(attempts))
+   self.assertTrue(writer.submit(score).result(timeout=5))
+  self.assertTrue(admin.hidden_ids().isdisjoint(ids))
  def test_private_import_log_and_undo(self):
   api='/api/admin/imports';store=self.server.uploads
   for path in ('','/preview','/hide','/undo'):
