@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged;
+    private bool finished, rulesChanged, syncingStartDate;
 
     public MainWindow()
     {
@@ -250,6 +250,7 @@ public partial class MainWindow : Window
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
                 var prior = store.Load(target.Address);
+                bool hasHistory = prior != null && prior.Receipts.Count > 0;
                 if (prior != null)
                 {
                     selection.RestoreFrom(prior);
@@ -259,6 +260,21 @@ public partial class MainWindow : Window
                 {
                     rulesChanged = true;
                 }
+                var suggestedStart = selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
+                if (suggestedStart is { } startDay)
+                {
+                    selection.SetStartDate(startDay);
+                    StartDateHint.Text = Strings.T(
+                        $"This album has photos up to {target.Info.Newest}. Starting from {startDay:yyyy-MM-dd} keeps a 30-day overlap and skips older photos.",
+                        $"В альбомі вже є фото до {target.Info.Newest}. Початок із {startDay:yyyy-MM-dd} залишає 30-денне перекриття й пропускає старіші фото.");
+                    StartDateHint.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    StartDateHint.Text = "";
+                    StartDateHint.Visibility = Visibility.Collapsed;
+                }
+                SyncStartDateControls();
                 SaveChoices();
                 Filter.SelectedIndex = 0;
                 Search.Clear();
@@ -440,6 +456,33 @@ public partial class MainWindow : Window
         byte[] key = File.ReadAllBytes(file);
         if (key.Length != 32) throw new ImportProblem("The local import key is incomplete.");
         return Convert.ToHexString(key);
+    }
+
+    private void SyncStartDateControls()
+    {
+        syncingStartDate = true;
+        try
+        {
+            var start = selection?.StartDate;
+            UseStartDate.IsChecked = start != null;
+            StartDatePicker.IsEnabled = start != null;
+            StartDatePicker.SelectedDate = start is { } d ? d.ToDateTime(TimeOnly.MinValue) : null;
+        }
+        finally { syncingStartDate = false; }
+    }
+
+    private void StartDateToggled(object sender, RoutedEventArgs e) => UpdateStartDate();
+    private void StartDatePicked(object? sender, SelectionChangedEventArgs e) => UpdateStartDate();
+
+    private void UpdateStartDate()
+    {
+        if (syncingStartDate || selection == null) return;
+        bool on = UseStartDate.IsChecked == true;
+        StartDatePicker.IsEnabled = on;
+        DateOnly? chosen = on && StartDatePicker.SelectedDate is DateTime dt ? DateOnly.FromDateTime(dt) : null;
+        selection.SetStartDate(chosen);
+        rulesChanged = true;
+        SaveChoices();
     }
 
     private void Reset()

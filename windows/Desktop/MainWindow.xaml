@@ -80,6 +80,15 @@
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
                     <StackPanel Name="PeoplePage" Visibility="Collapsed">
+                        <Border Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                            <StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <CheckBox x:Name="UseStartDate" Content="Only photos taken on or after" VerticalAlignment="Center" Checked="StartDateToggled" Unchecked="StartDateToggled"/>
+                                    <DatePicker x:Name="StartDatePicker" Width="150" Margin="10,2,0,2" VerticalAlignment="Center" IsEnabled="False" SelectedDateChanged="StartDatePicked" AutomationProperties.Name="Start date"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="StartDateHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Name="LabelsNote"/>
                         <TextBox Name="LabelSearch" TextChanged="LabelsChanged" AutomationProperties.Name="Filter labels"
                                  ToolTip="Search Google labels" Margin="0,12,0,5"/>

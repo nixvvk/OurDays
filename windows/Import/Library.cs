@@ -7,7 +7,7 @@ namespace OurDays.Import;
 
 public sealed class ImportProblem(string message) : Exception(message);
 
-public sealed record Photo(string PathName, string Relative, long Bytes, DateTime Modified, Metadata Data)
+public sealed record Photo(string PathName, string Relative, long Bytes, DateTime Modified, Metadata Data, DateOnly? ExifDay = null)
 {
     public string Extension => Path.GetExtension(PathName).ToLowerInvariant();
     public string Format => Extension switch { ".jpg" or ".jpeg" => "JPEG", _ => Extension[1..].ToUpperInvariant() };
@@ -96,7 +96,7 @@ public sealed record Library(string Root, bool IsTakeout, IReadOnlyList<Photo> P
                 if (!IsPhoto(file) || file.Length == 0) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta));
+                    file.Length, file.LastWriteTimeUtc, meta, ExifDate.Read(file.FullName)));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }

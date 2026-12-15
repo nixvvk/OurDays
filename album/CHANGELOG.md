@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app can start from a date
+
+The Windows app reads the capture date inside JPEG and PNG photos while it looks through the folder. A family can choose "Only photos taken on or after" a day. For a computer importing into an album that already has photos, the app suggests 30 days before the album's newest photo. Photos before that day or without a date are left out and counted. A damaged date block is ignored instead of stopping the scan. Checked: on GitHub's Windows computers, with made-up photos in both byte orders, a short damaged block, and new and returning albums. Not checked: the date picker on a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Mac asks the album about every photo, and keeps albums apart
 
 The Mac app no longer skips photos because of its own import history. Every chosen photo is checked with the album on each run, so a moved, replaced or restored album gets exactly what it is missing. Choices and unfinished transfers are kept per album: an interrupted import can continue after the album moves to a new address, but never into a different album or an older backup. Checked: the Swift build, both demo languages and the import checks, with made-up albums for a move, a replacement, an older backup and a pending transfer. Not checked: personal libraries and real devices. No deployment.

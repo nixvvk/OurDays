@@ -105,8 +105,10 @@ public partial class MainWindow
         PhotoNav.Children.Add(ActionButton(Strings.T("Check page", "Позначити сторінку"), () => { foreach (var box in marked.Values) box.IsChecked = true; }));
         PhotoNav.Children.Add(ActionButton(Strings.T("Clear checks", "Зняти позначки"), () => { foreach (var box in marked.Values) box.IsChecked = false; }));
         Tally.Text = Strings.T(
-            $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported",
-            $"Усього вибрано: {s.Count:N0}  ·  показано: {visible.Length:N0}  ·  заблоковано: {s.Blocked:N0}  ·  поза межами або не підтримується: {s.Unsupported:N0}");
+            $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported" +
+            (s.StartDate != null ? $"  ·  {s.BeforeStartDate:N0} before {s.StartDate:yyyy-MM-dd} or without a date" : ""),
+            $"Усього вибрано: {s.Count:N0}  ·  показано: {visible.Length:N0}  ·  заблоковано: {s.Blocked:N0}  ·  поза межами або не підтримується: {s.Unsupported:N0}" +
+            (s.StartDate != null ? $"  ·  раніше за {s.StartDate:yyyy-MM-dd} або без дати: {s.BeforeStartDate:N0}" : ""));
         Next.IsEnabled = s.Count > 0;
         Feedback.Text = "";
         foreach (var item in Tags.Children.OfType<CheckBox>()) item.IsChecked = false;
