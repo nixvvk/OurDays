@@ -138,6 +138,24 @@ class FaceAuditTests(unittest.TestCase):
   with patch.dict(sys.modules,{'hosting.people_worker':None,'recognition.pins':None}):
    spec.loader.exec_module(module)
    self.assertTrue(callable(module.inventory))
+ def test_prebirth_example_cannot_verify_a_childhood_match(self):
+  from hosting.face_candidates import plan
+  from types import SimpleNamespace
+  photos=[dict(photo=p,names=[],event=p,date=d) for p,d in [('earlier','1999-06-01'),('later','2001-06-01')]]
+  data=dict(photos=photos,rule={'version':'v'},saved=[{'is':'m','photo':'earlier'}])
+  source=SimpleNamespace(data=data,birthdays={'m':'2000-01-01'},calendar={p['photo']:p for p in photos})
+  out=dict(faces=[dict(photo='later',index=0,eligible='m')],people={'m':{}})
+  first,targets=plan(source,out)
+  self.assertEqual(targets,{})
+  source.birthdays['m']='2000'
+  self.assertFalse(plan(source,out)[1])
+  source.birthdays['m']='1999-06-02'
+  self.assertFalse(plan(source,out)[1])
+  source.birthdays['m']='1999-06-01'
+  self.assertEqual(plan(source,out)[1],{('later',0):'m'})
+  photos[0]['ineligible']=['m']
+  self.assertFalse(plan(source,out)[1])
+
  def test_independent_candidate_pool(self):
   from hosting.face_candidates import plan
   from types import SimpleNamespace

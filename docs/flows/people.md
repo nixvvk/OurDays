@@ -60,7 +60,7 @@ A blind check applies to one person, one rule and a fixed set of eligible faces.
 
 ### Choosing independent examples
 
-The check skips scenes used for learning. It takes at most one face per person across events connected by stacks or copies. A child needs a confirmed example within two years. Without a birthday, only years with a confirmed example qualify. Uncertain dates and ambiguous age boundaries go to review. A change to the model, examples or relevant birthday invalidates the old permission.
+The check skips scenes used for learning. It takes at most one face per person across events connected by stacks or copies. A child needs a confirmed example within two years. A confirmation dated before the person’s birth cannot serve as that example. Without a birthday, only years with a confirmed example qualify. Uncertain dates and ambiguous age boundaries go to review. A change to the model, examples or relevant birthday invalidates the old permission.
 
 ## Which source of a name wins
 

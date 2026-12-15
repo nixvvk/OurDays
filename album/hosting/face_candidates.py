@@ -34,9 +34,13 @@ def plan(source, output):
         date = source.calendar[p]
         if item['is'] and date.get('dateFrom') not in ('estimated','unknown','event'):
             try:
-                verified[item['is']].add(datetime.fromisoformat(date['date']).year)
+                day = datetime.fromisoformat(date['date']).date()
             except (TypeError,KeyError,ValueError):
                 continue
+            member = item['is']
+            born = source.birthdays.get(member) or ''
+            if member not in photos[p].get('ineligible',()) and day.isoformat() >= born:
+                verified[member].add(day.year)
     policies = {}
     for member,stats in output['people'].items():
         agreement = stats.get('agreement',{})
