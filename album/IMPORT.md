@@ -231,7 +231,7 @@ After explicit administrator approval, POST to `apply` with the selected referen
 
 Authenticate and check the album and generation first. For an identical committed operation in that scope by the same administrator return the original receipt, including the created member, even if the original preview has since expired. Reject a changed request reusing that ID. A new operation needs an unexpired selection (30 minutes), fresh authorization and revalidation of all affected inputs, targets, versions and vetoes. Reject the entire page on any conflict. Save additions, verified links and the receipt atomically. Never publish or unhide a photo, change source tags, or add training examples in this operation.
 
-A second check proposes only changes still missing. Successful pages remain independently undoable if a later page fails. `history` lists that administrator's recent operations and their current state. After a lost response check history before starting again. No image route is used in this exchange.
+A second check proposes only changes still missing. Successful pages remain independently undoable if a later page fails. `history` lists recent operations across administrators and their current state. Only the original administrator may replay an apply. Another signed-in administrator can see operation IDs, counts and Undo status, and can undo the changes even if the first account is gone. After a lost response check history before starting again. No image route is used in this exchange.
 
 ### Undo and separate approvals
 

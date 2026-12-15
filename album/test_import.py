@@ -586,6 +586,20 @@ class NameUpdateTests(unittest.TestCase):
   self.assertIn('Scout',json.dumps(self.call('/api/import/info')))
   self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
   self.assertEqual(self.call('/api/import/known',dict(known,library='sample'))[1]['known'],[row['id']])
+ def test_later_exclusion_overrides_the_approved_pair_only(self):
+  before=self.call('/api/library/year/2016')
+  self.assertEqual(self.call('apply',self.approve())[0],200)
+  after=self.call('/api/library/year/2016')
+  self.assertNotEqual(before,after)
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(1,?,?,1)',('another',self.person))
+  self.assertEqual(self.call('/api/library/year/2016'),after)
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(2,?,?,1)',(self.target,self.person))
+  self.assertEqual(self.call('/api/library/year/2016'),before)
+  with self.server.store.connect() as db:
+   db.execute('DELETE FROM person_exclusion WHERE face=2')
+  self.assertEqual(self.call('/api/library/year/2016'),after)
  def test_session_and_ownership(self):
   request=self.approve()
   cookie=self.cookie
@@ -600,13 +614,20 @@ class NameUpdateTests(unittest.TestCase):
   with self.server.store.connect() as db:
    db.execute("INSERT INTO admins SELECT 'other','Other',hash,'','' FROM admins WHERE key='demo'")
   self.assertEqual(self.call('/api/admin/login',{'name':'Other','password':self.password})[0],200)
-  self.assertEqual(self.call('history',self.scope)[1]['operations'],[])
   self.assertEqual(self.call('apply',request)[0],409)
-  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],409)
-  self.cookie=cookie
   with self.server.store.connect() as db:
+   actor=db.execute('SELECT actor FROM import_operations').fetchone()
+   db.execute("DELETE FROM admins WHERE key='demo'")
    db.execute("INSERT INTO person_choice VALUES(1,?,'confirm',?,1,'','','')",(self.target,self.person))
-  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],200)
+  rows=self.call('history',self.scope)[1]['operations']
+  self.assertEqual([r['operation'] for r in rows],['first'])
+  self.assertEqual(set(rows[0]),{'operation','photos','names','links','undone'})
+  undo=dict(self.scope,operation=rows[0]['operation'])
+  self.assertEqual(self.call('undo',undo),(200,{'names':1,'links':0,'undone':True}))
+  self.assertEqual(self.call('undo',undo)[1]['names'],0)
+  self.assertEqual(self.call('apply',request)[0],409)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute('SELECT actor FROM import_operations').fetchone(),actor)
   self.refresh()
   self.assertEqual(self.call('preview',self.page)[1]['results'][0]['status'],'unchanged')
  def test_conflict_rolls_back_whole_page(self):

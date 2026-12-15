@@ -367,11 +367,11 @@ Same administrator, direct HTTPS and matching origin as preview. With the curren
 
 ### POST /api/admin/import/update/history
 
-Same access rules. Send `{"albumId":"demo","generation":1}` to read `operations`, this administrator's latest 50 receipts in this generation with their `undone` flags.
+Same access rules. Send `{"albumId":"demo","generation":1}` to read `operations`, the latest 50 receipts in this generation with their `undone` flags. For another administrator’s operation only the operation ID, counts and flag are returned.
 
 ### POST /api/admin/import/update/undo
 
-Same access rules. Add the `operation` to the history request. Undo returns e.g. `{"names":1,"links":0,"undone":true}`. Repeating it removes zero items. Saved people and subsequent confirmations remain.
+Any signed-in administrator can undo a receipt in this generation, even after the original account is removed. Add the `operation` to the history request. Undo returns e.g. `{"names":1,"links":0,"undone":true}`. Repeating it removes zero items. Saved people and subsequent confirmations remain.
 
 ### POST /api/import/known
 

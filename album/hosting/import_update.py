@@ -217,15 +217,21 @@ class Checks:
                 if name and not account:
                     raise PermissionError()
                 actor = json.dumps([name,account])
-                scope_key = (payload['generation'],actor)
                 if verb == 'history':
-                    entries = db.execute("""SELECT receipt,undone FROM import_operations
-                        WHERE generation=? AND actor=? ORDER BY rowid DESC LIMIT 50""",scope_key)
-                    return {'operations':[dict(json.loads(r),undone=bool(u)) for r,u in entries]}
+                    entries = db.execute("""SELECT receipt,undone,actor FROM import_operations
+                        WHERE generation=? ORDER BY rowid DESC LIMIT 50""", (payload['generation'],))
+                    operations = []
+                    for raw, undone, owner in entries:
+                        receipt = json.loads(raw)
+                        if owner != actor:
+                            # Enough to locate and undo an old approval without exposing source refs.
+                            receipt = {k:receipt[k] for k in ('operation','photos','names','links')}
+                        operations.append(dict(receipt, undone=bool(undone)))
+                    return {'operations':operations}
                 key = (payload['generation'],payload['operation'])
                 saved = db.execute("""SELECT actor,digest,receipt,undone FROM import_operations
                                       WHERE generation=? AND operation=?""",key).fetchone()
-                if saved and saved[0] != actor:
+                if verb == 'apply' and saved and saved[0] != actor:
                     raise FileExistsError()
                 if verb == 'undo':
                     if not saved:

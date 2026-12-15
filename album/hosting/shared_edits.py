@@ -239,6 +239,9 @@ class Store:
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    approved=self.approved_names(db)
+   if approved:
+    approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
+    approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action!='confirm'"))
   if not rows and not approved:return events
   cfg=self.site_settings()
   source=cfg['site']['sourceLanguage']
