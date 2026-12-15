@@ -1530,4 +1530,88 @@ for(const lang of ['en','uk']){
   assert.equal(runPosts[2].body.version,1);
   assert.equal(restoreBtn.disabled,false);
  });
+
+ test(lang+' admin training N5 shows OCR notice, keeps document/nudity rounds and Hidden by filter closed, and returns with stillHidden',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="training-hidden"/);
+  assert.match(html,/id="training-hidden-list"/);
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',value:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''},
+   querySelector(){return null},
+   querySelectorAll(){return []}
+  });
+  const nodes={
+   '#admin-training':el(),'#training-cards':el(),'#training-round':el(),'#training-stage':el(),
+   '#training-choices':el(),'#training-conflict':el(),'#training-round-title':el(),
+   '#training-round-progress':el(),'#training-round-back':el(),'#training-error':el(),
+   '#training-hidden':el(),'#training-hidden-list':el(),'#training-hidden-status':el(),
+   '#training-hidden-return-many':el(),'#toast':el()
+  };
+  const prevQuery=ctx.document.querySelector,prevQueryAll=ctx.document.querySelectorAll;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.document.querySelectorAll=sel=>sel==='[data-hidden-tab]'?[]:prevQueryAll(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+
+  const calls=[];
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/training'){
+    return res(200,{
+     modules:[
+      {module:'documents',revision:3,version:1,rounds:1,answers:10,pending:1,state:'ready',ocr:false,hiddenCount:2,audit:{state:'passed',checked:60,candidates:200,errors:0,bound:4.8,target:5.0},running:false},
+      {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:1,state:'ready',hiddenCount:1,audit:{state:'none'},running:false}
+     ],
+     jobs:{}
+    });
+   }
+   if(url==='/api/admin/training/documents/round'){
+    // Even if private is omitted by a stub, documents rounds stay closed by default!
+    return res(200,{module:'documents',revision:3,round:'r1',total:10,answered:0,
+     question:{id:'qd1',position:1,kind:'documents',photos:['p-doc-1'],choices:['document','screenshot','ordinary','unsure']}});
+   }
+   if(url.startsWith('/api/admin/training/hidden?')){
+    return res(200,{total:2,offset:0,limit:48,revision:9,items:[
+     {photo:'p-doc-9',module:'documents',source:'filter-documents',kind:'screenshot',date:'2026-07-01',eventTitle:'Trip',run:'r1',private:true},
+     {photo:'p-nud-9',module:'nudity',source:'filter-nudity',kind:'nudity',date:'2026-07-02',eventTitle:'Beach',run:'r2',private:true}
+    ]});
+   }
+   if(url==='/api/admin/training/hidden/return'){
+    return res(200,{ok:true,returned:1,stillHidden:1,revision:10});
+   }
+   return res(404,{error:'Not found'});
+  };
+
+  await ctx.loadTraining();
+  // OCR-missing notice shown on Documents card + Auto-hide active vs Suggestions only.
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Розпізнавання тексту не встановлено':'Text recognition is not installed'));
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Автоприховування активне':'Auto-hide active'));
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Лише підказки':'Suggestions only'));
+
+  // Documents round stays closed before Show photo even when private flag is omitted.
+  await ctx.openTrainingRound('documents',false);
+  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-doc-1\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+
+  // Hidden by filter list keeps images closed (data-src only) and uses Design 4.10 button labels.
+  await ctx.loadTrainingHidden('all');
+  assert.equal(nodes['#training-hidden'].hidden,false);
+  const listHtml=nodes['#training-hidden-list'].innerHTML;
+  assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-doc-9\/preview"/);
+  assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-nud-9\/preview"/);
+  assert.doesNotMatch(listHtml,/\ssrc="/);
+  assert.ok(listHtml.includes(lang==='uk'?'Це звичайне фото':'This is an ordinary photo'));
+  assert.ok(listHtml.includes(lang==='uk'?'Повернути до сімейного альбому':'Return to the family album'));
+
+  // Returning from filter sends POST /hidden/return with retry key and surfaces stillHidden > 0 directing to Hidden photos.
+  calls.length=0;
+  await ctx.returnHiddenFilter('documents',['p-doc-9']);
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/hidden/return');
+  assert.deepEqual(calls[0].body.photos,['p-doc-9']);
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+  assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),nodes['#toast'].textContent);
+ });
 }

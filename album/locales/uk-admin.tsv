@@ -360,6 +360,20 @@ Run #	Прогін №
 Rule v	Правило v
 Photo for review	Фото для перевірки
 Face for review	Обличчя для перевірки
+Hidden by filter	Приховано фільтром
+Hidden by filter:	Приховано фільтром:
+Auto-hide active	Автоприховування активне
+Suggestions only	Лише підказки
+Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи знаходяться гірше.
+Returning removes only this filter’s hold and teaches the filter not to hide it again.	Повернення знімає лише цей фільтр і вчить його більше не приховувати це фото.
+No photos are hidden by automatic filters.	Немає фото, прихованих автоматичними фільтрами.
+Return selected photos (	Повернути вибрані фото (
+Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Returned from filter:	Повернуто з фільтра:
+Still hidden for another reason:	Досі приховано з іншої причини:
+Use Hidden photos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото».
+All	Усі
+Select this photo	Вибрати це фото
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями
