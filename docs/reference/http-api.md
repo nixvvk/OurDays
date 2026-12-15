@@ -361,6 +361,18 @@ Only over the album's own HTTPS connection, with an administrator session and a 
 
 The response has one ordered result per photo. Only `add` supplies an opaque reference. A changed or disputed match calls for review. Unavailable matches return only the index and `unverified`. The selection expires after 30 minutes at the latest and can be displaced by newer checks. Checking saves no profiles, links or receipts. Recheck after a stale page (409). Invalid input returns 400, an absent session 401, and a disallowed origin or connection 403.
 
+### POST /api/admin/import/update/apply
+
+Same administrator, direct HTTPS and matching origin as preview. With the current album ID and generation, send the token, selected references and a unique operation. An example receipt is `{"operation":"sample","photos":1,"names":1,"links":0,"created":[]}`. Retry the identical request after a lost reply. Another session needs a new check for unsaved changes. A stale selection or changed request gets 409. See [approval](../../album/IMPORT.md#approving-names-and-links-together).
+
+### POST /api/admin/import/update/history
+
+Same access rules. Send `{"albumId":"demo","generation":1}` to read `operations`, the latest 50 receipts in this generation with their `undone` flags. For another administrator’s operation only the operation ID, counts and flag are returned.
+
+### POST /api/admin/import/update/undo
+
+Any signed-in administrator can undo a receipt in this generation, even after the original account is removed. Add the `operation` to the history request. Undo returns e.g. `{"names":1,"links":0,"undone":true}`. Repeating it removes zero items. Saved people and subsequent confirmations remain.
+
 ### POST /api/import/known
 
 - Who: anyone.

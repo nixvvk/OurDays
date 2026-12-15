@@ -718,6 +718,9 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE TABLE IF NOT EXISTS import_operations(
+      generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
+      names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));
     CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
    ''')
    # Remember activation across restarts. Losing the models must never switch protection off.
@@ -1760,6 +1763,9 @@ class UploadStore:
    for n in range(0,len(ids),400):
     part=ids[n:n+400]
     for asset,rev in con.execute("SELECT h.asset,max(h.rev) FROM upload_hints h JOIN upload_files f ON f.id=h.file JOIN upload_batches b ON b.id=f.batch WHERE h.asset IN (%s) AND b.published=1 AND json_extract(b.payload,'$.import.source')=? AND json_extract(b.payload,'$.import.library')=? AND f.status IN ('published','similar','document','duplicate','dismissed','removed','deleted') GROUP BY h.asset"%','.join('?'*len(part)),(*part,payload['source'],payload['library'])):have[asset]=rev
+   for raw, in con.execute("SELECT links FROM import_operations WHERE undone=0 AND source=? AND library=?",(payload['source'],payload['library'])):
+    for asset,rev,_,_ in json.loads(raw):
+     if asset in asked:have[asset]=max(rev,have.get(asset,''))
   return {'known':[a for a in ids if a in have and have[a]>=asked[a]]}
  def group_settings(self):
   """(bridge km, weekly home groups) for placing new photos: what `homes-set` stored in the service database, else

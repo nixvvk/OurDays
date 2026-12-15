@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Approved name updates can be applied and undone
+
+After the preview, an administrator can apply the chosen name updates. The album checks everything again before saving and keeps a private receipt for each operation. Asking again returns the saved answer. Any administrator can undo an operation, which removes only its names and links. A later "not this person" decision always wins over an applied name. Nothing is uploaded, and photos already in the album keep their own tags. Checked: stale choices, two administrator accounts, a repeat, undo by another administrator and an exclusion after applying, with made-up data and no photo sent. Not checked: recovery on another computer. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The admin page asks "Is everything ready?"
 
 Under Care, administrators see the album's readiness: sign-in, secure connection, free space, backup on another disk, the last restore check, files still waiting, missing originals, and the document and privacy checks. Each shows Done, Needs you, Off or Unknown, with a link to the place to fix it. The upload page now says when the document check is off, so families check their photos themselves. Both pages are in English and Ukrainian. Checked: page tests in both languages, with a missing route and unknown values. Not checked: a phone browser. No deployment.

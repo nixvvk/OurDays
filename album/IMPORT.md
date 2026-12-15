@@ -170,7 +170,7 @@ For the drawn weekend in `../demo`, start it with that weekend's family: `python
 
 ## Checking an existing album without sending photos
 
-**Preview only.** This service supports a read-only comparison on direct HTTPS. It advertises `updateModes` and the page fields there. Only services with `update:1` also support the approvals described below. An app must wait for that flag before offering an approval. Sending new photos stays a separate choice. An import still finishes using the rules above, including the usual holds for photos requiring review.
+On direct HTTPS this service supports a read-only comparison and a separate administrator approval. It advertises `update:1`, `updateModes` and the page fields there. An app must wait for that flag before offering an approval. Sending new photos stays a separate choice. An import still finishes using the rules above, including the usual holds for photos requiring review.
 
 ### What the album can prove today
 
@@ -217,7 +217,7 @@ Return one result per input, in order. With `names`, accept an unchanged, verifi
 
 Treat each proposed member as a page-local reference. The server generates an ID and validates the whole proposed family with the **same validator as Admin → Family**, both when checking and immediately before applying. This includes the member limit, language, name length, characters, kind, alias collisions and protection of existing names and birthdays. Reject duplicate references or collisions with existing IDs. Only create a member when an approved addition needs it. Use the returned real ID on subsequent pages.
 
-### Proposed approval of names and links together
+### Approving names and links together
 
 After explicit administrator approval, POST to `apply` with the selected references and a unique operation ID. The client must retain the exact approved request in memory for retries.
 
@@ -231,7 +231,7 @@ After explicit administrator approval, POST to `apply` with the selected referen
 
 Authenticate and check the album and generation first. For an identical committed operation in that scope by the same administrator return the original receipt, including the created member, even if the original preview has since expired. Reject a changed request reusing that ID. A new operation needs an unexpired selection (30 minutes), fresh authorization and revalidation of all affected inputs, targets, versions and vetoes. Reject the entire page on any conflict. Save additions, verified links and the receipt atomically. Never publish or unhide a photo, change source tags, or add training examples in this operation.
 
-A second check proposes only changes still missing. Successful pages remain independently undoable if a later page fails. `history` lists that administrator's recent operations and their current state. After a lost response check history before starting again. No image route is used in this exchange.
+A second check proposes only changes still missing. Successful pages remain independently undoable if a later page fails. `history` lists recent operations across administrators and their current state. Only the original administrator may replay an apply. Another signed-in administrator can see operation IDs, counts and Undo status, and can undo the changes even if the first account is gone. After a lost response check history before starting again. No image route is used in this exchange.
 
 ### Undo and separate approvals
 
@@ -241,4 +241,4 @@ A second check proposes only changes still missing. Successful pages remain inde
 
 Post this request to `undo`. Return the actual changes, for example `{"names":1,"links":1,"undone":true}`. Remove only names and source links created together by this operation. Preserve pre-existing links, later independent confirmations, profiles, and original library tags. Repeated Undo removes nothing further. Retrying an already undone apply must never recreate its effects. The [offline archive check](ARCHIVE-LINKS.md) has its own approval and Undo.
 
-Before implementation, test replay after interrupted responses, simultaneous administrators, family edits, restores, protected targets, link ownership, old clients and zero calls to image intake. A new-file send always needs its own explicit choice.
+Send the current `albumId` and `generation` to `history`. It returns `operations`, up to 50 receipts in this generation, newest first, with an `undone` flag. Earlier names and links in a recovered backup still apply. A restored generation requires a new comparison. A new-file send always needs its own explicit choice.

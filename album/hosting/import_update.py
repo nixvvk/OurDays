@@ -35,7 +35,8 @@ def revision(db):
     # A compact value safe to round-trip through JavaScript. Application must
     # still freshly check every selected target and dispute, even on a match.
     digest = hashlib.blake2b(digest_size=6)
-    for sql in ('SELECT id,revision FROM edits ORDER BY id',
+    for sql in ('SELECT count(*),sum(undone) FROM import_operations',
+                'SELECT id,revision FROM edits ORDER BY id',
                 'SELECT photo FROM admin_purged ORDER BY photo',
                 'SELECT id,length(payload) FROM upload_events ORDER BY id',
                 'SELECT member,born FROM person_birthday ORDER BY member',
@@ -92,6 +93,10 @@ def candidates(admin, db, source, library):
         exact[sha].add(target)
         if (kind, lib) == (source, library) and asset and rev:
             links[asset].add((rev, target))
+    for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0 AND source=? AND library=?',(source,library)):
+        for asset, rev, target, sha in json.loads(raw):
+            if target in exact.get(sha, ()):
+                links[asset].add((rev,target))
     rejected = set(db.execute("SELECT photo,member FROM person_exclusion"))
     rejected.update(db.execute("SELECT photo,member FROM person_choice WHERE action != 'confirm'"))
     return visible, exact, links, rejected
@@ -153,7 +158,7 @@ def compare(admin, db, body, assigned):
             entry['status'] = 'unchanged'
             continue
         entry.update(status='add', members=missing, link=not source)
-        targets[i] = (target, hint['rev'])
+        targets[i] = (target, hint['rev'], row.get('sha'))
     return results, targets
 
 
@@ -165,7 +170,7 @@ class Checks:
 
     def info(self):
         with closing(self.admin.store.connect()) as db:
-            return dict(scope(db), updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
+            return dict(scope(db), update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
 
     def preview(self, session, body):
         assigned = {}
@@ -184,3 +189,106 @@ class Checks:
         for ref, i in refs.items():
             output[i]['ref'] = ref
         return {'token':token, 'lifetime':LIFETIME, 'results':output}
+
+    def change(self, session, verb, payload):
+        admin = self.admin
+        store = admin.store
+        required = {'albumId','generation'}
+        if verb != 'history':
+            required.add('operation')
+            require(matches(payload.get('operation'), r'[a-zA-Z0-9._-]{1,120}'))
+        if verb == 'apply':
+            required.update(('token','refs'))
+            refs = payload.get('refs')
+            require(matches(payload.get('token'), r'[a-zA-Z0-9_-]{1,100}'))
+            require(isinstance(refs,list) and 0 < len(refs) <= LIMIT)
+            require(all(matches(r, r'[a-zA-Z0-9_-]{1,100}') for r in refs) and len(set(refs)) == len(refs))
+        require(set(payload) == required)
+        with admin.people.lock, closing(store.connect()) as db:
+            with db:
+                if verb != 'history':
+                    db.execute('BEGIN IMMEDIATE')
+                check_scope(db, payload)
+                name = admin.who(session)
+                if name is None:
+                    raise PermissionError()
+                # Account creation separates a reused account name from its predecessor.
+                account = db.execute('SELECT created_at FROM admins WHERE key=?',(person_key(name),)).fetchone()
+                if name and not account:
+                    raise PermissionError()
+                actor = json.dumps([name,account])
+                if verb == 'history':
+                    entries = db.execute("""SELECT receipt,undone,actor FROM import_operations
+                        WHERE generation=? ORDER BY rowid DESC LIMIT 50""", (payload['generation'],))
+                    operations = []
+                    for raw, undone, owner in entries:
+                        receipt = json.loads(raw)
+                        if owner != actor:
+                            # Enough to locate and undo an old approval without exposing source refs.
+                            receipt = {k:receipt[k] for k in ('operation','photos','names','links')}
+                        operations.append(dict(receipt, undone=bool(undone)))
+                    return {'operations':operations}
+                key = (payload['generation'],payload['operation'])
+                saved = db.execute("""SELECT actor,digest,receipt,undone FROM import_operations
+                                      WHERE generation=? AND operation=?""",key).fetchone()
+                if verb == 'apply' and saved and saved[0] != actor:
+                    raise FileExistsError()
+                if verb == 'undo':
+                    if not saved:
+                        raise FileExistsError()
+                    db.execute("""UPDATE import_operations SET undone=1,names='[]',links='[]'
+                                  WHERE generation=? AND operation=?""",key)
+                    receipt = json.loads(saved[2])
+                    return {'undone':True,**{k:0 if saved[3] else receipt[k] for k in ('names','links')}}
+                digest = hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
+                if saved:
+                    if saved[1] != digest:
+                        raise FileExistsError()
+                    receipt = json.loads(saved[2])
+                    return dict(receipt,undone=True) if saved[3] else receipt
+                receipt, members = self.commit_page(db, session, actor, digest, payload)
+            if members:
+                store.uploads.set_members(*members)
+            return receipt
+
+    def commit_page(self, db, session, actor, digest, payload):
+        with self.lock:
+            page = self.pages.get(payload['token'])
+        if not page or page[0] <= time.monotonic() or page[1] != hashlib.sha256(session.encode()).digest():
+            raise FileExistsError()
+        _, _, body, assigned, refs, results, targets = page
+        if not set(payload['refs']) <= refs.keys():
+            raise FileExistsError()
+        try:
+            fresh = compare(self.admin,db,body,assigned.copy())
+        except ValueError:
+            raise FileExistsError() from None
+        if fresh != (results, targets):
+            raise FileExistsError()
+        names, links, photos, used = set(), [], set(), set()
+        for ref in payload['refs']:
+            i = refs[ref]
+            target, rev, sha = targets[i]
+            photos.add(target)
+            for m in results[i]['members']:
+                names.add((target,assigned.get(m,m)))
+                used.add(m)
+            if results[i]['link']:
+                links.append((body['photos'][i]['id'],rev,target,sha))
+        created = [dict(m,id=assigned[m['ref']]) for m in body.get('newMembers',[]) if m['ref'] in used]
+        members = None
+        if created:
+            live = self.admin.store.site_settings()
+            language = live['site']['sourceLanguage']
+            new = [{'id':m['id'],'kind':m['kind'],'name':{language:m['name']}} for m in created]
+            clean = self.admin.validate_members(live['members']+new)[-1]
+            db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,datetime('now'))",(json.dumps(clean),))
+            members = clean, language
+        if self.admin.who(session) is None or page[0] <= time.monotonic():
+            raise FileExistsError()
+        receipt = dict(operation=payload['operation'],photos=len(photos),names=len(names),links=len(links),created=created)
+        db.execute("""INSERT INTO import_operations
+            (generation,operation,actor,digest,receipt,source,library,names,links)
+            VALUES(?,?,?,?,?,?,?,?,?)""",(payload['generation'],payload['operation'],actor,digest,json.dumps(receipt),
+                                         body['source'],body['library'],json.dumps(sorted(names)),json.dumps(links)))
+        return receipt, members

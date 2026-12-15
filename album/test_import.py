@@ -550,5 +550,130 @@ class NameUpdateTests(unittest.TestCase):
   for library in ('sample','replacement'):
    query={**self.page,'library':library,'photos':[dict(self.photo,sha=self.sha)]}
    self.assertEqual(self.call('preview',query)[1]['results'],[{'index':0,'status':'unverified'}])
+ def approve(self,**kwargs):
+  code,reply=self.call('preview',dict(self.page,**kwargs))
+  self.assertEqual(code,200,reply)
+  return dict(self.scope,token=reply['token'],refs=[r['ref'] for r in reply['results'] if 'ref' in r],operation='first')
+ def test_apply_retry_exact_and_undo(self):
+  self.assertEqual(self.info['update'],1)
+  pet={'ref':'new-1','kind':'pet','name':'Scout'}
+  row=dict(self.photo,sha=self.sha,members=[self.person,'new-1'])
+  request=self.approve(library='second',photos=[row],newMembers=[pet,dict(pet,ref='unused',name='Rover')])
+  known={'source':'apple-photos','library':'second','photos':[{'id':row['id'],'rev':row['rev']}]}
+  before=self.call('/api/library/year/2016')
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
+  self.assertEqual(self.call('apply',dict(request,refs=request['refs']*2))[0],400)
+  code,receipt=self.call('apply',request)
+  self.assertEqual(code,200,receipt)
+  self.assertEqual((receipt['names'],receipt['links'],receipt['photos']),(2,1,1))
+  created,=receipt['created']
+  self.assertEqual(created,dict(pet,id=created['id']))
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[row['id']])
+  self.assertIn('Scout',json.dumps(self.call('/api/library/year/2016')))
+  self.server.name_checks.pages.clear()
+  self.assertEqual(self.call('apply',request),(200,receipt))
+  self.assertEqual(self.call('apply',dict(request,refs=['different']))[0],409)
+  self.assertEqual(self.call('apply',dict(request,generation=77))[0],409)
+  self.assertEqual(self.call('history',self.scope)[1]['operations'],[dict(receipt,undone=False)])
+  self.refresh()
+  self.assertNotIn('Rover',json.dumps(self.info))
+  self.assertEqual(self.call('preview',dict(self.page,library='second',photos=[dict(self.photo,members=[self.person,created['id']])]))[1]['results'][0]['status'],'unchanged')
+  undo=dict(self.scope,operation='first')
+  self.assertEqual(self.call('undo',undo),(200,{'names':2,'links':1,'undone':True}))
+  self.assertEqual(self.call('undo',undo),(200,{'names':0,'links':0,'undone':True}))
+  self.assertTrue(self.call('apply',request)[1]['undone'])
+  self.assertEqual(self.call('/api/library/year/2016'),before)
+  self.assertIn('Scout',json.dumps(self.call('/api/import/info')))
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
+  self.assertEqual(self.call('/api/import/known',dict(known,library='sample'))[1]['known'],[row['id']])
+ def test_later_exclusion_overrides_the_approved_pair_only(self):
+  before=self.call('/api/library/year/2016')
+  self.assertEqual(self.call('apply',self.approve())[0],200)
+  after=self.call('/api/library/year/2016')
+  self.assertNotEqual(before,after)
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(1,?,?,1)',('another',self.person))
+  self.assertEqual(self.call('/api/library/year/2016'),after)
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(2,?,?,1)',(self.target,self.person))
+  self.assertEqual(self.call('/api/library/year/2016'),before)
+  with self.server.store.connect() as db:
+   db.execute('DELETE FROM person_exclusion WHERE face=2')
+  self.assertEqual(self.call('/api/library/year/2016'),after)
+ def test_session_and_ownership(self):
+  request=self.approve()
+  cookie=self.cookie
+  other=self.server.admin.login(self.password,'Demo')
+  self.cookie=cookie.split('=')[0]+'='+other
+  self.assertEqual(self.call('apply',request)[0],409)
+  second=dict(self.approve(),operation='second')
+  self.cookie=cookie
+  self.assertEqual(self.call('apply',request)[0],200)
+  self.cookie=cookie.split('=')[0]+'='+other
+  self.assertEqual(self.call('apply',second)[0],409)
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO admins SELECT 'other','Other',hash,'','' FROM admins WHERE key='demo'")
+  self.assertEqual(self.call('/api/admin/login',{'name':'Other','password':self.password})[0],200)
+  self.assertEqual(self.call('apply',request)[0],409)
+  with self.server.store.connect() as db:
+   actor=db.execute('SELECT actor FROM import_operations').fetchone()
+   db.execute("DELETE FROM admins WHERE key='demo'")
+   db.execute("INSERT INTO person_choice VALUES(1,?,'confirm',?,1,'','','')",(self.target,self.person))
+  rows=self.call('history',self.scope)[1]['operations']
+  self.assertEqual([r['operation'] for r in rows],['first'])
+  self.assertEqual(set(rows[0]),{'operation','photos','names','links','undone'})
+  undo=dict(self.scope,operation=rows[0]['operation'])
+  self.assertEqual(self.call('undo',undo),(200,{'names':1,'links':0,'undone':True}))
+  self.assertEqual(self.call('undo',undo)[1]['names'],0)
+  self.assertEqual(self.call('apply',request)[0],409)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute('SELECT actor FROM import_operations').fetchone(),actor)
+  self.refresh()
+  self.assertEqual(self.call('preview',self.page)[1]['results'][0]['status'],'unchanged')
+ def test_conflict_rolls_back_whole_page(self):
+  request=self.approve()
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(1,?,?,1)',(self.target,self.person))
+  self.assertEqual(self.call('apply',request)[0],409)
+  self.assertEqual(self.call('history',self.scope)[1]['operations'],[])
+  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],409)
+  for route in ('history','undo','apply'):
+   self.assertEqual(self.call(route,request,origin='http://example.invalid')[0],403)
+ def test_old_schema_and_private_receipt_survive_restart(self):
+  from hosting.shared_edits import Store,SCHEMA_VERSION
+  with self.server.store.connect() as db:
+   db.execute('DROP TABLE import_operations')
+   original=db.execute('SELECT count(*) FROM upload_hints').fetchone()
+  # A pre-extension database gains only a separate upload table.
+  reopened=UploadStore(self.server.store.webroot,self.server.store.db,NOT_A_DOCUMENT,False)
+  self.addCleanup(reopened.close)
+  with reopened.connect() as db:
+   self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+   self.assertEqual(tuple(db.execute('SELECT count(*) FROM upload_hints').fetchone()),original)
+  receipt=self.call('apply',self.approve())
+  self.assertEqual(receipt[0],200)
+  prior=Store(self.server.store.webroot,self.server.store.db)
+  with prior.connect() as db:
+   self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+   self.assertEqual(db.execute('SELECT count(*) FROM upload_hints').fetchone(),original)
+   self.assertEqual(db.execute('SELECT count(*) FROM import_operations').fetchone(),(1,))
+   self.assertEqual(db.execute('SELECT count(*) FROM person_choice').fetchone(),(0,))
+ def test_expiry_duplicate_targets_stale_family_and_missing_media(self):
+  from unittest.mock import patch
+  request=self.approve()
+  pages=self.server.name_checks.pages
+  pages[request['token']]=(0,*pages[request['token']][1:])
+  self.assertEqual(self.call('apply',request)[0],409)
+  request=self.approve()
+  with patch.object(self.server.uploads,'media',side_effect=LookupError):
+   self.assertEqual(self.call('apply',request)[0],409)
+  live=self.server.store.site_settings()['members']
+  self.server.admin.save_members([*live,{'name':{'en':'Rover'},'id':'rover'}])
+  self.assertEqual(self.call('apply',request)[0],409)
+  self.refresh()
+  rows=[dict(self.photo,id=key,sha=self.sha) for key in ('one','two')]
+  code,receipt=self.call('apply',self.approve(photos=rows))
+  self.assertEqual(code,200,receipt)
+  self.assertEqual([receipt[k] for k in ('photos','names','links')],[1,1,2])
 
 if __name__=='__main__':unittest.main()
