@@ -2356,23 +2356,31 @@ function drawAutoName(){
  if(!box||!list)return;
  if(!autoNameState||!Array.isArray(autoNameState.people)){box.hidden=true;list.replaceChildren();return}
  const people=autoNameState.people;
- if(status)status.textContent=people.length?'Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.':'No people ready for automatic naming yet.';
- list.innerHTML=people.map(p=>{
+ const recCount=autoNameState.recovery&&Number.isInteger(autoNameState.recovery.count)&&autoNameState.recovery.count>0?autoNameState.recovery.count:0;
+ const recovering=recCount>0;
+ const disAttr=recovering?' disabled':'';
+ if(status)status.textContent=recovering
+  ?`Recognition is paused because ${recCount} people were forgotten after this backup was made. Choose a recovery action below before using automatic naming.`
+  :(people.length?'Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.':'No people ready for automatic naming yet.');
+ const recoveryBanner=recovering
+  ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`After this backup was taken, ${recCount} people were forgotten. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
+  :'';
+ list.innerHTML=recoveryBanner+people.map(p=>{
   const canEnable=p.audit?.state==='passed'&&!p.paused;
   const recent=Array.isArray(p.recent)?p.recent:[];
   const toggleBtn=p.enabled
-   ?`<button type="button" class="text-button" data-autoname-toggle="${esc(p.member)}" data-next="off">Turn off automatic naming</button>`
+   ?`<button type="button" class="text-button" data-autoname-toggle="${esc(p.member)}" data-next="off"${disAttr}>Turn off automatic naming</button>`
    :canEnable
-    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on">Turn on automatic naming for ${esc(p.name||p.member)}</button>`
+    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Turn on automatic naming for ${esc(p.name||p.member)}</button>`
     :'';
-  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}">Start verification</button>`:'';
+  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start verification</button>`:'';
   const checkBtn=p.audit?.state==='running'
-   ?`<button type="button" class="primary" data-autoname-check="${esc(p.member)}">Continue verification</button>`
-   :p.enabled
-    ?`<button type="button" class="text-button" data-autoname-check="${esc(p.member)}">Control check</button>`
+   ?`<button type="button" class="primary" data-autoname-check="${esc(p.member)}"${disAttr}>Continue verification</button>`
+   :(p.controls||0)>0
+    ?`<button type="button" class="text-button" data-autoname-check="${esc(p.member)}"${disAttr}>Check system names (${esc(p.controls)})</button>`
     :'';
-  const forgetBtn=`<button type="button" class="text-button" data-autoname-forget="${esc(p.member)}" data-name="${esc(p.name||p.member)}">Forget this person</button>`;
-  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}">${r.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove>Remove name</button></div></div>`}).join('')}</div>`:'';
+  const forgetBtn=`<button type="button" class="text-button" data-autoname-forget="${esc(p.member)}" data-name="${esc(p.name||p.member)}"${disAttr}>Forget this person</button>`;
+  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}">${r.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Remove name</button></div></div>`}).join('')}</div>`:'';
   return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
@@ -2393,6 +2401,7 @@ async function loadAutoName(){
  }
 }
 async function toggleAutoName(member,enabled){
+ if(autoNameState?.recovery?.count>0)return;
  $('#training-error').textContent='';
  const slot=`autoname:${member}`;
  const retry=trainingRetryFor(slot);
@@ -2408,6 +2417,7 @@ async function toggleAutoName(member,enabled){
  }
 }
 async function removeAutoName(face,photo,member){
+ if(autoNameState?.recovery?.count>0)return;
  $('#training-error').textContent='';
  const slot=`autoname-remove:${member}:${face}`;
  const retry=trainingRetryFor(slot);
@@ -2443,6 +2453,7 @@ function drawAutoNameCheck(){
  box.hidden=false;
 }
 async function startAutoNameAudit(member){
+ if(autoNameState?.recovery?.count>0)return;
  $('#training-error').textContent='';
  const slot=`autoname-audit:${member}`;
  const retry=trainingRetryFor(slot);
@@ -2458,6 +2469,7 @@ async function startAutoNameAudit(member){
  }
 }
 async function loadAutoNameCheck(member){
+ if(autoNameState?.recovery?.count>0)return;
  $('#training-error').textContent='';
  try{
   autoNameCheckState=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`);
@@ -2490,6 +2502,7 @@ async function submitAutoNameCheck(){
  }
 }
 async function forgetAutoNamePerson(member,label){
+ if(autoNameState?.recovery?.count>0)return;
  $('#training-error').textContent='';
  try{
   const info=await api(`/api/admin/people/auto-name/forget?member=${encodeURIComponent(member)}`);
@@ -2510,6 +2523,30 @@ async function forgetAutoNamePerson(member,label){
   }
  }catch(err){
   $('#training-error').textContent=err.message;
+ }
+}
+async function recoverAutoName(action){
+ if(action!=='reapply'&&action!=='clear')return;
+ const count=autoNameState?.recovery?.count||0;
+ const title=action==='reapply'?'Apply the later Forgets again?':'Clear recognition data?';
+ const confirmLabel=action==='reapply'?'Apply the later Forgets again':'Clear recognition data';
+ const detail=action==='reapply'
+  ?`This removes the restored face prints, examples, confirmations, and automatic names for the ${count} people forgotten after this backup before recognition can resume. The photos themselves stay untouched.`
+  :'This clears all face prints, examples, confirmations, and automatic names restored from this backup before recognition can resume. The photos themselves stay untouched.';
+ if(!await askAdmin('training',title,confirmLabel,detail,{danger:true}))return;
+ $('#training-error').textContent='';
+ const slot=`autoname-recover:${action}:${autoNameState?.revision??0}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/people/auto-name/recover',{action,revision:autoNameState?.revision??0,retry,confirm:true});
+  clearTrainingRetry(slot);
+  autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+  toast(action==='reapply'?'Later Forgets applied again.':'Recognition data cleared.');
+  await loadAutoName();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
  }
 }
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
@@ -2537,6 +2574,8 @@ $('#other-faces-list')?.addEventListener('click',ev=>{
 $('#autoname-list')?.addEventListener('click',ev=>{
  const rev=ev.target.closest('[data-face-reveal]');
  if(rev){const row=rev.closest('.autoname-face');const img=row?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
+ const rec=ev.target.closest('[data-autoname-recover]');
+ if(rec&&!rec.disabled)return recoverAutoName(rec.dataset.autonameRecover);
  const toggle=ev.target.closest('[data-autoname-toggle]');
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
  const aud=ev.target.closest('[data-autoname-audit]');
@@ -2546,7 +2585,7 @@ $('#autoname-list')?.addEventListener('click',ev=>{
  const fgt=ev.target.closest('[data-autoname-forget]');
  if(fgt&&!fgt.disabled)return forgetAutoNamePerson(fgt.dataset.autonameForget,fgt.dataset.name);
  const rem=ev.target.closest('[data-autoname-remove]');
- if(rem){
+ if(rem&&!rem.disabled){
   const row=rem.closest('.autoname-face');
   if(row)removeAutoName(row.dataset.autoFace,row.dataset.autoPhoto,row.dataset.autoMember);
  }

@@ -440,7 +440,20 @@ Automatic naming turned off	Автоназивання вимкнено
 Name removed	Ім’я знято
 Name removed. Automatic naming paused for this person.	Ім’я знято. Автоназивання для цієї людини призупинено.
 Continue verification	Продовжити перевірку
-Control check	Контрольна перевірка
+Check system names (	Перевірити системні імена (
+Recognition is paused because 	Розпізнавання призупинено, оскільки 
+ people were forgotten after this backup was made. Choose a recovery action below before using automatic naming.	 людей було забуто після створення цієї резервної копії. Виберіть дію відновлення нижче перед використанням автоназивання.
+After this backup was taken, 	Після створення цієї резервної копії 
+ people were forgotten. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.	 людей було забуто. Розпізнавання призупинено, доки ви не застосуєте пізніші забування знову (видаливши відновлені відбитки, приклади, підтвердження та автоматичні імена для цих людей) або не очистите всі дані розпізнавання з цієї резервної копії. Самі фото залишаються недоторканими.
+Apply the later Forgets again	Застосувати пізніші забування знову
+Apply the later Forgets again?	Застосувати пізніші забування знову?
+Clear recognition data	Очистити дані розпізнавання
+Clear recognition data?	Очистити дані розпізнавання?
+This removes the restored face prints, examples, confirmations, and automatic names for the 	Це видалить відновлені відбитки облич, приклади, підтвердження та автоматичні імена для 
+ people forgotten after this backup before recognition can resume. The photos themselves stay untouched.	 людей, забутих після цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.
+This clears all face prints, examples, confirmations, and automatic names restored from this backup before recognition can resume. The photos themselves stay untouched.	Це очистить усі відбитки облич, приклади, підтвердження та автоматичні імена, відновлені з цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.
+Later Forgets applied again.	Пізніші забування застосовано знову.
+Recognition data cleared.	Дані розпізнавання очищено.
 Forget this person	Забути цю людину
 Yes, this person	Так, це ця людина
 Not this person	Не ця людина

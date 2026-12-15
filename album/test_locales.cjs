@@ -1922,5 +1922,40 @@ for(const lang of ['en','uk']){
   assert.equal(postForget.body.member,'anna');
   assert.equal(postForget.body.confirm,true);
   assert.ok(typeof postForget.body.retry==='string'&&postForget.body.retry.length>0);
+
+  // 7. A15 controls>0 shows 'Check system names' even on pause; recovery:{count:N} disables naming controls and confirms POST /recover.
+  vm.runInContext(`autoNameState={revision:12,recovery:null,people:[{member:'mia',name:'Mia',enabled:false,paused:true,controls:4,audit:{state:'paused',checked:100,candidates:400,errors:1,bound:0.047,target:0.03},recent:[]}]}`,ctx);
+  ctx.drawAutoName();
+  assert.ok(nodes['#autoname-list'].innerHTML.includes(lang==='uk'?'Перевірити системні імена (4)':'Check system names (4)'));
+
+  vm.runInContext(`autoNameState={revision:13,recovery:{count:2},people:[{member:'anna',name:'Anna',enabled:false,paused:false,controls:3,audit:{state:'passed',checked:100,candidates:500,errors:0,bound:0.028,target:0.03},recent:[{face:'f1',photo:'p1',date:'2026-06-01',private:false}]}]}`,ctx);
+  ctx.drawAutoName();
+  const recHtml=nodes['#autoname-list'].innerHTML;
+  assert.match(recHtml,/data-autoname-recover="reapply"/);
+  assert.match(recHtml,/data-autoname-recover="clear"/);
+  assert.match(recHtml,/data-autoname-toggle="anna"[^>]*disabled/);
+  assert.match(recHtml,/data-autoname-forget="anna"[^>]*disabled/);
+  assert.match(recHtml,/data-autoname-remove disabled/);
+
+  calls.length=0;
+  await ctx.toggleAutoName('anna',true);
+  assert.equal(calls.length,0,'naming controls must not fire during recovery');
+
+  let recoverDetail='';
+  ctx.askAdmin=async(_s,_t,_b,d)=>{recoverDetail=d;return true};
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(s,p)=>({ok:s>=200&&s<300,status:s,json:async()=>p});
+   if(url==='/api/admin/people/auto-name/recover')return res(200,{ok:true,revision:14});
+   return prevFetch(url,opts);
+  };
+  calls.length=0;
+  await ctx.recoverAutoName('reapply');
+  assert.match(recoverDetail,/2/);
+  assert.equal(calls[0].url,'/api/admin/people/auto-name/recover');
+  assert.equal(calls[0].body.action,'reapply');
+  assert.equal(calls[0].body.confirm,true);
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
  });
 }
