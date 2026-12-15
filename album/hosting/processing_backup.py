@@ -23,6 +23,9 @@ def proof(db):
     decisions = [(name, 'SELECT * FROM ' + name + ' ORDER BY rowid') for name in DECISIONS]
     if db.execute('PRAGMA user_version').fetchone()[0] >= 8:
         decisions.append(('training_audit', 'SELECT * FROM training_audit ORDER BY id'))
+    if db.execute('PRAGMA user_version').fetchone()[0] >= 11:
+        for name in ('person_other','person_audit','person_sample','person_system','person_rejected'):
+            decisions.append((name, 'SELECT * FROM '+name+' ORDER BY rowid'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),

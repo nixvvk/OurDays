@@ -14,6 +14,72 @@ def album_jpeg(name):
  seed=ord(name);im=Image.new('RGB',(300,200),(seed*3%255,60,140));d=ImageDraw.Draw(im)
  for n in range(8):d.ellipse((n*35,(n*seed)%120,n*35+30,(n*seed)%120+60),fill=((n*53+seed*7)%255,(seed*11)%255,n*29))
  out=io.BytesIO();im.save(out,'JPEG',quality=90);return out.getvalue()
+
+class FaceAuditTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import face_audit as audit
+  self.a=audit
+  self.db=sqlite3.connect(':memory:')
+  self.addCleanup(self.db.close)
+  audit.migrate(self.db)
+  self.pool={i:'p'+str(i) for i in range(1,1001)}
+ def answer(self,kind='yes'):
+  group=self.a.page(self.db,'m','r')
+  self.a.check(self.db,'m','r',[(i,kind) for i,p in group])
+ def status(self):
+  return self.a.status(self.db,'m','r')
+ def test_freeze_check_enable_then_pause(self):
+  a,db=self.a,self.db
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  a.start(db,'m','r',self.pool)
+  self.assertEqual(self.status()['planned'],100)
+  with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
+  first=a.page(db,'m','r')
+  self.assertEqual(len(first),10)
+  with self.assertRaises(ValueError):a.check(db,'m','r',[(i,'yes') for i,p in first[:-1]])
+  for n in range(9):self.answer()
+  self.assertEqual(self.status()['checked'],90)
+  self.assertIsNone(self.status()['bound'])
+  self.assertEqual(a.status(db,'m','new')['state'],'none')
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  self.answer()
+  self.assertEqual(self.status()['bound'],.028)
+  self.assertFalse(a.enabled(db,'m','r'))
+  a.toggle(db,'m','r',True)
+  self.assertFalse(a.enabled(db,'m','new'))
+  self.assertTrue(a.enabled(db,'m','r'))
+  a.install(db,'m','r',self.pool)
+  self.assertEqual(len(a.page(db,'m','r')),5)
+  a.install(db,'m','r',self.pool)
+  self.answer('no')
+  self.assertEqual(self.status()['state'],'paused')
+  self.assertFalse(a.enabled(db,'m','r'))
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],995)
+  self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],5)
+ def test_undersized_and_uncertain(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',{1:'p'})
+  self.assertEqual(a.status(db,'m','r',1)['state'],'insufficient')
+  a.start(db,'m','r',self.pool)
+  self.answer('unsure')
+  for n in range(9):self.answer()
+  self.assertNotEqual(self.status()['state'],'passed')
+  with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
+  self.assertEqual(a.required(100000),100)
+ def test_age(self):
+  a=self.a.eligible_age
+  day={'date':'2016-05-04'}
+  self.assertFalse(a(day,None,[2015]))
+  self.assertTrue(a(day,None,[2016]))
+  self.assertFalse(a(day,'2017',[]))
+  self.assertFalse(a(day,'2000',[2016]))
+  self.assertFalse(a(day,'2003-10-11',[2020]))
+  self.assertTrue(a(day,'2003-10-11',[2018]))
+  self.assertTrue(a(day,'1998',[]))
+  self.assertFalse(a(dict(day,dateFrom='event'),'1998',[2016]))
+  self.assertFalse(a({'date':'2016'},'1998',[2016]))
+
 class AdminBase(unittest.TestCase):
  uploads=False
  def extra_events(self,photos):return []

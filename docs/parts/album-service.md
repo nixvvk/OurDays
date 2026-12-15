@@ -234,7 +234,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 | Administrator name, password | up to 30 characters; 10 to 1,000 |
 | Sign-in | 12 hours; 5 wrong passwords in 15 minutes lock everyone |
 | Backup | one run at a time; a daily run; 7 database copies; stalled after 15 minutes without progress |
-| Database | schema 2; a newer one is refused |
+| Database | Schema 11 adds per-person checks and separate system labels. A newer schema is refused. |
 | Methods | `GET` and `POST` only |
 | Import app questions | 2,000 photos per `known` call |
 
