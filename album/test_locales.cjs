@@ -2434,6 +2434,47 @@ for(const lang of ['en','uk']){
   assert.ok(calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
  });
 
+ test(lang+' admin event covers ask again while scoring, only on Event covers, and show the current cover once',async()=>{
+  const {ctx,nodes}=coversPage(lang);
+  const calls=[];let running=true,round=coverRound(null);
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({method:opts.method||'GET',url});
+   if(url==='/api/admin/training')return res(200,{modules:[coversModule({questions:true,running})],jobs:{}});
+   if(url==='/api/admin/training/covers/round')return res(200,round);
+   return res(404,{error:'Not found'});
+  };
+  let timers=[];
+  ctx.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length};
+  ctx.clearTimeout=id=>{if(id&&timers[id-1])timers[id-1].fn=null};
+  const fire=async()=>{const due=timers.filter(x=>x.fn);timers=[];for(const x of due)await x.fn()};
+  vm.runInContext(`activeTool='covers'`,ctx);
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  assert.ok(nodes['#cover-progress'].textContent.includes(lang==='uk'?'':'Scoring in the background'),nodes['#cover-progress'].textContent);
+  assert.equal(timers.filter(x=>x.fn).length,1,'one poll is scheduled while scoring');
+  // Questions arrived while the module still says running: the question is shown, polling stops.
+  round=coverRound(coverQuestion(70,1,{current:'ph-lake'}));
+  calls.length=0;await fire();
+  assert.ok(calls.some(c=>c.url==='/api/admin/training/covers/round'));
+  const html=nodes['#cover-candidates'].innerHTML;
+  assert.match(html,/data-cover-answer="current"/);
+  assert.doesNotMatch(html,/data-cover-answer="first"/,'the current cover is not offered twice');
+  assert.match(html,/is-current[\s\S]*ph-lake\/preview/);
+  assert.equal(timers.filter(x=>x.fn).length,0);
+  // Back to scoring, then the admin leaves Event covers: the poll asks nothing.
+  round=coverRound(null);
+  await ctx.loadCovers();
+  assert.equal(timers.filter(x=>x.fn).length,1);
+  vm.runInContext(`activeTool='training';navigation++`,ctx);
+  calls.length=0;await fire();
+  assert.equal(calls.length,0,'no request after leaving Event covers');
+  // Sign-out stops a pending poll.
+  vm.runInContext(`activeTool='covers'`,ctx);
+  await ctx.loadCovers();
+  ctx.resetCoversTraining();
+  assert.equal(timers.filter(x=>x.fn).length,0);
+ });
+
  test(lang+' admin event cover cards use the service choice codes, keys, retry slots and Back target',async()=>{
   const {ctx,nodes}=coversPage(lang);
   const calls=[];let round=coverRound(coverQuestion(42,2),{canBack:true,lastQuestion:41}),answerReply=null,moduleExtra={};

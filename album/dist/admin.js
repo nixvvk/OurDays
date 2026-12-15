@@ -1883,12 +1883,15 @@ const COVER_POSITIONS=['first','second','third'];
 // current keeps the event's cover. Each card sends exactly its code; unsure is a separate button.
 function coverOptions(q){
  const choices=Array.isArray(q?.choices)?q.choices:[],photos=Array.isArray(q?.photos)?q.photos:[];
+ const current=q&&q.current!=null&&q.current!==''?String(q.current):'';
  const out=[];
  for(const code of choices){
   if(code==='unsure')continue;
   const k=COVER_POSITIONS.indexOf(code);
   if(k>=0&&photos[k]==null)continue;
-  const photo=k>=0?String(photos[k]):'';
+  // The event's current cover is offered once, as Keep current cover, even when it is also one of the candidates.
+  if(k>=0&&current&&String(photos[k])===current&&choices.includes('current'))continue;
+  const photo=k>=0?String(photos[k]):code==='current'?current:'';
   const url=photo?`/api/admin/training/photo/${encodeURIComponent(photo)}/preview`:'';
   out.push({code,photo,url,label:trainingChoiceText(code),number:out.length+1});
  }
@@ -1905,7 +1908,7 @@ function coverCardsHTML(q,page){
   const text=`<span class="hotkey-hint" aria-hidden="true">${o.number}</span>${esc(o.label)}`;
   const foot=training?`<p class="cover-option-label">${text}</p>`
    :`<button type="button" class="training-choice${o.number===1?' primary':''}" data-cover-answer="${esc(o.code)}" data-hotkey="${o.number}"${closed?' disabled':''}>${text}</button>`;
-  return `<article class="cover-option${closed&&o.url?' is-closed':''}">${media}${foot}</article>`;
+  return `<article class="cover-option${closed&&o.url?' is-closed':''}${o.code==='current'?' is-current':''}">${media}${foot}</article>`;
  }).join('');
  return `<div class="cover-grid">${cards}</div>`;
 }
@@ -3023,7 +3026,7 @@ async function overview(version){
  drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
-let coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false,coverTrainingPaused=false;
+let coverPollTimer=0,coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false,coverTrainingPaused=false;
 // This administrator's own answered questions in the open cover round, newest last: Back's target when the service gives none.
 const coverLastQuestions=[];
 const coverPath='/api/admin/event-covers';
@@ -3038,7 +3041,7 @@ function coverRoundsModule(summary){
 // Logout and session expiry: forget the round, its Back targets and the run history, and show the event-covers wording again.
 function resetCoversTraining(){
  coverMode='legacy';coverTrainingRound=null;coverTrainingMod=null;coverTrainingBusy=false;coverTrainingPaused=false;
- coverLastQuestions.length=0;
+ coverLastQuestions.length=0;stopCoverPoll();
  const lead=$('#cover-lead');if(lead)lead.textContent=COVER_LEAD_LEGACY;
  for(const id of ['#cover-runs-btn','#cover-training-link']){const el=$(id);if(el)el.hidden=true}
  const runs=$('#cover-runs');if(runs){runs.hidden=true;runs.replaceChildren()}
@@ -3050,7 +3053,21 @@ function coverCanBack(r){
  if(typeof r.canBack==='boolean')return r.canBack&&target;
  return target;
 }
+// While cover questions are scored in the background, ask again every few seconds, only while Event covers is open.
+function stopCoverPoll(){clearTimeout(coverPollTimer);coverPollTimer=0}
+function scheduleCoverPoll(){
+ stopCoverPoll();
+ const epoch=navigation;
+ coverPollTimer=setTimeout(async()=>{
+  coverPollTimer=0;
+  if(epoch!==navigation||activeTool!=='covers'||coverMode!=='training')return;
+  if(coverTrainingBusy){scheduleCoverPoll();return}
+  try{if(!await loadCoversTraining()&&epoch===navigation)await loadCovers(0,'','',true)}
+  catch(err){if(epoch===navigation&&!isNetworkError(err))toast(err.message);else if(epoch===navigation)scheduleCoverPoll()}
+ },3000);
+}
 function drawCoversTraining(conflictNote=''){
+ stopCoverPoll();
  const box=$('#cover-candidates'),progress=$('#cover-progress'),conflict=$('#cover-conflict'),lead=$('#cover-lead');
  if(lead)lead.textContent=COVER_LEAD_TRAINING;
  $('#cover-next').hidden=true;
@@ -3061,10 +3078,11 @@ function drawCoversTraining(conflictNote=''){
  const m=coverTrainingMod,r=coverTrainingRound;
  const saved=m&&m.answers>0?Locale.count(m.answers,'choice')+' · ':'';
  const back=coverCanBack(r)?'<button type="button" class="text-button" data-cover-back>Back</button>':'';
- if(m&&m.running){
+ if(m&&m.running&&!(r&&r.question)){
   const prog=m.progress&&m.progress.total?` (${m.progress.done||0} / ${m.progress.total})`:'';
   progress.textContent=saved+`Scoring in the background…${prog}`;
   box.innerHTML='';
+  scheduleCoverPoll();
   return;
  }
  if(!r||!r.question){
