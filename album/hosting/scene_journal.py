@@ -33,7 +33,7 @@ def partitions(before, after):
     yield from groups.values()
 
 
-def record(db, batch, before, after, report, run=None):
+def record(db, batch, before, after, report, run=None, *, expected):
     if run is None:
         version = journal.rule(db, 'series')[0]
         run = db.execute("""INSERT INTO training_run(module,version,started,state,report)
@@ -44,7 +44,7 @@ def record(db, batch, before, after, report, run=None):
     for photos, old, new in partitions(before, after):
         key = hashlib.sha256(json.dumps(photos).encode()).hexdigest()[:32]
         value = dict(rows=new, log=log, choice=choice, holds=holds, photos=photos)
-        journal.record(db, 'series', 'partition', key, 'partition', old, value, run=run)
+        journal.record(db, 'series', 'partition', key, 'partition', old, value, run=run, expected=expected.get(key, 0))
     journal.complete(db, run)
     db.execute('UPDATE training_run SET report=? WHERE id=?', (json.dumps(dict(report, batch=batch)), run))
     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")

@@ -3023,7 +3023,9 @@ class Admin:
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
           db.execute("SELECT batch FROM scene_review").fetchone(),
-          tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')))
+          tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')),
+          db.execute("SELECT max(id) FROM training_action WHERE module='series'").fetchone(),
+          tuple(db.execute("SELECT object_id,max(version_after) FROM training_action WHERE module='series' AND object_type='partition' GROUP BY object_id ORDER BY object_id")))
 
  def scene_start(self):
   with self.scene_lock:
@@ -3150,7 +3152,7 @@ class Admin:
    if after:
     try:from . import scene_journal
     except ImportError:import scene_journal
-    scene_journal.record(db,batch,before,after,report)
+    scene_journal.record(db,batch,before,after,report,expected=dict(version[-1]))
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
    db.execute('DELETE FROM scene_review')
