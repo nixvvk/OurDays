@@ -194,8 +194,15 @@ function clearHomesPreview(){
  $('#homes-preview-title').textContent='';
  $('#homes-preview-detail').textContent='';
 }
+function nextHomeId(){
+ const used=new Set((homesState?.homes||[]).map(h=>h.id).filter(Boolean));
+ for(const row of ($('#homes-list').querySelectorAll?.('.home-row')||[]))if(row.dataset?.homeId)used.add(row.dataset.homeId);
+ let id;
+ do{id='home-'+(++homesSeq)}while(used.has(id));
+ return id;
+}
 function homeRowMarkup(h){
- const id=h.id||('home-'+(++homesSeq));
+ const id=h.id||nextHomeId();
  return `<fieldset class="settings-language home-row" data-home-id="${esc(id)}"><legend>${esc(h.name||'Дім')}</legend><div class="home-row-grid"><label>Назва дому<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label><label>Місце<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label><label>Широта<input type="number" name="homeLat" step="any" min="-90" max="90" required value="${h.lat==null?'':esc(h.lat)}"></label><label>Довгота<input type="number" name="homeLon" step="any" min="-180" max="180" required value="${h.lon==null?'':esc(h.lon)}"></label><label>З дати<input type="date" name="homeFrom" value="${esc(h.from||'')}"></label><label>До дати<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label></div><div class="settings-actions"><button type="button" class="text-button" data-home-remove>Прибрати дім</button></div></fieldset>`;
 }
 function renderHomes(){

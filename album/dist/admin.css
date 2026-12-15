@@ -458,7 +458,7 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-page .settings-language,.admin-page .account-form,.admin-page .account-form label,.admin-page .account-form input,.admin-page .account-form button,.admin-page .admin-event-head button,.admin-page .held-group button{min-width:0;max-width:100%}
 .admin-page fieldset,.account-form,.held-group,#series-intro,.stack-row,.admin-page .admin-event{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
 .home-row-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
-.homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--card);color:var(--ink)}
+.homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}
 .admin-page .held-group button,.admin-page .admin-event-head button,.stack-acts button{font-size:14px;padding:10px 14px;border-radius:10px;min-height:44px}
 .admin-page fieldset legend{overflow-wrap:anywhere;max-width:100%}
 .admin-page .admin-event-head,.admin-page .series-grid,.admin-page .settings-language label{min-width:0;overflow-wrap:anywhere}
