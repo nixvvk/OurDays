@@ -2182,6 +2182,45 @@ for(const lang of ['en','uk']){
   assert.doesNotMatch(missHtml,/data-autoname-toggle="anna"[^>]*disabled/);
  });
 
+ test(lang+' admin automatic naming pages system names, shows fresh faces and offers a new check',async()=>{
+  const {ctx}=adminPage(lang);
+  const el=()=>({hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},replaceChildren(){this.innerHTML='';this.textContent=''}});
+  const nodes={'#training-autoname':el(),'#autoname-list':el(),'#autoname-status':el(),'#autoname-check':el(),'#training-error':el(),'#toast':el()};
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+  const face=n=>({face:'700000000000000000'+n,photo:'paper-'+n,date:'2020-05-01',source:'system',private:false,eventTitle:'Kite day'});
+  const person=(recent,nextOffset,extra={})=>({member:'sky',name:'Sky',controls:1,total:3,nextOffset,enabled:false,paused:false,
+   audit:{state:'insufficient',checked:40,candidates:101,planned:100,errors:1,bound:0.07,target:0.03,remaining:12},recent,...extra});
+  const calls=[];
+  ctx.fetch=async(url)=>{
+   calls.push(url);
+   if(url==='/api/admin/people/auto-name')return res(200,{revision:'r1',people:[person([face(1),face(2)],2)]});
+   if(url==='/api/admin/people/auto-name?member=sky&offset=2')return res(200,{revision:'r1',people:[person([face(3)],null)]});
+   return res(404,{error:'Not found'});
+  };
+  await ctx.loadAutoName();
+  let html=nodes['#autoname-list'].innerHTML;
+  assert.match(html,/data-autoname-more="sky" data-offset="2"/);
+  assert.ok(html.includes(lang==='uk'?'Облич, які ще не брали в жодну перевірку: 12':'Faces not used in any check yet: 12'),html);
+  assert.match(html,/data-autoname-audit="sky"/,'a failed check with fresh faces offers a new check');
+  assert.doesNotMatch(html,/data-autoname-toggle="sky" data-next="on"/);
+  await ctx.loadMoreAutoNames('sky',2);
+  assert.equal(calls[calls.length-1],'/api/admin/people/auto-name?member=sky&offset=2');
+  html=nodes['#autoname-list'].innerHTML;
+  assert.equal((html.match(/data-auto-face=/g)||[]).length,3,'the next page is added below the first');
+  assert.doesNotMatch(html,/data-autoname-more/,'no more pages after nextOffset null');
+  // A page that arrives after a newer list read is dropped.
+  await ctx.loadAutoName();
+  let release;const slow=new Promise(r=>{release=r});
+  const fast=ctx.fetch;
+  ctx.fetch=async url=>url.includes('offset=')?(await slow,res(200,{revision:'r1',people:[person([face(3)],null)]})):fast(url);
+  const late=ctx.loadMoreAutoNames('sky',2);
+  await ctx.loadAutoName();release();await late;
+  assert.equal((nodes['#autoname-list'].innerHTML.match(/data-auto-face=/g)||[]).length,2);
+ });
+
  test(lang+' admin N7 review fixes: logout closes the face screens, nothing is pre-ticked, a person must be chosen, 409 is shown and finished checks are honest',async()=>{
   const {ctx,html}=adminPage(lang);
   const uk=lang==='uk';

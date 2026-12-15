@@ -2550,8 +2550,9 @@ function autoNameAuditText(person){
  if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'');
  if(!a||a.state==='none')return `${name}: ще не перевірено — лише підказки.`;
  if(!finished)return `${name}: ${progress} — даних ще недостатньо.`;
- if(a.state==='passed')return `${name}: ${result}. Перевірку пройдено.`;
- return `${name}: ${result}. Ця перевірка не пройдена; автоназивання залишається вимкненим.`;
+ const fresh=Number.isInteger(a.remaining)?` Облич, які ще не брали в жодну перевірку: ${a.remaining}.`:'';
+ if(a.state==='passed')return `${name}: ${result}. Перевірку пройдено.`+fresh;
+ return `${name}: ${result}. Ця перевірка не пройдена; автоназивання залишається вимкненим.`+fresh;
 }
 function drawAutoName(){
  const box=$('#training-autoname'),list=$('#autoname-list'),status=$('#autoname-status');
@@ -2577,7 +2578,9 @@ function drawAutoName(){
    :canEnable
     ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Увімкнути автоназивання: ${esc(p.name||p.member)}</button>`
     :'';
-  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати перевірку</button>`:'';
+  const again=!p.enabled&&['insufficient','paused','failed'].includes(p.audit?.state)&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
+  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати перевірку</button>`
+   :again?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати нову перевірку</button>`:'';
   const checkBtn=p.audit?.state==='running'
    ?`<button type="button" class="primary" data-autoname-check="${esc(p.member)}"${disAttr}>Продовжити перевірку</button>`
    :(p.controls||0)>0
@@ -2589,10 +2592,36 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Автоназивання увімкнено':p.paused?'Призупинено':'Лише підказки'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
+   ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Імен, поставлених системою: ${p.total}. Показано: ${recent.length}.`)}</p>`:''}
    ${recentHTML}
+   ${p.nextOffset!=null&&Number.isInteger(p.nextOffset)?`<button type="button" class="text-button" data-autoname-more="${esc(p.member)}" data-offset="${esc(p.nextOffset)}"${disAttr}>Показати ще імена від системи</button>`:''}
   </article>`;
  }).join('');
  box.hidden=false;
+}
+// The next page of one person's system names (GET …?member=&offset=, until nextOffset is null). A newer list read
+// or a sign-out drops the reply; after a removal the list starts again from the first page.
+let autoNameMoreBusy=false;
+async function loadMoreAutoNames(member,offset){
+ if(autoNameMoreBusy||!autoNameState)return;
+ const version=navigation,load=autoNameLoad;
+ autoNameMoreBusy=true;
+ try{
+  const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`);
+  if(version!==navigation||load!==autoNameLoad||!autoNameState)return;
+  const fresh=(Array.isArray(page?.people)?page.people:[]).find(x=>x&&x.member===member);
+  const person=autoNameState.people.find(x=>x&&x.member===member);
+  if(!fresh||!person)return;
+  const seen=new Set((person.recent||[]).map(r=>r.face));
+  person.recent=[...(person.recent||[]),...(Array.isArray(fresh.recent)?fresh.recent:[]).filter(r=>r&&!seen.has(r.face))];
+  person.nextOffset=fresh.nextOffset??null;
+  if(Number.isInteger(fresh.total))person.total=fresh.total;
+  drawAutoName();
+ }catch(err){
+  if(version!==navigation||load!==autoNameLoad)return;
+  if(err.status===409){await loadAutoName();if(version===navigation)toast(err.message||'Альбом змінився. Показано актуальний список.')}
+  else $('#training-error').textContent=err.message;
+ }finally{autoNameMoreBusy=false}
 }
 async function loadAutoName(){
  const version=navigation,load=++autoNameLoad;
@@ -2790,6 +2819,8 @@ $('#autoname-list')?.addEventListener('click',ev=>{
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
  const aud=ev.target.closest('[data-autoname-audit]');
  if(aud&&!aud.disabled)return startAutoNameAudit(aud.dataset.autonameAudit);
+ const more=ev.target.closest('[data-autoname-more]');
+ if(more&&!more.disabled)return loadMoreAutoNames(more.dataset.autonameMore,Number(more.dataset.offset));
  const chk=ev.target.closest('[data-autoname-check]');
  if(chk&&!chk.disabled)return loadAutoNameCheck(chk.dataset.autonameCheck);
  const fgt=ev.target.closest('[data-autoname-forget]');
