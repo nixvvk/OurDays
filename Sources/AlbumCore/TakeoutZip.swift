@@ -80,13 +80,27 @@ struct TakeoutZip: Sendable {
                 entries.append(.init(path: path, load: load))
             }
         }
-        return entries
+        // Whole-account exports may also contain unrelated pictures and metadata.
+        // Narrow the input before loading any member, across all parts together.
+        let photos = entries.filter { TakeoutFolder.inPhotos($0.path) }
+        return photos.isEmpty ? entries : photos
     }
 
     static func fileInfo(_ url: URL) throws -> (TakeoutFolder.Stamp, Int) {
         let identity = try TakeoutFolder.zipStamp(url)
         guard identity.size >= 22, identity.size < 1<<50 else { throw Issue.damaged }
         return (identity, Int(identity.size))
+    }
+
+    func openPart() throws -> FileHandle {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw ImportProblem.changed }
+        var actual = stat()
+        guard fstat(fd, &actual) == 0, TakeoutFolder.Stamp(actual) == identity else {
+            close(fd)
+            throw ImportProblem.changed
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
     func read(_ f: FileHandle, _ offset: Int, _ n: Int) throws -> Data {
@@ -117,7 +131,7 @@ struct TakeoutZip: Sendable {
     }
 
     func scan(_ add: (String, @escaping @Sendable () throws -> Data) throws -> Void) throws {
-        let f = try FileHandle(forReadingFrom: url)
+        let f = try openPart()
         defer { try? f.close() }
         let (count, length, offset) = try directory(f)
         guard count <= 500_000, length <= 128<<20 else { throw Issue.large }
@@ -153,12 +167,17 @@ struct TakeoutZip: Sendable {
                 i = end
             }
             let unpacked = fields[0], packed = fields[1], location = fields[2]
-            guard unpacked <= TakeoutSource.limit(ext), packed <= TakeoutSource.limit(ext)+65536 else { throw Issue.large }
-            guard location < offset else { throw Issue.damaged }
+            guard location < offset, packed <= offset-location, !fields.contains(Self.max32)
+            else { throw Issue.damaged }
+            if unpacked > TakeoutSource.limit(ext) || packed > TakeoutSource.limit(ext)+65536 {
+                // Keep invalid companions in the index so their photos still require review.
+                try add(path) { Data() }
+                continue
+            }
             try add(path) {
                 try Task.checkCancellation()
                 guard try Self.fileInfo(url).0 == identity else { throw ImportProblem.changed }
-                let handle = try FileHandle(forReadingFrom: url)
+                let handle = try openPart()
                 defer { try? handle.close() }
                 let local = try read(handle,location,30)
                 guard try local.field(0,4) == 0x04034b50, try local.field(6) == flags,

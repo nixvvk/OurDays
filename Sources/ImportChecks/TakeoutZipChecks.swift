@@ -74,5 +74,23 @@ func checkTakeoutZip() throws {
     refused(urls)
     try Data(one.dropLast()).write(to: urls[0])
     refused(urls)
+    // A mixed export can contain unrelated photos and JSON from other products.
+    let scope = "Takeout/Google Photos/"
+    try sampleZip(scope+name, Data([1,2,3])).write(to: urls[0])
+    try sampleZip(scope+name+".json", Data(#"{"people":[{"name":"Sky"}]}"#.utf8)).write(to: urls[1])
+    try sampleZip("Takeout/Drive/Other.jpg", Data([5,6])).write(to: urls[2])
+    let photos = try read(urls)
+    precondition(photos.catalog.shots.count == 1 && photos.totals.unreadable == 0)
+    // An overly large companion must leave the image unselectable and other images usable.
+    let extra = dir.appendingPathComponent("takeout-example-004.zip")
+    try sampleZip(scope+"Second.jpg", Data([9,8,7])).write(to: urls[2])
+    let oversized = Data(repeating:32, count:2_097_153)
+    try sampleZip(scope+"Second.jpg.json", oversized).write(to:extra)
+    let mixed = try read(urls + [extra])
+    precondition(mixed.totals.invalidJSON == 1 && mixed.totals.unreadable == 1)
+    precondition(mixed.catalog.shots.filter(\.needsReview).count == 1)
+    precondition(mixed.catalog.shots.filter { !$0.needsReview && !$0.cards.isEmpty }.count == 1)
+    try sampleZip("Unrelated/example.jpg", Data([3,5])).write(to: urls[0])
+    refused([urls[0]])
     print("Takeout split ZIP, ZIP64, CRC, day boundary, Unicode and changed-part checks passed")
 }

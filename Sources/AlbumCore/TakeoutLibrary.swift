@@ -123,10 +123,13 @@ public struct TakeoutLibrary: Sendable {
             } else { entries.append(item) }
         }
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
-        if case .folder(let url) = source,
-           !TakeoutFolder.folders.contains(url.lastPathComponent.lowercased()),
-           !entries.contains(where: { $0.path.split(separator:"/").dropLast().contains { TakeoutFolder.folders.contains($0.lowercased()) } ||
-                index.match($0.path).match != "missing" }) { throw TakeoutIssue.layout }
+        let photosFolder: Bool
+        if case .folder(let url) = source {
+            photosFolder = TakeoutFolder.folders.contains(url.lastPathComponent.lowercased())
+        } else { photosFolder = false }
+        guard photosFolder || entries.contains(where: {
+            TakeoutFolder.inPhotos($0.path) || index.match($0.path).match != "missing"
+        }) else { throw TakeoutIssue.layout }
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
         var unreliable = Set<String>(), skippedCards = Set<String>()

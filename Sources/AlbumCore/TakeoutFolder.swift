@@ -81,6 +81,10 @@ enum TakeoutFolder {
         return Stamp(value)
     }
 
+    static func inPhotos(_ path: String) -> Bool {
+        path.split(separator: "/").dropLast().contains { folders.contains($0.lowercased()) }
+    }
+
     static func entries(_ url: URL, skipping: inout Set<String>) throws -> [TakeoutSource.Entry] {
         let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
         guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })
@@ -148,11 +152,8 @@ enum TakeoutFolder {
                 })
             }
         }
-        func google(_ path: String) -> Bool {
-            path.split(separator: "/").dropLast().contains { folders.contains($0.lowercased()) }
-        }
         if folders.contains(root.lastPathComponent.lowercased()) { return entries }
-        if entries.contains(where: { google($0.path) }) { return entries.filter { google($0.path) } }
+        if entries.contains(where: { inPhotos($0.path) }) { return entries.filter { inPhotos($0.path) } }
         // An album folder may have been renamed. Require a plausible image/JSON pair
         // before opening any picture, and exclude sibling directories without sidecars.
         let directories = Set(entries.compactMap { item -> String? in
