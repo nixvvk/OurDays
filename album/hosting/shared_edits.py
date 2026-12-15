@@ -3403,7 +3403,7 @@ class Admin:
  def album_series_list(self, focus='', *, refresh=False):
   """A resumable all-years review over live events. Only explicit choices are persisted."""
   if not getattr(self.store, 'uploads', None):
-   return {'available':False,'open':0,'series':[],'next':None,'undo':None}
+   return {'collapse':True,'available':False,'open':0,'series':[],'next':None,'undo':None}
   events = self.review_events()
   hidden = self.hidden_ids()
   with self.store.connect() as db:
@@ -3434,7 +3434,7 @@ class Admin:
    title = edits.get(event['id'],{}).get('title') or event.get('title','')
    cards.append(self.event_series_card(event,chosen,group,title,True,set()))
   following = ids[(ids.index(chosen)+1) % len(ids)] if len(ids)>1 else None
-  return {'available':True,'compact':report,'progress':self.scene_progress,'series':cards,'open':len(ids),'next':following,'undo':undo}
+  return {'collapse':True,'available':True,'compact':report,'progress':self.scene_progress,'series':cards,'open':len(ids),'next':following,'undo':undo}
 
  def event_series_list(self, event_id, focus, *, wider=False):
   with self.store.connect() as db:
@@ -3449,7 +3449,7 @@ class Admin:
   if chosen:
    cards.append(self.event_series_card(event, chosen, groups[chosen], title, wider, keepers))
   undo = last[0] if last and last[1] == self.actor.name and last[2] == edit.get('revision',0) else None
-  return {'available':True,'series':cards,'groups':list(groups),'open':len(groups),'title':title,
+  return {'collapse':True,'available':True,'series':cards,'groups':list(groups),'open':len(groups),'title':title,
           'year':event['start'][:4] or 'unknown','undo':undo}
 
  def event_series_card(self, event, chosen, group, title, wider, keepers):

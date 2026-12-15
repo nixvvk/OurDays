@@ -2448,6 +2448,14 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_series_lists_advertise_expandable_choices_at_the_top_level(self):
+  self.login()
+  for url in (self.queue,'/api/admin/event-series/trip-2014','/api/admin/event-series/trip-2014?match=wider'):
+   with self.subTest(url=url):
+    status,page=self.request(url)
+    self.assertEqual(status,200)
+    self.assertIs(page.get('collapse'),True)
+    self.assertTrue(all('collapse' not in group for group in page['series']))
  def test_new_review_collapses_without_hiding_and_undo_respects_later_edits(self):
   self.login()
   admin=self.server.admin
