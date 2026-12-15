@@ -83,7 +83,7 @@ family album	сімейний альбом
 Family album years	Роки сімейного альбому
 Family members	Члени родини
 February	Лютий
-Unfinished uploads started in this browser stay listed here while the server holds them.	Незавершені завантаження, розпочаті в цьому браузері, залишаються в цьому списку, поки сервер їх зберігає.
+Unfinished uploads started in this browser stay listed here while the server holds them. Older unfinished uploads can be discarded on the admin page.	Незавершені завантаження, розпочаті в цьому браузері, залишаються в цьому списку, поки сервер їх зберігає. Старіші незавершені завантаження можна скасувати на сторінці адміністратора.
 Files:	Файли:
 Filters ·	Фільтри ·
 Filters · Whole family	Фільтри · Уся родина
@@ -258,3 +258,5 @@ Exact duplicates are skipped. Review the photos before adding them. Photos held 
 Private review	Приватна перевірка
 Waiting:	Очікують:
 Needs a date	Потрібна дата
+Discard this upload	Скасувати це завантаження
+Upload discarded.	Завантаження скасовано.

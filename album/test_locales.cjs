@@ -664,4 +664,68 @@ for(const lang of ['en','uk']){
   assert.equal(draft,'14/06');
   assert.ok(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]'));
  });
+
+ test(lang+' upload page discards an unfinished upload, clears it from history, and stays disabled while checking',async()=>{
+  const discarded=[];
+  let batchState={id:'batchD',title:'Old Draft',created:'2026-06-01T10:00:00Z',published:false,files:[
+   {id:'d1',name:'d1.jpg',status:'processing',date:'2026-06-01T10:00:00Z',people:['Anna']}
+  ]};
+  const shared=new Map([['family-upload-batches',JSON.stringify([{id:'batchD',title:'Old Draft',created:'2026-06-01T10:00:00Z'}])]]);
+  const page=uploadPage(lang,(path,opts)=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches/batchD')return {status:200,body:batchState};
+   if(path==='/api/uploads/batches/batchD/discard'){
+    discarded.push(JSON.parse(opts.body));
+    return {status:200,body:{ok:true}};
+   }
+   return {status:404,body:{error:'Not found'}};
+  },{storageMap:shared});
+  await page.flush();
+  page.node('#upload-history').value='batchD';
+  await page.node('#upload-history').onchange();
+  // While processing, Discard must be disabled.
+  assert.equal(page.node('#discard-upload').disabled,true);
+  // Once settled, Discard is enabled and sends POST {} to /discard.
+  batchState={...batchState,files:[{id:'d1',name:'d1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}]};
+  await page.tick();
+  assert.equal(page.node('#discard-upload').disabled,false);
+  await page.node('#discard-upload').onclick();
+  assert.deepEqual(discarded,[{}]);
+  assert.equal(page.node('#upload-review').hidden,true);
+  assert.deepEqual(JSON.parse(shared.get('family-upload-batches')),[]);
+  assert.match(page.node('#transfer-status').textContent,lang==='uk'?/скасовано/i:/discarded/i);
+ });
+
+ test(lang+' admin page lists unfinished browser uploads and hides the section when empty',()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="held-drafts"/);
+  assert.match(html,/id="held-drafts-list"/);
+  const makeEl=tag=>({
+   tagName:tag.toUpperCase(),className:'',dataset:{},children:[],textContent:'',hidden:false,type:'',
+   append(...items){this.children.push(...items)},
+   replaceChildren(...items){this.children=[...items]}
+  });
+  const section=makeEl('section'),list=makeEl('div');
+  section.hidden=true;
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>sel==='#held-drafts'?section:sel==='#held-drafts-list'?list:prevQuery(sel);
+  ctx.document.createElement=makeEl;
+
+  vm.runInContext('heldDrafts=[]',ctx);
+  ctx.renderHeldDrafts();
+  assert.equal(section.hidden,true);
+  assert.equal(list.children.length,0);
+
+  vm.runInContext(`heldDrafts=[
+   {id:'b1',title:'Porto weekend',place:'Porto',created:'2026-06-01T10:00:00Z',published:false},
+   {id:'b2',title:'Already done',created:'2026-06-01T11:00:00Z',published:true}
+  ]`,ctx);
+  ctx.renderHeldDrafts();
+  assert.equal(section.hidden,false);
+  assert.equal(list.children.length,1);
+  const btn=list.children[0].children[1];
+  assert.equal(btn.dataset.discardBatch,'b1');
+  assert.equal(btn.textContent,lang==='uk'?'Скасувати завантаження':'Discard upload');
+ });
 }
