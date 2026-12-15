@@ -1174,6 +1174,49 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual([(p['named'],p['names']) for p in snap.data['photos']],[(True,[]),(True,[])])
   self.assertNotIn('Shared',json.dumps(snap.data))
 
+ def test_face_input_postponed_and_reopened_are_still_eligible(self):
+  from hosting.people_input import snapshot
+  self.index();self.login()
+  ids=['1','2']
+  def eligible():
+   source=snapshot(self.people.admin)
+   self.assertEqual(source.data['saved'],[])
+   self.assertEqual((len(source.files),source.unplaced),(3,0))
+  self.step(self.request(self.route)[1],'later',ids)
+  eligible()
+  self.step(self.request(self.route+'?view=later')[1],'confirm',ids,'anna')
+  self.step(self.request(self.route+'?view=done')[1],'reopen',ids)
+  eligible()
+  with self.people.store.connect() as db:db.execute('DELETE FROM person_face_link')
+  eligible()
+
+ def test_face_input_confirm_after_rejection_updates_only_that_name(self):
+  from hosting.people_input import snapshot
+  self.library_suggestions();self.login()
+  ids=['1','2']
+  self.step(self.request(self.route)[1],'reject',ids,'anna')
+  later=self.request(self.route+'?view=later')[1]
+  self.step(later,'confirm',['1'],'anna')
+  source=snapshot(self.people.admin)
+  self.assertEqual((len(source.files),source.unplaced),(6,0))
+  self.assertEqual([(r['photo'],r['is'],r['is_not']) for r in source.data['saved']],
+                   [('photo-a','anna',[]),('photo-b',None,['anna'])])
+  self.step(self.request(self.route+'?view=done')[1],'undo')
+  self.assertEqual([r['is_not'] for r in snapshot(self.people.admin).data['saved']],[['anna'],['anna']])
+
+ def test_face_input_conflicting_positions_are_not_missing(self):
+  from hosting.people_input import snapshot
+  self.index();self.login()
+  self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  with opened(self.people.store.db) as db:
+   db.execute("INSERT INTO person_face_link SELECT 44,photo,saved,reason FROM person_face_link WHERE face=1")
+   db.execute("INSERT INTO person_choice VALUES(44,'photo-a','confirm','ben',45,'admin','','{}')")
+  for action in ('confirm','dismiss'):
+   with opened(self.people.store.db) as db:db.execute("UPDATE person_choice SET action=? WHERE face=44",(action,))
+   source=snapshot(self.people.admin)
+   self.assertEqual((source.conflicts,source.unplaced),(1,0))
+   self.assertNotIn('photo-a',source.files)
+
  def test_face_input(self):
   from hosting.people_input import snapshot
   self.index()
