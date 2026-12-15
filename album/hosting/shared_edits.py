@@ -381,6 +381,8 @@ class Store:
     updates['hiddenPhotos']=[i for i in updates['hiddenPhotos'] if i not in stale]
     # A photo deleted for good stays hidden wherever it still exists, whatever an open page sends.
     updates['hiddenPhotos']+=[i for i in before if i in purged and i in allowed and i not in updates['hiddenPhotos']]
+    if admin and getattr(self,'uploads',None):
+     db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in before-set(updates['hiddenPhotos'])))
     if not admin and before-set(updates['hiddenPhotos'])-purged:raise PermissionError('Only an administrator can return hidden photos: use the admin page (/admin.html).')
    if not admin and old.get('deleted') and updates.get('deleted') is False:raise PermissionError('Only an administrator can restore a removed event: use the admin page (/admin.html).')
    if 'title' in updates:
@@ -2464,6 +2466,84 @@ class Admin:
   self.match_cache=key,result
   return result
 
+ def import_history(self):
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads:return {'imports':[]}
+  members=self.store.site_settings()['members']
+  with opened(self.store.db,timeout=10) as db:
+   undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden"))
+   counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
+   return {'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
+                       'photos':counts.get(b,0),'undo':undo.get(b)}
+           for b,at,spec in db.execute("""SELECT id,created,json_extract(payload,'$.import') FROM upload_batches
+           WHERE published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)
+           ORDER BY created DESC,id""")]}
+ def change_import(self,action,body,*,retry=True):
+  batch=body.get('batch');uploads=getattr(self.store,'uploads',None)
+  if not uploads or not isinstance(batch,str) or not re.fullmatch('[a-f0-9]{32}',batch):raise ValueError('Invalid request')
+  with opened(self.store.db,timeout=10) as db:
+   version=db.execute('PRAGMA data_version').fetchone()
+   if not db.execute("""SELECT 1 FROM upload_batches WHERE id=? AND published=1 AND json_type(payload,'$.import')='object'
+      AND NOT coalesce(json_extract(payload,'$.discarded'),0)""",(batch,)).fetchone():raise LookupError('Batch not found')
+   # Build the plan outside the write transaction. A second sender or another edit
+   # racing this read invalidates it, even when the number of pictures is unchanged.
+   existing=dict(db.execute('SELECT photo,token FROM import_hidden WHERE batch=?',(batch,)))
+   undo=action=='undo'
+   if undo and (not existing or body.get('undo')!=next(iter(existing.values()))):raise FileExistsError
+   if not undo and existing:raise FileExistsError
+   own={('upload-'+f):sha for f,sha in db.execute("SELECT id,sha FROM upload_files WHERE batch=? AND status='published'",(batch,))}
+   shared=set()
+   if not undo:
+    hashes={}
+    for p,sha in own.items():
+     if sha:hashes.setdefault(sha,set()).add(p)
+    for sha,other in db.execute("""SELECT f.sha,json_extract(f.payload,'$.duplicateOf')
+      FROM upload_files f JOIN upload_batches b ON f.batch=b.id
+      WHERE f.batch<>? AND b.published=1 AND f.status IN ('published','duplicate')
+      AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)""",(batch,)):
+     if sha in hashes:shared.update(hashes[sha])
+     if other:shared.add('upload-'+other.removeprefix('upload-'))
+    for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0'):
+     shared.update(link[2] for link in json.loads(raw))
+   events=self.store.events();purged=self.store.purged(db);hidden=purged.copy();live=set()
+   for e in events:
+    if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
+    hidden.update(e.get('hiddenPhotos',[]))
+   visible=own.keys() & (live-hidden)
+   selected=(own.keys() & existing.keys() & hidden)-purged if undo else visible-shared
+   edits={k:(json.loads(raw),r) for k,raw,r in db.execute('SELECT id,payload,revision FROM edits')}
+   plan={};changed=set()
+   for e in events:
+    key=e['id'];before=set(e.get('hiddenPhotos',[]))
+    group=selected & (before if undo else {p['id'] for p in e['photos']})
+    if not group or (e.get('deleted') and not undo):continue
+    edit,rev=edits.get(key,({},0))
+    # Do not release independent holds carried on the uploaded event itself.
+    if undo:group.intersection_update(edit.get('hiddenPhotos',[]))
+    if not group:continue
+    plan[key]=(rev,sorted(group));changed.update(group)
+   summary={'count':len(changed),'shared':len(shared & visible)}
+   generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
+   digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
+   if action!='preview':db.execute('BEGIN IMMEDIATE')
+   if db.execute('PRAGMA data_version').fetchone()!=version:
+    # One fresh calculation after an unrelated write. Still require the original ticket.
+    db.rollback()
+    if retry:
+     return self.change_import(action,body,retry=False)
+    raise FileExistsError
+   if action=='preview':return {**summary,'ticket':digest}
+   if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError
+   token=secrets.token_urlsafe(24);stamp=now()
+   if undo:db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
+   else:db.executemany('INSERT INTO import_hidden VALUES(?,?,?)',((batch,p,token) for p in changed))
+   for key,(rev,photos) in plan.items():
+    edit=edits.get(key,({},0))[0];before=set(edit.get('hiddenPhotos',[]))
+    edit['hiddenPhotos']=sorted(before.difference(photos) if undo else before.union(photos))
+    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(key,json.dumps(edit),rev+1,stamp))
+   db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+              (stamp,'undo-import' if undo else 'hide-import','',batch,str(len(changed)),getattr(self.actor,'name','') or ''))
+   return {'count':len(changed),**({} if undo else {'undo':token})}
  def held_list(self,offset=0,limit=HELD_PAGE,category='all'):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
@@ -2487,12 +2567,13 @@ class Admin:
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
-  names={m['id'] for m in self.store.site_settings()['members']}
+  members=self.store.site_settings()['members'];names={m['id'] for m in members}
   with self.store.uploads.connect() as con:
+   labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
-   card={'id':i['id'],'date':i['date'],'document':i['status']=='document'}
+   card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
@@ -3499,6 +3580,9 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
    if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
+   if method=='GET' and path=='/api/admin/imports':return self.reply(200,admin.import_history(),robots)
+   if method=='POST' and path in ('/api/admin/imports/preview','/api/admin/imports/hide','/api/admin/imports/undo'):
+    return self.reply(200,admin.change_import(path.rsplit('/',1)[1],payload),robots)
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]

@@ -1909,6 +1909,69 @@ class HeldInboxTests(AdminBase):
   self.assertFalse(any('upload-'+ident==p['id'] for e in self.server.uploads.events() for p in e['photos']))
   self.assertTrue(self.server.uploads.original(ident).is_file())
 
+ def finished_import(self,photos,sender='ben'):
+  store=self.server.uploads
+  batch=store.create_import({'source':'folder','library':'TestBox','sender':sender})['id']
+  ids=[]
+  for n,data in enumerate(photos):
+   ids.append('upload-'+store.receive(batch,str(n),'picture.jpg',io.BytesIO(data),len(data))['id'])
+  checked(store,batch)
+  store.import_finish(batch,{'photos':[{'id':str(n),'members':['ben']} for n in range(len(photos))]})
+  return batch,ids
+ def test_hide_while_a_quality_score_arrives(self):
+  self.login()
+  batch,ids=self.finished_import([held_scene(31)])
+  api='/api/admin/imports/'
+  body={'batch':batch}
+  preview=self.request(api+'preview',body)[1]
+  store=self.server.store;original=store.events
+  pending=[True]
+  def events():
+   result=original()
+   if pending:
+    pending.pop()
+    with opened(store.db) as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,0.5)',(ids[0],))
+   return result
+  with patch.object(store,'events',side_effect=events):
+   code,receipt=self.request(api+'hide',dict(body,ticket=preview['ticket']))
+  self.assertFalse(pending)
+  self.assertEqual((code,receipt.get('count')),(200,1))
+ def test_private_import_log_and_undo(self):
+  api='/api/admin/imports';store=self.server.uploads
+  for path in ('','/preview','/hide','/undo'):
+   self.assertEqual(self.request(api+path,{} if path else None)[0],401)
+  self.login()
+  shared=held_scene(31)
+  b,ids=self.finished_import([shared,held_scene(411),held_scene(132),held_scene(45,paper=True)])
+  def log():
+   status,body=self.request(api)
+   self.assertEqual(status,200);self.assertNotIn('TestBox',json.dumps(body))
+   return {item['batch']:item for item in body['imports']}
+  entry=log()[b]
+  self.assertEqual((entry['sender']['id'],entry['photos'],entry['undo']),('ben',3,None))
+  self.assertNotIn('sender',store.sender_view(b)['import'])
+  card=self.request('/api/admin/held?category=document')[1]['unsure'][0]
+  self.assertEqual((card['batch'],card['sender']),(b,entry['sender']))
+  def ask(verb='preview',**more):return self.request(api+'/'+verb,{'batch':b,**more})
+  first=ask()[1];self.assertEqual(first['count'],3)
+  other,_=self.finished_import([shared],sender=None)
+  self.assertIsNone(log()[other]['sender'])
+  self.assertEqual(ask('hide',ticket=first['ticket'])[0],409)
+  plan=ask()[1];self.assertEqual((plan['count'],plan['shared']),(2,1))
+  result=ask('hide',ticket=plan['ticket'])[1];self.assertEqual(result['count'],2)
+  self.assertEqual(log()[b]['undo'],result['undo'])
+  self.assertEqual(ask('hide',ticket=plan['ticket'])[0],409)
+  self.assertEqual(ask('undo',undo='wrong')[0],409)
+  self.assertEqual(set(self.server.admin.hidden_ids()),set(ids[1:3]))
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':[ids[1]]})[0],200)
+  event=self.server.admin.album_index()[ids[1]][0]['id'];edits=self.server.admin.store
+  edits.save(event,{'revision':edits.all()[event]['revision'],'notes':'Keep this','hiddenPhotos':ids[1:3]},admin=True)
+  self.assertEqual(ask('undo',undo=result['undo']),(200,{'count':1}))
+  self.assertIsNone(log()[b]['undo'])
+  self.assertEqual(edits.all()[event]['notes'],'Keep this')
+  self.assertEqual(set(self.server.admin.hidden_ids()),{ids[1]})
+  self.assertEqual(ask('undo',undo=result['undo'])[0],409)
+  self.assertEqual(ask()[1]['count'],1)
  def test_screenshot_is_reviewed_as_a_document_without_losing_private_hold(self):
   from hosting.uploads import PrivacyGate
   self.login();store=self.server.uploads

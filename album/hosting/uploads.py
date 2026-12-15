@@ -728,6 +728,7 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(
       generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
       names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));

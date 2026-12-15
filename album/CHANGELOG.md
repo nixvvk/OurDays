@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Administrators can see who sent an import and hide it with Undo
+
+Signed-in administrators can list imports with their sender and photo count, preview how many of an import's own photos would be hidden, hide them and undo it later. Photos also sent by someone else or already linked to names stay visible, and a photo deleted for good is never brought back. Checked: service tests with a second sender, a held document, a stale preview, an anonymous import, a manual return and signed-out requests. Not checked: the admin page for it, which follows. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The album and the TV show photos with only a year or no date
 
 Photos known only by their year show the year alone, and photos with no date at all sit in a last section called "Old photos" (or the title the family chose). They never show a made-up day. The album pages and the TV use the same order. Checked: page and TV tests in both languages. Not checked: a real album with old scans. No deployment.
