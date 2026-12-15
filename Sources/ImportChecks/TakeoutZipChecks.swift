@@ -2,7 +2,7 @@ import AlbumCore
 import Foundation
 import zlib
 
-private func sampleZip(_ path: String, _ plain: Data, deflate: Bool = false, large: Bool = false, link: Bool = false) -> Data {
+func sampleZip(_ path: String, _ plain: Data, deflate: Bool = false, large: Bool = false, link: Bool = false) -> Data {
     var file = Data()
     func put(_ x: Int, _ count: Int = 2) {
         for n in 0..<count { file.append(UInt8(truncatingIfNeeded: x >> (n * 8))) }

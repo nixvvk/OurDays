@@ -29,7 +29,9 @@ extension Wizard {
     func send() {
         guard !busy, !exporting, allowed, mapped, needsNaming == false, let source, let store,
               let album, !plan.ready.isEmpty, history.address == address else { return }
-        let approved = plan.ready, people = library.people, settings = policy, network = download
+        guard checkedAll, !toSend.isEmpty else { return }
+        let approved = plan.ready, transferSelection = toSend
+        let people = library.people, settings = policy, network = download
         let reviewed = history
         let run = UUID()
         sendID = run
@@ -54,7 +56,7 @@ extension Wizard {
             var session = Transfer(client: client, store: store, history: saved, read: { shot in
                 try source.image(shot, network: network)
             }, update: update)
-            return try await session.run(approved, expected: album)
+            return try await session.run(transferSelection, expected: album)
         }
         sender = work
         Task {

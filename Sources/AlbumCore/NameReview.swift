@@ -166,3 +166,34 @@ public actor NameReview {
         page = nil
     }
 }
+
+/// A local, preview-only exclusion. A match never grants permission to change a name or link.
+/// The original plan remains intact for a fresh exclusion check immediately before sending.
+public struct TakeoutRepeat: Sendable {
+    public private(set) var checked = Set<String>()
+    public private(set) var matches = Set<String>()
+    public private(set) var disputed = Set<String>()
+    public init() {}
+
+    public mutating func record(_ shots: [Shot], page: NameReview.Page) throws {
+        guard shots.count == page.results.count, Set(shots.map(\.id)).count == shots.count,
+              page.results.enumerated().allSatisfy({ $0.offset == $0.element.index }) else {
+            throw TransferError.contract
+        }
+        for (shot, row) in zip(shots, page.results) {
+            checked.insert(shot.id)
+            matches.remove(shot.id)
+            disputed.remove(shot.id)
+            switch row.status {
+            case "unchanged", "add": matches.insert(shot.id)
+            case "unverified": break
+            default: disputed.insert(shot.id)
+            }
+        }
+    }
+
+    public func remaining(_ shots: [Shot]) -> [Shot] {
+        guard !checked.isEmpty else { return shots }
+        return shots.filter { checked.contains($0.id) && !matches.contains($0.id) && !disputed.contains($0.id) }
+    }
+}

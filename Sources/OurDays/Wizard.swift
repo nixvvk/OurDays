@@ -12,7 +12,7 @@ enum Stage: String, CaseIterable {
 @MainActor
 final class Wizard: ObservableObject {
     @Published var stage: Stage = .start {
-        didSet { if stage != .preview { clearComparison() } }
+        didSet { if stage != .preview { clearComparison(); repeatCheck = TakeoutRepeat() } }
     }
     @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
@@ -30,6 +30,9 @@ final class Wizard: ObservableObject {
     @Published var album: AlbumInfo? { didSet { clearComparison() } }
     @Published var connecting = false
     @Published var checkingNames = false
+    @Published var repeatCheck = TakeoutRepeat()
+    var toSend: [Shot] { repeatCheck.remaining(plan.ready) }
+    var checkedAll: Bool { repeatCheck.checked.isEmpty || repeatCheck.checked.count == plan.ready.count }
     @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
     @Published private(set) var comparison: LibraryComparison?
     @Published private(set) var comparisonFailed = false

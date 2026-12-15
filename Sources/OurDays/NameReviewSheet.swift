@@ -24,6 +24,7 @@ struct NameReviewSheet: View {
     let album: AlbumInfo
     let people: [Person]
     let shots: [Shot]
+    @Binding var repeatCheck: TakeoutRepeat
     @Environment(\.dismiss) private var dismiss
     @StateObject private var form = NameForm()
 
@@ -147,14 +148,20 @@ struct NameReviewSheet: View {
                         form.checking = true
                         defer { form.checking = false }
                         let local: @Sendable (Shot) throws -> Data? = { [source] shot in
+                            if let export = source.takeout { return try export.image(shot).bytes }
                             do { return try source.image(shot,network:false).bytes }
                             catch ImportProblem.notLocal { return nil }
                             catch ImportProblem.noImage { return nil }
                         }
-                        form.page = try await session.preview(Array(shots[form.offset..<end]),history:history,
+                        let chunk = Array(shots[form.offset..<end])
+                        let page = try await session.preview(chunk,history:history,
                                                          local:form.exact ? local : nil,verify:{ [source,shots,people,history] in
                             try source.verify(selection:shots,people:people,policy:history.policy,history:history)
                         })
+                        if form.exact && source.takeout != nil {
+                            try repeatCheck.record(chunk, page: page)
+                        }
+                        form.page = page
                     }
                 }.buttonStyle(.borderedProminent)
                 if form.offset > 0 { Button(previewText("Previous","Попередні")) { clear(); form.offset -= limit } }
@@ -188,7 +195,7 @@ struct NameReviewSheet: View {
                 if let ref = row.ref {
                     let shot = shots[form.offset+row.index]
                     HStack {
-                        LocalThumbnail(id:shot.id,since:history.policy.startDate).id(shot.id)
+                        LocalThumbnail(id:shot.id,since:history.policy.startDate,takeout:source.takeout).id(shot.id)
                         Toggle(isOn:Binding(get:{ form.selected.contains(ref) }, set:{
                             if $0 { form.selected.insert(ref) } else { form.selected.remove(ref) }
                         })) {
