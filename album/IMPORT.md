@@ -109,7 +109,7 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 | `queued`, `processing` | Not checked yet. |
 | `ready` | Passed the checks; will be placed at finish. |
 | `duplicate` | The same file bytes or decoded pixels as a previous image. |
-| `similar` | Waiting for review. With local screening this can be a private hold or missing date. A sender must never infer that it is safe to show. |
+| `similar` | Waiting for review. With local screening this can be a private hold or a file awaiting folder placement. A sender must never infer that it is safe to show. |
 | `document` | Looks like a document or a screenshot. |
 | `removed` | A parent deleted this picture for good; it stays out. |
 | `error` | The file could not be read or its original could not be stored and verified. See `reason`. |
@@ -134,7 +134,9 @@ The four counts are about the photos named in this call and always add up to the
 - `added`: in the album now, including a frame that went behind the photo it repeats.
 - `alreadyInAlbum`: the album has this picture, or a parent deleted it for good.
 - `waiting`: on the parents' list on the admin page ("Held at upload"), with the people the app named.
-- `failed` includes an unreadable file, an original that could not be stored and verified, a missing upload, or a photo without any capture date on installations using the earlier rules (the upload page can take such a photo, because a person can type the date there).
+- `failed` includes unreadable files, originals the service could not verify and missing uploads.
+
+An app import without a capture day keeps its original and passes the same privacy, document, duplicate and membership checks. A year-only picture joins its folder in that year. A picture without a year appears under **Old photos**. The service never invents January 1. Earlier versions could reject files without dates.
 
 `events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
 

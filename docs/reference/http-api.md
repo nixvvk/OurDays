@@ -161,7 +161,7 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 
 ### GET /api/library/year/<yyyy>
 
-- Who: anyone. Needs uploads. The year is exactly four digits.
+- Who: anyone. Needs uploads. The year is four digits or `unknown`. Follow the catalog URL. For example, `/api/library/year/unknown` is the final section. Its events have `"datePrecision":"unknown"` and empty start, end and photo date strings. Year-only events come last in their own year. Their dates use four digits such as `"1975"` with `"datePrecision":"year"`. The photos carry the same precision. Skip both kinds when computing days or anniversaries.
 - Response: `{"events": [<event>, ...]}` for the events that start in that year. Each event is the merged album event (see [the data model](data-model.md#event-and-photo-shapes)). Hidden photos and photos deleted for good are removed from `photos`. A photo may carry `focus: [x, y]`. An event may carry `stacks: [{"id", "cover", "alternate", "photos": [ids]}]` and a `cover` chosen on the admin page. A removed event is still listed, with `deleted: true`.
 - Codes: `200`; `503` for any failure other than a missing item.
 

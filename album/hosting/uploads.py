@@ -715,6 +715,16 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
     CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS upload_folders(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE VIEW IF NOT EXISTS upload_timeline AS SELECT * FROM upload_events UNION ALL SELECT * FROM upload_folders;
+    CREATE TRIGGER IF NOT EXISTS timeline_edit INSTEAD OF UPDATE OF payload ON upload_timeline BEGIN
+     UPDATE upload_events SET payload=NEW.payload WHERE id=OLD.id;
+     UPDATE upload_folders SET payload=NEW.payload WHERE id=OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS timeline_remove INSTEAD OF DELETE ON upload_timeline BEGIN
+     DELETE FROM upload_events WHERE id=OLD.id;
+     DELETE FROM upload_folders WHERE id=OLD.id;
+    END;
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
@@ -1203,9 +1213,14 @@ class UploadStore:
    supplied=item.get('date') or d.get('date')
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
-   if not date:raise ValueError('Enter the capture date for undated photos')
+   partial=item.get('datePrecision') if 'import' in spec else None
+   if partial:
+    date=item['date']
+    if not ((partial=='unknown' and date=='') or (partial=='year' and re.fullmatch('[1-9][0-9]{3}',date))):raise ValueError('Invalid photo list')
+   elif not date:raise ValueError('Enter the capture date for undated photos')
    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
    p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+   if partial:p['datePrecision']=partial
    if d.get('seriesHint'):p['seriesHint']=True
    if d.get('renditions') and r['status']=='ready' and d.get('privacy')=='clear' and date==capture_date(d.get('date')):copies[p['id']]=d['renditions']
    if item.get('pet') is True:p['pet']=True
@@ -1223,14 +1238,17 @@ class UploadStore:
    if not target and not title:raise ValueError('A new event needs a title')
    # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
    own=group.get('id','')
-   if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
+   allowed='(week|trip|folder)' if 'import' in spec else '(week|trip)'
+   if own and (target or type(own) is not str or not re.fullmatch('uploaded-event-'+allowed+'-[a-z0-9-]{1,100}',own) or own in existing_events):raise ValueError('The original event has changed. Refresh the plan.')
    if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
    assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
    if not selected:raise ValueError('Empty event')
    event_id=target or own or 'uploaded-event-'+uuid.uuid4().hex
+   folder=event_id.startswith('uploaded-event-folder-')
+   if any(bool(p.get('datePrecision'))!=folder for p in selected):raise ValueError('Invalid photo list')
    for p in selected:
     p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
-   existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
+   existing=con.execute('SELECT payload FROM upload_timeline WHERE id=?',(event_id,)).fetchone()
    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
    if not existing and not target:
     # Browser-supplied names are protected even if they look generated.
@@ -1244,9 +1262,13 @@ class UploadStore:
     if refused:raise TripDoubt(refused)
     for p in selected:
      if p['id'] in doubts:p['onTrip']=True
-   self.stack_renditions(con,whole,selected,copies)
+   if folder:
+    e.update(datePrecision=selected[0]['datePrecision'],titleSource='person')
+   else:self.stack_renditions(con,whole,selected,copies)
    e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
-   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(event_id,json.dumps(e)));result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4],'photos':len(selected)})
+   table='upload_folders' if folder else 'upload_events'
+   con.execute('INSERT OR REPLACE INTO '+table+' VALUES(?,?)',(event_id,json.dumps(e)))
+   result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4] or 'unknown','photos':len(selected)})
    if events is not None:
     # Later selections in this same transaction must see prior placements.
     if event_id in events:
@@ -1271,14 +1293,14 @@ class UploadStore:
   changed=0;found=0
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
-   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+   for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
     e=json.loads(payload);dirty=False
     for p in e['photos']:
      add=wanted.get(p['id'])
      if add is None:continue
      found+=1;new=sorted(set(p.get('people',[]))|add)
      if new!=sorted(p.get('people',[])):p['people']=new;dirty=True;changed+=1
-    if dirty:con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+    if dirty:con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
   return {'ok':True,'found':found,'changed':changed}
  def hidden_in(self,event_id):
   """Photos hidden in an event as the site sees it: the saved edit's list and the list on the upload row."""
@@ -1425,29 +1447,29 @@ class UploadStore:
   return {'ruleOn':True,'trips':trips}
  def row_hidden(self,event_id):
   """hiddenPhotos stored on an uploaded-event row (used when no shared edit overrides it)."""
-  with self.connect() as con:row=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
+  with self.connect() as con:row=con.execute('SELECT payload FROM upload_timeline WHERE id=?',(event_id,)).fetchone()
   return json.loads(row[0]).get('hiddenPhotos',[]) if row else []
  def forget_hidden(self,photo_id):
   """Admin restore: drop a photo from hiddenPhotos stored on uploaded-event rows."""
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
-   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+   for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
     e=json.loads(payload)
-    if photo_id in e.get('hiddenPhotos',[]):e['hiddenPhotos']=[h for h in e['hiddenPhotos'] if h!=photo_id];con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+    if photo_id in e.get('hiddenPhotos',[]):e['hiddenPhotos']=[h for h in e['hiddenPhotos'] if h!=photo_id];con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
  def remove_photo(self,photo_id):
   """Admin "delete for good": take the photo out of every uploaded-event row. For an uploaded photo also
   delete its three JPEG files and mark its upload record deleted. Album (static) files are never touched here."""
   touched=[]
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
-   for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+   for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
     e=json.loads(payload)
     if not any(p['id']==photo_id for p in e['photos']):continue
     touched.append(ident);e['photos']=[p for p in e['photos'] if p['id']!=photo_id];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h!=photo_id]
-    if not e['photos']:con.execute('DELETE FROM upload_events WHERE id=?',(ident,));continue
+    if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
     e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
     if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
-    con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+    con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
    ident=photo_id.removeprefix('upload-') if photo_id.startswith('upload-') else None
    if ident and re.fullmatch('[a-f0-9]{32}',ident):
     row=con.execute('SELECT sha,payload FROM upload_files WHERE id=?',(ident,)).fetchone()
@@ -1520,6 +1542,7 @@ class UploadStore:
   """Events that already hold photos of this photo's day within 35 km of it, and the event with the closest located photo."""
   day=p['date'][:10];candidates=[];nearest=None
   for e in events:
+   if e.get('datePrecision'):continue
    ds=[distance(p,q) for q in e['photos'] if 'lat' in q];ds=[d for d in ds if d is not None]
    closest=min(ds) if ds else None
    if closest is not None and (nearest is None or closest<nearest[0]):nearest=(closest,e)
@@ -1637,14 +1660,14 @@ class UploadStore:
    back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
    if ids:
-    for ident,payload in con.execute('SELECT id,payload FROM upload_events').fetchall():
+    for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
      e=json.loads(payload)
      if not any(p['id'] in ids for p in e['photos']):continue
      e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
-     if not e['photos']:con.execute('DELETE FROM upload_events WHERE id=?',(ident,));continue
+     if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
      e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
      if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
-     con.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),ident))
+     con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
     try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
     except sqlite3.OperationalError:found=[]
     for ident,cover,alternate,members in found:
@@ -1684,6 +1707,13 @@ class UploadStore:
   if self.screening and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
   reviewed=ident if privacy_checked is True else None
+  if not date and not entered:
+   spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
+   if 'import' in spec:
+    item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
+    groups={}
+    self.folder_group(spec['import'],dict(d,id=ident),item,groups,current)
+    return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   day=date[:10];events=[e for e in current.values() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
@@ -1792,7 +1822,7 @@ class UploadStore:
   D=dt.date.fromisoformat;homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings()
   everything=self.events();taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
   for e in everything:
-   if e.get('deleted') or not e['photos']:continue
+   if e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
@@ -1890,11 +1920,23 @@ class UploadStore:
     con.execute("UPDATE upload_hints SET file='' WHERE file=?",(first['id'],))
     con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
     con.execute("UPDATE upload_hints SET file=? WHERE file=''",(f['id'],))
+ @staticmethod
+ def folder_group(spec,file,item,groups,existing):
+  # Keep a folder together across batches without merging different libraries
+  # or placing a year-only picture in somebody's dated trip.
+  date=file.get('date') or ''
+  if date and not re.fullmatch('[1-9][0-9]{3}',date):raise ValueError('Invalid photo list')
+  title=file.get('folder') or 'Old photos'
+  key=json.dumps([spec['source'],spec['library'],title,date]).encode()
+  eid='uploaded-event-folder-'+hashlib.sha256(key).hexdigest()[:32]
+  item.update(date=date,datePrecision='year' if date else 'unknown')
+  group=groups.setdefault(eid,{'title':title,'photoIds':[],**({'target':eid} if eid in existing else {'id':eid})})
+  group['photoIds'].append(item['id'])
  def import_finish(self,ident,payload,settle=None):
   """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
   Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it
   looks like another, or like a document, waits on the parents' list with the people the app named; `settle`, given
-  the ids of such photos, may settle the plain repeats at once. A photo with no capture date at all fails. Asking
+  the ids of such photos, may settle the plain repeats at once. A photo without a day joins a folder event. Asking
   again changes nothing: each photo is placed once. Returns the counts for the photos asked about, and the events
   that received them."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
@@ -1920,26 +1962,31 @@ class UploadStore:
       if f['status']=='ready' and f.get('privacy')!='clear':
        con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
        f['status']='similar'
-   ready=[(u,f) for u,f in files.items() if f['status']=='ready'];undated=[f['id'] for u,f in ready if not capture_date(f.get('date'))]
-   ready=[(u,f) for u,f in ready if f['id'] not in undated]
+   ready=[(u,f) for u,f in files.items() if f['status']=='ready' or
+          (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
+           not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar'))]
    if ready:
-    photos=[{'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}} for u,f in ready]
-    items=[{'id':f['id'],'members':asked[u]['members'],'pet':asked[u]['pet']} for u,f in ready];off=set()
+    photos=[];items=[];folders={};off=set()
+    for u,f in ready:
+     item={'id':f['id'],'members':asked[u]['members'],'pet':asked[u]['pet']}
+     items.append(item)
+     if not capture_date(f.get('date')):
+      self.folder_group(state['import'],f,item,folders,before)
+     else:
+      photos.append({'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}})
     for attempt in range(6):
-     try:self.publish(ident,{'photos':items,'groups':self.auto_groups(photos,ident,off)});break
+     groups=(self.auto_groups(photos,ident,off) if photos else [])+list(folders.values())
+     try:self.publish(ident,{'photos':items,'groups':groups});break
      except TripDoubt as e:
       if attempt==5:raise
       off|={'upload-'+i for i in e.photos}
-   held=[f for f in files.values() if f['status'] in ('similar','document') and 'members' not in f]
+   admitted={f['id'] for _,f in ready}
+   held=[f for f in files.values() if f['id'] not in admitted and f['status'] in ('similar','document') and 'members' not in f]
    with self.connect() as con:
     con.execute('BEGIN IMMEDIATE')
     for u,f in files.items():
      if f in held:con.execute("UPDATE upload_files SET payload=json_set(payload,'$.members',json(?),'$.pet',json(?)) WHERE id=?",(json.dumps(asked[u]['members']),json.dumps(asked[u]['pet']),f['id']))
-    for i in undated:con.execute("UPDATE upload_files SET status='error',payload=? WHERE id=?",(json.dumps({'reason':'This photo has no capture date. Add it on the upload page, where the date can be entered'}),i))
     con.execute('UPDATE upload_batches SET published=1 WHERE id=?',(ident,))
-   for i in undated:
-    for size in ('full','preview','thumb'):(self.root/'images'/f'{i}-{size}.jpg').unlink(missing_ok=True)
-    for kept in (self.root/'originals').glob(i+'.*'):kept.unlink(missing_ok=True)
    if settle and held and not self.screening:settle([f['id'] for f in held])
    new={e['id'] for e in self.events()}-before
    if new:
@@ -1950,7 +1997,7 @@ class UploadStore:
  def import_summary(self,ident,asked):
   """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
   behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
-  `waiting`: on the parents' list. `failed`: unreadable, original storage failed, undated, or never received."""
+  `waiting`: on the parents' list. `failed`: unreadable, original storage failed, or never received."""
   state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
   for u in asked:
    status=files.get(u,{}).get('status')
@@ -2015,7 +2062,7 @@ class UploadStore:
  def events(self):
   events={e['id']:e for e in self.load_base()}
   with self.connect() as con:
-   for row in con.execute('SELECT payload FROM upload_events'):
+   for row in con.execute('SELECT payload FROM upload_timeline ORDER BY id'):
     e=json.loads(row[0])
     names=self.country_names()
     for p in e['photos']:
@@ -2048,9 +2095,9 @@ class UploadStore:
   so the counts match /api/library/year/*, which leaves those photos out of every event."""
   events=self.events();groups={}
   if getattr(self,'edits_store',None):self.edits_store.confirmed_names(events)
-  for e in events:groups.setdefault(e['start'][:4],[]).append(e)
+  for e in events:groups.setdefault(e['start'][:4] or 'unknown',[]).append(e)
   m=copy.deepcopy(self.manifest);m['years']=[]
-  for year,es in sorted(groups.items(),reverse=True):
+  for year,es in sorted(groups.items(),key=lambda pair:'' if pair[0]=='unknown' else pair[0],reverse=True):
    facets={};places={};count=0;event_count=0
    for e in es:
     hidden_here=set(e.get('hiddenPhotos',[]))|hidden;visible=[] if e.get('deleted') else [p for p in e['photos'] if p['id'] not in hidden_here]

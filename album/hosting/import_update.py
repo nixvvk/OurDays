@@ -38,7 +38,7 @@ def revision(db):
     for sql in ('SELECT count(*),sum(undone) FROM import_operations',
                 'SELECT id,revision FROM edits ORDER BY id',
                 'SELECT photo FROM admin_purged ORDER BY photo',
-                'SELECT id,length(payload) FROM upload_events ORDER BY id',
+                'SELECT id,length(payload) FROM upload_timeline ORDER BY id',
                 'SELECT member,born FROM person_birthday ORDER BY member',
                 "SELECT value FROM settings WHERE key='members'",
                 'SELECT face,batch FROM person_choice ORDER BY face',
