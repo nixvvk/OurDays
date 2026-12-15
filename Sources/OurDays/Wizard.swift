@@ -12,7 +12,10 @@ enum Stage: String, CaseIterable {
 @MainActor
 final class Wizard: ObservableObject {
     @Published var stage: Stage = .start {
-        didSet { if stage != .preview { clearComparison(); repeatCheck = TakeoutRepeat() } }
+        didSet {
+            if stage != .preview { clearComparison() }
+            if stage != .preview && stage != .result { repeatCheck = TakeoutRepeat() }
+        }
     }
     @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
@@ -27,13 +30,23 @@ final class Wizard: ObservableObject {
     @Published var examplesOpen = false
     @Published var issues: [CardIssue] = []
     private var expected: [String: Person] = [:]
-    @Published var album: AlbumInfo? { didSet { clearComparison() } }
+    @Published var album: AlbumInfo? { didSet { clearComparison(); repeatCheck = TakeoutRepeat() } }
     @Published var connecting = false
     @Published var checkingNames = false
     @Published var repeatCheck = TakeoutRepeat()
-    var toSend: [Shot] { history.resumable(repeatCheck.remaining(plan.ready)) }
-    var checkedAll: Bool { repeatCheck.checked.isEmpty || repeatCheck.checked.count == plan.ready.count }
-    @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
+    var toSend: [Shot] {
+        if history.takeoutSelection != nil { return history.resumable(plan.ready) }
+        if repeatCheck.checked.isEmpty { return plan.ready }
+        // Unchecked files require explicit consent. Never expand a known match or dispute.
+        return plan.ready.filter { !repeatCheck.matches.contains($0.id) && !repeatCheck.disputed.contains($0.id) }
+    }
+    var uncheckedFiles: Int {
+        guard source?.takeout != nil, history.takeoutSelection == nil else { return 0 }
+        return plan.ready.lazy.filter { !self.repeatCheck.checked.contains($0.id) }.count
+    }
+    @Published var address = "" {
+        didSet { if address != oldValue { clearComparison(); repeatCheck = TakeoutRepeat() } }
+    }
     @Published private(set) var comparison: LibraryComparison?
     @Published private(set) var comparisonFailed = false
     @Published private(set) var comparing = false

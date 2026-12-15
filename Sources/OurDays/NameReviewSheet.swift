@@ -137,8 +137,10 @@ struct NameReviewSheet: View {
             Text(previewText("Shares photo and library IDs, edit dates and the names you matched. Keep out applies first.",
                              "Спочатку виключаємо позначені фото. Надсилаємо ідентифікатори фото й медіатеки, дати змін і зіставлені імена."))
             if album.updateModes?.contains("exact") == true {
-                Toggle(previewText("New Mac? Compare exact file hashes from this Mac only. No iCloud downloads.",
-                                   "Новий Mac? Зіставити контрольні суми файлів на цьому Mac без завантаження з iCloud."),
+                Toggle(source.takeout != nil
+                       ? previewText("Compare exact file hashes", "Зіставити контрольні суми файлів")
+                       : previewText("New Mac? Compare exact file hashes from this Mac only. No iCloud downloads.",
+                                     "Новий Mac? Зіставити контрольні суми файлів на цьому Mac без завантаження з iCloud."),
                        isOn:$form.exact).onChange(of:form.exact) { _,_ in clear() }
             }
             HStack {

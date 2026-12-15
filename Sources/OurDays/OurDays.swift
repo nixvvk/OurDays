@@ -416,8 +416,8 @@ struct WizardView: View {
                 total(previewText("Set aside for review", "Відкладено для перевірки"), model.repeatCheck.disputed.count)
                 total(previewText("Still to check", "Залишилось перевірити"), count - model.repeatCheck.checked.count)
                 total(previewText("Unverified files to send", "Непідтверджені файли до надсилання"), model.toSend.count)
-                if !model.checkedAll {
-                    Text(previewText("Check the remaining pages before sending.", "Перед надсиланням перевірте решту сторінок."))
+                if model.uncheckedFiles > 0 {
+                    Text(previewText("Finish the check to avoid sending repeats. Sending now asks for confirmation.", "Завершіть перевірку, щоб уникнути повторів. Надсилання зараз потребує підтвердження."))
                 }
             } else {
                 if let matches {
@@ -586,9 +586,9 @@ struct WizardView: View {
                 else if model.sendStopped { Button("Resume") { model.send() }.buttonStyle(.borderedProminent) }
             case .preview:
                 if model.album != nil {
-                    Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.send() }
+                    Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.comparing || !model.allowed || !model.mapped || !model.checkedAll || model.toSend.isEmpty)
+                        .disabled(model.comparing || !model.allowed || !model.mapped || model.toSend.isEmpty)
                 }
                 Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)

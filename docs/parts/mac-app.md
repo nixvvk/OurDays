@@ -85,8 +85,8 @@ An ordinary preview checks what the album knows from this particular library. An
 
 1. Complete every page of the exact comparison. It reads local files and sends hashes for comparison. No image bytes are uploaded during the check.
 2. Review links and names separately. Even if you decline a proposed link, a matching file stays out of this send. Disputed files stay aside. **Still to check** counts unfinished comparisons.
-3. Check **Unverified files to send** before sending. These files could still be repeats if the album has no exact match on record. A resized or edited copy can have a different hash.
-4. If the transfer stops, reopen the same export with the same time zone. The Mac remembers the allowed selection locally in `takeoutSelection`. A restart cannot add other files to that send. Set aside the unfinished import to choose a different selection.
+3. Check **Unverified files to send** before sending. These files could still be repeats if the album has no exact match on record. A resized or edited copy can have a different hash. If you quit before Send, repeat the comparison when you return. With missing or incomplete checks, choose **Go back** to finish or explicitly **Send without checking**. This can resend unchecked photos. Known matches and disputes from the current check still stay out.
+4. If the transfer stops, reopen the same export with the same time zone. The Mac saves the selected files’ local identifiers before the first transfer check. A restart cannot add other files to that send. Set aside the unfinished import to choose a different selection.
 
 ### Selection rules
 
@@ -302,6 +302,6 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, replacement Mac, interrupted repeat transfer, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
-| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview and saved archive switch recovery with synthetic duplicates, no app window |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |

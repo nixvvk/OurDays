@@ -184,6 +184,26 @@ public struct HistoryFile: Sendable {
         }
     }
 
+    /// Persist the exact transfer scope before the wizard can be interrupted.
+    /// A stale preview must never overwrite another window's checkpoint.
+    public func beginTakeout(_ shots: [Shot], expected: History, album: AlbumInfo) throws -> History {
+        var current = try load()
+        guard takeout, !shots.isEmpty, current.library == expected.library,
+              current.takeoutKey == expected.takeoutKey, current.address == expected.address,
+              current.matches(album), expected.matches(album),
+              current.sender(for: album) == expected.sender(for: album),
+              current.takeoutZone == expected.takeoutZone, current.policy == expected.policy,
+              current.pending == expected.pending, current.takeoutSelection == expected.takeoutSelection
+        else { throw TransferError.changed }
+        if let scope = current.takeoutSelection {
+            guard shots.allSatisfy({ scope.contains($0.id) }) else { throw TransferError.changed }
+        } else {
+            current.takeoutSelection = Set(shots.map(\.id))
+            try save(current)
+        }
+        return current
+    }
+
     // A second window or a completed transfer may have replaced this checkpoint.
     public func setAside(_ expected: History) throws -> History {
         var current = try load()
