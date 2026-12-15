@@ -351,7 +351,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
             return None
         job, module, version, cursor, kind, retry, total, attempts = row
         if isinstance(handlers, dict):
-            handler = handlers[module]
+            handler = registered[kind, module]
             size = getattr(handler, 'portion', LIMIT)
             if kind == 'run':
                 size = getattr(handler, 'run_portion', size)

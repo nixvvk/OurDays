@@ -9,6 +9,7 @@ except ImportError:
 
 
 class Documents:
+    job_kinds = ('index-new', 'rescore-all', 'run')
     module = 'documents'
     portion = 1
     run_portion = processing.LIMIT  # Rule passes read cached numbers without opening images.
