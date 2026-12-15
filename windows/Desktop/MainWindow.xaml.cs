@@ -515,6 +515,7 @@ public partial class MainWindow : Window
 
     private void ScansToggled(object sender, RoutedEventArgs e)
     {
+        if (ScansOptions == null || ScansYearInput == null) return;
         bool on = ScansCheck.IsChecked == true;
         ScansOptions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ScansYearInput.IsEnabled = on && ScansUnknownCheck.IsChecked != true;
