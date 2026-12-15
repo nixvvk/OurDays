@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Windows app: "Only together" and groups
+
+The Windows app now follows the same rule as the Mac app for "Only together with others", for Google Takeout labels and for folders tagged by hand. Members are counted once and a dog or cat takes one place. Keep out still blocks the whole photo. Skipped photos never leave the computer, and a few can be checked there. The people list is shown by group. Older versions of the app refuse the new saved-state file instead of sending photos the new rule skips. Checked: the shared examples and the Windows checks on GitHub. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Admin page: people groups
 
 The Family section of the admin page now shows members in four groups: Family, Relatives, Friends and Pets. An administrator can move a person between Family, Relatives and Friends and change the order within a group. The groups only change how the album and TV sort and filter people, never who can see what. Saving once regroups the stored order. Checked: page tests in English and Ukrainian, and a local full run. No deployment.

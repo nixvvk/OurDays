@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace OurDays.Import;
 
-public sealed record SavedRule(string Label, string? MemberId, bool KeepOut);
+public sealed record SavedRule(string Label, string? MemberId, bool KeepOut, bool WithOthers = false);
 public sealed record SavedChoice(string Relative, string[] Members, string? FallbackDate);
 public sealed record SavedZone(string Relative, string ZoneId);
 
@@ -43,9 +43,11 @@ public sealed record SavedAlbumState(
     string? SenderId = null,
     bool SenderChosen = false,
     string? AlbumId = null,
-    long? Generation = null)
+    long? Generation = null,
+    string[]? WithOthersMembers = null,
+    SavedChoice[]? AloneChoices = null)
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 }
 
 public sealed record ResumeReport(
@@ -282,7 +284,7 @@ public sealed class StateStore
             byte[] bytes = File.ReadAllBytes(path);
             var parsed = JsonSerializer.Deserialize<SavedAlbumState>(bytes, Json)
                 ?? throw new ImportProblem("Saved import state could not be read. Review your choices again.");
-            if (parsed.Version != SavedAlbumState.CurrentVersion || string.IsNullOrWhiteSpace(parsed.Address))
+            if (parsed.Version is not (1 or SavedAlbumState.CurrentVersion) || string.IsNullOrWhiteSpace(parsed.Address))
                 throw new ImportProblem("Saved import state has an unsupported version. Review your choices again.");
             string actual = AlbumClient.Origin(parsed.Address).AbsoluteUri;
             if (expectedAddress != null && !string.Equals(actual, expectedAddress, StringComparison.OrdinalIgnoreCase))

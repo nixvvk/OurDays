@@ -112,6 +112,14 @@
                             </StackPanel>
                         </Border>
                         <TextBlock Name="LabelsNote"/>
+                        <TextBlock x:Name="RuleConflictNote" Foreground="#883913" FontSize="13" Margin="0,4,0,6" Visibility="Collapsed"/>
+                        <Border x:Name="MemberRulesPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,8,0,8" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="MemberRulesHeading" FontWeight="SemiBold" Margin="0,0,0,4">Only together with others</TextBlock>
+                                <TextBlock x:Name="MemberRulesHint" FontSize="13" Foreground="{StaticResource Muted}" Margin="0,0,0,6">Check anyone whose photos should only be sent when another family member or pet is also tagged.</TextBlock>
+                                <WrapPanel x:Name="MemberRulesList"/>
+                            </StackPanel>
+                        </Border>
                         <TextBox Name="LabelSearch" TextChanged="LabelsChanged" AutomationProperties.Name="Filter labels"
                                  ToolTip="Search Google labels" Margin="0,12,0,5"/>
                         <StackPanel Name="Labels"/>
@@ -138,6 +146,7 @@
                                     <Button x:Name="RemoveCheckedButton" Content="Remove checked" Click="RemoveClick"/>
                                 </WrapPanel>
                                 <TextBlock x:Name="TagsHelp" FontSize="13">Tags replace earlier choices. The optional date fills in at noon only if the file and Takeout both lack a date.</TextBlock>
+                                <TextBlock x:Name="TagsAloneWarning" Foreground="#883913" FontWeight="SemiBold" FontSize="13" Margin="0,6,0,0" Visibility="Collapsed"/>
                                 <Expander Name="ZoneTools" Visibility="Collapsed" Margin="0,8,0,3" Header="Takeout dates and time zones">
                                     <StackPanel>
                                         <TextBlock x:Name="ZoneHelp" FontSize="14" Margin="0,5">The album uses the date inside the photo first. Takeout times start in this PC’s time zone. For trips, choose where the photos were taken.</TextBlock>
@@ -157,6 +166,12 @@
                     <StackPanel Name="SendPage" Visibility="Collapsed">
                         <TextBlock x:Name="DestinationName" Style="{StaticResource Section}"/>
                         <TextBlock x:Name="Details" FontSize="17" LineHeight="29" Margin="0,8,0,18"/>
+                        <Border x:Name="AloneBanner" Background="#FFF1DF" Padding="14" CornerRadius="10" Margin="0,0,0,14" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="AloneStatus" FontWeight="SemiBold" Foreground="#793C1B"/>
+                                <Button x:Name="ShowAloneExamples" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowAloneExamplesClick" Content="Show examples"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="Comparison" Background="#EDF3EE" Padding="16" CornerRadius="10" Margin="0,0,0,14">
                             <StackPanel>
                                 <TextBlock Name="ComparisonStatus" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>

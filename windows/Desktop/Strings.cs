@@ -138,6 +138,9 @@ internal static class Strings
         w.ZoneHelp.Text = "Альбом насамперед бере дату з самого фото. Час із Takeout спершу береться в часовому поясі цього ПК. Для подорожей виберіть місце зйомки.";
         w.ZoneCheckedButton.Content = "Задати пояс для позначених";
         w.ZoneAllButton.Content = "Задати пояс для всіх";
+        w.MemberRulesHeading.Text = "Тільки разом з іншими";
+        w.MemberRulesHint.Text = "Позначте людей, чиї фото надсилаються лише тоді, коли на них позначено ще когось із родини чи улюбленця.";
+        w.ShowAloneExamples.Content = "Показати приклади";
         w.OpenAlbum.Content = "Відкрити альбом";
     }
 }
