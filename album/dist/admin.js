@@ -2110,7 +2110,7 @@ function drawTrainingRound(conflictNote=''){
  }
  const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
  const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
-  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason (hide this photo only)</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
+  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';

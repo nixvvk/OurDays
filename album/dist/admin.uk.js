@@ -2110,7 +2110,7 @@ function drawTrainingRound(conflictNote=''){
  }
  const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
  const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
-  ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини (приховати лише це фото)</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
+  ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';

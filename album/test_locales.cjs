@@ -1811,6 +1811,9 @@ for(const lang of ['en','uk']){
   assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Висока чутливість':'High sensitivity'));
   await ctx.openTrainingRound('nudity',false);
   assert.match(nodes['#training-choices'].innerHTML,/id="nudity-hide-reason"/);
+  // The reason list does not promise how a reasonless hide is learned from.
+  assert.ok(nodes['#training-choices'].innerHTML.includes(lang==='uk'?'>Без конкретної причини<':'>No specific reason<'));
+  assert.ok(!nodes['#training-choices'].innerHTML.includes(lang==='uk'?'лише це фото':'this photo only'));
   nodes['#training-stage'].querySelector=()=>null;
   nodes['#nudity-hide-reason']={value:'breast'};
   calls.length=0;
