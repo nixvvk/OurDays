@@ -17,7 +17,7 @@
   <link rel="alternate" type="text/plain" title="Налаштування для ШІ-помічників" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=family5">
+  <link rel="stylesheet" href="style.css?v=looks1">
   <link rel="canonical" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -184,24 +184,34 @@
           <figcaption>Диск бабусі й дідуся <small>Старі папки з фотоапарата</small></figcaption>
         </figure>
       </div>
-      <ol class="archive-years" id="years" aria-label="Приклад родинної хроніки від найновіших подій до найдавніших">
-        <li><time datetime="2026-06">2026</time>
-          <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Лія з татом на пляжі">
-          <div>Кашкайш <small>Червень · Сімейна подорож</small></div>
-        </li>
-        <li><time datetime="2020-03">2020</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Мама й Лія зі святковим тортом">
-          <div>Лії один рік <small>Березень · Удома</small></div>
-        </li>
-        <li><time datetime="2013-11">2013</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Мама й тато на мосту через канал">
-          <div>Амстердам <small>Листопад · Поїздка на вихідні</small></div>
-        </li>
-        <li><time datetime="2004-07">2004</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Бабуся й дідусь ставлять намет біля озера">
-          <div>З наметом в Альпах <small>Липень · Сімейна подорож</small></div>
-        </li>
-      </ol>
+      <div class="album-sample">
+        <fieldset>
+          <legend>Спробуйте оформлення</legend>
+          <div class="looks">
+            <label><input type="radio" name="look" value="light" aria-controls="years" checked><span>Світле</span></label>
+            <label><input type="radio" name="look" value="dark" aria-controls="years"><span>Темне</span></label>
+            <label><input type="radio" name="look" value="christmas" aria-controls="years"><span>Різдвяне</span></label>
+          </div>
+        </fieldset>
+        <ol class="archive-years" id="years" aria-label="Приклад родинної хроніки від найновіших подій до найдавніших">
+          <li><time datetime="2026-06">2026</time>
+            <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Лія з татом на пляжі">
+            <div>Кашкайш <small>Червень · Сімейна подорож</small></div>
+          </li>
+          <li><time datetime="2020-03">2020</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Мама й Лія зі святковим тортом">
+            <div>Лії один рік <small>Березень · Удома</small></div>
+          </li>
+          <li><time datetime="2013-11">2013</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Мама й тато на мосту через канал">
+            <div>Амстердам <small>Листопад · Поїздка на вихідні</small></div>
+          </li>
+          <li><time datetime="2004-07">2004</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Бабуся й дідусь ставлять намет біля озера">
+            <div>З наметом в Альпах <small>Липень · Сімейна подорож</small></div>
+          </li>
+        </ol>
+      </div>
       <p class="archive-note" id="archive-note" role="status">Додайте бабусині знімки сьогодні, і похід в Альпи з’явиться в хроніці за 22 роки до вихідних на морі.</p>
       <div class="columns">
         <article><h3>Почніть із наявних позначок</h3>
@@ -278,7 +288,7 @@
         <details id="old-photos">
           <summary>Чи треба спочатку розібрати старі фото?</summary>
           <p>Додавайте знімки <a href="#timeline">до хроніки</a> в будь-якому порядку. Виберіть, кого з рідних хочете бачити на фото. У кадрі можуть бути й інші люди. Щоб пропустити всі знімки з певною людиною, навіть групові, виберіть для неї <strong>«Виключити» (Keep out)</strong>. Перевірте добірку, адже іноді позначки відсутні або помилкові.</p>
-          <p>Щоб розмістити знімок у хроніці, альбому потрібна дата. У сканованих фото й файлів зі старих дисків дати може не бути. Іноді замість дати знімання вказано дату копіювання. Перевірте це перед імпортом. Якщо місце знімання невідоме, альбом врахує інші фото за той день і ваші налаштування місця проживання.</p>
+          <p>На знімку, зробленому десятки років тому, може стояти вчорашня дата. Перевірте, чи це дата сканування або копіювання. Якщо застосунок надішле знімок без дати, після перевірок він потрапить до інших фото без дати. Якщо місце знімання невідоме, альбом врахує інші фото за той день і ваші налаштування місця проживання.</p>
         </details>
         <details>
           <summary>Як працює перевірка фото?</summary>

@@ -17,7 +17,7 @@
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=family5">
+  <link rel="stylesheet" href="style.css?v=looks1">
   <link rel="canonical" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -184,24 +184,34 @@
           <figcaption>Grandparents’ drive <small>Old camera folders</small></figcaption>
         </figure>
       </div>
-      <ol class="archive-years" id="years" aria-label="Sample family timeline, newest first">
-        <li><time datetime="2026-06">2026</time>
-          <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Lia and Dad on the beach">
-          <div>Cascais <small>June · Family trip</small></div>
-        </li>
-        <li><time datetime="2020-03">2020</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Mum and Lia with a birthday cake">
-          <div>Lia’s first birthday <small>March · At home</small></div>
-        </li>
-        <li><time datetime="2013-11">2013</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Mum and Dad on a canal bridge">
-          <div>Amsterdam <small>November · Weekend away</small></div>
-        </li>
-        <li><time datetime="2004-07">2004</time>
-          <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Grandma and Grandpa pitching a tent by a lake">
-          <div>Camping in the Alps <small>July · Family trip</small></div>
-        </li>
-      </ol>
+      <div class="album-sample">
+        <fieldset>
+          <legend>Try an album design</legend>
+          <div class="looks">
+            <label><input type="radio" name="look" value="light" aria-controls="years" checked><span>Light</span></label>
+            <label><input type="radio" name="look" value="dark" aria-controls="years"><span>Dark</span></label>
+            <label><input type="radio" name="look" value="christmas" aria-controls="years"><span>Christmas</span></label>
+          </div>
+        </fieldset>
+        <ol class="archive-years" id="years" aria-label="Sample family timeline, newest first">
+          <li><time datetime="2026-06">2026</time>
+            <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Lia and Dad on the beach">
+            <div>Cascais <small>June · Family trip</small></div>
+          </li>
+          <li><time datetime="2020-03">2020</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Mum and Lia with a birthday cake">
+            <div>Lia’s first birthday <small>March · At home</small></div>
+          </li>
+          <li><time datetime="2013-11">2013</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Mum and Dad on a canal bridge">
+            <div>Amsterdam <small>November · Weekend away</small></div>
+          </li>
+          <li><time datetime="2004-07">2004</time>
+            <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Grandma and Grandpa pitching a tent by a lake">
+            <div>Camping in the Alps <small>July · Family trip</small></div>
+          </li>
+        </ol>
+      </div>
       <p class="archive-note" id="archive-note" role="status">Add Grandma’s folder today and the camping trip falls into place 22 years before the beach weekend.</p>
       <div class="columns">
         <article><h3>Start with the names you have</h3>
@@ -278,7 +288,7 @@
         <details id="old-photos">
           <summary>Do we need to sort our old photos first?</summary>
           <p>You can <a href="#timeline">build the timeline</a> in any order. Pick the family members to include. A photo can show other people too. Mark someone <strong>Keep out</strong> to skip pictures they’re tagged in, including group shots. Check the results because names can be missing or wrong.</p>
-          <p>The album needs a date to place a photo. Scans and files from old drives may have missing dates or the date they were copied. Check those dates before importing. If a location is missing, the album uses other pictures from that day and your home settings to help place it.</p>
+          <p>A scan might be dated yesterday even if the picture was taken decades ago. Check for dates added by a scanner or a file copy. If the app sends a photo with no date, the album keeps it with other undated photos once it passes the import checks. If a location is missing, the album uses other pictures from that day and your home settings to help place it.</p>
         </details>
         <details>
           <summary>What does the album check?</summary>
