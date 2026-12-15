@@ -66,9 +66,9 @@ extension AlbumClient {
         return limits
     }
 
-    func create(_ library: String, sender: String?) async throws -> String {
+    func create(_ library: String, source: String, sender: String?) async throws -> String {
         struct Created: Decodable { let id: String }
-        var batch = ["source": "apple-photos", "library": library]
+        var batch = ["source": source, "library": library]
         batch["sender"] = sender
         let body = try JSONEncoder().encode(batch)
         let id = try decode(Created.self, await request("import/batches", body: body, expected: 201)).id
@@ -156,7 +156,7 @@ public struct Transfer {
         progress.phase = Locale.preferredLanguages.first?.hasPrefix("uk") == true
             ? "Перевіряємо попередні імпорти з цієї медіатеки…" : "Checking previous imports from this library…"
         update(progress)
-        let known = try await client.known(history.library, work)
+        let known = try await client.known(history.library, source: history.source, work)
         for id in known {
             if let shot = lookup[id] { history.record(shot, as: .confirmed) }
         }
@@ -167,7 +167,7 @@ public struct Transfer {
         while !work.isEmpty {
             try Task.checkCancellation()
             let items = Array(work.prefix(limits.maxBatch))
-            let pending = PendingBatch(id: try await client.create(history.library, sender: history.sender(for: expected)), items: items)
+            let pending = PendingBatch(id: try await client.create(history.library, source: history.source, sender: history.sender(for: expected)), items: items)
             history.pending = pending
             try store.save(history)
             try await upload(pending, lookup, limits)

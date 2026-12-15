@@ -33,3 +33,46 @@ func checkTakeout(_ root: URL) throws {
     precondition(duplicate.match(paths[0]).match == "ambiguous")
     print("Takeout shared fixture, optional flags, local date and ambiguity checks passed")
 }
+
+func checkTakeoutFolder() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    let dir = root.appendingPathComponent("Export")
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    let store = try HistoryFile(package: dir, root: root, takeout: true)
+    let history = try store.load()
+    try store.save(history)
+    let reopened = try store.load()
+    let apple = try HistoryFile(package: dir, root: root).load()
+    precondition(reopened.source == "google-takeout" && apple.source == "apple-photos")
+    let blob = Data([1, 2, 3])
+    for name in ["First.jpg", "Second.jpg"] { try blob.write(to: dir.appendingPathComponent(name)) }
+    let side = dir.appendingPathComponent("First.jpg.json")
+    try Data(#"{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1704151800"}}"#.utf8).write(to: side)
+    try Data(#"{"people":[{"name":"Fern"}]}"#.utf8).write(to: dir.appendingPathComponent("Second.jpg.json"))
+    let source = try TakeoutLibrary.read(.folder(dir), history: reopened, zone: .init(identifier:"Europe/Helsinki")!)
+    let catalog = source.catalog
+    precondition(catalog.people.map(\.name) == ["Fern","Sky"] && catalog.shots.count == 1)
+    let shot = catalog.shots[0]
+    var policy = Policy()
+    policy.indexAvailable = true
+    policy.rules[catalog.people[0].id] = .withOthers
+    policy.rules[catalog.people[1].id] = .exclude
+    precondition(policy.evaluate(shot) == .blocked)
+    policy.rules[catalog.people[1].id] = .include
+    precondition(policy.evaluate(shot) == .ready)
+    precondition(!shot.id.contains("First") && !shot.id.contains("Sky"))
+    let reloaded = try TakeoutLibrary.read(.folder(dir), history: reopened, zone: .init(identifier:"Europe/Helsinki")!)
+    precondition(reloaded.catalog.shots == catalog.shots)
+    try Data(#"{"trashed":true}"#.utf8).write(to: side)
+    let edited = try TakeoutLibrary.read(.folder(dir), history: reopened)
+    precondition(edited.catalog.shots[0].hidden)
+    for name in ["First.jpg", "Second.jpg"] { try Data([4]).write(to: dir.appendingPathComponent(name)) }
+    do {
+        _ = try source.image(shot)
+        preconditionFailure("Replaced file was accepted")
+    } catch ImportProblem.changed {}
+    print("Takeout folder, isolated history, veto across copies and changed-file checks passed")
+}

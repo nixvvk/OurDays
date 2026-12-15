@@ -3,17 +3,17 @@ import Foundation
 extension AlbumClient {
     struct KnownRequest: Encodable {
         struct Photo: Encodable { let id, rev: String }
-        let source = "apple-photos"
+        let source: String
         let library: String
         let photos: [Photo]
     }
 
-    func known(_ library: String, _ candidates: [ImportItem]) async throws -> Set<String> {
+    func known(_ library: String, source: String, _ candidates: [ImportItem]) async throws -> Set<String> {
         struct Reply: Decodable { let known: [String] }
         var result = Set<String>()
         for start in stride(from: 0, to: candidates.count, by: 2_000) {
             let slice = candidates[start...].prefix(2_000)
-            let query = KnownRequest(library: library, photos: slice.map {
+            let query = KnownRequest(source: source, library: library, photos: slice.map {
                 .init(id: $0.sourceID, rev: $0.rev)
             })
             let data = try await request("import/known", body: JSONEncoder().encode(query))
@@ -42,7 +42,7 @@ public struct LibraryComparison: Sendable {
         let items = try shots.map { try ImportItem($0, policy: history.policy) }
         guard Set(items.map(\.sourceID)).count == items.count else { throw TransferError.changed }
         // Never expose a zero or partial result if a later page fails.
-        let known = try await client.known(history.library, items)
+        let known = try await client.known(history.library, source: history.source, items)
         return Self(destination: history.address, matches: known.count)
     }
 }
