@@ -364,6 +364,42 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_face_input(self):
+  from hosting.people_input import snapshot
+  self.index()
+  self.login()
+  self.birthday('2020-05-02')
+  with self.people.store.connect() as db:
+   for i,n in enumerate('abc',1):
+    db.execute("INSERT INTO person_face VALUES(?,?,.45,.50,.40,300,200,'old','upright-center-long-v1','now')",('saved'+n,'photo-'+n))
+    db.execute("INSERT INTO person_face_link VALUES(?,?,?,NULL)",(i,'photo-'+n,'saved'+n))
+   db.execute("INSERT INTO person_choice VALUES(2,'photo-b','confirm','anna',1,'admin','','{}')")
+   db.execute("INSERT INTO person_choice VALUES(3,'photo-c','dismiss','',2,'admin','','{}')")
+   db.execute("INSERT INTO person_exclusion VALUES(1,'photo-a','anna',3)")
+  before=snapshot(self.people.admin)
+  a,b,c=before.data['saved']
+  self.assertEqual((a['id'],a['is_not'],b['is'],c['nobody']),('saveda',['anna'],'anna',True))
+  self.assertIn('anna',before.data['photos'][0]['ineligible'])
+  self.assertNotIn('anna',before.data['photos'][1]['ineligible'])
+  self.assertNotIn('2020-05-02',json.dumps(before.data))
+  self.assertNotIn('private-vector',repr(before))
+  self.assertEqual(len(before.files),3)
+  with self.people.store.connect() as db:
+   db.execute("INSERT INTO favourites VALUES('photo-b','now')")
+  self.assertEqual(snapshot(self.people.admin).version,before.version)
+  self.birthday('2021')
+  changed=snapshot(self.people.admin)
+  self.assertNotEqual(changed.version,before.version)
+  self.assertIsNone(changed.data['saved'][1]['is'])
+  with self.people.store.connect() as db:
+   db.execute("DELETE FROM person_face_link WHERE face=1")
+   self.assertEqual(db.execute("SELECT member FROM person_choice WHERE face=2").fetchone()[0],'anna')
+  blocked=snapshot(self.people.admin)
+  self.assertNotIn('photo-a',blocked.files)
+  self.assertEqual(blocked.unplaced,1)
+  (self.root/'media/b.jpg').write_bytes(b'changed')
+  self.assertNotEqual(blocked.version,snapshot(self.people.admin).version)
+
  def test_birth_date_uses_shared_precision_and_local_capture_day(self):
   def blocked(date,born,**extra):return 'a' in before_birth(dict(date=date,**extra),{'a':born})
   self.assertTrue(blocked('2007-12-31','2008'))
