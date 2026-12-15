@@ -14,7 +14,7 @@ public sealed record AlbumInfo(
     string? Newest = null,
     bool RecordsSenders = false,
     string? AlbumId = null,
-    int? Generation = null,
+    long? Generation = null,
     bool Scans = false)
 {
     public DateOnly? SuggestedStartDate(bool hasHistory)

@@ -83,8 +83,9 @@ internal static class DesktopUiCheck
             Assert(server.BatchesCreated == 1, $"Expected 1 batch after interrupt, got {server.BatchesCreated}");
             Assert(server.ReceivedInFirstBatch == 1, $"Expected 1 received photo before close, got {server.ReceivedInFirstBatch}");
             Assert(server.PublishedCount == 0, $"Expected 0 published photos before resume, got {server.PublishedCount}");
-            var savedBeforeResume = new StateStore(stateDir).Load(new Uri(url));
-            Assert(savedBeforeResume?.Pending != null, "Expected saved pending batch on disk after mid-import close");
+            var savedBeforeResume = new StateStore(stateDir).Load(new Uri(url), server.AlbumId, server.Generation);
+            Assert(savedBeforeResume?.Pending != null && savedBeforeResume.Generation == server.Generation,
+                "Expected saved pending batch with 64-bit generation on disk after mid-import close");
 
             // 2. Reopen a brand-new OurDays.exe process, click "Resume import" on the banner, finish the same batch.
             server.HoldSecondUpload = false;
@@ -95,7 +96,7 @@ internal static class DesktopUiCheck
             Assert(server.BatchesCreated == 1, $"Resume should finish the same batch (expected 1 batch, got {server.BatchesCreated})");
             Assert(server.PublishedCount == 3, $"Expected 3 published photos after resume, got {server.PublishedCount}");
             Assert(server.DuplicateUploads == 0, $"Expected photo 1 not to be uploaded twice, got {server.DuplicateUploads} duplicates");
-            var savedAfterResume = new StateStore(stateDir).Load(new Uri(url));
+            var savedAfterResume = new StateStore(stateDir).Load(new Uri(url), server.AlbumId, server.Generation);
             Assert(savedAfterResume?.Pending == null, "Expected pending batch cleared after resume finished");
 
             // 3. Third OurDays.exe process walks all 5 steps again and verifies 0 new photos are sent.
@@ -218,6 +219,8 @@ internal static class DesktopUiCheck
 
         public bool HoldSecondUpload { get; set; }
         public bool SupportsScans { get; set; }
+        public string AlbumId { get; } = "paper-coast-ui";
+        public long Generation { get; } = 1765770000123456L;
         public int BatchesCreated { get { lock (gate) return batches.Count; } }
         public int ReceivedInFirstBatch { get { lock (gate) return batches.TryGetValue(1.ToString("x32"), out var b) ? b.Files.Count : 0; } }
         public int PublishedCount { get { lock (gate) return known.Count; } }
@@ -282,8 +285,8 @@ internal static class DesktopUiCheck
                     new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
                 };
                 object info = SupportsScans
-                    ? (object)new { contract = 2, album = "Paper Coast", members, scans = true }
-                    : new { contract = 2, album = "Paper Coast", members };
+                    ? (object)new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members, scans = true }
+                    : new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members };
                 return (200, "OK", info);
             }
             if (method == "GET" && path == "/api/uploads/status")
