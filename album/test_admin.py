@@ -377,6 +377,16 @@ class TrainingTests(AdminBase):
    with patch.object(document_rounds.scores,'stamp',return_value='new-source'):
     self.assertFalse(worker.audit_pool(db)[0])
 
+ def checked_filter(self,db,worker,photos):
+  from hosting import filter_audit,training_journal as j
+  sample=[f'checked-{n}' for n in range(60)]
+  candidates=dict.fromkeys([*sample,*photos],'document')
+  version=j.rule(db,worker.module)[0]
+  policy=filter_audit.policy(db,worker.module,worker.model)
+  db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,
+   reader,policy,checked,bound) VALUES(?,?,1,'Sky',?,?,'passed',?,?,60,0)""",
+   (worker.module,version,json.dumps(candidates),json.dumps(sample),worker.model,policy))
+
  def test_verified_filter_run_return_overlap_and_undo(self):
   from contextlib import closing
   from hosting import document_rounds,processing,training_journal as journal
@@ -393,11 +403,18 @@ class TrainingTests(AdminBase):
    while processing.work(db,{'documents':worker}):pass
    self.assertEqual(self.request(hidden)[1]['total'],0)
    self.assertEqual(self.request(self.root_url)[1]['modules'][0]['audit']['candidates'],3)
-   self.assertEqual(self.request(api+'/audit',dict(revision=0,retry='start'))[0],200)
-   for i in range(3):
+   # The sampled examples are separate from the three eligible album photos.
+   pool,used=worker.audit_pool(db)
+   sample=[f'check-{i}' for i in range(60)]
+   pool.update({p:('document',p) for p in sample})
+   admin.training_candidates['documents']=lambda db:(pool,used)
+   with patch('hosting.filter_audit.random.SystemRandom.sample',return_value=sample):
+    self.assertEqual(self.request(api+'/audit',dict(revision=0,retry='start'))[0],200)
+   for i in range(60):
     q=self.request(api+'/round')[1]
     result=self.request(api+'/answer',dict(revision=q['revision'],retry='doc'+str(i),
         question=q['question']['id'],answer='document'))[1]
+   admin.training_candidates['documents']=worker.audit_pool
    while processing.work(db,{'documents':worker}):pass
    page=self.request(hidden+'?module=documents&limit=2&offset=0')[1]
    self.assertEqual((page['total'],len(page['items'])),(3,2))
@@ -440,8 +457,7 @@ class TrainingTests(AdminBase):
   with closing(admin.store.connect()) as db,closing(admin.store.connect()) as writer:
    with db:
     db.execute("BEGIN IMMEDIATE")
-    db.execute('''INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,reader)
-                  VALUES('documents',1,1,'Sky','{}','[]','passed',?)''',(worker.model,))
+    self.checked_filter(db,worker,photos)
     run=j.start(db,'documents',photos)
    part=processing.take(db,handlers)
    apply=worker(part)
@@ -466,7 +482,7 @@ class TrainingTests(AdminBase):
   worker.extract=lambda path,original:dict(dense=1)
   worker.index=admin.review_index()
   worker.score('photo-a',worker.index['photo-a'][1])
-  part=SimpleNamespace(kind='index-new',photos=['photo-a'])
+  part=SimpleNamespace(kind='run',photos=['photo-a'],version='2',retry='run:1')
   api=self.root_url+'/documents'
   with closing(admin.store.connect()) as db:
    with db:j.signal(admin,db,'documents','manual','ordinary','Sky','prior')
@@ -474,8 +490,7 @@ class TrainingTests(AdminBase):
    self.assertIsNone(filter_holds.prepare(worker,part))
    with db:
     db.execute("UPDATE training_run SET state='done'")
-    db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,reader)
-                  VALUES('documents',2,1,'Sky','{}','[]','passed',?)""",(worker.model,))
+    self.checked_filter(db,worker,['photo-a'])
    self.assertTrue(filter_holds.allowed(db,'documents',2,worker.model))
    self.assertFalse(filter_holds.allowed(db,'nudity',2,worker.model))
    # A previous score can never authorize a hold on a replacement file.
@@ -517,29 +532,30 @@ class TrainingTests(AdminBase):
      db.execute('BEGIN IMMEDIATE')
      processing.enqueue(db,'index-new','documents',key,'generation',[photo])
     drain()
-   def verify(key):
-    module=self.request(self.root_url)[1]['modules'][0]
-    self.assertEqual(self.request(api+'/audit',dict(revision=module['revision'],retry=key))[0],200)
-    q=self.request(api+'/round')[1]
-    self.assertEqual(q['total'],1)
-    self.assertEqual(self.request(api+'/answer',dict(revision=q['revision'],question=q['question']['id'],
-                     answer='document',retry=key+'-ok'))[0],200)
-    drain()
-   verify('first')
+   with db:
+    self.checked_filter(db,worker,['photo-a'])
+    journal.start(db,'documents',['photo-a'])
+   drain()
    arrived('photo-b','second')
+   self.assertEqual([x['photo'] for x in self.request(hidden)[1]['items']],['photo-a'])
+   with db:journal.start(db,'documents',['photo-b'])
+   drain()
+   self.assertEqual(admin.hidden_ids(),{'photo-a'})
    page=self.request(hidden)[1]
-   self.assertEqual(page['total'],2)
-   req=dict(module='documents',photos=['photo-b'],revision=page['revision'],retry='return')
+   req=dict(module='documents',photos=['photo-a'],revision=page['revision'],retry='return')
    self.assertEqual(self.request(hidden+'/return',req)[0],200)
    arrived('photo-c','third')
-   self.assertEqual(admin.hidden_ids(),{'photo-a'})
+   self.assertFalse(admin.hidden_ids())
+   # Even a new independently verified rule must respect the manual return.
+   from hosting import document_scores
+   rule=dict(model=worker.model,count=1,document=[0.]*(1+len(document_scores.FIELDS)))
    with db:
-    db.execute('BEGIN IMMEDIATE')
-    journal.recalculate(admin,db,'documents')
+    db.execute("INSERT INTO training_rule VALUES('documents',2,?,1,'answers',1)",(json.dumps(rule),))
+    db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
+    self.checked_filter(db,worker,['photo-a','photo-c'])
+    journal.start(db,'documents',['photo-a','photo-c'])
    drain()
-   verify('new-rule')
-   arrived('photo-b','second-again')
-   self.assertEqual(admin.hidden_ids(),{'photo-a','photo-c'})
+   self.assertEqual(admin.hidden_ids(),{'photo-c'})
    self.cookie=''
    self.assertEqual(self.request(hidden)[0],401)
    self.assertEqual(self.request(self.root_url+'/photo/photo-c/preview',raw=True)[0],401)

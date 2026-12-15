@@ -82,8 +82,10 @@ def restore(worker, db, kind, key, current, previous):
 
 
 def allowed(db, module, version, reader):
-    return db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
-        WHERE module=? AND version=? AND reader=? AND state='passed'""", (module, version, reader)).fetchone()
+    key = filter_audit.policy(db, module, reader)
+    return key and db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
+        WHERE module=? AND version=? AND reader=? AND state='passed' AND policy=?
+        AND checked>=60 AND errors=0 AND bound<=.05""", (module, version, reader, key)).fetchone()
 
 
 def hide(worker, db, run, photo, event, kind, expected):
@@ -101,7 +103,7 @@ def hide(worker, db, run, photo, event, kind, expected):
                   (worker.review_kind, photo)).fetchone():
         return
     if db.execute("""SELECT 1 FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
-           WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit'
+           WHERE a.module=? AND a.undone IS NULL
            AND coalesce(a.signal,json_extract(q.subject,'$.photos[0]'))=?""", (module, photo)).fetchone():
         return
     row = db.execute("SELECT payload FROM edits WHERE id=?", (event['id'],)).fetchone()
@@ -110,7 +112,6 @@ def hide(worker, db, run, photo, event, kind, expected):
         if edit.get('deleted'):
             return
         event = dict(event, hiddenPhotos=edit.get('hiddenPhotos', event.get('hiddenPhotos', [])))
-    # Incoming photos also create a run inside their indexing job.
     with journal.applying(db, module):
         worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
     journal.record(db, module, 'hold', photo, 'hide', False, True, run=run, expected=expected)
@@ -120,26 +121,28 @@ def hide(worker, db, run, photo, event, kind, expected):
 
 
 def prepare(worker, part):
-    if part.kind not in ('run', 'index-new'):
+    # A pass applies only to the frozen candidates. New arrivals have their own admission gate.
+    if part.kind != 'run':
         return None
     module = worker.module
     from contextlib import closing
     with closing(worker.store.connect()) as db:
         version, raw = journal.rule(db, module)
-        if not allowed(db, module, version, worker.model):
+        if part.version != str(version):
             return None
-        if part.kind == 'run' and part.version != str(version):
+        pool = filter_audit.approved(db, module, worker.admin)
+        if not pool:
             return None
         stamps = {p: journal.latest(db, module, 'hold', p)[1] for p in part.photos}
     rule = worker.read_rule(raw)
     if rule is None or (not rule and raw != '{}'):
         return None
-    saved = worker.cached(list(part.photos), worker.index)
+    saved = worker.cached([p for p in part.photos if p in pool], worker.index)
     actions = []
     for photo, values in saved.items():
         item = worker.index.get(photo)
         kind = worker.auto_kind(values, rule)
-        if item and kind and not item[0].get('deleted'):
+        if item and kind and pool.get(photo) == kind and not item[0].get('deleted'):
             actions.append((photo, item[0], kind, stamps[photo]))
     if not actions:
         return None
@@ -147,13 +150,7 @@ def prepare(worker, part):
     def apply(db):
         if not allowed(db, module, version, worker.model):
             return
-        if part.kind == 'run':
-            rid = int(part.retry.removeprefix('run:'))
-        else:
-            rid = db.execute("""INSERT INTO training_run(module,version,started,state,report)
-                VALUES(?,?,?,'running','{}')""", (module, version, time.time())).lastrowid
+        rid = int(part.retry.removeprefix('run:'))
         for action in actions:
             hide(worker, db, rid, *action)
-        if part.kind == 'index-new':
-            journal.complete(db, rid)
     return apply

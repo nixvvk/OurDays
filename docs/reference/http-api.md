@@ -537,7 +537,7 @@ A separate manual or privacy hold still protects the picture.
 For documents and private content, send `revision` and `retry` to check a fixed random sample of eligible groups. Read the resulting `round` through the usual round route. An empty pool returns a null round. A stale selection or an existing check for the same rule and reader returns 409. Refresh before trying again.
 
 The states are `none`, `running`, `insufficient`, `passed` and `paused`. A new check requires fresh candidates and no planned sample. Results remain private to administrators. Each page closes after at most ten answers. Confirmed hides take effect then, even if the check fails. The answers do not teach the filter.
-While running, errors and the upper bound are withheld. An unsure answer counts as an error and is also counted separately. A pass requires 60 checked groups, zero errors and a one-sided 95% upper error bound of at most 5% for the frozen population. A changed reader or a restored copy of a checked rule cannot inherit permission.
+While running, errors and the upper bound are withheld. An unsure answer counts as an error and is also counted separately. A pass requires 60 checked groups, zero errors and a one-sided 95% upper error bound of at most 5% for the frozen population. A changed reader or a restored copy of a checked rule cannot inherit permission. Automatic holds apply only to the frozen candidates left after verification. New arrivals still go through their own import checks.
 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
