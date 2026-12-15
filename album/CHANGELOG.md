@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Undoing an import hide keeps later choices
+
+If an administrator hides a photo on purpose after hiding a whole import, undoing the import no longer shows that photo again. A review decision and an import change now wait for each other instead of overlapping. Checked: service tests that fail without the change. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The admin page lists imports and can hide one with Undo
 
 The admin page shows each import with who sent it, when and how many photos it brought. An administrator can hide everything from one import after a question that says how many photos will be hidden and how many stay visible because someone else sent them too, and can undo it later. Held photos also show who sent them. In English and Ukrainian. Checked: page and language tests and the service tests. Not checked: a real album. No deployment.

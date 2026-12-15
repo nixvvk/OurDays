@@ -1746,6 +1746,9 @@ class Admin:
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
+  # A review decision and batch Undo must see one another's complete change.
+  # Leave unrelated reads, background scoring and the login lock alone.
+  self.import_review_lock=threading.Lock()
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
@@ -2261,6 +2264,8 @@ class Admin:
    with self.store.connect() as db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
   return {'kinds':kinds,'page':REVIEW_PAGE}
  def review_decide(self,kind,photos,action):
+  with self.import_review_lock:return self._review_decide(kind,photos,action)
+ def _review_decide(self,kind,photos,action):
   """The administrator's decision on proposals: 'hide' takes the photos out of the album (they can be returned from the hidden list), 'keep' leaves or puts them in the album. Either way the proposal is closed for good."""
   if kind not in REVIEW_KINDS or action not in ('hide','keep'):raise ValueError('Invalid review decision')
   if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
@@ -2270,7 +2275,12 @@ class Admin:
   if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
   changed={i for i in chosen if index[i][2]!=(action=='hide')}
   if changed:self.hide(changed) if action=='hide' else self.unhide(changed)
-  with self.store.connect() as db:db.executemany("UPDATE review_items SET state=?,decided_at=?,admin=? WHERE kind=? AND photo=? AND state='open'",[('hidden' if action=='hide' else 'kept',now(),getattr(self.actor,'name','') or '',kind,i) for i in chosen])
+  with opened(self.store.db,timeout=10) as db:
+   # An explicit review supersedes the earlier batch decision, even if the
+   # picture was already hidden. Retire only that picture from the receipt.
+   if action=='hide' and getattr(self.store,'uploads',None):
+    db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in chosen))
+   db.executemany("UPDATE review_items SET state=?,decided_at=?,admin=? WHERE kind=? AND photo=? AND state='open'",[('hidden' if action=='hide' else 'kept',now(),getattr(self.actor,'name','') or '',kind,i) for i in chosen])
   for i in chosen:self.log('review-'+action,i,index[i][0]['id'],kind)
   return {'ok':True,'decided':len(chosen),'changed':len(changed),'skipped':len(photos)-len(chosen)}
  # --- the inbox: what waits for an administrator ----------------------------------------------------------------
@@ -2478,7 +2488,10 @@ class Admin:
            for b,at,spec in db.execute("""SELECT id,created,json_extract(payload,'$.import') FROM upload_batches
            WHERE published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)
            ORDER BY created DESC,id""")]}
- def change_import(self,action,body,*,retry=True):
+ def change_import(self,action,body):
+  if action=='preview':return self._change_import(action,body)
+  with self.import_review_lock:return self._change_import(action,body)
+ def _change_import(self,action,body,*,retry=True):
   batch=body.get('batch');uploads=getattr(self.store,'uploads',None)
   if not uploads or not isinstance(batch,str) or not re.fullmatch('[a-f0-9]{32}',batch):raise ValueError('Invalid request')
   with opened(self.store.db,timeout=10) as db:
@@ -2530,7 +2543,7 @@ class Admin:
     # One fresh calculation after an unrelated write. Still require the original ticket.
     db.rollback()
     if retry:
-     return self.change_import(action,body,retry=False)
+     return self._change_import(action,body,retry=False)
     raise FileExistsError
    if action=='preview':return {**summary,'ticket':digest}
    if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError

@@ -543,7 +543,7 @@ Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`. Example response `{"count":
 After confirmation, send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ticket":"opaque"}`. Example response `{"count":3,"undo":"saved-key"}`. A stale preview or an outstanding hide returns 409. Refresh the list before trying again.
 
 #### POST /api/admin/imports/undo
-Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","undo":"saved-key"}`. Example response `{"count":3}`. The list retains the key across restarts. Undo affects only this action. An independent return or permanent deletion takes priority. An expired key returns 409.
+Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","undo":"saved-key"}`. Example response `{"count":3}`. The list retains the key across restarts. Undo affects only this action. A later review decision, manual return or permanent deletion takes priority. An expired key returns 409.
 
 #### GET /api/admin/held-media/<file id>/<size>
 A JPEG of a held upload, for an administrator. `404` unless the file is `ready`, `similar` or `document`.

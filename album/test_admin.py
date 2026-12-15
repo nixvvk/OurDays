@@ -1936,6 +1936,35 @@ class HeldInboxTests(AdminBase):
    code,receipt=self.request(api+'hide',dict(body,ticket=preview['ticket']))
   self.assertFalse(pending)
   self.assertEqual((code,receipt.get('count')),(200,1))
+ def test_import_undo_keeps_a_separate_review_decision(self):
+  self.login()
+  batch,ids=self.finished_import([held_scene(31),held_scene(411),held_scene(132)])
+  store=self.server.store
+  store.review_add([{'kind':k,'photo':p,'score':.8} for k,p in zip(('sensitive','document'),ids)],'test')
+  def change(action,**more):
+   return self.request('/api/admin/imports/'+action,{'batch':batch,**more})
+  preview=change('preview')[1]
+  result=change('hide',ticket=preview['ticket'])[1]
+  self.assertEqual(result['count'],3)
+  for kind,photo in zip(('sensitive','document'),ids):
+   code,review=self.request('/api/admin/review/decide',{'kind':kind,'photos':[photo],'action':'hide'})
+   self.assertEqual((code,review['decided'],review['changed']),(200,1,0))
+  self.assertEqual(change('undo',undo=result['undo']),(200,{'count':1}))
+  self.assertEqual(self.server.admin.hidden_ids(),set(ids[:2]))
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':ids[:2]})[0],200)
+  self.assertEqual(self.server.admin.hidden_ids(),set())
+ def test_last_reviewed_photo_retires_the_import_undo(self):
+  self.login()
+  batch,ids=self.finished_import([held_scene(31)])
+  store=self.server.store
+  store.review_add([{'kind':'sensitive','photo':ids[0],'score':.8}],'test')
+  api='/api/admin/imports/'
+  preview=self.request(api+'preview',{'batch':batch})[1]
+  receipt=self.request(api+'hide',{'batch':batch,'ticket':preview['ticket']})[1]
+  self.assertEqual(self.request('/api/admin/review/decide',{'kind':'sensitive','photos':ids,'action':'hide'})[0],200)
+  self.assertIsNone(self.request('/api/admin/imports')[1]['imports'][0]['undo'])
+  self.assertEqual(self.request(api+'undo',{'batch':batch,'undo':receipt['undo']})[0],409)
+  self.assertEqual(self.server.admin.hidden_ids(),set(ids))
  def test_private_import_log_and_undo(self):
   api='/api/admin/imports';store=self.server.uploads
   for path in ('','/preview','/hide','/undo'):
