@@ -2148,11 +2148,14 @@ class Admin:
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
   self.log('logout')
- def fingerprint(self):
-  self.store.catalog()
-  with self.store.connect() as db:
+ def fingerprint(self,current=None):
+  # A writer must never wait for the catalogue lock. Backup setup can
+  # hold it while waiting for this same database transaction.
+  if current is None:self.store.catalog()
+  with contextlib.closing(self.store.connect()) if current is None else contextlib.nullcontext(current) as db:
+   catalog=self.store.catalog_key if current is None else archive_key(self.store.webroot,db)
    key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -2169,7 +2172,7 @@ class Admin:
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
  def cover_stamp(self,db):
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','event-cover','event-cover-undo')").fetchone(),
@@ -3005,7 +3008,7 @@ class Admin:
 
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
