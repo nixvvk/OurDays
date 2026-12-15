@@ -21,6 +21,7 @@ function showLogin(message=''){
  family=null;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
+ resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
@@ -1811,6 +1812,10 @@ const TRAINING_CHOICE_LABELS={
  not_family:'Не з родини',
  outside:'Не з родини',
  keep_current:'Залишити поточну',
+ current:'Залишити поточну',
+ first:'Вибрати обкладинку 1',
+ second:'Вибрати обкладинку 2',
+ third:'Вибрати обкладинку 3',
  unsure:'Не знаю'
 };
 let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,otherFacesTab='open',autoNameState=null,autoNameCheckState=null;
@@ -1872,6 +1877,56 @@ function facesAgreementBlock(m){
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
+}
+const COVER_POSITIONS=['first','second','third'];
+// Cover cards come from the service's own choice codes, in its order: first, second and third show photos[0..2],
+// current keeps the event's cover. Each card sends exactly its code; unsure is a separate button.
+function coverOptions(q){
+ const choices=Array.isArray(q?.choices)?q.choices:[],photos=Array.isArray(q?.photos)?q.photos:[];
+ const current=q&&q.current!=null&&q.current!==''?String(q.current):'';
+ const out=[];
+ for(const code of choices){
+  if(code==='unsure')continue;
+  const k=COVER_POSITIONS.indexOf(code);
+  if(k>=0&&photos[k]==null)continue;
+  // The event's current cover is offered once, as Keep current cover, even when it is also one of the candidates.
+  if(k>=0&&current&&String(photos[k])===current&&choices.includes('current'))continue;
+  const photo=k>=0?String(photos[k]):code==='current'?current:'';
+  const url=photo?`/api/admin/training/photo/${encodeURIComponent(photo)}/preview`:'';
+  out.push({code,photo,url,label:trainingChoiceText(code),number:out.length+1});
+ }
+ return out;
+}
+// One card per cover option, numbered like its key. A private question keeps every photo closed until Show.
+// On the Training page the buttons below the cards answer; on Event covers each card has its own button.
+function coverCardsHTML(q,page){
+ const closed=q.private===true,training=page==='training';
+ const cards=coverOptions(q).map(o=>{
+  const media=!o.url?'':closed
+   ?`<button type="button" class="private-reveal" ${training?'data-training-reveal':'data-cover-reveal'}>Показати фото</button><img class="training-photo" hidden data-src="${esc(o.url)}" alt="${esc(o.label)}">`
+   :`<a href="${esc(o.url)}" target="_blank" rel="noopener"><img class="training-photo" src="${esc(o.url)}" alt="${esc(o.label)}"></a>`;
+  const text=`<span class="hotkey-hint" aria-hidden="true">${o.number}</span>${esc(o.label)}`;
+  const foot=training?`<p class="cover-option-label">${text}</p>`
+   :`<button type="button" class="training-choice${o.number===1?' primary':''}" data-cover-answer="${esc(o.code)}" data-hotkey="${o.number}"${closed?' disabled':''}>${text}</button>`;
+  return `<article class="cover-option${closed&&o.url?' is-closed':''}${o.code==='current'?' is-current':''}">${media}${foot}</article>`;
+ }).join('');
+ return `<div class="cover-grid">${cards}</div>`;
+}
+// The order of the choice buttons and keys 1–4: the cards as shown, then Not sure.
+function coverChoiceOrder(q){
+ const choices=Array.isArray(q?.choices)?q.choices:[];
+ return [...coverOptions(q).map(o=>o.code),...(choices.includes('unsure')?['unsure']:[])];
+}
+function trainingRunReportText(module,run){
+ const rep=run&&run.report;
+ if(!rep||typeof rep!=='object')return '';
+ const parts=[];
+ if(module==='covers'&&typeof rep.changed==='number')parts.push(`Змінено обкладинок: ${rep.changed}`);
+ if(typeof rep.collapsed==='number')parts.push(`Згорнуто: ${rep.collapsed}`);
+ if(typeof rep.hidden==='number')parts.push(`Приховано: ${rep.hidden}`);
+ if(typeof rep.named==='number')parts.push(`Названо: ${rep.named}`);
+ if(typeof rep.unchanged==='number'&&parts.length)parts.push(`Без змін: ${rep.unchanged}`);
+ return parts.join(' · ');
 }
 function drawTrainingSummary(data){
  const box=$('#training-summary');
@@ -1948,7 +2003,8 @@ function drawTrainingCards(){
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
-  const status=m.running?progressText:m.pending>0?`${m.pending} запитань чекають`:m.audit?.state==='passed'?`Налаштовано · ${m.rounds||0} раундів`:(m.answers>0||m.rounds>0)?`Навчання: ${m.answers||0} відповідей`:'Не налаштовано';
+  const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
+  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:'Не налаштовано');
   const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
@@ -2033,6 +2089,8 @@ function drawTrainingRound(conflictNote=''){
   }else{
    stage.innerHTML=`<div class="training-media-item"><img class="training-photo" src="${esc(faceCrop)}" alt="Обличчя для перевірки"></div>`;
   }
+ }else if(r.module==='covers'){
+  stage.innerHTML=coverCardsHTML(q,'training');
  }else{
   stage.innerHTML=photos.map(id=>{
    const url=`/api/admin/training/photo/${encodeURIComponent(id)}/preview`;
@@ -2046,7 +2104,7 @@ function drawTrainingRound(conflictNote=''){
    return `<div class="training-media-item"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"></div>`;
   }).join('');
  }
- const choices=Array.isArray(q.choices)?q.choices:[];
+ const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
  const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
   ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини (приховати лише це фото)</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
   :'';
@@ -2214,18 +2272,22 @@ async function undoTrainingBack(){
   }
  }finally{trainingBusy=false}
 }
-async function openTrainingRuns(module){
- const box=$('#training-runs');
+async function openTrainingRuns(module,targetSelector='#training-runs'){
+ const box=$(targetSelector),epoch=navigation;
  if(!box)return;
- $('#training-error').textContent='';
+ if(targetSelector==='#training-runs')$('#training-error').textContent='';
  try{
   const d=await api(`/api/admin/training/${encodeURIComponent(module)}/runs`);
+  if(epoch!==navigation)return;
   const runs=Array.isArray(d.runs)?d.runs:[],versions=Array.isArray(d.versions)?d.versions:[];
-  const runsHTML=runs.length?runs.map(run=>`<div class="training-run-row" data-run="${esc(run.id)}"><strong>Прогін №${esc(run.id)}</strong> <span class="muted">Правило v${esc(run.version)} · ${esc(run.state)}</span> ${run.state==='done'?`<button type="button" class="text-button" data-training-undo="${esc(run.id)}" data-module="${esc(module)}" data-rev="${esc(d.revision)}">Скасувати прогін</button>`:''}</div>`).join(''):'<p class="muted">Автоматичних прогонів ще немає.</p>';
-  const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Повернути минуле правило <select id="training-restore-ver">${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Правило v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Повернути минуле правило</button></div>`:'';
+  const runsHTML=runs.length?runs.map(run=>{
+   const report=trainingRunReportText(module,run);
+   return `<div class="training-run-row" data-run="${esc(run.id)}"><strong>Прогін №${esc(run.id)}</strong> <span class="muted">Правило v${esc(run.version)} · ${esc(run.state)}${report?` · ${esc(report)}`:''}</span> ${run.state==='done'?`<button type="button" class="text-button" data-training-undo="${esc(run.id)}" data-module="${esc(module)}" data-rev="${esc(d.revision)}">Скасувати прогін</button>`:''}</div>`;
+  }).join(''):'<p class="muted">Автоматичних прогонів ще немає.</p>';
+  const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Повернути минуле правило <select data-training-restore-ver>${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Правило v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Повернути минуле правило</button></div>`:'';
   box.innerHTML=`<h3>${esc(TRAINING_LABELS[module]||module)} · Історія прогонів</h3>${runsHTML}${restoreHTML}`;
   box.hidden=false;
- }catch(err){$('#training-error').textContent=err.message}
+ }catch(err){if(epoch!==navigation)return;if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;else toast(err.message)}
 }
 function hiddenFilterKindLabel(item){
  if(item.kind==='screenshot')return 'Знімок екрана';
@@ -2870,57 +2932,82 @@ function trainingUndoText(r){
  const restored=Number.isInteger(r?.restored)?r.restored:null;
  return (restored==null?'Прогін скасовано.':`Прогін скасовано. Відновлено: ${restored}.`)+(parts.length?` Залишено як є · ${parts.join(' · ')}.`:'');
 }
-async function handleTrainingRunsClick(ev){
+async function handleTrainingRunsClick(ev,targetSelector='#training-runs'){
+ const tool=targetSelector==='#cover-runs'?'covers':'training';
+ const epoch=navigation;
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
   if(trainingBusy)return;
-  if(!await askAdmin('training','Скасувати цей прогін?','Скасувати прогін','Скасовує цей автоматичний прогін без перезапису новіших рішень.'))return;
+  if(!await askAdmin(tool,'Скасувати цей прогін?','Скасувати прогін','Скасовує цей автоматичний прогін без перезапису новіших рішень.'))return;
+  if(epoch!==navigation)return;
   trainingBusy=true;undo.disabled=true;
   const mod=undo.dataset.module,runId=undo.dataset.trainingUndo,slot=`undo:${mod}:${runId}`;
   try{
    const retry=trainingRetryFor(slot);
    const r=await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
    clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    toast(trainingUndoText(r));
-   await openTrainingRuns(mod);
-   await loadTraining();
+   await openTrainingRuns(mod,targetSelector);
+   if(targetSelector==='#training-runs')await loadTraining();
+   else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
-   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
-   else $('#training-error').textContent=err.message;
+   if(epoch!==navigation)return;
+   if(err.status===409){
+    await openTrainingRuns(mod,targetSelector);
+    if(targetSelector==='#training-runs')await loadTraining();
+    else await loadCoversTraining();
+    toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.');
+   }else if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;
+   else toast(err.message);
   }finally{trainingBusy=false;undo.disabled=false}
   return;
  }
  const restore=ev.target.closest('[data-training-restore]');
  if(restore){
   if(trainingBusy)return;
-  const ver=Number($('#training-restore-ver')?.value);
+  const box=$(targetSelector);
+  const ver=Number((box?.querySelector('[data-training-restore-ver]')||$('#training-restore-ver'))?.value);
   if(!Number.isInteger(ver))return;
-  if(!await askAdmin('training','Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
+  if(!await askAdmin(tool,'Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
+  if(epoch!==navigation)return;
   trainingBusy=true;restore.disabled=true;
   const mod=restore.dataset.trainingRestore,slot=`restore:${mod}`;
   try{
    const retry=trainingRetryFor(slot);
    await api(`/api/admin/training/${encodeURIComponent(mod)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
    clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    toast('Минуле правило повернуто');
-   await openTrainingRuns(mod);
-   await loadTraining();
+   await openTrainingRuns(mod,targetSelector);
+   if(targetSelector==='#training-runs')await loadTraining();
+   else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
-   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
-   else $('#training-error').textContent=err.message;
+   if(epoch!==navigation)return;
+   if(err.status===409){
+    await openTrainingRuns(mod,targetSelector);
+    if(targetSelector==='#training-runs')await loadTraining();
+    else await loadCoversTraining();
+    toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.');
+   }else if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;
+   else toast(err.message);
   }finally{trainingBusy=false;restore.disabled=false}
  }
 }
-$('#training-runs')?.addEventListener('click',handleTrainingRunsClick);
+$('#training-runs')?.addEventListener('click',ev=>handleTrainingRunsClick(ev,'#training-runs'));
+$('#cover-runs')?.addEventListener('click',ev=>handleTrainingRunsClick(ev,'#cover-runs'));
 document.addEventListener('keydown',ev=>{
- if(activeTool!=='training'||!trainingRound||!trainingRound.question)return;
  if(ev.ctrlKey||ev.metaKey||ev.altKey||ev.repeat)return;
  if(document.querySelector('dialog[open]'))return;
  if(ev.target&&(['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName)||ev.target.isContentEditable))return;
- if(ev.key>='1'&&ev.key<='4'){
+ if(ev.key<'1'||ev.key>'4')return;
+ if(activeTool==='training'&&trainingRound&&trainingRound.question){
   const btn=$(`#training-choices [data-hotkey="${ev.key}"]`);
+  if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
+ }else if(activeTool==='covers'&&coverMode==='training'&&!coverTrainingPaused&&coverTrainingRound&&coverTrainingRound.question){
+  const btn=$(`#cover-candidates [data-hotkey="${ev.key}"]`);
   if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
  }
 });
@@ -2939,11 +3026,218 @@ async function overview(version){
  drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
-let coverState=null,coverOpen=0;
+let coverPollTimer=0,coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false,coverTrainingPaused=false;
+// This administrator's own answered questions in the open cover round, newest last: Back's target when the service gives none.
+const coverLastQuestions=[];
 const coverPath='/api/admin/event-covers';
+const COVER_LEAD_LEGACY='Виберіть обкладинку для кожної події. Тут зібрано неоднозначні випадки й можливі покращення. Ваш вибір впливає на наступні пропозиції. Зміниться лише обрана подія.';
+const COVER_LEAD_TRAINING='Виберіть фото, яке представляє кожну подію. Ваш вибір навчає правило обкладинок для подій без ручної обкладинки, і кожен автоматичний прогін можна скасувати. Попередні вибори зберігаються.';
+// Cover rounds run through Training only when the service says so: the covers module in GET /api/admin/training has questions:true.
+// Any other answer (older or current services) keeps the event-covers screen.
+function coverRoundsModule(summary){
+ const m=Array.isArray(summary?.modules)?summary.modules.find(x=>x&&x.module==='covers'):null;
+ return m&&m.questions===true?m:null;
+}
+// Logout and session expiry: forget the round, its Back targets and the run history, and show the event-covers wording again.
+function resetCoversTraining(){
+ coverMode='legacy';coverTrainingRound=null;coverTrainingMod=null;coverTrainingBusy=false;coverTrainingPaused=false;
+ coverLastQuestions.length=0;stopCoverPoll();
+ const lead=$('#cover-lead');if(lead)lead.textContent=COVER_LEAD_LEGACY;
+ for(const id of ['#cover-runs-btn','#cover-training-link']){const el=$(id);if(el)el.hidden=true}
+ const runs=$('#cover-runs');if(runs){runs.hidden=true;runs.replaceChildren()}
+ const conflict=$('#cover-conflict');if(conflict){conflict.textContent='';conflict.hidden=true}
+}
+function coverCanBack(r){
+ if(!r)return false;
+ const target=!!(r.lastQuestion||coverLastQuestions.length);
+ if(typeof r.canBack==='boolean')return r.canBack&&target;
+ return target;
+}
+// While cover questions are scored in the background, ask again every few seconds, only while Event covers is open.
+function stopCoverPoll(){clearTimeout(coverPollTimer);coverPollTimer=0}
+function scheduleCoverPoll(){
+ stopCoverPoll();
+ const epoch=navigation;
+ coverPollTimer=setTimeout(async()=>{
+  coverPollTimer=0;
+  if(epoch!==navigation||activeTool!=='covers'||coverMode!=='training')return;
+  if(coverTrainingBusy){scheduleCoverPoll();return}
+  try{if(!await loadCoversTraining()&&epoch===navigation)await loadCovers(0,'','',true)}
+  catch(err){if(epoch===navigation&&!isNetworkError(err))toast(err.message);else if(epoch===navigation)scheduleCoverPoll()}
+ },3000);
+}
+function drawCoversTraining(conflictNote=''){
+ stopCoverPoll();
+ const box=$('#cover-candidates'),progress=$('#cover-progress'),conflict=$('#cover-conflict'),lead=$('#cover-lead');
+ if(lead)lead.textContent=COVER_LEAD_TRAINING;
+ $('#cover-next').hidden=true;
+ $('#cover-undo').hidden=true;
+ if($('#cover-runs-btn'))$('#cover-runs-btn').hidden=false;
+ if($('#cover-training-link'))$('#cover-training-link').hidden=false;
+ if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
+ const m=coverTrainingMod,r=coverTrainingRound;
+ const saved=m&&m.answers>0?Locale.count(m.answers,'choice')+' · ':'';
+ const back=coverCanBack(r)?'<button type="button" class="text-button" data-cover-back>Назад</button>':'';
+ if(m&&m.running&&!(r&&r.question)){
+  const prog=m.progress&&m.progress.total?` (${m.progress.done||0} / ${m.progress.total})`:'';
+  progress.textContent=saved+`Оцінювання у фоні…${prog}`;
+  box.innerHTML='';
+  scheduleCoverPoll();
+  return;
+ }
+ if(!r||!r.question){
+  progress.textContent=saved+'Зараз у цьому раунді немає відкритих запитань.';
+  box.innerHTML=`<button type="button" class="primary" data-cover-more>${m&&m.rounds>0?'Ще раунд':'Почати наступний раунд'}</button>${back?`<div class="training-round-foot">${back}</div>`:''}`;
+  return;
+ }
+ const q=r.question;
+ if(coverTrainingPaused){
+  progress.textContent=saved+'Раунд призупинено. Ваші відповіді збережено.';
+  box.innerHTML='<button type="button" class="primary" data-cover-resume>Продовжити раунд</button>';
+  return;
+ }
+ progress.textContent=saved+`Запитання ${q.position||((r.answered||0)+1)} з ${r.total||5}`;
+ const unsure=Array.isArray(q.choices)&&q.choices.includes('unsure')?`<div class="training-choices"><button type="button" class="training-choice" data-cover-answer="unsure">${esc(trainingChoiceText('unsure'))}</button></div>`:'';
+ box.innerHTML=coverCardsHTML(q,'covers')+unsure+`<div class="training-round-foot">${back}<button type="button" class="text-button" data-cover-later>На потім</button><button type="button" class="text-button" data-cover-finish>Завершити на сьогодні</button></div>`;
+}
+function revealCoverPhotos(){
+ const box=$('#cover-candidates');
+ if(!box)return;
+ for(const img of box.querySelectorAll('img[data-src]')){
+  img.src=img.dataset.src;
+  img.removeAttribute('data-src');
+  img.hidden=false;
+ }
+ for(const btn of box.querySelectorAll('[data-cover-reveal]'))btn.remove();
+ for(const item of box.querySelectorAll('.is-closed'))item.classList.remove('is-closed');
+ for(const btn of box.querySelectorAll('[data-cover-answer]'))btn.disabled=false;
+}
+// Reads the covers module and its round. Returns false when the service offers no cover questions, so the caller shows
+// the event-covers screen. A reply that arrives after a navigation or a logout changes nothing.
+async function loadCoversTraining(conflictNote='',first=false){
+ const epoch=navigation;
+ let summary;
+ try{summary=await api('/api/admin/training')}
+ catch(err){if(first||err.status===404)return false;throw err}
+ if(epoch!==navigation)return false;
+ const mod=coverRoundsModule(summary);
+ if(!mod)return false;
+ const round=await api('/api/admin/training/covers/round');
+ if(epoch!==navigation)return false;
+ coverTrainingMod=mod;
+ coverTrainingRound=round;
+ if(!(round&&round.answered>0))coverLastQuestions.length=0;
+ coverMode='training';
+ drawCoversTraining(conflictNote);
+ return true;
+}
+// After a write: show the latest round, or the event-covers screen if the service no longer offers cover questions.
+async function refreshCoversTraining(epoch,note=''){
+ if(epoch!==navigation)return;
+ try{
+  if(await loadCoversTraining(note)||epoch!==navigation)return;
+ }catch(err){
+  if(epoch!==navigation)return;
+  if(err.status!==404){toast(err.message);return}
+ }
+ await loadCovers(0,'','',true);
+}
+async function startCoversTrainingMore(){
+ if(coverTrainingBusy)return;
+ const epoch=navigation;
+ const mine={};coverTrainingBusy=mine;coverTrainingPaused=false;
+ const rev=coverTrainingMod?.revision??coverTrainingRound?.revision??0;
+ const slot=`covers:more:${rev}`;
+ try{
+  const retry=trainingRetryFor(slot);
+  const res=await api('/api/admin/training/covers/more',{revision:rev,retry});
+  clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(res&&res.running===true&&!res.round){
+   coverTrainingRound=null;
+   if(coverTrainingMod)coverTrainingMod.running=true;
+   drawCoversTraining();
+   toast('Оцінювання у фоні…');
+   return;
+  }
+  await refreshCoversTraining(epoch);
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(err.status===409)await refreshCoversTraining(epoch,err.message||'Альбом змінився. Показуємо актуальний раунд.');
+  else toast(err.message);
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
+}
+async function answerCoversTraining(answer){
+ if(coverTrainingBusy||coverTrainingPaused||!coverTrainingRound||!coverTrainingRound.question)return;
+ const q=coverTrainingRound.question;
+ // Only a code this question offers is ever sent; a private question needs Show first, except for Not sure.
+ if(!Array.isArray(q.choices)||!q.choices.includes(answer))return;
+ if(q.private===true&&answer!=='unsure'&&$('#cover-candidates')?.querySelector('[data-cover-reveal]'))return;
+ const epoch=navigation;
+ const mine={};coverTrainingBusy=mine;
+ const slot=`covers:answer:${q.id}:${answer}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/training/covers/answer',{revision:coverTrainingRound.revision,retry,question:q.id,answer});
+  clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(coverLastQuestions[coverLastQuestions.length-1]!==q.id)coverLastQuestions.push(q.id);
+  await refreshCoversTraining(epoch);
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(err.status===409){
+   const note=err.body&&err.body.answeredBy
+    ?`Уже відповів(ла) ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'')}.`
+    :(err.message||'Альбом змінився. Показуємо актуальний раунд.');
+   await refreshCoversTraining(epoch,note);
+  }else toast(err.message);
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
+}
+// Back retracts this administrator's latest answer: the service's lastQuestion, else the newest one answered here.
+async function backCoversTraining(){
+ const r=coverTrainingRound;
+ if(coverTrainingBusy||!coverCanBack(r))return;
+ const target=r.lastQuestion||coverLastQuestions[coverLastQuestions.length-1]||null;
+ if(!target)return;
+ const epoch=navigation;
+ const mine={};coverTrainingBusy=mine;coverTrainingPaused=false;
+ const slot=`covers:back:${target}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/training/covers/back',{revision:r.revision,retry,question:target});
+  clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(coverLastQuestions[coverLastQuestions.length-1]===target)coverLastQuestions.pop();
+  await refreshCoversTraining(epoch);
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(epoch!==navigation)return;
+  if(err.status===409)await refreshCoversTraining(epoch,err.message||'Альбом змінився. Показуємо актуальний раунд.');
+  else toast(err.message);
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
+}
+$('#cover-candidates')?.addEventListener('click',ev=>{
+ if(coverMode!=='training')return;
+ const el=ev.target.closest('[data-cover-answer],[data-cover-reveal],[data-cover-back],[data-cover-more],[data-cover-later],[data-cover-finish],[data-cover-resume]');
+ if(!el||el.disabled)return;
+ const d=el.dataset;
+ if('coverAnswer' in d)answerCoversTraining(d.coverAnswer);
+ else if('coverReveal' in d)revealCoverPhotos();
+ else if('coverBack' in d)backCoversTraining();
+ else if('coverMore' in d)startCoversTrainingMore();
+ else if('coverResume' in d){coverTrainingPaused=false;drawCoversTraining()}
+ else{
+  // Later and Finish for today pause the round; its questions stay open for any administrator.
+  coverTrainingPaused=true;drawCoversTraining();
+  if('coverFinish' in d)toast('Збережено. Можна продовжити будь-коли.');
+ }
+});
 function drawCovers(){
  const {card,answered,more,undo}=coverState;
  const box=$('#cover-candidates'),progress=$('#cover-progress');
+ resetCoversTraining();
  const paused=card&&answered>0&&answered%5===0&&coverOpen!==answered;
  $('#cover-next').hidden=!card||!more||paused;
  $('#cover-undo').hidden=!undo;
@@ -2981,8 +3275,17 @@ function drawCovers(){
  });
  box.append(heading,list);
 }
-async function loadCovers(offset=0,action='',photo=''){
+async function loadCovers(offset=0,action='',photo='',legacyOnly=false){
  const section=$('#admin-covers'),epoch=navigation;
+ if(!action&&!offset&&!legacyOnly){
+  section.inert=true;
+  try{
+   if(await loadCoversTraining('',true)||epoch!==navigation)return;
+  }catch(err){
+   if(epoch!==navigation)return;
+   if(err.status!==404)throw err;
+  }finally{section.inert=false}
+ }
  if(action==='pick'){
   const picked=coverState.card?.photos.find(p=>p.id===photo);
   if(!picked||!await askAdmin('covers','Вибрати цю обкладинку події?','Вибрати цю обкладинку',
@@ -3003,6 +3306,7 @@ async function loadCovers(offset=0,action='',photo=''){
 }
 $('#cover-next').onclick=()=>loadCovers(coverState.offset+1);
 $('#cover-undo').onclick=()=>loadCovers(coverState.offset,'undo');
+$('#cover-runs-btn')?.addEventListener('click',()=>openTrainingRuns('covers','#cover-runs'));
 
 const emptyMessages={
  review:'Немає фото для перевірки приватності.',

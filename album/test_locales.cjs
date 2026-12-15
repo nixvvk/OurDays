@@ -2354,4 +2354,308 @@ for(const lang of ['en','uk']){
   {const release=hold();const old=ctx.loadOtherFaces('later');ctx.fetch=server;await ctx.loadOtherFaces('open');release();await old}
   assert.equal(vm.runInContext('otherFacesTab',ctx),'open');
  });
+
+ // Event covers (N8). Fixtures follow the service: GET /api/admin/training modules are keyed by `module`, `rounds` is a count,
+ // and a covers question offers first/second/third/current/unsure for photo identifiers.
+ function coversPage(lang){
+  const {ctx,html}=adminPage(lang);
+  const makeNode=()=>({
+   hidden:true,inert:false,innerHTML:'',textContent:'',disabled:false,dataset:{},children:[],
+   classList:{add(){},remove(){}},
+   replaceChildren(...kids){this.children=[...kids];this.innerHTML='';this.textContent=''},
+   append(...kids){this.children.push(...kids)},
+   querySelector(sel){return sel==='[data-cover-reveal]'&&this.innerHTML.includes('data-cover-reveal')?{}:null},
+   querySelectorAll(){return []}
+  });
+  const nodes={};
+  for(const id of ['admin-covers','cover-lead','cover-progress','cover-conflict','cover-candidates','cover-runs','cover-next','cover-undo',
+   'cover-runs-btn','cover-training-link','training-cards','training-round','training-stage','training-choices','training-conflict',
+   'training-round-title','training-round-progress','training-round-back','training-error','toast'])nodes['#'+id]=makeNode();
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.document.createElement=tag=>({tagName:tag.toUpperCase(),className:'',type:'',textContent:'',innerHTML:'',href:'',target:'',rel:'',alt:'',src:'',disabled:false,dataset:{},children:[],append(...k){this.children.push(...k)},onclick:null});
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  vm.runInContext(`workspace.hidden=false`,ctx);
+  const legacyLead=html.match(/id="cover-lead">([^<]+)</)[1];
+  return {ctx,html,nodes,legacyLead};
+ }
+ const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+ const coversModule=extra=>({module:'covers',revision:5,version:2,rounds:2,answers:3,pending:4,state:'review',running:false,
+  audit:{state:'none',checked:0,candidates:0,errors:0,bound:null,target:null},...extra});
+ const coverRound=(question,extra={})=>({module:'covers',revision:5,round:3,total:5,answered:question?question.position-1:0,question,...extra});
+ const coverQuestion=(id,position,extra={})=>({id,position,kind:'border',photos:['ph-lake','ph-pier','ph-boat'],
+  choices:['first','second','third','current','unsure'],private:false,...extra});
+ const legacyCard={offset:0,answered:1,more:false,undo:null,revision:3,card:{event:'ev-1',title:'Picnic',date:'2025-06-01',photos:[{id:'ph-lake',url:'/ph-lake.jpg'},{id:'ph-pier',url:'/ph-pier.jpg'}]}};
+
+ test(lang+' admin event covers use Training rounds only when the covers module offers questions',async()=>{
+  const {ctx,html,nodes,legacyLead}=coversPage(lang);
+  assert.match(html,/id="cover-runs"/);
+  assert.match(html,/id="cover-runs-btn"/);
+  const calls=[];let summary,roundStatus=200;
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({method:opts.method||'GET',url});
+   if(url==='/api/admin/training')return summary?res(200,summary):res(404,{error:'Not found'});
+   if(url==='/api/admin/training/covers/round')return roundStatus===200?res(200,coverRound(null,{canBack:false,lastQuestion:null})):res(roundStatus,{error:'Not found'});
+   if(url.startsWith('/api/admin/event-covers'))return res(200,legacyCard);
+   return res(404,{error:'Not found'});
+  };
+  // Today's service lists covers (rounds is a count) and answers the round with 200 and round:null: the event-covers screen stays.
+  summary={modules:[coversModule()],jobs:{}};
+  await ctx.loadCovers();
+  assert.ok(calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
+  assert.ok(!calls.some(c=>c.url==='/api/admin/training/covers/round'),'no cover round is read without the capability');
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  assert.equal(nodes['#cover-lead'].textContent,legacyLead);
+  assert.equal(nodes['#cover-runs-btn'].hidden,true);
+  // rounds:true is not the capability either.
+  calls.length=0;summary={modules:[coversModule({rounds:true})],jobs:{}};
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  // questions:true on covers: Training rounds, read with GETs only.
+  calls.length=0;summary={modules:[coversModule({questions:true})],jobs:{}};
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  assert.ok(calls.every(c=>c.method==='GET'));
+  assert.ok(!calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
+  assert.notEqual(nodes['#cover-lead'].textContent,legacyLead);
+  assert.equal(nodes['#cover-runs-btn'].hidden,false);
+  // The round answering 404 still falls back, and the lead text is the event-covers one again.
+  calls.length=0;roundStatus=404;
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  assert.ok(calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
+  assert.equal(nodes['#cover-lead'].textContent,legacyLead);
+  assert.equal(nodes['#cover-runs-btn'].hidden,true);
+  assert.equal(nodes['#cover-training-link'].hidden,true);
+  // An older service without Training at all.
+  calls.length=0;summary=null;
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  assert.ok(calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
+ });
+
+ test(lang+' admin event covers ask again while scoring, only on Event covers, and show the current cover once',async()=>{
+  const {ctx,nodes}=coversPage(lang);
+  const calls=[];let running=true,round=coverRound(null);
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({method:opts.method||'GET',url});
+   if(url==='/api/admin/training')return res(200,{modules:[coversModule({questions:true,running})],jobs:{}});
+   if(url==='/api/admin/training/covers/round')return res(200,round);
+   return res(404,{error:'Not found'});
+  };
+  let timers=[];
+  ctx.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length};
+  ctx.clearTimeout=id=>{if(id&&timers[id-1])timers[id-1].fn=null};
+  const fire=async()=>{const due=timers.filter(x=>x.fn);timers=[];for(const x of due)await x.fn()};
+  vm.runInContext(`activeTool='covers'`,ctx);
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  assert.ok(nodes['#cover-progress'].textContent.includes(lang==='uk'?'':'Scoring in the background'),nodes['#cover-progress'].textContent);
+  assert.equal(timers.filter(x=>x.fn).length,1,'one poll is scheduled while scoring');
+  // Questions arrived while the module still says running: the question is shown, polling stops.
+  round=coverRound(coverQuestion(70,1,{current:'ph-lake'}));
+  calls.length=0;await fire();
+  assert.ok(calls.some(c=>c.url==='/api/admin/training/covers/round'));
+  const html=nodes['#cover-candidates'].innerHTML;
+  assert.match(html,/data-cover-answer="current"/);
+  assert.doesNotMatch(html,/data-cover-answer="first"/,'the current cover is not offered twice');
+  assert.match(html,/is-current[\s\S]*ph-lake\/preview/);
+  assert.equal(timers.filter(x=>x.fn).length,0);
+  // Back to scoring, then the admin leaves Event covers: the poll asks nothing.
+  round=coverRound(null);
+  await ctx.loadCovers();
+  assert.equal(timers.filter(x=>x.fn).length,1);
+  vm.runInContext(`activeTool='training';navigation++`,ctx);
+  calls.length=0;await fire();
+  assert.equal(calls.length,0,'no request after leaving Event covers');
+  // Sign-out stops a pending poll.
+  vm.runInContext(`activeTool='covers'`,ctx);
+  await ctx.loadCovers();
+  ctx.resetCoversTraining();
+  assert.equal(timers.filter(x=>x.fn).length,0);
+ });
+
+ test(lang+' admin event cover cards use the service choice codes, keys, retry slots and Back target',async()=>{
+  const {ctx,nodes}=coversPage(lang);
+  const calls=[];let round=coverRound(coverQuestion(42,2),{canBack:true,lastQuestion:41}),answerReply=null,moduleExtra={};
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method:opts.method||'GET',url,body});
+   if(url==='/api/admin/training')return res(200,{modules:[coversModule({questions:true,...moduleExtra})],jobs:{}});
+   if(url==='/api/admin/training/covers/round')return res(200,round);
+   if(url==='/api/admin/training/covers/answer'||url==='/api/admin/training/covers/back'||url==='/api/admin/training/covers/more'){
+    if(answerReply){const r=answerReply;answerReply=null;return r()}
+    return res(200,{ok:true,revision:6});
+   }
+   return res(404,{error:'Not found'});
+  };
+  await ctx.loadCovers();
+  const box=nodes['#cover-candidates'].innerHTML;
+  // One card per offered code, in the service's order, numbered like its key, labelled from its own code.
+  const cards=[...box.matchAll(/data-cover-answer="([^"]+)" data-hotkey="(\d)"><span class="hotkey-hint" aria-hidden="true">(\d)<\/span>([^<]+)</g)].map(m=>m.slice(1));
+  const L=lang==='uk'?['Вибрати обкладинку 1','Вибрати обкладинку 2','Вибрати обкладинку 3','Залишити поточну']:['Use cover 1','Use cover 2','Use cover 3','Keep current cover'];
+  assert.deepEqual(cards,[['first','1','1',L[0]],['second','2','2',L[1]],['third','3','3',L[2]],['current','4','4',L[3]]]);
+  assert.match(box,/src="\/api\/admin\/training\/photo\/ph-pier\/preview"/);
+  assert.match(box,/data-cover-answer="unsure">/);
+  const sent=[...box.matchAll(/data-cover-answer="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(sent,['first','second','third','current','unsure']);
+  // Saved choices use the plural rules.
+  assert.ok(nodes['#cover-progress'].textContent.startsWith(lang==='uk'?'3 збережені вибори':'3 saved choices'));
+  // A code the question does not offer is never sent.
+  calls.length=0;
+  await ctx.answerCoversTraining('ph-pier');
+  await ctx.answerCoversTraining('keep_current');
+  assert.equal(calls.length,0);
+  // A network error keeps the key for the same answer; a different answer gets a new key.
+  answerReply=()=>{throw TypeError('Failed to fetch')};
+  await ctx.answerCoversTraining('second');
+  const k1=calls[0].body.retry;
+  assert.equal(calls[0].body.answer,'second');assert.equal(calls[0].body.question,42);
+  answerReply=()=>{throw TypeError('Failed to fetch')};
+  await ctx.answerCoversTraining('second');
+  assert.equal(calls[1].body.retry,k1);
+  calls.length=0;
+  await ctx.answerCoversTraining('current');
+  assert.equal(calls[0].body.answer,'current');
+  assert.notEqual(calls[0].body.retry,k1);
+  assert.ok(vm.runInContext(`trainingRetryKeys.has('covers:answer:42:second')`,ctx));
+  // Back sends the service's lastQuestion, never the open question, under its own slot.
+  calls.length=0;answerReply=()=>{throw TypeError('Failed to fetch')};
+  await ctx.backCoversTraining();
+  assert.equal(calls[0].url,'/api/admin/training/covers/back');
+  assert.equal(calls[0].body.question,41);
+  assert.ok(vm.runInContext(`trainingRetryKeys.has('covers:back:41')`,ctx));
+  // canBack false: no Back button and nothing is sent.
+  round=coverRound(coverQuestion(42,2),{canBack:false,lastQuestion:null});
+  await ctx.loadCovers();
+  assert.doesNotMatch(nodes['#cover-candidates'].innerHTML,/data-cover-back/);
+  calls.length=0;
+  await ctx.backCoversTraining();
+  assert.equal(calls.length,0);
+  // Without canBack, the admin's own last answered question is the target.
+  round=coverRound(coverQuestion(42,1));
+  await ctx.loadCovers();
+  assert.doesNotMatch(nodes['#cover-candidates'].innerHTML,/data-cover-back/);
+  round=coverRound(coverQuestion(43,2));
+  await ctx.answerCoversTraining('first');
+  assert.match(nodes['#cover-candidates'].innerHTML,/data-cover-back/);
+  calls.length=0;
+  await ctx.backCoversTraining();
+  assert.equal(calls[0].body.question,42);
+  // Another administrator answered first: the note names the choice by its label.
+  round=coverRound(coverQuestion(43,2),{canBack:false,lastQuestion:null});
+  await ctx.loadCovers();
+  answerReply=()=>res(409,{answeredBy:'Sam',answer:'second',revision:5});
+  await ctx.answerCoversTraining('third');
+  assert.equal(nodes['#cover-conflict'].hidden,false);
+  assert.match(nodes['#cover-conflict'].textContent,/Sam/);
+  assert.ok(nodes['#cover-conflict'].textContent.includes(L[1]));
+  // Another round: its retry slot carries the revision.
+  round=coverRound(null,{canBack:false,lastQuestion:null});
+  await ctx.loadCovers();
+  calls.length=0;answerReply=()=>{throw TypeError('Failed to fetch')};
+  await ctx.startCoversTrainingMore();
+  assert.equal(calls[0].url,'/api/admin/training/covers/more');
+  assert.ok(vm.runInContext(`trainingRetryKeys.has('covers:more:5')`,ctx));
+  // One saved choice reads in the singular.
+  moduleExtra={answers:1};
+  await ctx.loadCovers();
+  assert.ok(nodes['#cover-progress'].textContent.startsWith(lang==='uk'?'1 збережений вибір':'1 saved choice ·'));
+  // The Training page numbers the cover cards like its keys and labels them the same way.
+  vm.runInContext(`trainingRound=${JSON.stringify(coverRound(coverQuestion(44,3)))}`,ctx);
+  ctx.drawTrainingRound();
+  const bar=[...nodes['#training-choices'].innerHTML.matchAll(/data-training-answer="([^"]+)" data-hotkey="(\d)"/g)].map(m=>m[1]+m[2]);
+  assert.deepEqual(bar,['first1','second2','third3','current4','unsure5']);
+  const stage=[...nodes['#training-stage'].innerHTML.matchAll(/aria-hidden="true">(\d)<\/span>([^<]+)</g)].map(m=>m[1]+' '+m[2]);
+  assert.deepEqual(stage,L.map((l,i)=>`${i+1} ${l}`));
+ });
+
+ test(lang+' admin event covers keep private photos closed, pause honestly and forget everything at logout',async()=>{
+  const {ctx,nodes,legacyLead}=coversPage(lang);
+  const calls=[];let round=coverRound(coverQuestion(51,1,{private:true})),hold=null;
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({method:opts.method||'GET',url,body:opts.body?JSON.parse(opts.body):null});
+   if(hold){const h=hold;hold=null;return h}
+   if(url==='/api/admin/training')return res(200,{modules:[coversModule({questions:true})],jobs:{}});
+   if(url==='/api/admin/training/covers/round')return res(200,round);
+   if(url==='/api/admin/training/covers/runs')return res(200,{revision:6,versions:[1,2],runs:[{id:7,version:2,state:'done',report:{changed:12,unchanged:40}}]});
+   if(url.startsWith('/api/admin/training/covers/'))return res(200,{ok:true,revision:6});
+   return res(404,{error:'Not found'});
+  };
+  await ctx.loadCovers();
+  // A private question: no photo address is fetched before Show, and only Not sure can be sent.
+  const box=nodes['#cover-candidates'].innerHTML;
+  assert.match(box,/data-cover-reveal/);
+  assert.match(box,/<img class="training-photo" hidden data-src="\/api\/admin\/training\/photo\/ph-lake\/preview"/);
+  assert.doesNotMatch(box,/ src="/);
+  assert.match(box,/data-cover-answer="first" data-hotkey="1" disabled/);
+  calls.length=0;
+  await ctx.answerCoversTraining('first');
+  assert.equal(calls.length,0);
+  await ctx.answerCoversTraining('unsure');
+  assert.equal(calls[0].body.answer,'unsure');
+  // Later and Finish for today pause the round without claiming it is empty.
+  round=coverRound(coverQuestion(52,2));
+  await ctx.loadCovers();
+  vm.runInContext(`coverTrainingPaused=true;drawCoversTraining()`,ctx);
+  const paused=nodes['#cover-progress'].textContent;
+  assert.ok(!paused.includes(lang==='uk'?'немає відкритих запитань':'No open questions'),paused);
+  assert.ok(paused.includes(lang==='uk'?'Раунд призупинено':'Round paused'),paused);
+  assert.match(nodes['#cover-candidates'].innerHTML,/data-cover-resume/);
+  calls.length=0;
+  await ctx.answerCoversTraining('first');
+  assert.equal(calls.length,0,'a paused round sends nothing');
+  vm.runInContext(`coverTrainingPaused=false`,ctx);
+  // Run history: Covers changed, and Undo asks under the Covers header.
+  await ctx.openTrainingRuns('covers','#cover-runs');
+  assert.ok(nodes['#cover-runs'].innerHTML.includes(lang==='uk'?'Змінено обкладинок: 12':'Covers changed: 12'));
+  const asked=[];ctx.askAdmin=async tool=>{asked.push(tool);return false};
+  const target=sel=>sel==='[data-training-undo]'?{dataset:{module:'covers',trainingUndo:'7',rev:'6'}}:null;
+  await ctx.handleTrainingRunsClick({target:{closest:target}},'#cover-runs');
+  assert.deepEqual(asked,['covers']);
+  // Logout: showLogin resets the covers round (checked in the source); the reset itself is checked here.
+  assert.match(String(ctx.showLogin),/resetCoversTraining\(\)/);
+  nodes['#cover-conflict'].textContent='Already answered by Sam';nodes['#cover-conflict'].hidden=false;
+  vm.runInContext(`coverTrainingBusy=true;coverLastQuestions.push(52)`,ctx);
+  ctx.resetCoversTraining();
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  assert.equal(vm.runInContext('coverTrainingRound',ctx),null);
+  assert.equal(vm.runInContext('coverTrainingMod',ctx),null);
+  assert.equal(vm.runInContext('coverTrainingBusy',ctx),false);
+  assert.equal(vm.runInContext('coverLastQuestions.length',ctx),0);
+  assert.equal(nodes['#cover-lead'].textContent,legacyLead);
+  assert.equal(nodes['#cover-runs-btn'].hidden,true);
+  assert.equal(nodes['#cover-training-link'].hidden,true);
+  assert.equal(nodes['#cover-runs'].hidden,true);
+  assert.equal(nodes['#cover-runs'].innerHTML,'');
+  assert.equal(nodes['#cover-conflict'].textContent,'');
+  // Late replies after a navigation change are dropped: a round read and an answer.
+  let release;hold=new Promise(r=>{release=()=>r(res(200,{modules:[coversModule({questions:true})],jobs:{}}))});
+  const late=ctx.loadCovers();
+  vm.runInContext(`navigation++`,ctx);ctx.resetCoversTraining();release();await late;
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  assert.equal(vm.runInContext('coverTrainingRound',ctx),null);
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  hold=new Promise(r=>{release=()=>r(res(200,{ok:true,revision:6}))});
+  const lateAnswer=ctx.answerCoversTraining('first');
+  vm.runInContext(`navigation++`,ctx);ctx.resetCoversTraining();
+  calls.length=0;release();await lateAnswer;
+  assert.equal(calls.length,0,'no reload after a late answer');
+  assert.equal(vm.runInContext('coverLastQuestions.length',ctx),0);
+  assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  // Leaving the screen while an answer is in flight never leaves the round locked.
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  hold=new Promise(r=>{release=()=>r(res(200,{ok:true,revision:6}))});
+  const leftAnswer=ctx.answerCoversTraining('first');
+  vm.runInContext(`navigation++`,ctx);
+  release();await leftAnswer;
+  assert.equal(vm.runInContext('coverTrainingBusy',ctx),false,'the in-flight flag is released after a tool switch');
+  hold=null;
+  await ctx.loadCovers();
+  calls.length=0;
+  await ctx.answerCoversTraining('first');
+  assert.ok(calls.some(c=>c.url==='/api/admin/training/covers/answer'),'a new answer is sent after coming back');
+ });
 }

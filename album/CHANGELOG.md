@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Cover rounds on the admin page
+
+The admin page is ready to ask which photo should be an event's cover, one short round at a time, as soon as the album service offers it. Earlier choices are kept, and the current cover is always one of the options. Until the service offers rounds, the existing cover screen works as before. Checked: 138 page tests in English and Ukrainian, and a browser rehearsal at phone width. No deployment.
+
+Requested by the maintainer. Built by the coding agents and merged by the reviewer.
 ## 2026-12-15 — Other faces and automatic naming on the admin page
 
 The admin page is ready for two new face screens, which appear once the album service offers them. Other faces groups recurring unnamed faces so you can name only the ones you have looked at. Automatic naming shows for each person how well a check went and can be switched on only after that person's check has passed; nothing turns on by itself, and any name the system set can be removed with one click. Checked: 130 page tests, in English and Ukrainian, and a browser rehearsal at phone width. No deployment.
