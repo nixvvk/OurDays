@@ -92,6 +92,19 @@ class ImportTests(unittest.TestCase):
    self.assertEqual(result['status'],'document')
    self.assertEqual(result['document'].get('screenshot',False),verdict=='screenshot')
   self.assertEqual(self.counts(self.finish(b,{tag:me for tag in ('screenshot','document','clear')})),(0,0,3,0))
+ def test_both_visual_reasons_survive_sender_and_finish(self):
+  self.store.screening=u.PrivacyGate(self.root/'privacy')
+  self.store.screening.check=lambda path:('hold','document')
+  batch=self.open()
+  view=self.send(batch,'both',base.photo_at(35,'2018-06-01T10:00:00',self.HOME))
+  self.assertNotIn('thumb',view)
+  self.assertNotIn('scores',str(view))
+  with self.store.connect() as db:
+   state,raw=db.execute("SELECT status,payload FROM upload_files WHERE batch=?",(batch,)).fetchone()
+   self.assertEqual((state,json.loads(raw)['privacy']),('document','hold'))
+   self.assertNotIn('scores',raw)
+  self.assertEqual(self.counts(self.finish(batch,{'both':self.ids[:1]})),(0,0,1,0))
+
  def test_privacy_signals_cannot_cancel_other_holds(self):
   from privacy_worker import flag, EXPOSED, SENSITIVE, BACKGROUND
   # Synthetic scores. A higher covered-label score must not suppress a hold.
