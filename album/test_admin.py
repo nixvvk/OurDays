@@ -67,7 +67,9 @@ class FaceAuditTests(unittest.TestCase):
   self.assertEqual(self.status()['checked'],90)
   self.assertIsNone(self.status()['bound'])
   self.assertEqual(self.status()['state'],'insufficient')
-  with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
+  # A smaller retry must leave the fixed sample and its answers intact.
+  with self.assertRaises(FileExistsError):a.start(db,'m','r',{1:'other'})
+  self.assertEqual(self.status()['checked'],90)
   self.assertEqual(a.required(100000),100)
  def test_independent_candidate_pool(self):
   from hosting.face_candidates import plan
@@ -94,6 +96,36 @@ class FaceAuditTests(unittest.TestCase):
   self.assertEqual(len(targets),3)
   source.files['0']=(None,'2')
   self.assertNotEqual(second,plan(source,out)[0])
+ def test_retry_uses_fresh_photos_keeps_failed_answers_and_requires_enable(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  top=a.page(db,'m','r')
+  a.check(db,'m','r',[(i,kind) for (i,p),kind in zip(top,['no','unsure']+['yes']*8)])
+  for _ in range(9):self.answer()
+  self.assertEqual(self.status()['state'],'insufficient')
+  seen=dict(db.execute("SELECT face,photo FROM person_sample WHERE answer IS NOT NULL"))
+  moved=dict(self.pool)
+  del moved[top[0][0]]
+  moved[1001]=top[0][1]
+  a.start(db,'m','r',moved)
+  self.assertEqual((self.status()['checked'],self.status()['candidates']),(0,900))
+  self.assertEqual(db.execute("SELECT count(*) FROM person_sample WHERE answer IS NOT NULL").fetchone()[0],100)
+  for _ in range(10):
+   page=a.page(db,'m','r')
+   self.assertTrue(all(i not in seen and p not in seen.values() for i,p in page))
+   self.answer()
+  self.assertFalse(a.enabled(db,'m','r'))
+  a.toggle(db,'m','r',True)
+  a.install(db,'m','r',moved)
+  for _,p in top[:2]:self.assertIsNone(db.execute("SELECT 1 FROM person_system WHERE photo=?",(p,)).fetchone())
+  victim=db.execute("SELECT face FROM person_system LIMIT 1").fetchone()[0]
+  a.remove(db,'m',victim)
+  self.assertEqual(self.status()['state'],'paused')
+  a.start(db,'m','r',moved)
+  self.assertFalse(a.enabled(db,'m','r'))
+  self.assertEqual((self.status()['state'],self.status()['checked']),('running',0))
+  self.assertFalse(db.execute("SELECT 1 FROM person_sample WHERE rule='r' AND face=?",(victim,)).fetchone())
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
  def test_age(self):
   a=self.a.eligible_age
   day={'date':'2016-05-04'}

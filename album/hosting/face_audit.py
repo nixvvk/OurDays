@@ -1,6 +1,7 @@
 """A fixed, blind, per-person audit. Never treat a check as a training example."""
 from datetime import datetime
 import random
+import secrets
 import time
 
 try:
@@ -50,16 +51,38 @@ def required(total):
     return n
 
 
+def fresh_pool(db, member, pool):
+    """Exclude earlier test samples even when a new index renumbers a face."""
+    seen = db.execute("""SELECT s.face,s.photo FROM person_sample s
+               JOIN person_audit a USING(member,rule) WHERE s.member=? AND s.number<a.planned
+               UNION ALL SELECT face,photo FROM person_rejected WHERE member=?
+               UNION ALL SELECT face,photo FROM person_system WHERE member=? AND control=2""",
+               (member, member, member)).fetchall()
+    ids = {i for i, _ in seen}
+    photos = {p for _, p in seen}
+    return {i:p for i,p in pool.items() if i not in ids and p not in photos}
+
+
 def start(db, member, rule, pool):
-    existing = status(db,member,rule)
-    count = len(pool)
-    if existing['state'] != 'none':
+    state = status(db,member,rule)['state']
+    if state not in ('none','insufficient','paused'):
         raise FileExistsError
+    pool = fresh_pool(db,member,pool)
+    count = len(pool)
     n = required(count)
     if n > count:
+        if state != 'none':
+            raise FileExistsError
         return
     if len(set(pool.values())) != count:
         raise ValueError('Repeated picture')
+    if state != 'none':
+        # Keep the complete previous cohort for the audit trail without letting
+        # its permission or favourable answers leak into the next attempt.
+        prior = 'previous:' + secrets.token_hex(16) + ':' + rule
+        db.execute("""UPDATE person_audit SET rule=?,enabled=0
+                   WHERE member=? AND rule=?""", (prior,member,rule))
+        db.execute("UPDATE person_sample SET rule=? WHERE member=? AND rule=?", (prior,member,rule))
     db.execute("INSERT INTO person_audit VALUES(?,?,?,?,?,'running',0)",(member,rule,time.time(),count,n))
     # Keep the entire population fixed. Only the random prefix can be answered.
     order = random.SystemRandom().sample(sorted(pool),count)
@@ -127,11 +150,17 @@ def enabled(db, member, rule):
 def install(db, member, rule, pool):
     if not enabled(db,member,rule):
         return
+    blocked = db.execute("""SELECT face,photo FROM person_rejected WHERE member=?
+                 UNION ALL SELECT face,photo FROM person_sample
+                 WHERE member=? AND answer IN ('no','unsure')""", (member,member)).fetchall()
+    ids = {i for i,_ in blocked}
+    photos = {p for _,p in blocked}
     now = time.time()
     fresh = []
     for i,p in pool.items():
-        if db.execute("""INSERT OR IGNORE INTO person_system SELECT ?,?,?,?,?,0 WHERE NOT EXISTS(
-                       SELECT 1 FROM person_rejected WHERE face=? AND member=?)""",(i,p,member,rule,now,i,member)).rowcount:
+        if i in ids or p in photos:
+            continue
+        if db.execute("INSERT OR IGNORE INTO person_system VALUES(?,?,?,?,?,0)", (i,p,member,rule,now)).rowcount:
             fresh.append(i)
     for i in random.SystemRandom().sample(fresh,min(len(fresh),5)):
         db.execute('UPDATE person_system SET control=1 WHERE face=?',(i,))
