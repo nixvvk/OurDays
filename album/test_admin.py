@@ -2207,6 +2207,106 @@ class SeriesReviewTests(AdminBase):
    self.assertEqual(self.request('/api/admin/series/decide',dict(series=key,keep=['photo-s1']))[0],200)
    self.assertEqual(attempts,[False])
    self.assertTrue(writer.submit(score).result(timeout=5))
+ def insert_stack(self,first,second):
+  with opened(self.server.store.db) as db:
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('prior','burst',?,?,'original')",
+              ('photo-'+first,'photo-'+second))
+ def burst_stacks(self):
+  events=self.request('/api/library/year/2020')[1]['events']
+  return next(e for e in events if e['id']=='burst').get('stacks',[])
+ def test_series_choice_allows_a_real_commit_while_reading_candidates(self):
+  self.login()
+  admin=self.server.admin
+  candidates=admin.event_candidates
+  api='/api/admin/event-series/burst'
+  group=self.request(api)[1]['series'][0]
+  seen=[]
+  def read(db,*args,**kwargs):
+   value=candidates(db,*args,**kwargs)
+   if not seen:
+    with opened(admin.store.db,timeout=.1) as peer:
+     peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-other',.75)")
+   seen.append(db.in_transaction)
+   return value
+  with patch.object(admin,'event_candidates',side_effect=read):
+   code,_=self.request(api+'/decide',dict(series=group['id'],keep=['photo-s3']))
+   self.assertEqual(code,200)
+   self.assertGreaterEqual(len(seen),2)
+   seen.clear()
+   token=self.request(api)[1]['undo']
+   seen.clear()
+   self.assertEqual(self.request(api+'/undo',dict(choice=token))[0],200)
+   self.assertGreaterEqual(len(seen),2)
+   self.assertFalse(any(seen))
+  self.assertFalse(self.burst_stacks())
+ def test_group_over_a_separated_stack_collapses_and_returns(self):
+  self.login()
+  api='/api/admin/series/wider'
+  self.insert_stack('later','s3')
+  self.server.admin.stack_decide('prior','separate')
+  group=self.request(api)[1]['series'][0]
+  choice=dict(series=group['id'],event='burst',keep=['photo-s2'])
+  self.assertEqual(self.request(api+'/decide',choice)[0],200)
+  self.assertEqual(self.burst_stacks()[0]['photos'],['photo-s2','photo-s1','photo-s3'])
+  self.assertEqual(self.request(api+'/undo',self.request(api)[1]['undo'])[0],200)
+  self.assertFalse(self.burst_stacks())
+
+ def test_ended_cover_does_not_pull_an_extra_frame_back_into_a_choice(self):
+  self.login()
+  self.insert_stack('s1','later')
+  self.server.admin.stack_decide('prior','separate')
+  api='/api/admin/event-series/burst'
+  group=self.request(api+'?match=wider')[1]['series'][0]
+  choice=dict(series=group['id'],keep=['photo-s2'])
+  self.assertEqual(self.request(api+'/decide?match=wider',choice)[0],200)
+  self.assertEqual(self.burst_stacks()[0]['photos'],['photo-s2','photo-s1','photo-s3'])
+  self.assertTrue('photo-later' in self.visible())
+  done=self.request(api+'?match=wider')[1]
+  self.assertEqual(self.request(api+'/undo?match=wider',dict(choice=done['undo']))[0],200)
+  self.assertFalse(self.burst_stacks())
+
+ def test_choice_does_not_restore_an_alternate_hidden_on_a_stack(self):
+  self.login()
+  self.insert_stack('s1','later')
+  self.server.admin.stack_decide('prior','hide')
+  api='/api/admin/event-series/burst'
+  group=self.request(api)[1]['series'][0]
+  choice=dict(series=group['id'],keep=['photo-s3'])
+  self.assertEqual(self.request(api+'/decide',choice)[0],200)
+  self.assertEqual(self.burst_stacks()[0]['photos'],['photo-s3','photo-s1','photo-s2'])
+  self.assertEqual(self.server.admin.hidden_ids(),{'photo-later'})
+  self.assertEqual(self.request(api+'/undo',dict(choice=self.request(api)[1]['undo']))[0],200)
+  self.assertFalse(self.burst_stacks())
+  self.assertNotIn('photo-later',self.visible())
+ def test_never_offer_an_alternate_without_its_standing_cover(self):
+  self.login()
+  api='/api/admin/series/wider'
+  group=self.request(api)[1]['series'][0]
+  self.insert_stack('later','s3')
+  for path in (api,'/api/admin/event-series/burst','/api/admin/event-series/burst?match=wider'):
+   self.assertEqual(self.request(path)[1]['open'],0,path)
+  choice=dict(series=group['id'],event='burst',keep=['photo-s1'])
+  self.assertEqual(self.request(api+'/decide',choice)[0],409)
+  self.assertEqual(self.burst_stacks()[0]['cover'],'photo-later')
+  with opened(self.server.store.db) as db:
+   pending=json.dumps(dict(pending=[['burst',[p['id'] for p in group['photos']]]]))
+   db.execute("INSERT INTO scene_review VALUES('fixture',?,'{}',0)",(pending,))
+  self.assertEqual(self.request(api)[1]['open'],0)
+
+ def test_event_collapse_inherits_a_standing_stack_and_restores_it_exactly(self):
+  self.login()
+  self.insert_stack('s1','later')
+  old=self.burst_stacks()
+  api='/api/admin/event-series/burst'
+  group=self.request(api)[1]['series'][0]
+  keep=['photo-s1','photo-s3']
+  self.assertEqual(self.request(api+'/decide',dict(series=group['id'],keep=keep))[0],200)
+  stack,=self.burst_stacks()
+  self.assertEqual(stack['photos'],['photo-s1','photo-later','photo-s2'])
+  self.assertIn('photo-s3',self.visible())
+  self.assertEqual(self.request(api+'/undo',dict(choice=self.request(api)[1]['undo']))[0],200)
+  self.assertEqual(self.burst_stacks(),old)
+
  def test_finder_reports_the_series_and_hides_nothing(self):
   self.assertEqual(self.request('/api/admin/series')[0],401);self.assertEqual(self.request('/api/admin/series/scan',{})[0],401)
   before=self.visible();self.login();r=self.scan();self.assertEqual((r['found'],r['added'],r['open']),(1,1,1));self.assertEqual(self.visible(),before)
@@ -2309,7 +2409,7 @@ class SeriesReviewTests(AdminBase):
     fp={'hash':format((1<<bits)-1,'x'),'ratio':1.5,'rgb':[100]*768}
     db.execute('UPDATE photo_fingerprints SET payload=? WHERE id=?',(json.dumps(fp),'photo-'+name))
   group=self.request(url)[1]['series'][0]
-  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':['photo-s1']})[0],200)
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'hide':True,'keep':['photo-s1']})[0],200)
   before=self.visible()
   self.assertEqual(self.request(url)[1]['open'],0)
   wider=self.request(url+'?match=wider')[1]
@@ -2317,7 +2417,7 @@ class SeriesReviewTests(AdminBase):
   self.assertEqual({p['id'] for p in group['photos']},{'photo-s1','photo-other'})
   self.assertTrue(all(p['keep'] for p in group['photos']))
   self.assertEqual(self.visible(),before)
-  choice={'series':group['id'],'keep':['photo-s1']}
+  choice={'series':group['id'],'hide':True,'keep':['photo-s1']}
   self.assertEqual(self.request(url+'/decide',choice)[0],409)
   self.assertEqual(self.request(url+'/decide?match=wider',choice)[0],200)
   done=self.request(url+'?match=wider')[1]
@@ -2341,7 +2441,7 @@ class SeriesReviewTests(AdminBase):
   self.assertEqual(self.request('/api/admin/series')[1]['open'],0)
   group=queue['series'][0]
   ids=[p['id'] for p in group['photos']]
-  choice={'series':group['id'],'keep':ids[:1]}
+  choice={'series':group['id'],'hide':True,'keep':ids[:1]}
   self.assertEqual(self.request('/api/admin/event-series/event/decide',choice)[0],409)
   self.assertEqual(self.request(url+'/decide',{**choice,'keep':['photo-other']})[0],400)
   self.assertEqual(self.request(url+'/decide',choice)[0],200)
@@ -2376,10 +2476,10 @@ class SeriesReviewTests(AdminBase):
  def test_event_decision_rejects_stale_visible_set_and_undo(self):
   self.login();url='/api/admin/event-series/burst';group=self.request(url)[1]['series'][0]
   self.request('/api/events/burst',{'hiddenPhotos':['photo-s1'],'revision':0})
-  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':[]})[0],409)
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'hide':True,'keep':[]})[0],409)
   group=self.request(url)[1]['series'][0]
   self.assertNotIn('photo-s1',[p['id'] for p in group['photos']])
-  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'keep':[]})[0],200)
+  self.assertEqual(self.request(url+'/decide',{'series':group['id'],'hide':True,'keep':[]})[0],200)
   token=self.request(url)[1]['undo']
   self.request('/api/events/burst',{'notes':'Manual edit','revision':2})
   self.assertEqual(self.request(url+'/undo',{'choice':token})[0],409)
@@ -2448,6 +2548,47 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_series_lists_advertise_expandable_choices_at_the_top_level(self):
+  self.login()
+  for url in (self.queue,'/api/admin/event-series/trip-2014','/api/admin/event-series/trip-2014?match=wider'):
+   with self.subTest(url=url):
+    status,page=self.request(url)
+    self.assertEqual(status,200)
+    self.assertIs(page.get('collapse'),True)
+    self.assertTrue(all('collapse' not in group for group in page['series']))
+ def test_new_review_collapses_without_hiding_and_undo_respects_later_edits(self):
+  self.login()
+  admin=self.server.admin
+  q=self.request(self.queue)[1]['series'][0]
+  ids=[p['id'] for p in q['photos']]
+  choice=dict(event=q['event'],series=q['id'],keep=[ids[-1]])
+  def stacks():
+   with self.server.store.connect() as db:return admin.active_stacks(db).get(q['event'],{})
+  def undo():
+   return self.request(self.queue+'/undo',self.request(self.queue)[1]['undo'])
+  for invalid in (dict(collapse=True,hide=True),dict(hide=1),dict(collapse=True,keep=[])):
+   self.assertEqual(self.request(self.queue+'/decide',dict(choice,**invalid))[0],400)
+  for flags in ({},dict(collapse=True,hide=False)):
+   result=self.request(self.queue+'/decide',dict(choice,**flags))[1]
+   self.assertEqual(result['hidden'],0)
+   self.assertTrue(admin.hidden_ids().isdisjoint(ids))
+   self.assertEqual(list(stacks().values()),[(ids[-1],ids[:-1])])
+   self.assertEqual(undo()[0],200)
+   self.assertEqual(stacks(),{})
+  self.assertEqual(self.request(self.queue+'/decide',dict(choice,hide=True))[1]['hidden'],len(ids)-1)
+  self.assertEqual(undo()[0],200)
+  self.assertEqual(self.request(self.queue+'/decide',choice)[0],200)
+  ident=next(iter(stacks()))
+  token=self.request(self.queue)[1]['undo']
+  admin.stack_cover(ident,ids[0])
+  self.assertEqual(self.request(self.queue+'/undo',token)[0],409)
+  self.assertIsNone(self.request(self.queue)[1]['undo'])
+  self.assertIsNone(self.request('/api/admin/event-series/'+q['event'])[1]['undo'])
+  self.assertEqual(stacks()[ident][0],ids[0])
+  admin.stack_decide(ident,'separate')
+  self.assertEqual(stacks(),{})
+  admin.scene_run()
+  self.assertEqual(stacks(),{})
  def test_compact_first_reuses_stacks_and_undo_restores_the_original_partition(self):
   self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],401)
   self.login();admin=self.server.admin

@@ -103,7 +103,7 @@ When a People index exists, compaction also reads face boxes (never vectors) to 
 | Verified copy (`UploadStore.stack_renditions`) | At publish, with the privacy gate | No. A verified re-size or re-encode goes behind its frame. |
 | "Group similar photos" (`Admin.scene_run`) | Administrator, `POST /api/admin/stacks/compact`, or `shared_edits.py scenes-auto [--apply]` | No. |
 | Older run (`Admin.stack_run`) | `POST /api/admin/stacks/run`, or `shared_edits.py stacks-auto [--apply]` | No. |
-| "Review groups" (`event_series_change`) | Administrator, per group | Yes: the frames not ticked. |
+| "Review groups" (`event_series_change`) | Administrator, per group | Only after a separate Hide confirmation. |
 | Stack decision (`stack_decide`) | Administrator, `POST /api/admin/stacks/decide` | Only with `hide`. |
 | Legacy series (`series_scan`, `series_decide`) | API only: `POST /api/admin/series/scan`, `POST /api/admin/series/decide` | Yes: frames not kept. |
 
@@ -133,7 +133,8 @@ Questions (`pending`) appear under "Review groups". Compaction also leaves alone
 | Waits. May leave the page. | `scene_run` plans outside the write transaction, then replaces only untouched automatic stacks in one transaction. It writes a restore point (`scene_restore`) and the questions (`scene_review`). If the album changed meanwhile, it stops and the run is marked stale. |
 | Reads the summary: fewer covers, answers used, new answers. | The report holds `stacked`, `replaced`, `tucked`, `pending`, `separate`, `settled`, `answers`, `rounds`. |
 | Opens "Review groups". Looks at one group. Ticks the frames to keep. | `GET /api/admin/series/wider` returns one card. Frames start ticked: all of them in the all-years view and in the "wider" event view; in the standard event view, the cover and the sharpest frame (plus frames kept before). |
-| Presses "Keep all frames", "Keep N, hide M" or "Hide all N frames". | `event_series_change` records the choice in `event_series_choices`, hides the unticked frames in the event's `hiddenPhotos`, and logs it, in one transaction. "Hide all" asks first. |
+| Chooses “Collapse into a stack” (default). | The selected frames stay in view. Each other frame stays expandable behind the nearest selection. Nothing is hidden. A stack the administrator ended contributes no extra frames. |
+| Chooses “Keep all frames” or confirms the separate Hide action. | Keep all leaves the group visible. Only confirmed Hide removes the unticked frames from view. |
 | Or presses "Different moments". | Keeps every frame and records that these photos are not one series. No stack is made. |
 | Or presses "Review later". | Moves to the next group. Nothing is recorded. |
 | After ten new answers, or the last group. | The page runs compaction again so answers are used. |
@@ -159,7 +160,8 @@ flowchart TD
     I -- doubtful --> K[Question in Review groups]
     I -- high --> L[Left separate]
     K --> M{Administrator}
-    M -- Keep ticked --> N[Unticked frames hidden]
+    M -- Collapse --> N[Other frames stay expandable]
+    M -- Confirm Hide --> P[Unticked frames hidden]
     M -- Different moments --> L
 ```
 
@@ -179,7 +181,7 @@ flowchart TD
 
 - "Undo the last automatic run" (`POST /api/admin/stacks/undo`): restores the stack layout from before the last compaction. It is refused if a stack of that run was changed, moved, decided or deleted since.
 - An older `auto-…` run: `stack_undo` removes its stacks, and every photo shows separately again.
-- "Undo last decision" in "Review groups": returns the frames the last decision hid. Only your own last decision, only while the event is unchanged (`event_series_change` with `undo`).
+- “Undo last decision” in “Review groups” restores the previous stacks after a collapse or returns frames hidden by that decision. Only your last choice can be undone. Changes to the event or the affected stacks can prevent undo, including a new choice of shown frame.
 - A stack ended with `hide`: return the photos from "Hidden photos".
 - Held steps: `POST /api/admin/held/undo`.
 

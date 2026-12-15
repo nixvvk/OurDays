@@ -650,16 +650,16 @@ Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", 
 A stack shows one photo of a group and keeps the others one tap away. Nothing in a stack is hidden.
 
 #### GET /api/admin/series/wider
-Query `focus` (a group id), `refresh=1` (drop the cache). Response `{"available", "compact", "progress", "series": [<card>], "open", "next", "undo"}`.
+Query `focus` (a group id), `refresh=1` (drop the cache). Response `{"available", "collapse": true, "compact", "progress", "series": [<card>], "open", "next", "undo"}`.
 
 #### POST /api/admin/series/wider/decide
-Request `{"event", "series": "<group id>", "keep": [<photo ids>], "different"?: true}`. Frames not kept are hidden. `different: true` keeps all and records that they are not the same moment. Response `{"ok", "hidden", "returned"}`.
+Request `{"event", "series": "<group id>", "keep": [<photo ids>], "different"?: true, "collapse"?: true, "hide"?: true}`. Offer Collapse only when the list includes top-level `collapse: true`. Older services can hide unticked frames even if the request includes that flag. On a supporting service, unticked frames stay available in an expandable stack by default. Keep at least one frame. Only explicit `hide: true` hides the others and allows an empty selection. Combining Hide and Collapse is invalid. With `different: true`, keep all frames to record separate moments. Response `{"ok", "hidden", "returned"}`.
 
 #### POST /api/admin/series/wider/undo
-Request `{"event", "choice": <id from "undo">}`. Response `{"ok", "hidden", "returned"}`.
+Request `{"event", "choice": <id from "undo">}`. Response `{"ok", "hidden", "returned"}`. A changed stack or stale choice returns 409. Refresh the list before choosing again. Groups missing the cover of a standing stack are omitted in both review views.
 
 #### GET /api/admin/event-series/<event id>
-Query `focus`, `match=wider`. Response `{"available", "series", "groups", "open", "title", "year", "undo"}`.
+Query `focus`, `match=wider`. Response `{"available", "collapse": true, "series", "groups", "open", "title", "year", "undo"}`.
 
 #### POST /api/admin/event-series/<event id>/decide
 Same request and answer as `/api/admin/series/wider/decide`, for one event. Query `match=wider` widens the match.

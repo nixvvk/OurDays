@@ -636,10 +636,12 @@ class NameUpdateTests(unittest.TestCase):
   self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
  def test_check_new_and_known_without_writing(self):
   # Finish unrelated background writes before comparing complete snapshots.
-  self.server.uploads.stop.set()
-  self.server.uploads.wake.set()
-  self.server.uploads.thread.join(timeout=10)
-  self.assertFalse(self.server.uploads.thread.is_alive())
+  workers=self.server.uploads
+  # The admission worker can start the processing worker on its last pass.
+  # Wait for both before capturing every table, including their job cursors.
+  workers.close()
+  self.assertFalse(workers.thread.is_alive())
+  self.assertFalse(workers.processing_thread and workers.processing_thread.is_alive())
   self.assertEqual(self.info['updateModes'],['names','exact'])
   with self.server.store.connect() as db:
    before=list(db.iterdump())

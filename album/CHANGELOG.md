@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Series collapse into a stack instead of hiding frames
+
+When you review photos taken in quick succession, the default now gathers them into a stack under the frames you keep. Nothing is hidden. Hiding the extra frames is a separate button that asks first. Stacks you separated earlier stay separated. Checked: the service and page tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Series grouping learns from your choices, but only when it is shown to help
 
 How photos taken in quick succession are grouped now adapts to the family's earlier choices. The family's own version is used only after it beats the default on separate events it did not learn from. Otherwise the default stays, and the Training card says so. Restoring hidden photos no longer fails while background work is running. Checked: the service tests. No deployment.
