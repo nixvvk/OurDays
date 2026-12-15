@@ -67,6 +67,8 @@ internal static class Strings
                 "Збережений стан імпорту належить іншій адресі альбому.",
             "The local import key is incomplete." =>
                 "Локальний ключ імпорту пошкоджений або неповний.",
+            "Enter a four-digit year, or choose Year unknown." =>
+                "Введіть чотиризначний рік або виберіть «Рік невідомий».",
             _ => message
         };
     }
@@ -109,6 +111,10 @@ internal static class Strings
         w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
         w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
         w.CopyCountsButton.Content = "Скопіювати лише підсумки";
+        w.ScansCheck.Content = "Це скани старих фото?";
+        w.ScansHint.Text = "Ігнорувати дати у файлах і вказати один рік для цієї папки або «Рік невідомий».";
+        w.ScansUnknownCheck.Content = "Рік невідомий";
+        w.ScansYearLabel.Text = "Рік для цієї папки";
         w.AlbumAddressHeading.Text = "Адреса вашого домашнього альбому";
         w.Address.ToolTip = "Вставте повну адресу разом із портом, якщо він указаний.";
         w.AlbumAddressHint.Text = "Вставте адресу, яку показує комп’ютер із вашим альбомом. Під’єднання лише зчитує імена й обмеження. Фото ще не надсилаються.";

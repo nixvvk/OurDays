@@ -191,7 +191,12 @@ public partial class MainWindow : Window
                 {
                     ShowComparison();
                     var items = s.Library.Photos.Where(p => s.Get(p) != null).ToArray();
-                    Details.Text = Strings.T(
+                    string scanLine = s.Scans is { } sc
+                        ? (sc.Year is int sy
+                            ? Strings.T($"Scans of old photos · {sy} ({sc.Folder})\n", $"Скани старих фото · {sy} ({sc.Folder})\n")
+                            : Strings.T($"Scans of old photos · Year unknown ({sc.Folder})\n", $"Скани старих фото · Рік невідомий ({sc.Folder})\n"))
+                        : "";
+                    Details.Text = scanLine + Strings.T(
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
                         string.Join("\n", s.Album.Info.Members.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
@@ -273,6 +278,14 @@ public partial class MainWindow : Window
             }
             else if (step == 1)
             {
+                bool scansMode = ScansCheck.IsChecked == true;
+                int? scanYear = null;
+                if (scansMode && ScansUnknownCheck.IsChecked != true)
+                {
+                    if (!int.TryParse(ScansYearInput.Text.Trim(), out int parsedYear) || parsedYear < 1800 || parsedYear > 2100)
+                        throw new ImportProblem("Enter a four-digit year, or choose Year unknown.");
+                    scanYear = parsedYear;
+                }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
@@ -287,7 +300,11 @@ public partial class MainWindow : Window
                 {
                     rulesChanged = true;
                 }
-                var suggestedStart = selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
+                if (scansMode)
+                {
+                    selection.SetScans(true, scanYear);
+                }
+                var suggestedStart = !scansMode && selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
                 if (suggestedStart is { } startDay)
                 {
                     selection.SetStartDate(startDay);
@@ -496,6 +513,13 @@ public partial class MainWindow : Window
         return Convert.ToHexString(key);
     }
 
+    private void ScansToggled(object sender, RoutedEventArgs e)
+    {
+        bool on = ScansCheck.IsChecked == true;
+        ScansOptions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        ScansYearInput.IsEnabled = on && ScansUnknownCheck.IsChecked != true;
+    }
+
     private void SyncSenderControls()
     {
         syncingSender = true;
@@ -569,6 +593,11 @@ public partial class MainWindow : Window
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
         LabelSearch.Clear();
         Search.Clear();
+        ScansCheck.IsChecked = false;
+        ScansUnknownCheck.IsChecked = true;
+        ScansYearInput.Clear();
+        ScansOptions.Visibility = Visibility.Collapsed;
+        ScansYearInput.IsEnabled = false;
         Report.Text = Details.Text = DestinationName.Text = "";
         ShowStep(0);
     }

@@ -251,6 +251,10 @@ try
     await CheckAlbumIdentity(root.FullName);
     Console.WriteLine("Windows album identity and restore generation (all 4 H5 cases) passed.");
 
+    // I2: Scans of old photos (ignore file dates, send folder year or year unknown, per-subfolder folder names).
+    await CheckScansMode(root.FullName);
+    Console.WriteLine("Windows scans of old photos (year, year unknown, subfolders, ignored file dates) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -894,6 +898,70 @@ static async Task CheckAlbumIdentity(string parentRoot)
     }
 }
 
+static async Task CheckScansMode(string parentRoot)
+{
+    var folder = Path.Combine(parentRoot, "SummerScans");
+    var sub = Path.Combine(folder, "CoastBox");
+    Directory.CreateDirectory(sub);
+    File.WriteAllText(Path.Combine(folder, "top.jpg"), "scan-1");
+    File.WriteAllText(Path.Combine(folder, "top.jpg.json"), """{"photoTakenTime":{"timestamp":"1780000000"}}""");
+    File.WriteAllText(Path.Combine(sub, "sub.jpg"), "scan-2");
+
+    // Case 1: Scans with a single year (1975) ignores file/sidecar dates, omits X-Taken-At, and sends scans on batch & finish.
+    var s1 = new ResumeSimulated();
+    using (var c1 = new AlbumClient(s1))
+    {
+        var dest = await c1.Connect("https://scans.home.test");
+        var lib = Library.Scan(folder, true);
+        var sel = new Selection(lib, dest);
+        sel.SetStartDate(new DateOnly(2026, 1, 1));
+        sel.SetScans(true, 1975);
+        Check(sel.StartDate == null, "scan mode clears start-date filter");
+        foreach (var p in lib.Photos)
+        {
+            Check(sel.DateHint(p) == null && sel.EffectiveDate(p) == null, "scan mode ignores file and sidecar dates");
+            sel.Assign(p, [dest.Info.Members[0]]);
+        }
+        var res = await c1.Send(sel, "scan-key", null, default);
+        Check(res == new Summary(2, 0, 0, 0), "scan mode sends both photos");
+        Check(s1.UploadTakenAtHeaders.All(h => h == null), "scan mode omits X-Taken-At header");
+        Check(s1.BatchScans.Count == 1 && s1.BatchScans[0] == (1975, "SummerScans"), "batch carries scans year and folder");
+        var topId = Library.Digest(lib.LibraryId("scan-key") + "\ntop.jpg");
+        var subId = Library.Digest(lib.LibraryId("scan-key") + "\n" + Path.Combine("CoastBox", "sub.jpg"));
+        Check(s1.FinishScans[topId] == (1975, "SummerScans"), "root scan carries root folder name");
+        Check(s1.FinishScans[subId] == (1975, "CoastBox"), "subfolder scan carries subfolder name");
+    }
+
+    // Case 2: Scans with year unknown sends year: null explicitly, and invalid year is rejected.
+    var s2 = new ResumeSimulated();
+    using (var c2 = new AlbumClient(s2))
+    {
+        var dest = await c2.Connect("https://scans.home.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        await Refused(() => { sel.SetScans(true, 99); return Task.CompletedTask; }, "invalid scan year rejected");
+        sel.SetScans(true, null);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        var res = await c2.Send(sel, "scan-key-2", null, default);
+        Check(res == new Summary(2, 0, 0, 0), "unknown-year scan mode sends both photos");
+        Check(s2.BatchScans.Count == 1 && s2.BatchScans[0] == (null, "SummerScans"), "unknown-year batch sends year: null");
+        Check(s2.FinishScans.Values.All(v => v.Year == null), "unknown-year finish sends year: null");
+    }
+
+    // Case 3: Normal import omits scans completely.
+    var s3 = new ResumeSimulated();
+    using (var c3 = new AlbumClient(s3))
+    {
+        var dest = await c3.Connect("https://scans.home.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        await c3.Send(sel, "normal-key", null, default);
+        Check(s3.BatchScans.Count == 1 && s3.BatchScans[0] == null, "normal batch omits scans");
+        Check(s3.FinishScans.Count == 0, "normal finish omits scans");
+    }
+}
+
 sealed class ResumeSimulated : HttpMessageHandler
 {
     private sealed class BatchData
@@ -915,6 +983,9 @@ sealed class ResumeSimulated : HttpMessageHandler
     public int TransientDisconnects, Transient503s;
     public Action? OnHitUpload;
     public readonly List<string?> BatchSenders = [];
+    public readonly List<(int? Year, string Folder)?> BatchScans = [];
+    public readonly List<string?> UploadTakenAtHeaders = [];
+    public readonly Dictionary<string, (int? Year, string Folder)> FinishScans = new(StringComparer.Ordinal);
     public void SeedKnown(string id, string rev) => known[id] = rev;
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
@@ -962,6 +1033,13 @@ sealed class ResumeSimulated : HttpMessageHandler
                     BatchSenders.Add(bdoc.RootElement.TryGetProperty("sender", out var senderEl)
                         ? senderEl.GetString()
                         : null);
+                    if (bdoc.RootElement.TryGetProperty("scans", out var scansEl))
+                    {
+                        var yrEl = scansEl.GetProperty("year");
+                        int? yr = yrEl.ValueKind == JsonValueKind.Null ? null : yrEl.GetInt32();
+                        BatchScans.Add((yr, scansEl.GetProperty("folder").GetString()!));
+                    }
+                    else BatchScans.Add(null);
                 }
                 string bid = (++BatchesCreated).ToString("x32");
                 batches[bid] = new BatchData();
@@ -982,6 +1060,8 @@ sealed class ResumeSimulated : HttpMessageHandler
             if (RejectBody != null && body == RejectBody) return Reply(new { error = RejectError }, 400);
             string id = req.Content!.Headers.GetValues("X-Upload-Id").Single();
             string rev = req.Content.Headers.GetValues("X-Source-Rev").Single();
+            UploadTakenAtHeaders.Add(req.Content.Headers.TryGetValues("X-Taken-At", out var takenVals)
+                ? takenVals.SingleOrDefault() : null);
             batch.Received[id] = rev;
             TotalUploads++;
             if (AfterUploads > 0 && TotalUploads == AfterUploads) OnHitUpload?.Invoke();
@@ -1002,6 +1082,12 @@ sealed class ResumeSimulated : HttpMessageHandler
                 string[] members = photoItem.GetProperty("members").EnumerateArray().Select(m => m.GetString()!).ToArray();
                 FinishedIds.Add(id);
                 FinishedMembers[id] = members;
+                if (photoItem.TryGetProperty("scans", out var pScans))
+                {
+                    var yrEl = pScans.GetProperty("year");
+                    int? yr = yrEl.ValueKind == JsonValueKind.Null ? null : yrEl.GetInt32();
+                    FinishScans[id] = (yr, pScans.GetProperty("folder").GetString()!);
+                }
                 if (FinishCalls == 1) FirstBatchFinishedIds.Add(id);
             }
             return Reply(new Summary(photoItems.Length, 0, 0, 0));
