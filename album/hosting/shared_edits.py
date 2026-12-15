@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=11
+SCHEMA_VERSION=12
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_12(db):
+  try:from . import forget
+  except ImportError:import forget
+  forget.migrate(db)
  @staticmethod
  def _schema_11(db):
   try:from . import face_audit
@@ -1395,6 +1400,7 @@ class PeopleReview:
   try:from . import face_audit
   except ImportError:import face_audit
   face_audit.purge(db,photo)
+  db.execute('DELETE FROM person_forgotten WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_other WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
@@ -1597,7 +1603,7 @@ class PeopleReview:
     WHERE verify=1 AND batch IS NOT NULL AND EXISTS(SELECT 1 FROM person_check WHERE batch IS NULL)
     AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
    held_groups={i:(a,m) for i,a,m in db.execute('SELECT face,action,member FROM person_other')}
-   reserved={i for i, in db.execute('SELECT face FROM person_system UNION SELECT face FROM person_rejected')}
+   reserved={i for i, in db.execute('SELECT face FROM person_system UNION SELECT face FROM person_rejected UNION SELECT face FROM person_forgotten')}
    proposals={}
    if self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,):
     proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
@@ -3878,12 +3884,12 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget))?',path)
    if automatic:
     try:from . import auto_name
     except ImportError:import auto_name
     action=automatic[1] or ''
-    if method=='GET' and action in ('','check'):
+    if method=='GET' and action in ('','check','forget'):
      member=parse_qs(urlsplit(self.path).query).get('member',[''])[0]
      return self.reply(200,auto_name.request(admin,action,member),robots)
     if method=='POST' and action:

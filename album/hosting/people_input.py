@@ -11,6 +11,7 @@ class Snapshot:
     files: dict = field(repr=False)
     unplaced: int = 0
     birthdays: dict = field(default_factory=dict,repr=False)
+    refusals: dict = field(default_factory=dict,repr=False)
     calendar: dict = field(default_factory=dict,repr=False)
 
 
@@ -102,10 +103,19 @@ def snapshot(admin, rule=None):
             if p in photos:
                 photos[p]['links'] = values
         saved, missing = answers(db, photos, members, files)
+        if __package__:
+            from .forget import refusals
+        else:
+            from forget import refusals
+        blocked = refusals(db)
+        for p in photos.keys() & blocked.keys():
+            photos[p].update(names=[],named=False)
+            if None in blocked[p]:
+                missing.add(p)
     for p in missing:
         del photos[p], files[p]
     data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
                 rule=rule or dict(version='review-1', score=.68, margin=.10, line=.40, calibrate=True), saved=saved, hints=[])
-    payload = (data, birthdays, calendar, [(p, s) for p, (_, s) in files.items()])
+    payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return Snapshot(key, data, files, len(missing), birthdays, calendar)
+    return Snapshot(key, data, files, len(missing), birthdays, blocked, calendar)

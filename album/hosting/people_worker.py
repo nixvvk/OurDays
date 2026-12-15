@@ -75,7 +75,11 @@ class Reader:
                 if type(json.loads(faces)) is not list or min(w, h) <= 0:
                     raise ValueError
             with guard(missing) if guard else nullcontext():
-                self.save(rows)
+                if __package__:
+                    from .forget import mask
+                else:
+                    from forget import mask
+                self.save(mask(rows, getattr(snapshot,'refusals',{})))
 
     def save(self, rows):
         self.check()
