@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — A checked filter may hold photos, and every hold can be returned
+
+Once a filter has passed its check on 60 photos, it can hold the remaining photos from that same checked set without asking. It never acts on photos that arrive later. Held photos are listed in a private admin list. Returning a photo from that list brings it back for good and pauses the filter until it is checked again. Checked: the service tests, including undo and concurrent uploads. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Clearer note when the default series rule stays
 
 The Training card now says the learned series rule "did not beat" the default on checked examples. This is also true when they score the same. Checked: page tests in both languages. No deployment.

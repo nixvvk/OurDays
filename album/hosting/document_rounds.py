@@ -9,9 +9,9 @@ import subprocess
 from PIL import Image
 
 try:
-    from . import document_scores as scores, processing, training, training_journal as journal, uploads
+    from . import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
 except ImportError:
-    import document_scores as scores, processing, training, training_journal as journal, uploads
+    import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
 
 
 class Documents:
@@ -33,7 +33,8 @@ class Documents:
         self.failures = set()
         self.cache = scores.Cache(self.store.db)
         for group, method in [('snapshots', self), ('sources', self.request), ('learners', self.learn),
-                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool)]:
+                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool),
+                              ('restore', self.restore)]:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     @property
@@ -83,7 +84,7 @@ class Documents:
         # stale-input and failed-job checks. It need not lease every cache hit.
         return training.Rescore(tuple(sorted(missing)) or tuple(sorted(ids)[:1]))
 
-    def snapshot(self, db):
+    def snapshot(self, db, extra=()):
         # A request-local copy. Never replace the worker's catalogue, or a
         # concurrent administrator's inputs, while waiting for the writer.
         view = copy(self)
@@ -95,6 +96,7 @@ class Documents:
             FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure'""", (self.module,))}
         ids.update(json.loads(row[3])['photos'][0] for row in training.pending(db, self.module))
+        ids.update(extra)
         view.evidence = self.cached(list(ids), view.index)
         if self.model != view.reader_id:
             raise FileExistsError
@@ -144,7 +146,7 @@ class Documents:
             original = self.uploads.scoring_original(photo[7:])
         return path, original
 
-    def cached(self, ids=None, index=None):
+    def cached(self, ids=None, index=None, *, classify=None):
         # Share the worker's snapshot within a batch. Learners can run on a
         # different thread and must take their own view of the catalogue.
         def current(photo):
@@ -160,7 +162,7 @@ class Documents:
                 return scores.stamp(*self.paths(photo, item[1] if item else None))
             except (OSError, LookupError):
                 return None
-        return self.cache.all(self.module, self.model, ids, current=current)
+        return self.cache.all(self.module, self.model, ids, current=current, classify=classify)
 
     def score(self, photo, entry):
         model = self.model
@@ -188,8 +190,8 @@ class Documents:
         self.failures.discard(photo)
 
     def learn(self, db, prior):
-        rows = db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
-            FROM training_answer a JOIN training_question q ON a.question=q.id
+        rows = db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),a.answer
+            FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
         labels = list(rows)
         values = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _ in labels])
@@ -245,6 +247,9 @@ class Documents:
     def read_rule(self, raw):
         return scores.compatible(raw, self.model)
 
+    def restore(self, db, kind, key, current, previous):
+        return filter_holds.restore(self, db, kind, key, current, previous)
+
     def auto_kind(self, values, rule):
         decision = scores.verdict(values, rule)
         return decision if decision in ('document', 'screenshot') else None
@@ -267,13 +272,10 @@ class Documents:
         seen.update(scene(p) for p, in db.execute(
             "SELECT photo FROM review_items WHERE kind=? AND state!='open'", (self.review_kind,)))
         seen.update(scene(p) for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=?', (self.module,)))
-        pool = {}
-        for photo, values in self.cached().items():
-            if photo in self.admin.live_photos:
-                kind = self.auto_kind(values, current)
-                if kind:
-                    pool[photo] = (kind, scene(photo))
-        return pool, seen
+        def classify(p, values):
+            if p in self.admin.live_photos and scene(p) not in seen:
+                return self.auto_kind(values, current)
+        return {p: (kind, scene(p)) for p, kind in self.cached(classify=classify).items()}, seen
 
     def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)
@@ -319,8 +321,9 @@ class Documents:
                 self.score(p, item[1])
             elif p in self.held:
                 self.score(p, None)
+        change = filter_holds.prepare(self, part)
         if not part.last:
-            return lambda db: None
+            return change or (lambda db: None)
         self.job = None
         with closing(self.store.connect()) as db:
             version, cards = None, ()
@@ -336,6 +339,8 @@ class Documents:
         self.index = None
 
         def apply(db):
+            if change:
+                change(db)
             if part.kind == 'run':
                 journal.complete(db, int(part.retry.removeprefix('run:')))
             if version and version == journal.rule(db, self.module)[0] and not training.pending(db, self.module):

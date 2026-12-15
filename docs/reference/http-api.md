@@ -518,13 +518,22 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 ### Training
 
 #### GET /api/admin/training
-Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
+Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
+
+
+Both filter modules also return `hiddenCount`, the number of automatic holds that can be reviewed in the album. A photo held by both filters appears in each count.
+
+#### GET /api/admin/training/hidden
+Sign-in is required. Optional query parameters are `module` (`all`, `documents` or `nudity`), `offset` (default 0) and `limit` (1–96, default 48). The response contains `revision, total, offset, limit, items`. Each item has `module, photo, source, kind, run, private, date, eventTitle`. Use the training photo preview only after the administrator chooses to reveal that item.
+
+#### POST /api/admin/training/hidden/return
+Send `module` (`documents` or `nudity`), `photos` (1–96 distinct IDs), the list's `revision` and a fresh `retry` token. The result gives `ok, returned, stillHidden, revision`. A stale revision gives 409. Repeat the same request and token after a lost reply. Returning releases only this filter's hold. Other holds still apply. A passed check pauses and a check in progress continues. With the worker off, the answer is saved and learning waits for an enabled reader. Undo restores the previous suggestion if there was one and records no Keep vote.
 
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
 
 #### GET /api/admin/training/photo/<id>/preview
-Private, uncached JPEG for a current question. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
+Private, uncached JPEG for a current question or a listed filter hold. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
 
 #### POST /api/admin/training/<module>/more
 All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Successful writes prune retry receipts older than 30 days. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
@@ -536,8 +545,8 @@ A separate manual or privacy hold still protects the picture.
 #### POST /api/admin/training/<module>/audit
 For documents and private content, send `revision` and `retry` to check a fixed random sample of eligible groups. Read the resulting `round` through the usual round route. An empty pool returns a null round. A stale selection or an existing check for the same rule and reader returns 409. Refresh before trying again.
 
-The states are `none`, `running`, `insufficient`, `passed` and `paused`. A new check requires fresh candidates and no planned sample. Results remain private to administrators. Each page closes after at most ten answers. Confirmed hides take effect then, even if the check fails. The answers do not teach the filter.
-While running, errors and the upper bound are withheld. An unsure answer counts as an error and is also counted separately. A pass requires 60 checked groups, zero errors and a one-sided 95% upper error bound of at most 5% for the frozen population. A changed reader or a restored copy of a checked rule cannot inherit permission.
+The states are `none`, `running`, `insufficient`, `passed` and `paused`. Offer a new check when `planned` is zero and `candidates` reaches `minimum` (60). A smaller sample cannot pass. Results remain private to administrators. Each page closes after at most ten answers. Confirmed hides take effect then, even if the check fails. The answers do not teach the filter.
+While running, errors and the upper bound are withheld. An unsure answer counts as an error and is also counted separately. A pass requires 60 checked groups, zero errors and a one-sided 95% upper error bound of at most 5% for the frozen population. A changed reader or a restored copy of a checked rule cannot inherit permission. Automatic holds apply only to the frozen candidates left after verification. New arrivals still go through their own import checks.
 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
@@ -549,7 +558,7 @@ After a reload, GET the round again. When `canBack` is true, send the returned `
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
 
 #### POST /api/admin/training/<module>/restore
-Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring a rule does not yet pause automatic modes. Automatic hiding and naming are unavailable at this stage. Their handlers must check for a passed audit on the current rule before each action.
+Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold.
 
 #### POST /api/admin/training/<module>/runs/<id>/undo
 Reverse actions that still belong to this completed or superseded run and whose current value matches. Returns `restored` and `skipped` (an array of object types, ids and reasons). A `laterEdit` or `laterUndo` supersedes this action. A `changed` object no longer matches the saved result. The run report retains its original counts and adds `undone`, `restored`, `skipped` and `laterUndo`. The current rule remains in effect.

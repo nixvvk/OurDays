@@ -137,9 +137,9 @@ def record(db, module, kind, key, action, before, after, *, expected=None, run=N
         (run, module, kind, str(key), action, json.dumps(before), json.dumps(after), version, version+1, actor, undo_of))
 
 
-def undo(admin, db, module, run, actor):
+def undo(admin, db, module, run, actor, *, view=None):
     """Require both ownership and an atomic check of the actual value at the module."""
-    restore = getattr(admin, 'training_restore', {}).get(module)
+    restore = view.restore if view else getattr(admin, 'training_restore', {}).get(module)
     if not db.execute("""UPDATE training_run SET state='undone' WHERE id=? AND module=?
             AND state IN ('done','stale')""", (run, module)).rowcount:
         raise FileExistsError
@@ -197,12 +197,13 @@ def recalculate(admin, db, module, restore=None, *, view=None):
         encoded = json.dumps(learn(db, json.loads(previous)), allow_nan=False)
     db.execute('INSERT INTO training_rule VALUES(?,?,?,?,?,?)',
                (module, version+1, encoded, time.time(), 'restore' if restore else 'answers', count))
+    db.execute("UPDATE training_audit SET state='paused' WHERE module=? AND state IN ('passed','running')", (module,))
     db.execute('UPDATE training_module SET version=version+1 WHERE module=?', (module,))
     targets = view.targets if view else getattr(admin, 'training_targets', {}).get(module)
     return start(db, module, list(targets(db)) if targets else [])
 
 
-def signal(admin, db, module, key, answer, actor, retry):
+def signal(admin, db, module, key, answer, actor, retry, *, view=None):
     """An explicit manual decision. These samples do not participate in the audit."""
     version, _ = rule(db, module)
     changed = db.execute("""INSERT OR IGNORE INTO training_answer(module,signal,answer,admin,at,
@@ -214,4 +215,4 @@ def signal(admin, db, module, key, answer, actor, retry):
     count = db.execute("""SELECT count(*) FROM training_answer WHERE module=? AND signal IS NOT NULL
         AND rule_version=? AND undone IS NULL""", (module, version)).fetchone()[0]
     if count >= 10 and not db.execute("SELECT 1 FROM training_round WHERE module=? AND closed IS NULL", (module,)).fetchone():
-        recalculate(admin, db, module)
+        recalculate(admin, db, module, view=view)

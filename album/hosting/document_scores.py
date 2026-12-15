@@ -91,7 +91,7 @@ class Cache:
                 AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone())
         return json.loads(row[0]) if row and not self._purged(photo) else None
 
-    def all(self, module, model, ids=None, *, current=None):
+    def all(self, module, model, ids=None, *, current=None, classify=None):
         current = current or self.current
         if current is None:
             raise ValueError('Missing source stamp check')
@@ -101,6 +101,11 @@ class Cache:
             (module,model) if ids is None else (module,model,json.dumps(ids))).fetchall())
         # No SQLite cursor or cache lock during file system reads.
         purged = self._purged() if rows else set()
+        if classify is not None:
+            # Dashboard refreshes must not walk the whole photo drive. Only
+            # discard records early. Every result still needs a fresh stamp.
+            likely = ((p,mark,classify(p,json.loads(raw))) for p,mark,raw in rows if p not in purged)
+            return {p:kind for p,mark,kind in likely if kind and mark == current(p)}
         return {p:json.loads(raw) for p,mark,raw in rows if p not in purged and mark == current(p)}
 
     def erase(self, photo):

@@ -362,6 +362,314 @@ class TrainingTests(AdminBase):
    self.assertFalse(audit.approved(db,'nudity',admin))
    self.assertEqual(audit.status(db,'nudity')['state'],'insufficient')
 
+ def test_check_minimum_and_equivalent_default_limits(self):
+  from hosting import filter_audit,privacy_rounds
+  self.login()
+  modules=self.request(self.root_url)[1]['modules']
+  for m in modules:
+   if m['module'] in ('documents','nudity'):
+    self.assertEqual(m['audit']['minimum'],60)
+  with opened(self.server.admin.store.db) as db:
+   old=filter_audit.policy(db,'nudity','example')
+   rule=privacy_rounds.fit([])
+   db.execute("UPDATE training_rule SET rule=? WHERE module='nudity'",(json.dumps(rule),))
+   self.assertEqual(filter_audit.policy(db,'nudity','example'),old)
+
+ def test_verification_only_stats_possible_holds_and_rejects_stale_ones(self):
+  from contextlib import closing
+  from hosting import document_rounds
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  index=admin.review_index()
+  for photo,(_,entry,_) in index.items():
+   worker.extract=lambda path,original:dict(dense=int(photo=='photo-a'))
+   worker.score(photo,entry)
+  with closing(admin.store.connect()) as db,patch.object(worker,'paths',wraps=worker.paths) as read:
+   self.assertEqual(set(worker.audit_pool(db)[0]),{'photo-a'})
+   self.assertEqual([call.args[0] for call in read.call_args_list],['photo-a'])
+   with patch.object(document_rounds.scores,'stamp',return_value='new-source'):
+    self.assertFalse(worker.audit_pool(db)[0])
+
+ def checked_filter(self,db,worker,photos):
+  from hosting import filter_audit,training_journal as j
+  sample=[f'checked-{n}' for n in range(60)]
+  candidates=dict.fromkeys([*sample,*photos],worker.review_kind)
+  version=j.rule(db,worker.module)[0]
+  policy=filter_audit.policy(db,worker.module,worker.model)
+  db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,
+   reader,policy,checked,bound) VALUES(?,?,1,'Sky',?,?,'passed',?,?,60,0)""",
+   (worker.module,version,json.dumps(candidates),json.dumps(sample),worker.model,policy))
+
+ def test_dashboard_allows_catalogue_writer_to_commit_before_count(self):
+  self.login()
+  admin=self.server.admin
+  attempts=[]
+  def pool(db):
+   try:
+    with opened(admin.store.db,timeout=.1) as peer:
+     peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-b',1)")
+   except sqlite3.OperationalError:attempts.append(False)
+   else:attempts.append(True)
+   return {'photo-a':('document','day')},set()
+  admin.training_candidates={'documents':pool}
+  with opened(admin.store.db) as db:
+   db.execute("UPDATE training_module SET version=2,revision=1 WHERE module='documents'")
+   db.execute("INSERT INTO training_rule VALUES('documents',2,'{}',1,'answers',1)")
+  item=self.request(self.root_url)[1]['modules'][0]
+  self.assertEqual(attempts,[True])
+  self.assertEqual((item['audit']['candidates'],item['audit']['state']),(1,'none'))
+
+ def test_undo_restores_the_original_inbox_and_pauses_a_passed_rule(self):
+  from hosting import document_rounds,processing,training_journal as journal
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  keys=['photo-a','photo-b']
+  for p in keys:worker.score(p,admin.review_index()[p][1])
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute("INSERT INTO review_items(kind,photo,score,source,created_at) VALUES('document','photo-a',.91,'reader','earlier')")
+    old=db.execute('SELECT * FROM review_items').fetchall()
+    self.checked_filter(db,worker,keys)
+    rid=journal.start(db,'documents',keys)
+   while processing.work(db,{'documents':worker}):pass
+   item=self.request(self.root_url)[1]['modules'][0]
+   self.assertEqual(item['hiddenCount'],2)
+   path=self.root_url+f'/documents/runs/{rid}/undo'
+   self.assertEqual(self.request(path,dict(retry='undo',revision=item['revision']))[1]['restored'],2)
+   self.assertEqual(db.execute('SELECT * FROM review_items').fetchall(),old)
+   self.assertEqual(db.execute("SELECT count(*) FROM photo_hold WHERE released IS NOT NULL").fetchone()[0],2)
+   self.assertEqual(self.request(self.root_url)[1]['modules'][0]['audit']['state'],'paused')
+
+ def test_privacy_return_without_worker_preserves_newer_check(self):
+  from hosting import privacy_rounds,processing,screening,training_journal as journal
+  from types import SimpleNamespace
+  admin=self.server.admin
+  self.login()
+  worker=privacy_rounds.Privacy(admin)
+  worker.uploads=SimpleNamespace(screening=True)
+  worker.waiting=lambda db:{}
+  worker.extract=lambda *args:{**dict.fromkeys(screening.FIELDS,0.),screening.ZONES[0]:.95}
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  with opened(admin.store.db) as db:
+   with db:
+    self.checked_filter(db,worker,['photo-a'])
+    journal.start(db,'nudity',['photo-a'])
+   while processing.work(db,{'nudity':worker}):pass
+   page=self.request(self.root_url+'/hidden?module=nudity')[1]
+   self.assertEqual(page['total'],1)
+   with db:
+    db.execute("INSERT INTO training_audit(module,version,state,policy) VALUES('nudity',2,'running','next')")
+    db.execute("INSERT INTO training_rule VALUES('nudity',2,'{}',1,'answers',1)")
+    db.execute("UPDATE training_module SET version=2 WHERE module='nudity'")
+   del admin.training_snapshots['nudity']
+   answer=dict(revision=page['revision'],module='nudity',photos=['photo-a'],retry='return')
+   self.assertEqual(self.request(self.root_url+'/hidden/return',answer)[1]['returned'],1)
+   self.assertEqual(dict(db.execute("SELECT version,state FROM training_audit")),{1:'paused',2:'running'})
+   self.assertEqual(db.execute("SELECT signal,answer FROM training_answer").fetchone(),('photo-a','keep'))
+   self.assertFalse(admin.hidden_ids())
+
+ def test_general_return_also_pauses_an_automatic_filter(self):
+  from hosting import document_rounds,processing,training_journal as journal
+  admin=self.server.admin
+  self.login()
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda *args:dict(dense=1)
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  with opened(admin.store.db) as db:
+   with db:
+    self.checked_filter(db,worker,['photo-a'])
+    journal.start(db,'documents',['photo-a'])
+   while processing.work(db,{'documents':worker}):pass
+   event,photo,hidden=admin.review_index()['photo-a']
+   with patch.object(admin,'review_index',return_value={'photo-a':(dict(event,deleted=True),photo,hidden)}):
+    self.assertEqual(self.request(self.root_url+'/hidden')[1]['total'],0)
+    self.assertEqual(self.request(self.root_url)[1]['modules'][0]['hiddenCount'],0)
+   self.assertEqual(self.request('/api/admin/restore-many',dict(photos=['photo-a']))[0],200)
+   self.assertEqual(db.execute('SELECT state FROM review_items').fetchone(),('kept',))
+   self.assertEqual(db.execute('SELECT state FROM training_audit').fetchone(),('paused',))
+
+ def test_verified_filter_run_return_overlap_and_undo(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as journal
+  admin=self.server.admin
+  self.login()
+  api=self.root_url+'/documents'
+  hidden=self.root_url+'/hidden'
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  index=admin.review_index()
+  with closing(admin.store.connect()) as db:
+   for photo in index:worker.score(photo,index[photo][1])
+   with db:run=journal.start(db,'documents',list(index))
+   while processing.work(db,{'documents':worker}):pass
+   self.assertEqual(self.request(hidden)[1]['total'],0)
+   self.assertEqual(self.request(self.root_url)[1]['modules'][0]['audit']['candidates'],3)
+   # The sampled examples are separate from the three eligible album photos.
+   pool,used=worker.audit_pool(db)
+   sample=[f'check-{i}' for i in range(60)]
+   pool.update({p:('document',p) for p in sample})
+   admin.training_candidates['documents']=lambda db:(pool,used)
+   with patch('hosting.filter_audit.random.SystemRandom.sample',return_value=sample):
+    self.assertEqual(self.request(api+'/audit',dict(revision=0,retry='start'))[0],200)
+   for i in range(60):
+    q=self.request(api+'/round')[1]
+    result=self.request(api+'/answer',dict(revision=q['revision'],retry='doc'+str(i),
+        question=q['question']['id'],answer='document'))[1]
+   admin.training_candidates['documents']=worker.audit_pool
+   while processing.work(db,{'documents':worker}):pass
+   page=self.request(hidden+'?module=documents&limit=2&offset=0')[1]
+   self.assertEqual((page['total'],len(page['items'])),(3,2))
+   self.assertTrue(all(i['private'] and i['run']==result['run'] for i in page['items']))
+   self.assertTrue(set(index)<=admin.hidden_ids())
+   self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],200)
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    admin.decide_holds(db,admin.store.events(),'manual',{'photo-a'},set(),'Sky')
+   req=dict(module='documents',photos=['photo-a'],revision=page['revision'],retry='return')
+   previous=admin.store.events
+   committed=set()
+   def verify_writer_free():
+    # Allow one real commit per decision. Its version change forces a fresh snapshot.
+    if not committed:
+     with opened(admin.store.db,timeout=.1) as peer:
+      peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',.5)")
+     committed.add(True)
+    return previous()
+   with patch.object(admin.store,'events',verify_writer_free):
+    received=self.request(hidden+'/return',req)
+   self.assertTrue(committed)
+   committed.clear()
+   self.assertEqual(received,self.request(hidden+'/return',req))
+   self.assertEqual((received[1]['returned'],received[1]['stillHidden']),(1,1))
+   self.assertEqual(self.request(hidden+'/return',dict(req,retry='other'))[0],409)
+   item=self.request(self.root_url)[1]['modules'][0]
+   self.assertEqual((item['audit']['state'],item['hiddenCount']),('paused',2))
+   with patch.object(admin.store,'events',verify_writer_free):
+    undo=self.request(api+'/runs/'+str(result['run'])+'/undo',dict(revision=item['revision'],retry='undo'))[1]
+   self.assertTrue(committed)
+   self.assertEqual((undo['restored'],len(undo['skipped'])),(2,1))
+   self.assertEqual(set(admin.hidden_ids()),{'photo-a'})
+   self.assertEqual(self.request(hidden)[1]['total'],0)
+   self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],404)
+   self.assertIn('file:photo-a',worker.audit_pool(db)[1])
+
+ def test_run_retry_keeps_a_manual_return_between_scoring_and_commit(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as j
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  photos=['photo-a','photo-b']
+  for p in photos:worker.score(p,admin.review_index()[p][1])
+  handlers={'documents':worker}
+  with closing(admin.store.connect()) as db,closing(admin.store.connect()) as writer:
+   with db:
+    db.execute("BEGIN IMMEDIATE")
+    self.checked_filter(db,worker,photos)
+    run=j.start(db,'documents',photos)
+   part=processing.take(db,handlers)
+   apply=worker(part)
+   with writer:
+    writer.execute("BEGIN IMMEDIATE")
+    admin.store.hold(writer,['photo-a'],'manual','Sky')
+    admin.store.release(writer,['photo-a'],'manual')
+   self.assertFalse(processing.finish(db,part,apply))
+   self.assertFalse(admin.hidden_ids())
+   self.assertTrue(processing.work(db,handlers))
+   self.assertEqual(admin.hidden_ids(),{'photo-b'})
+   row=db.execute('SELECT state,report FROM training_run WHERE id=?',(run,)).fetchone()
+   self.assertEqual((row[0],json.loads(row[1])),('done',{'hide':1}))
+
+ def test_filter_action_prepared_before_rule_restore_cannot_publish(self):
+  from contextlib import closing
+  from types import SimpleNamespace
+  from hosting import document_rounds,filter_holds,training_journal as j
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  worker.index=admin.review_index()
+  worker.score('photo-a',worker.index['photo-a'][1])
+  part=SimpleNamespace(kind='run',photos=['photo-a'],version='2',retry='run:1')
+  api=self.root_url+'/documents'
+  with closing(admin.store.connect()) as db:
+   with db:j.signal(admin,db,'documents','manual','ordinary','Sky','prior')
+   with db:j.recalculate(admin,db,'documents')
+   self.assertIsNone(filter_holds.prepare(worker,part))
+   with db:
+    db.execute("UPDATE training_run SET state='done'")
+    self.checked_filter(db,worker,['photo-a'])
+   self.assertTrue(filter_holds.allowed(db,'documents',2,worker.model))
+   self.assertFalse(filter_holds.allowed(db,'nudity',2,worker.model))
+   # A previous score can never authorize a hold on a replacement file.
+   admin.file_of(worker.index['photo-a'][1],'full').write_bytes(album_jpeg('c'))
+   self.assertIsNone(filter_holds.prepare(worker,part))
+   worker.score('photo-a',worker.index['photo-a'][1])
+   work=filter_holds.prepare(worker,part)
+   self.assertIsNotNone(work)
+   with patch.object(document_rounds.Documents,'model','changed'),db:
+    work(db)
+   self.assertFalse(admin.hidden_ids())
+   rev=self.request(api+'/runs')[1]['revision']
+   result=self.request(api+'/restore',dict(version=1,revision=rev,retry='restore'))
+   self.assertEqual(result[0],200,result)
+   self.assertEqual(j.rule(db,'documents')[0],3)
+   self.assertFalse(filter_holds.allowed(db,'documents',2,worker.model))
+   self.assertFalse(filter_holds.allowed(db,'documents',3,worker.model))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    work(db)
+   self.assertFalse(admin.hidden_ids())
+   self.assertIsNone(filter_holds.prepare(worker,part))
+
+ def test_new_photo_uses_verified_version_only_and_never_rehides_a_return(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as journal
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  api=self.root_url+'/documents'
+  hidden=self.root_url+'/hidden'
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  with closing(admin.store.connect()) as db:
+   def drain():
+    while processing.work(db,{'documents':worker}):pass
+   def arrived(photo,key):
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     processing.enqueue(db,'index-new','documents',key,'generation',[photo])
+    drain()
+   with db:
+    self.checked_filter(db,worker,['photo-a'])
+    journal.start(db,'documents',['photo-a'])
+   drain()
+   arrived('photo-b','second')
+   self.assertEqual([x['photo'] for x in self.request(hidden)[1]['items']],['photo-a'])
+   with db:journal.start(db,'documents',['photo-b'])
+   drain()
+   self.assertEqual(admin.hidden_ids(),{'photo-a'})
+   page=self.request(hidden)[1]
+   req=dict(module='documents',photos=['photo-a'],revision=page['revision'],retry='return')
+   self.assertEqual(self.request(hidden+'/return',req)[0],200)
+   arrived('photo-c','third')
+   self.assertFalse(admin.hidden_ids())
+   # Even a new independently verified rule must respect the manual return.
+   from hosting import document_scores
+   rule=dict(model=worker.model,count=1,document=[0.]*(1+len(document_scores.FIELDS)))
+   with db:
+    db.execute("INSERT INTO training_rule VALUES('documents',2,?,1,'answers',1)",(json.dumps(rule),))
+    db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
+    self.checked_filter(db,worker,['photo-a','photo-c'])
+    journal.start(db,'documents',['photo-a','photo-c'])
+   drain()
+   self.assertEqual(admin.hidden_ids(),{'photo-c'})
+   self.cookie=''
+   self.assertEqual(self.request(hidden)[0],401)
+   self.assertEqual(self.request(self.root_url+'/photo/photo-c/preview',raw=True)[0],401)
  def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
   api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
   self.assertEqual(self.request(api)[0],401)

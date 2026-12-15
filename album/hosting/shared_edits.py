@@ -2338,7 +2338,13 @@ class Admin:
    if not cleanup and photos&self.store.purged(db):raise FileExistsError
    if getattr(self.store,'uploads',None):
     db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in photos))
-   self.decide_holds(db,events,None,set(),photos,getattr(self.actor,'name','') or '')
+   actor=getattr(self.actor,'name','') or ''
+   if not cleanup:
+    try:from . import filter_holds
+    except ImportError:import filter_holds
+    for module,photo in filter_holds.active(db):
+     if photo in photos:filter_holds.mark_return(db,module,[photo],actor)
+   self.decide_holds(db,events,None,set(),photos,actor)
  def restore(self,photo):
   e,p=self.find(photo);self.unhide({photo});self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'photo':photo,'event':e['id']}
@@ -3841,6 +3847,8 @@ class Handler(BaseHTTPRequestHandler):
     with guard,opened(admin.store.db,timeout=10) as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
      if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
+     if route=='hidden' and method=='GET':
+      return self.reply(200,training.filter_holds.page(admin,db,parse_qs(urlsplit(self.path).query)),robots)
      status,result=training.request(admin,db,route,method=='POST',payload)
     return self.reply(status,result,robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
