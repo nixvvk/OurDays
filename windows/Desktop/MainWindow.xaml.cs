@@ -145,10 +145,19 @@ public partial class MainWindow : Window
                     "Цей звіт залишається на комп’ютері. Тут можна зупинитися або під’єднатися до сімейного альбому.");
                 Report.Text = library.Counts();
                 LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
+                bool missingParts = library.MissingParts is { Length: > 0 };
+                MissingPartsPanel.Visibility = missingParts ? Visibility.Visible : Visibility.Collapsed;
+                if (missingParts)
+                {
+                    MissingPartsText.Text = Strings.T(
+                        $"Missing Takeout archive parts: {string.Join(", ", library.MissingParts!)}. Download the missing parts for accurate people labels, or tick below to import the parts you have.",
+                        $"Бракує частин архіву Takeout: {string.Join(", ", library.MissingParts!)}. Завантажте відсутні частини для точних підписів людей або позначте нижче, щоб імпортувати наявні частини.");
+                    AllowMissingPartsCheck.IsChecked = false;
+                }
                 Samples.Children.Clear();
-                foreach (var photo in library.Photos.Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
+                foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
                 Next.Content = Strings.T("Connect", "Під’єднатися");
-                Next.IsEnabled = library.Photos.Count > 0;
+                Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
                 break;
             case 2:
                 Heading.Text = Strings.T("Who belongs in the album?", "Кого додати до альбому?");
@@ -233,6 +242,13 @@ public partial class MainWindow : Window
                     : Strings.T("Send to album", "Надіслати в альбом");
                 break;
         }
+    }
+
+    private void MissingPartsToggled(object sender, RoutedEventArgs args)
+    {
+        if (step != 1 || library == null) return;
+        bool missingParts = library.MissingParts is { Length: > 0 };
+        Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
     }
 
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
@@ -324,6 +340,7 @@ public partial class MainWindow : Window
                 var path = chosenFolder!;
                 bool takeout = Google.IsChecked == true;
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
+                library?.ReleaseArchives();
                 library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
@@ -458,6 +475,7 @@ public partial class MainWindow : Window
             Feedback.Text = TextForPreview("Reading saved folder…", "Читаємо збережену папку…");
             bool takeout = pending.Source == "google-takeout";
             Google.IsChecked = takeout;
+            library?.ReleaseArchives();
             library = await Task.Run(() => Library.Scan(pending.Root, takeout, stop), stop);
             Address.Text = saved.Address;
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
@@ -747,12 +765,13 @@ public partial class MainWindow : Window
     {
         finished = false;
         selection = null;
+        library?.ReleaseArchives();
         library = null;
         marked.Clear();
         dateLabels.Clear();
         visible = [];
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
-        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
+        MissingPartsPanel.Visibility = MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;
@@ -790,5 +809,11 @@ public partial class MainWindow : Window
     {
         try { Process.Start(new ProcessStartInfo(selection!.Album.Address.AbsoluteUri) { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) { Feedback.Text = Strings.T("Open the address above in your browser.", "Відкрийте адресу вище у вашому браузері."); }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        library?.ReleaseArchives();
+        base.OnClosed(e);
     }
 }

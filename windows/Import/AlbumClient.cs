@@ -240,6 +240,14 @@ public sealed class AlbumClient : IDisposable
             {
                 return SkipReason.Unreadable;
             }
+            catch (UnreadablePhotoException)
+            {
+                return SkipReason.Unreadable;
+            }
+            catch (InvalidDataException)
+            {
+                return SkipReason.Unreadable;
+            }
             catch (ImportProblem problem) when (problem.Message == Library.Changed().Message)
             {
                 if (!Directory.Exists(libraryRoot))

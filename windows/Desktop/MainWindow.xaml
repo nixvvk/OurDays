@@ -70,6 +70,12 @@
                                 <Button x:Name="CopyCountsButton" HorizontalAlignment="Left" Click="CopyCounts" Content="Copy counts only"/>
                             </StackPanel>
                         </Border>
+                        <Border x:Name="MissingPartsPanel" Background="#FFF1DF" Padding="12" CornerRadius="8" Margin="0,10,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="MissingPartsText" Foreground="#793C1B" Margin="0,0,0,6"/>
+                                <CheckBox x:Name="AllowMissingPartsCheck" Content="Import the parts I have" Checked="MissingPartsToggled" Unchecked="MissingPartsToggled"/>
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="AlbumAddressHeading" Style="{StaticResource Section}">Your home album address</TextBlock>
                         <TextBox Name="Address" AutomationProperties.Name="Home album address" MaxLength="512" MinHeight="40" VerticalContentAlignment="Center"
                                  ToolTip="Paste the full address, including the port if shown."/>

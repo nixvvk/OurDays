@@ -1309,14 +1309,12 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     Directory.CreateDirectory(dir);
     string part1 = Path.Combine(dir, "takeout-20260101-001.zip");
     string part2 = Path.Combine(dir, "takeout-20260101-002.zip");
-    string part4 = Path.Combine(dir, "takeout-20260101-004.zip"); // deliberate gap: 003 missing!
-    string corruptZip = Path.Combine(dir, "corrupt-extra.zip");
 
     string longName = "IMG_2024_vacation_very_long_unicode_name_їжак_012345.jpg";
     string truncatedJson = longName[..46] + ".json";
     var fixedTime = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.Zero);
 
-    // Part 1: photo whose JSON lives in Part 2; duplicate filename in Album A; trashed photo; Unicode + truncated photo; midnight photo.
+    // Part 1: photo whose JSON lives in Part 2; duplicate filename in Album A; trashed photo; Unicode + truncated photo; midnight photo; unsafe entries.
     using (var z1 = ZipFile.Open(part1, ZipArchiveMode.Create))
     {
         AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/cross-part.jpg", "cross-bytes", fixedTime);
@@ -1330,8 +1328,13 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg", "mid-bytes", fixedTime);
         AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg.json",
             """{"title":"midnight.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718494200"}}"""); // 2024-06-15T23:30:00Z
-        // Traversal entry must be safely ignored.
+        // Traversal, absolute path, drive path, and POSIX symlink entries must all be safely rejected/skipped.
         AddZipEntry(z1, "../escape.jpg", "bad-bytes", fixedTime);
+        AddZipEntry(z1, "/etc/abs-escape.jpg", "abs-bytes", fixedTime);
+        AddZipEntry(z1, @"C:\win-escape.jpg", "win-bytes", fixedTime);
+        var sym = z1.CreateEntry("Takeout/Google Photos/Photos from 2024/link.jpg", CompressionLevel.Fastest);
+        sym.ExternalAttributes = unchecked((int)(0xA1FFu << 16)); // POSIX symlink (0xA000)
+        using (var sw = new StreamWriter(sym.Open(), new UTF8Encoding(false))) sw.Write("symlink-target");
     }
 
     // Part 2: JSON for Part 1's cross-part.jpg & truncated Unicode JSON; Album B's shared.jpg with DIFFERENT person; corrupt JSON entry.
@@ -1348,21 +1351,10 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/bad-meta.jpg.json", "{not valid json");
     }
 
-    // Part 4 (with 003 missing): single photo whose JSON is absent.
-    using (var z4 = ZipFile.Open(part4, ZipArchiveMode.Create))
-    {
-        AddZipEntry(z4, "Takeout/Google Photos/Photos from 2024/part4-only.jpg", "p4-bytes", fixedTime);
-    }
-
-    // Corrupt archive alongside valid parts: scan must skip it without throwing.
-    File.WriteAllText(corruptZip, "not-a-valid-zip-header");
-
-    // 1. Scan directory containing ZIP parts directly (no extraction required).
+    // 1. Scan directory containing complete ZIP parts directly (no extraction required).
     var lib = Library.Scan(dir, takeout: true);
-    Check(lib.MissingParts != null && lib.MissingParts.SequenceEqual(["takeout-20260101-003.zip"]),
-        "missing numbered ZIP part 003 detected");
-    Check(lib.CorruptEntries >= 1, "corrupt ZIP archive recorded without crashing");
-    Check(lib.Photos.Count == 8, $"expected 8 ZIP photos (traversal skipped), got {lib.Photos.Count}");
+    Check(lib.MissingParts == null, "complete Takeout archive has no missing parts");
+    Check(lib.Photos.Count == 7, $"expected 7 ZIP photos (traversal/absolute/symlink skipped), got {lib.Photos.Count}");
 
     Photo ByEnd(string suffix) => lib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
 
@@ -1453,6 +1445,108 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     // Modifying the ZIP file on disk before Open()/Recheck() triggers Library.Changed().
     File.AppendAllText(part1, "tamper");
     await Refused(() => { using var _ = cross.Open(); return Task.CompletedTask; }, "modified ZIP archive detected on Open");
+    lib.ReleaseArchives();
+
+    // 3b. Missing/corrupt part safety ("never guess"): exact sidecars still match, non-exact truncated/title matches become Ambiguous.
+    var incDir = Path.Combine(parentRoot, "w2-incomplete");
+    Directory.CreateDirectory(incDir);
+    string inc1 = Path.Combine(incDir, "takeout-inc-001.zip");
+    string inc3 = Path.Combine(incDir, "takeout-inc-003.zip"); // 002 is missing!
+    string inc4 = Path.Combine(incDir, "takeout-inc-004.zip"); // corrupt ZIP part
+    string sharedPrefix = new string('x', 46);
+    using (var zi1 = ZipFile.Open(inc1, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zi1, "Takeout/Google Photos/Long/" + sharedPrefix + "xx2.jpg", "two-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Long/" + sharedPrefix + ".json",
+            """{"people":[{"name":"Fern"}]}""");
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/Title.jpg", "title-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/extra.json",
+            """{"title":"Title.jpg","people":[{"name":"Sky"}]}""");
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/exact.jpg", "exact-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/exact.jpg.json",
+            """{"people":[{"name":"Sky"}]}""");
+    }
+    using (var zi3 = ZipFile.Open(inc3, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zi3, "Takeout/Google Photos/Other/part3.jpg", "p3-bytes", fixedTime);
+    }
+    File.WriteAllText(inc4, "corrupt-zip-header");
+    var incLib = Library.Scan(incDir, takeout: true);
+    Check(incLib.MissingParts != null && incLib.MissingParts.SequenceEqual(["takeout-inc-002.zip"]),
+        "missing part 002 detected in incomplete export");
+    Check(incLib.CorruptEntries >= 1 && incLib.Counts().Contains("takeout-inc-004.zip"),
+        "corrupt part filename named in Counts()");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("xx2.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
+        "truncated sidecar becomes Ambiguous when a ZIP part is missing");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("Title.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
+        "title-only match becomes Ambiguous when a ZIP part is missing");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("exact.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Matched,
+        "exact primary sidecar still matches when another part is missing");
+    incLib.ReleaseArchives();
+
+    // 3c. Folder with takeout-*.zip + stray loose photo + unrelated .zip reads takeout-*.zip and reports loose photo separately.
+    var mixDir = Path.Combine(parentRoot, "w2-mixed-downloads");
+    Directory.CreateDirectory(mixDir);
+    File.WriteAllText(Path.Combine(mixDir, "stray-download.jpg"), "stray-loose-photo");
+    using (var zOther = ZipFile.Open(Path.Combine(mixDir, "other-backup.zip"), ZipArchiveMode.Create))
+        AddZipEntry(zOther, "Other/unrelated.jpg", "unrelated-bytes", fixedTime);
+    using (var zTakeout = ZipFile.Open(Path.Combine(mixDir, "takeout-20260201-001.zip"), ZipArchiveMode.Create))
+    {
+        AddZipEntry(zTakeout, "Takeout/Google Photos/Photos from 2025/real.jpg", "real-bytes", fixedTime);
+        AddZipEntry(zTakeout, "Takeout/Google Photos/Photos from 2025/real.jpg.json", """{"people":[{"name":"Sky"}]}""");
+    }
+    var mixLib = Library.Scan(mixDir, takeout: true);
+    Check(mixLib.Photos.Count == 1 && mixLib.Photos[0].Relative.EndsWith("real.jpg", StringComparison.OrdinalIgnoreCase),
+        "takeout-*.zip is read even when a stray loose photo exists, and unrelated other-backup.zip is ignored");
+    Check(mixLib.LoosePhotosIgnored == 1 && mixLib.Counts().Contains("Loose photos in folder"),
+        "stray loose photo count is reported separately");
+    // Sidecar memory cap check.
+    await Refused(() => { Library.ScanArchivesCore(mixLib.ArchivePaths!, default, null, mixDir, 0, maxTotalSidecarBytes: 10); return Task.CompletedTask; },
+        "sidecar memory cap throws clear ImportProblem");
+    mixLib.ReleaseArchives();
+
+    // 3d. One unreadable/corrupt ZIP photo skips with Unreadable and lets good photos finish (including on Resume).
+    var badEntryDir = Path.Combine(parentRoot, "w2-corrupt-entry");
+    Directory.CreateDirectory(badEntryDir);
+    string badEntryZip = Path.Combine(badEntryDir, "takeout-badentry-001.zip");
+    using (var zb = ZipFile.Open(badEntryZip, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good1.jpg", "good-one-bytes-111", fixedTime);
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good1.jpg.json", """{"people":[{"name":"Sky"}]}""");
+        var bad = zb.CreateEntry("Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg", CompressionLevel.Optimal);
+        bad.LastWriteTime = fixedTime;
+        using (var bw = new StreamWriter(bad.Open(), new UTF8Encoding(false)))
+            bw.Write(string.Concat(Enumerable.Range(0, 400).Select(i => $"chunk-{i:D4}-{(i * 7919) % 997}-")));
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg.json", """{"people":[{"name":"Sky"}]}""");
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg", "good-two-bytes-222", fixedTime);
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg.json", """{"people":[{"name":"Sky"}]}""");
+    }
+    // Corrupt the compressed stream bytes right after the local header for corrupt-mid.jpg so deflate throws InvalidDataException.
+    byte[] rawZip = File.ReadAllBytes(badEntryZip);
+    byte[] nameBytes = Encoding.UTF8.GetBytes("corrupt-mid.jpg");
+    int hdrPos = rawZip.AsSpan().IndexOf(nameBytes);
+    Check(hdrPos > 0, "located corrupt-mid.jpg local header");
+    for (int b = hdrPos + nameBytes.Length + 4; b < hdrPos + nameBytes.Length + 60 && b < rawZip.Length; b++)
+        rawZip[b] ^= 0xFF;
+    File.WriteAllBytes(badEntryZip, rawZip);
+
+    var badLib = Library.Scan(badEntryDir, takeout: true);
+    var badServer = new ResumeSimulated();
+    using var badClient = new AlbumClient(badServer, retryDelay: TimeSpan.FromMilliseconds(5));
+    var badSel = new Selection(badLib, await badClient.Connect("https://w2-bad.home.test/"));
+    badSel.Rules["Sky"].Include = badSel.Album.Info.Members[0];
+    badSel.ApplyRules();
+    Check(badSel.Count == 3, "all 3 ZIP photos initially selected");
+    var badState = new StateStore(Path.Combine(parentRoot, "w2-bad-state"));
+    var badOut1 = await badClient.SendWithState(badSel, "w2-bad-key", badState, null, default);
+    Check(badOut1.Summary.Added == 2, $"expected 2 good photos uploaded past 1 corrupt ZIP entry, got {badOut1.Summary.Added}");
+    Check(badOut1.Skipped.Length == 1 && badOut1.Skipped[0].Reason == SkipReason.Unreadable,
+        "corrupt ZIP photo skipped with SkipReason.Unreadable instead of stopping import");
+    // Resume / second run also skips the corrupt photo without failing.
+    var badOut2 = await badClient.SendWithState(badSel, "w2-bad-key", badState, null, default);
+    Check(badOut2.Summary.AlreadyInAlbum == 2 && badOut2.Skipped.Length == 1 && badOut2.Skipped[0].Reason == SkipReason.Unreadable,
+        "second run / resume continues past unreadable ZIP photo cleanly");
+    badLib.ReleaseArchives();
 
     // 4. Shared 19-row Fixtures/Takeout.json check (reads repo fixture once merged, falls back to agreed contract copy).
     const string fallbackTakeoutFixture = """
@@ -1592,6 +1686,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
             Check(photo.Data.Archived == wantArch, $"shared Takeout {rel}: archived mismatch");
             Check(photo.Data.Favorited == wantFav, $"shared Takeout {rel}: favorite mismatch");
         }
+        sharedLib.ReleaseArchives();
     }
 }
 

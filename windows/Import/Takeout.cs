@@ -28,12 +28,14 @@ internal sealed class Takeout
     private readonly Dictionary<string, List<Entry>> byName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Entry>> byTitle = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> owners = new(StringComparer.OrdinalIgnoreCase);
+    private readonly bool incompleteArchive;
 
     internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop)
-        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop) { }
+        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false) { }
 
-    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop)
+    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false)
     {
+        this.incompleteArchive = incompleteArchive;
         foreach (var item in items)
         {
             stop.ThrowIfCancellationRequested();
@@ -76,10 +78,23 @@ internal sealed class Takeout
         if (ranks.Count == 0) return Metadata.Empty(Match.Missing);
         int best = ranks.Values.Min();
         var matches = ranks.Where(p => p.Value == best).Select(p => p.Key).ToArray();
-        if (matches.Length != 1 || (owners.GetValueOrDefault(matches[0].Name) > 1
-            && !string.Equals(matches[0].Title?.Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase)))
+        if (matches.Length != 1)
             return Metadata.Empty(Match.Ambiguous);
-        return matches[0].Data;
+        var chosen = matches[0];
+        if (incompleteArchive)
+        {
+            // When any part is missing or unreadable, never guess on non-exact, title-only, or owner-dependent matches.
+            bool exactPrimaryName = string.Equals(chosen.Name, normalized + ".json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(chosen.Name, normalized + ".supplemental-metadata.json", StringComparison.OrdinalIgnoreCase);
+            bool hasCompetingCandidates = ranks.Count > 1;
+            if (!exactPrimaryName || hasCompetingCandidates || owners.GetValueOrDefault(chosen.Name) > 1)
+                return Metadata.Empty(Match.Ambiguous);
+            return chosen.Data;
+        }
+        if (owners.GetValueOrDefault(chosen.Name) > 1
+            && !string.Equals(chosen.Title?.Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase))
+            return Metadata.Empty(Match.Ambiguous);
+        return chosen.Data;
     }
 
     private static Dictionary<string, int> Variants(string name)
