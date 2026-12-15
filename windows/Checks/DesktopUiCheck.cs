@@ -53,7 +53,11 @@ internal static class DesktopUiCheck
             File.WriteAllBytes(Path.Combine(photoFolder, name), jpeg);
             File.WriteAllText(
                 Path.Combine(photoFolder, $"{name}.json"),
-                $$"""{"people":[{"name":"Iv"}],"photoTakenTime":{"timestamp":"{{1757000000 + i * 3600}}"}}""",
+                JsonSerializer.Serialize(new
+                {
+                    people = new[] { new { name = "Iv" } },
+                    photoTakenTime = new { timestamp = (1757000000 + i * 3600).ToString() }
+                }),
                 Encoding.UTF8);
         }
 
