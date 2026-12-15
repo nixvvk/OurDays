@@ -162,16 +162,23 @@ def invalidate(db, photos):
             live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
             if live and db.execute("""SELECT 1 FROM training_run r JOIN processing_job j
                     ON j.retry='run:'||r.id AND j.module=r.module
-                    WHERE j.id=? AND r.state='running'""", (job,)).fetchone():
+                    WHERE j.id=? AND (r.state='running' OR
+                    (?='failed' AND r.state='stale' AND r.id=(SELECT max(id) FROM training_run WHERE module=r.module)
+                     AND r.version=(SELECT version FROM training_module WHERE module=r.module)))""",
+                    (job,state)).fetchone():
                 try:
                     from . import training_journal
                 except ImportError:
                     import training_journal
-                remaining = [p for p, in db.execute(
-                    "SELECT photo FROM processing_item WHERE job=?", (job,)) if p not in removed]
-                # The old run and its decisions remain available for undo. A new
-                # snapshot gets a fresh token and never includes the withdrawn file.
-                training_journal.start(db, module, remaining)
+                remaining = [p for p, in db.execute("""SELECT photo FROM processing_item
+                    WHERE job=? AND position>=? ORDER BY position""",
+                    (job, cursor if state == 'failed' else 0)) if p not in removed]
+                # The original run still owns its completed actions and their undo.
+                # A failed remainder must wait for an explicit new Retry.
+                if remaining or state != 'failed':
+                    rid = training_journal.start(db, module, remaining)
+                    if state == 'failed':
+                        db.execute("UPDATE processing_job SET state='failed' WHERE retry=?", ('run:'+str(rid),))
             continue
         # Retain original receipts. Continue unfinished indexing and rescoring work,
         # in the same order, including earlier frames still needed by later stages.
@@ -193,6 +200,8 @@ def invalidate(db, photos):
 
 
 def failure_revision(db):
+    if not epoch(db):
+        return None
     # A reply may be lost, followed by another failure at the identical cursor.
     # The generation must survive receipt expiry, even for an identical failure.
     last = db.execute("SELECT value FROM settings WHERE key='processing.retry'").fetchone()
@@ -256,7 +265,9 @@ def rebuilders(registered):
 def progress(db, handlers=None):
     result = dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
     if result.get('failed'):
-        result['revision'] = failure_revision(db)
+        revision = failure_revision(db)
+        if revision is not None:
+            result['revision'] = revision
     if result.get('failed') or result.get('queued'):
         available = json.dumps(STAGES) if handlers is None else rebuilders(routes(handlers))
         rows = db.execute(f"""WITH RECURSIVE chain(id,module,state) AS (

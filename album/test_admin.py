@@ -108,6 +108,43 @@ class TrainingTests(AdminBase):
    self.assertEqual(db.execute('SELECT state FROM training_run ORDER BY id').fetchall(),
                     [('stale',),('undone',),('running',),('done',)])
    self.assertEqual(q.take(db,runs).module,q.STAGES[2])
+ def test_failed_training_withdrawal_resumes_only_unfinished_survivors(self):
+  from hosting import processing as q,training_journal as j
+  from contextlib import closing
+  self.login()
+  api='/api/admin/processing'
+  handlers={('run','documents')}
+  with closing(self.server.store.connect()) as db:
+   with db:old=j.start(db,'documents',['a','b','c'])
+   self.assertTrue(q.finish(db,q.take(db,handlers,limit=1),lambda conn:None))
+   for _ in range(3):q.finish(db,q.take(db,handlers),None)
+   old_revision=q.failure_revision(db)
+   with db:q.invalidate(db,['c'])
+   self.assertIsNone(q.take(db,handlers))
+   fresh=self.request(api)[1]
+   self.assertEqual(fresh.get('failed'),1)
+   self.assertNotEqual(fresh['revision'],old_revision)
+   self.assertEqual(self.request(api+'/retry',dict(revision=old_revision,retry='old'))[0],409)
+   self.assertEqual(self.request(api+'/retry',dict(revision=fresh['revision'],retry='new'))[1]['retried'],1)
+   part=q.take(db,handlers)
+   self.assertEqual(part.photos,('b',))
+   self.assertNotEqual(part.retry,'run:'+str(old))
+   self.assertTrue(q.finish(db,part,lambda conn:None))
+   self.assertIsNone(q.take(db,handlers))
+ def test_superseded_failure_is_not_recreated_and_pending_restore_cannot_retry(self):
+  from hosting import processing as q,training_journal as j,training
+  with self.server.store.connect() as db:
+   with db:j.start(db,'documents',['a','b'])
+   for _ in range(3):q.finish(db,q.take(db,{('run','documents')}),None)
+   with db:db.execute("INSERT INTO settings VALUES('restore.pending','1','now')")
+   self.assertIsNone(q.failure_revision(db))
+   self.assertNotIn('revision',training.dashboard(db)['jobs'])
+   with db:
+    db.execute("DELETE FROM settings WHERE key='restore.pending'")
+    j.start(db,'documents',['other'])
+    q.invalidate(db,['a'])
+   self.assertIsNone(q.failure_revision(db))
+   self.assertEqual(q.take(db,{('run','documents')}).photos,('other',))
  def test_retry_after_a_withdrawal_only_requeues_the_survivors(self):
   from contextlib import closing
   from hosting import processing as q
