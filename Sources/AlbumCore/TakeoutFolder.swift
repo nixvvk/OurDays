@@ -81,8 +81,14 @@ enum TakeoutFolder {
         return Stamp(value)
     }
 
-    static func inPhotos(_ path: String) -> Bool {
-        path.split(separator: "/").dropLast().contains { folders.contains($0.lowercased()) }
+    // A product is a direct child of Takeout. ZIPs can omit the outer
+    // Takeout directory, but never start a second export inside a product.
+    static func inPhotos(_ path: String, archive: Bool = false) -> Bool {
+        let dirs = path.split(separator: "/").dropLast()
+        if let first = dirs.first, folders.contains(first.lowercased()) { return true }
+        guard let marker = dirs.firstIndex(where: { $0.lowercased() == "takeout" }),
+              !archive || marker == 0, let product = dirs.dropFirst(marker + 1).first else { return false }
+        return folders.contains(product.lowercased())
     }
 
     static func entries(_ url: URL, skipping: inout Set<String>) throws -> [TakeoutSource.Entry] {
@@ -91,8 +97,10 @@ enum TakeoutFolder {
         else { throw TakeoutIssue.layout }
         let fm = FileManager.default
         var entries = [TakeoutSource.Entry]()
-        var dirs = [root]
-        while let dir = dirs.popLast() {
+        var dirs = [(root, 0, false)]
+        var scoped = [TakeoutSource.Entry]()
+        var foundProduct = false
+        while let (dir, depth, inside) = dirs.popLast() {
             try Task.checkCancellation()
             guard try resolved(dir) == dir.path else { throw ImportProblem.changed }
             let children: [URL]
@@ -114,17 +122,21 @@ enum TakeoutFolder {
                    file.pathExtension.lowercased() == "photoslibrary" { continue }
                 let value = try check(file, meta, listing: true)
                 let local = available(value, meta)
-                if value.st_mode & S_IFMT == S_IFDIR && !local {
-                    skipping.insert(file.path)
+                if value.st_mode & S_IFMT == S_IFDIR {
+                    let product = dir.lastPathComponent.lowercased() == "takeout"
+                        && folders.contains(file.lastPathComponent.lowercased())
+                    // Match Windows even when the Photos directory is empty.
+                    if product && depth < 4 { foundProduct = true }
+                    if !local { skipping.insert(file.path); continue }
+                    dirs.append((file, depth + 1, inside || product))
                     continue
                 }
-                if value.st_mode & S_IFMT == S_IFDIR { dirs.append(file); continue }
                 let ext = file.pathExtension.lowercased()
                 guard value.st_mode & S_IFMT == S_IFREG,
                       ext == "json" || TakeoutSource.formats.contains(ext) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
                 let stamp = Stamp(value, available: local)
-                entries.append(.init(path: path, stamp: stamp) {
+                let item = TakeoutSource.Entry(path: path, stamp: stamp) {
                     // Leave cloud placeholders untouched. An empty JSON input
                     // keeps its picture pending the same way damaged data does.
                     guard stamp.available else { return Data() }
@@ -149,18 +161,25 @@ enum TakeoutFolder {
                         throw ImportProblem.changed
                     }
                     return bytes
-                })
+                }
+                entries.append(item)
+                if inside { scoped.append(item) }
             }
         }
+        if foundProduct {
+            guard !scoped.isEmpty else { throw TakeoutIssue.layout }
+            return scoped
+        }
         if folders.contains(root.lastPathComponent.lowercased()) { return entries }
-        if entries.contains(where: { inPhotos($0.path) }) { return entries.filter { inPhotos($0.path) } }
         // An album folder may have been renamed. Require a plausible image/JSON pair
         // before opening any picture, and exclude sibling directories without sidecars.
         let directories = Set(entries.compactMap { item -> String? in
             guard item.path.lowercased().hasSuffix(".json") else { return nil }
             return (item.path as NSString).deletingLastPathComponent
         })
-        let candidates = entries.filter { directories.contains(($0.path as NSString).deletingLastPathComponent) }
+        let candidates = entries.filter {
+            inPhotos($0.path) || directories.contains(($0.path as NSString).deletingLastPathComponent)
+        }
         guard !candidates.isEmpty else { throw TakeoutIssue.layout }
         return candidates
     }

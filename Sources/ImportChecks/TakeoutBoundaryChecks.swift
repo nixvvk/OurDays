@@ -40,6 +40,40 @@ func checkExportBoundaries() throws {
     try Data([11]).write(to: allowed.appendingPathComponent("No label.jpg"))
     let exported = try TakeoutLibrary.read(.folder(ordinary), history: history)
     precondition(exported.catalog.shots.count == 1 && exported.totals.unreadable == 1)
+    // A folder copied from another product can have the same name and valid sidecars.
+    let split = base.appendingPathComponent("Split")
+    func writePair(_ path: String, _ byte: UInt8) throws {
+        let file = split.appendingPathComponent(path)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([byte]).write(to: file)
+        try label.write(to: file.appendingPathExtension("json"))
+    }
+    try writePair("Google Photos/synced.jpg", 18)
+    try writePair("plain.jpg", 19)
+    let ordinaryPair = try TakeoutLibrary.read(.folder(split), history: history)
+    guard ordinaryPair.catalog.shots.count == 2 else { throw Failure("an ordinary folder was narrowed") }
+    try writePair("part-002/Takeout/Google Foto/second.jpg", 23)
+    let onlyProduct = try TakeoutLibrary.read(.folder(split), history: history)
+    guard onlyProduct.catalog.shots.count == 1 else { throw Failure("a product included sibling folders") }
+    let empty = base.appendingPathComponent("Empty/Takeout")
+    try fm.createDirectory(at: empty.appendingPathComponent("Google Photos"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: empty.appendingPathComponent("Drive/Google Photos"), withIntermediateDirectories: true)
+    let unrelated = empty.appendingPathComponent("Drive/Google Photos/private.jpg")
+    try Data([20]).write(to: unrelated)
+    try label.write(to: unrelated.appendingPathExtension("json"))
+    do {
+        _ = try TakeoutLibrary.read(.folder(empty), history: history)
+        throw Failure("an empty Photos product leaked a different product")
+    } catch TakeoutIssue.layout {}
+    try writePair("part-003/export/Takeout/Google Photos/third.jpg", 24)
+    try writePair("Takeout/Drive/Google Photos/private.jpg", 21)
+    try writePair("Takeout/Google Photos/first.jpg", 22)
+    let both = try TakeoutLibrary.read(.folder(split), history: history)
+    guard both.catalog.shots.count == 3 else { throw Failure("mixed Takeout folder scope") }
+    for path in ["Takeout", "Takeout/Google Photos"] {
+        let justOne = try TakeoutLibrary.read(.folder(split.appendingPathComponent(path)), history: history)
+        guard justOne.catalog.shots.count == 1 else { throw Failure("mixed subfolder scope") }
+    }
     try photo("missing.jpg",3)
     try photo("broken.jpg",4,Data("broken".utf8))
     try photo("zero.jpg",5,Data())

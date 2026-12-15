@@ -127,9 +127,26 @@ public struct TakeoutLibrary: Sendable {
         if case .folder(let url) = source {
             photosFolder = TakeoutFolder.folders.contains(url.lastPathComponent.lowercased())
         } else { photosFolder = false }
-        guard photosFolder || entries.contains(where: {
-            TakeoutFolder.inPhotos($0.path) || index.match($0.path).match != "missing"
-        }) else { throw TakeoutIssue.layout }
+        if before != nil {
+            // Other albums in the same archive can have unlabelled copies.
+            guard entries.contains(where: {
+                TakeoutFolder.inPhotos($0.path, archive: true) || index.match($0.path).match != "missing"
+            }) else { throw TakeoutIssue.layout }
+        } else if !photosFolder {
+            // In a renamed album only open images from directories with a
+            // plausible sidecar. A settings.json file is not a photo label.
+            var matched = Set<String>()
+            for entry in entries {
+                try Task.checkCancellation()
+                let dir = (entry.path as NSString).deletingLastPathComponent
+                if !matched.contains(dir), index.match(entry.path).match != "missing" { matched.insert(dir) }
+            }
+            entries = entries.filter {
+                TakeoutFolder.inPhotos($0.path)
+                    || matched.contains(($0.path as NSString).deletingLastPathComponent)
+            }
+            guard !entries.isEmpty else { throw TakeoutIssue.layout }
+        }
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
         var unreliable = Set<String>(), skippedCards = Set<String>()

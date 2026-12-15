@@ -82,7 +82,7 @@ struct TakeoutZip: Sendable {
         }
         // Whole-account exports may also contain unrelated pictures and metadata.
         // Narrow the input before loading any member, across all parts together.
-        let photos = entries.filter { TakeoutFolder.inPhotos($0.path) }
+        let photos = entries.filter { TakeoutFolder.inPhotos($0.path, archive: true) }
         return photos.isEmpty ? entries : photos
     }
 
