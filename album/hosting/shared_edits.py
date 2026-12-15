@@ -3789,11 +3789,20 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/ready':
     secure='done' if getattr(self.server,'home_tls',None) else 'unknown' if self.headers.get('X-Forwarded-Proto')=='https' else 'needs'
     return self.reply(200,admin.readiness(secure),robots)
+   if method=='POST' and path=='/api/admin/processing/retry':
+    try:from . import processing
+    except ImportError:import processing
+    with contextlib.closing(admin.store.connect()) as db,db:
+     try:result=processing.retry(db,admin.actor.name,payload)
+     except FileExistsError:return self.reply(409,{'error':'Refresh and try again.'},robots)
+    return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/processing':
     try:from . import processing
     except ImportError:import processing
     handlers=getattr(getattr(admin.store,'uploads',None),'processing_handlers',{})
-    with contextlib.closing(admin.store.connect()) as db:result=processing.progress(db,handlers)
+    with contextlib.closing(admin.store.connect()) as db,db:
+     db.execute('BEGIN')
+     result=processing.progress(db,handlers)
     if getattr(getattr(admin.store,'uploads',None),'processing_error',False):result['retrying']=True
     return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)

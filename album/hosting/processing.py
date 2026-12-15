@@ -151,12 +151,12 @@ def invalidate(db, photos):
         return
     db.executemany("""INSERT INTO processing_input VALUES(?,1)
                         ON CONFLICT(photo) DO UPDATE SET rev=rev+1""", ((p,) for p in removed))
-    jobs = db.execute("""SELECT id,kind,module,cursor,predecessor,retry FROM processing_job
-        WHERE state IN ('working','queued') AND id IN (
+    jobs = db.execute("""SELECT id,kind,module,cursor,predecessor,retry,state FROM processing_job
+        WHERE state IN ('working','queued','failed') AND id IN (
           SELECT job FROM processing_item WHERE photo IN (SELECT value FROM json_each(?)))
         ORDER BY id""", (json.dumps(sorted(removed)),)).fetchall()
     replacement = {}
-    for job, kind, module, cursor, predecessor, retry in jobs:
+    for job, kind, module, cursor, predecessor, retry, state in jobs:
         db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
         if kind == 'run':
             live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
@@ -187,8 +187,57 @@ def invalidate(db, photos):
         version = hashlib.sha256(json.dumps([job, ids]).encode()).hexdigest()
         prefix = next((p for p in ('restore:', 'round:') if kind == 'rescore-all' and retry.startswith(p)), '')
         new = enqueue(db, kind, module, prefix + 'continue:' + str(job), version, ids, prior)
-        db.execute("UPDATE processing_job SET cursor=? WHERE id=?", (done, new))
+        db.execute("UPDATE processing_job SET cursor=?,state=? WHERE id=?",
+                   (done, 'failed' if state == 'failed' else 'queued', new))
         replacement[job] = new
+
+
+def failure_revision(db):
+    # A reply may be lost, followed by another failure at the identical cursor.
+    # Include the latest successful retry so a second admin sees a conflict.
+    last = db.execute("""SELECT rowid FROM training_receipt
+        WHERE json_type(response,'$.retried') IS NOT NULL ORDER BY rowid DESC LIMIT 1""").fetchone()
+    rows = db.execute("""SELECT id,cursor FROM processing_job
+        WHERE state='failed' ORDER BY id""").fetchall()
+    if not rows:
+        return None
+    data = json.dumps([epoch(db), last, rows]).encode()
+    return int.from_bytes(hashlib.sha256(data).digest()[:6], 'big')
+
+
+def retry(db, actor, data):
+    key = data.get('retry')
+    if (set(data) != {'retry', 'revision'} or type(data.get('revision')) is not int or
+            not isinstance(key, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', key)):
+        raise ValueError('Invalid request')
+    digest = hashlib.sha256(json.dumps(['processing/retry', data], sort_keys=True).encode()).hexdigest()
+    db.execute('BEGIN IMMEDIATE')
+    previous = db.execute('SELECT digest,response FROM training_receipt WHERE admin=? AND retry=?',
+                          (actor, key)).fetchone()
+    if previous:
+        if previous[0] != digest:
+            raise FileExistsError
+        return json.loads(previous[1])
+    if not epoch(db) or failure_revision(db) != data['revision']:
+        raise FileExistsError
+    jobs = db.execute("""SELECT id,kind,module,retry FROM processing_job
+                         WHERE state='failed' ORDER BY id""").fetchall()
+    count = 0
+    for job, kind, module, ref in jobs:
+        # A failed run can already have been undone, or replaced by a newer rule.
+        if kind == 'run' and not db.execute("""UPDATE training_run SET state='running',finished=NULL
+                WHERE module=? AND state='stale' AND 'run:'||id=?
+                AND id=(SELECT max(id) FROM training_run WHERE module=?)
+                AND version=(SELECT version FROM training_module WHERE module=?)""",
+                (module, ref, module, module)).rowcount:
+            db.execute("UPDATE processing_job SET state='stale' WHERE id=?", (job,))
+            continue
+        db.execute("""UPDATE processing_job SET state='queued',attempts=0,token=NULL,expiry=NULL
+                      WHERE id=?""", (job,))
+        count += 1
+    result = dict(ok=True, retried=count)
+    db.execute('INSERT INTO training_receipt VALUES(?,?,?,?)', (actor, key, digest, json.dumps(result)))
+    return result
 
 
 # Only an executable, unfinished restore can make a run wait. A failed
@@ -205,6 +254,8 @@ def rebuilders(registered):
 
 def progress(db, handlers=None):
     result = dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
+    if result.get('failed'):
+        result['revision'] = failure_revision(db)
     if result.get('failed') or result.get('queued'):
         available = json.dumps(STAGES) if handlers is None else rebuilders(routes(handlers))
         rows = db.execute(f"""WITH RECURSIVE chain(id,module,state) AS (

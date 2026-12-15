@@ -464,6 +464,9 @@ Requires an administrator session. Returns nine points in the order shown. An ol
 #### GET /api/admin/processing
 Administrator only. Returns queue totals by state. When a job fails, `blocked` counts waiting jobs that depend on a failed stage, and `blockedModules` lists the affected modules. These jobs also count toward `queued`. A temporary worker error adds `retrying: true`. The response contains no photo IDs or exception details.
 
+#### POST /api/admin/processing/retry
+An administrator sends a numeric `revision` and a unique string `retry` of 1–128 letters, digits or `._:-`. Only failed background jobs supply this revision, in GET /api/admin/processing or the training dashboard's `jobs`. Retry resumes unfinished work at the saved position. Superseded or undone rules stay inactive. A successful response includes `ok` and `retried` (number resumed). Repeating the same request returns its saved reply. On 409 refresh before making a new choice.
+
 #### GET /api/admin/backup
 Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "drill", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
 

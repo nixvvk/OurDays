@@ -46,6 +46,79 @@ class AdminBase(unittest.TestCase):
   status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
 class TrainingTests(AdminBase):
  root_url='/api/admin/training'
+ def test_retry_is_private_and_resumes_once_from_last_committed_position(self):
+  from contextlib import closing
+  from hosting import processing as q
+  api='/api/admin/processing'
+  self.assertEqual(self.request(api+'/retry',{})[0],401)
+  self.login()
+  with closing(self.server.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.published(db,['sample-a','sample-b'])
+   self.assertTrue(q.finish(db,q.take(db,q.STAGES,limit=1),lambda conn:None))
+   def exhaust():
+    for _ in range(3):q.finish(db,q.take(db,q.STAGES),None)
+   exhaust()
+   jobs=self.request(self.root_url)[1]['jobs']
+   self.assertNotIn('sample',str(jobs))
+   first=jobs['revision']
+   self.assertEqual(first,self.request(api)[1]['revision'])
+   self.assertTrue(0<=first<2**53)
+   def retry(key,rev=first):
+    return self.request(api+'/retry',{'revision':rev,'retry':key})
+   self.assertEqual(retry('bad',True)[0],400)
+   self.assertEqual(retry('one'),(200,{'ok':True,'retried':1}))
+   self.assertNotIn('revision',self.request(api)[1])
+   self.assertNotIn('revision',self.request(self.root_url)[1]['jobs'])
+   exhaust()
+   later=self.request(api)[1]['revision']
+   self.assertNotEqual(first,later)
+   self.assertEqual(retry('one'),(200,{'ok':True,'retried':1}))
+   self.assertEqual(retry('one',later)[0],409)
+   self.assertEqual(retry('two')[0],409)
+   self.assertEqual(retry('two',later)[0],200)
+   task=q.take(db,q.STAGES)
+   self.assertEqual(task.photos,('upload-sample-b',))
+   self.assertTrue(q.finish(db,task,lambda conn:None))
+   self.assertEqual(q.take(db,q.STAGES).module,q.STAGES[1])
+ def test_retry_skips_superseded_and_undone_rules(self):
+  from contextlib import closing
+  from hosting import processing as q,training_journal as journal
+  self.login()
+  with closing(self.server.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    ids=[journal.start(db,m,['sample']) for m in q.STAGES[:3]]
+   for _ in range(9):q.finish(db,q.take(db,q.STAGES),None)
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    journal.start(db,q.STAGES[0],[])
+    journal.undo(None,db,q.STAGES[1],ids[1],'admin')
+   api='/api/admin/processing'
+   rev=self.request(api)[1]['revision']
+   self.assertEqual(self.request(api+'/retry',dict(revision=rev,retry='again')),(200,dict(ok=True,retried=1)))
+   self.assertEqual(db.execute('SELECT state FROM training_run ORDER BY id').fetchall(),
+                    [('stale',),('undone',),('running',),('done',)])
+   self.assertEqual(q.take(db,q.STAGES).module,q.STAGES[2])
+ def test_retry_after_a_withdrawal_only_requeues_the_survivors(self):
+  from contextlib import closing
+  from hosting import processing as q
+  self.login()
+  with closing(self.server.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.published(db,['sample-a','sample-b'])
+   for _ in range(3):q.finish(db,q.take(db,q.STAGES),None)
+   with db:q.invalidate(db,['upload-sample-b'])
+   self.assertIsNone(q.take(db,q.STAGES))
+   api='/api/admin/processing'
+   rev=self.request(api)[1]['revision']
+   self.assertEqual(self.request(api+'/retry',dict(revision=rev,retry='new'))[0],200)
+   for module in q.STAGES:
+    part=q.take(db,q.STAGES)
+    self.assertEqual((part.module,part.photos),(module,('upload-sample-a',)))
+    q.finish(db,part,lambda conn:None)
  def test_failed_stage_shows_which_jobs_cannot_start(self):
   from hosting import processing
   self.login()

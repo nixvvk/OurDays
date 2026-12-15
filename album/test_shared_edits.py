@@ -290,7 +290,9 @@ class ProcessingQueueTests(unittest.TestCase):
     raise RuntimeError('private detail')
    return bad
   for _ in range(3):self.queue.work(self.db,{('run','documents'):compute})
-  self.assertEqual(self.queue.progress(self.db),{'failed':1,'blocked':0,'blockedModules':[]})
+  jobs=self.queue.progress(self.db)
+  self.assertIsInstance(jobs.pop('revision'),int)
+  self.assertEqual(jobs,{'failed':1,'blocked':0,'blockedModules':[]})
   self.assertIsNone(self.db.execute("SELECT value FROM settings WHERE key='mistake'").fetchone())
 
 class VersionTests(unittest.TestCase):
