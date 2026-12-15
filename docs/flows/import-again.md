@@ -4,12 +4,12 @@ summary: What happens when a library is imported a second time, from another com
 type: flow
 audience: [family, developer, agent]
 sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Importing again
 
-A second import sends only what the album has not seen from that library. The album decides "already in the album" in three layers: this Mac's own receipts, the album's list of what that library sent, and, after a file arrives, a comparison of bytes and pixels. A photo that is already in the album never changes. Names cannot be added to it by importing again.
+A second import sends only what the album has not seen from that library. The album decides "already in the album" in four layers: the app's own local receipts (keyed by album identity and restore generation), the album's list of what that library sent, and, after a file arrives, a comparison of bytes and pixels. Ordinary sending never changes a photo already in the album; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow on HTTPS albums (Mac app).
 
 ## Who and goal
 
@@ -20,17 +20,17 @@ Read [Import](import.md) first. This page covers only what differs.
 
 ## Before you start
 
-- Use the same album address. The Mac app forgets its receipts when the address changes.
-- Use the same computer, the same library and the same app profile if you want the app to recognise earlier imports. The next sections say what each case recognises.
-- Know that a photo already in the album keeps the names it had. To change them, see [people](people.md) and [review inbox](review-inbox.md).
+- Both import apps key saved receipts and choices by the album's **`albumId`** and 64-bit **`generation`** (from `GET /api/import/info`). Moving the same album to a new address keeps saved receipts and choices; connecting to a different album at the old address starts fresh; restoring an older backup bumps `generation` and clears stale receipts and pending batches so missing photos are checked fresh.
+- Use the same computer, the same library and the same app profile if you want the app to recognise earlier imports without re-uploading. The next sections say what each case recognises.
+- Know that ordinary sending leaves existing photos' names as they were. To add missing names or links to already-imported photos, use **Check for changes** in the Mac app (with an administrator sign-in); see also [people](people.md) and [review inbox](review-inbox.md).
 
 ## How "already in the album" is decided
 
 There are four checks. The first two use a record of an earlier import. The last two compare the files.
 
-### 1. This Mac's receipts (Mac app only)
+### 1. Local app receipts (Mac and Windows apps)
 
-The Mac app keeps one receipt per photo in its history file for that library. A photo is skipped when it has a receipt that is not `failed` and the photo's current edit time is not newer than the receipt's. The preview shows them as "Skipped using this Mac's import history". The app sends nothing about them.
+Both import apps keep per-album receipts locally (the Mac app in `~/Library/Application Support/OurDays/`, the Windows app in `%LOCALAPPDATA%\OurDays\`), keyed by `albumId` and checked against `generation`. A photo is skipped when it has a receipt that is not `failed` and the photo's current edit time is not newer than the receipt's (and, after a restore generation change, receipts are cleared so the album is checked fresh in this run).
 
 A receipt is created when the album finished a batch that holds the photo:
 
@@ -42,9 +42,7 @@ A receipt is created when the album finished a batch that holds the photo:
 | error, or a photo the album does not confirm when the batch had failures | `failed`. The photo is offered again next time |
 | any other status | `waiting` |
 
-A `waiting` receipt still counts as known on the Mac. A photo held for a parent is not sent a second time.
-
-The Windows app keeps no receipts.
+A `waiting` receipt still counts as known locally. A photo held for a parent is not sent a second time.
 
 ### 2. The album's list of what a library sent (both apps)
 
@@ -82,7 +80,7 @@ A close but not identical picture is `similar` and is held. When the optional pr
 - Windows: a moved or renamed file (the photo ID comes from the relative path), or a file whose modified time is newer.
 - A photo whose copy was exported with different bytes and different pixels: for example a smaller version, a crop, or another compression. That is `similar` at best, never `duplicate`.
 - Identity of people. The album never checks who is in a photo. It stores the names the app sent.
-- Anything outside contract 2. The proposed "contract 3" in `album/IMPORT.md` (checking a library against the album and adding names or source links to photos already there) is not built. The routes do not exist. `demo/test_reconnect.py` checks that the album does not advertise them.
+- Private comparison and reversible name updates (`POST /api/import/compare`, `/api/admin/import/update/preview`, `/apply`, `/history`, `/undo`) require an administrator sign-in over direct HTTPS with matching origin, and are used by the Mac app's **Check for changes** flow. Ordinary sending still uses contract 2 only. `demo/test_reconnect.py` tests both returning-computer `known` checks and administrator-approved update preview, apply and Undo.
 
 ## Steps
 
@@ -123,7 +121,7 @@ flowchart TD
 
 A drawn demonstration is in `demo/test_reconnect.py`: a replacement library ID gets no known photos, the original ID gets all of them, and no image is requested until the person sends.
 
-On a new Mac, connect in **Rules** and check **Date range** before sending. With no receipts or pending transfer, the app can suggest starting 30 days before the album’s newest visible photo. **Since a date** includes that day. Earlier photos and photos without dates stay out. Older servers may give no suggestion. You can still choose a day yourself.
+On a new Mac or Windows PC, connect and check the start-date filter before sending. With no receipts or pending transfer, both apps can suggest starting 30 days before the album's newest visible photo. **Since a date** / **Only photos taken on or after** includes that day. Earlier photos and photos without dates stay out. Older servers may give no suggestion. You can still choose a day yourself or turn the filter off.
 
 Open **Selected by year** in Preview to check the scope. Choose **Everything** if you also want older pictures that may be missing. The suggestion cannot tell which individual photos the album has.
 
@@ -165,9 +163,12 @@ Mac app:
 
 A finish that was interrupted is safe to repeat: the album answers the same counts.
 
-Windows app, same window still open: "Resume" reuses the same batch for each chunk. Files received by that batch are not sent again.
+Windows app:
 
-Windows app, window closed: the open batch table is gone. The same selection makes a new batch. Files the album already read in the old, unfinished batch come back as `duplicate` of that earlier file. At finish the album takes over the earlier file if it was ready, or held as similar or document in a batch that was never finished, and places it as if the first run had finished. The counts can differ from the first run: a file that was `duplicate` before finish can be published, set aside or waiting after it. A file that already waits for a parent from a finished import stays where it is, and its repeat is counted "already in the album". The album's own test of this is `test_an_import_that_stopped_and_is_sent_again_ends_as_if_it_had_never_stopped`.
+1. Choices, rules, receipts and any unfinished batch checkpoint (batch ID, upload IDs, selected photos and member tags) are saved atomically per album in `%LOCALAPPDATA%\OurDays` (current Windows user only), keyed by `albumId` and `generation`.
+2. After a stop, crash, sleep or window close, reopening the app shows an **Unfinished import found** banner with **Resume import** and **Skip saved resume**.
+3. Choosing **Resume import** re-scans the folder, checks the album's `albumId` and `generation`, reuses the same batch and upload IDs for unchanged files not yet received, leaves edited/deleted/deselected/now-blocked files out of the old batch (and never finishes an old batch that already received a now-blocked file), sends edited files in a fresh batch, and keeps earlier receipts intact.
+4. If the local state file was deleted and the same selection is sent in a new batch, the album's `adopt` rule still takes over ready or held files from an unfinished batch cleanly. The album's own test of this is `test_an_import_that_stopped_and_is_sent_again_ends_as_if_it_had_never_stopped`.
 
 Files that were received but whose batch is never finished are not published and not known. They stay in the album's storage as received files. A later import of the same bytes takes them over.
 
@@ -175,7 +176,7 @@ Files that were received but whose batch is never finished are not published and
 
 | Problem | What the person sees |
 |---|---|
-| The album address changed | The Mac clears receipts and the pending batch. Connecting with a pending batch for the old address says "The album, member list or pending selection changed. Reconnect and review your choices." |
+| The album address changed | Moving the **same** album (`albumId` unchanged) to a new address keeps receipts and choices on both Mac and Windows. A **different** album (`albumId` changed) at the old address starts fresh, and a **restored backup** (`generation` changed) clears stale receipts and pending batches while keeping rules. |
 | The member list changed since the stop | The same message. Reconnect and match the cards again |
 | Photos are in the album but the counts say "Added" | A different library ID, a different source, or the first copy came from the browser page or helper. The album compared the files only after receiving them. If the bytes or pixels matched, the count says "Already handled by the album" instead |
 | A photo was edited after the first import | It arrives as a new picture with its own place in an event |
@@ -199,11 +200,11 @@ Files that were received but whose batch is never finished are not published and
 | Mac receipts | `Sources/AlbumCore/History.swift`: `History.record`, `applying`, `connect`; `HistoryFile` |
 | Mac known and comparison | `Sources/AlbumCore/Known.swift`: `AlbumClient.known`, `LibraryComparison` |
 | Mac resume | `Sources/AlbumCore/Transfer.swift`: `Transfer.run`, `upload`; `Sources/AlbumCore/Finish.swift`: `Transfer.complete` |
-| Windows known and resume | `windows/Import/AlbumClient.cs`: `Send`; `windows/Import/Library.cs`: `LibraryId`, `Recheck` |
-| Album known | `album/hosting/uploads.py`: `UploadStore.known`, `clean_hints`, table `upload_hints` |
+| Windows known, state and resume | `windows/Import/AlbumClient.cs`: `SendWithState`; `windows/Import/StateStore.cs`; `windows/Import/Library.cs`: `LibraryId`, `Recheck` |
+| Album known and updates | `album/hosting/uploads.py`: `UploadStore.known`, `clean_hints`, table `upload_hints`; `album/hosting/import_update.py`: compare, preview, apply, history, undo |
 | Album duplicates | `UploadStore.process_one`, `removed_match`, `fingerprint`, `similarity` |
 | Album take-over of an unfinished import | `UploadStore.adopt`, `import_finish` |
 | Album counts | `UploadStore.import_summary` |
-| Routes | `POST /api/import/known`, `POST /api/import/batches`, `POST /api/import/batches/<batch>/finish`, `GET /api/uploads/batches/<batch>` |
+| Routes | `POST /api/import/known`, `POST /api/import/compare`, `POST /api/admin/import/update/preview`, `/apply`, `/history`, `/undo`, `POST /api/import/batches`, `POST /api/import/batches/<batch>/finish`, `GET /api/uploads/batches/<batch>` |
 
 Related pages: [Import](import.md), [Mac app](../parts/mac-app.md), [Windows app](../parts/windows-app.md), [review inbox](review-inbox.md), [http-api](../reference/http-api.md).

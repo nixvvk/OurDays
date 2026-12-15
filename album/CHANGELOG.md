@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Documentation matches what was built
+
+The guides and reference pages now describe the album as built tonight: designs, homes and trips, fixing dates, who sent each import, scans of old photos, the Windows app's languages and the TV build guide. Seven unclear or wrong places found by a rehearsal install with a made-up family are fixed, among them the config check, `add-admin` options, the restore check's backup folder and the import batch fields. Checked: the documentation check, links and spot checks against the code. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Previews no longer fail while the album works in the background
 
 Previewing a change to homes and grouping, or hiding an import, could fail with "changed while previewing" when the album saved something unrelated in the background, such as a photo quality score, twice during the preview. On a large library that is still being indexed this could repeat. A preview now always returns its result; applying still checks everything again under a lock before it changes anything. Checked: a test with two background writes during each preview, and the full run. No deployment.

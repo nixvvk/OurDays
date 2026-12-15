@@ -4,7 +4,7 @@ summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to t
 type: part
 audience: [family, developer, agent]
 sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Mac import app
@@ -28,7 +28,7 @@ The Mac app is a window with five steps. It reads the People cards of one Apple 
 - It does not recognise faces. Names come from the People index that Photos already built.
 - It does not send names, card IDs, rules, exclusions, face positions or library paths.
 - It does not screen documents or sensitive content. The album does that after it receives a file. The app says so on the Rules step.
-- It cannot add names to photos that are already in the album. Importing again skips them. See [Import again](../flows/import-again.md).
+- Ordinary sending skips photos that are already in the album without changing them; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow below. See [Import again](../flows/import-again.md).
 - It does not update the album when a photo's edit date is older than what the album knows.
 - It does not send face positions. The code to verify and compute them (`LinkedPositionReview`, `PeopleIndex.memberPositions`, `UprightPosition`) exists in the library `AlbumCore` and has tests, but the sending code passes no positions. Contract 2 has no field for them.
 

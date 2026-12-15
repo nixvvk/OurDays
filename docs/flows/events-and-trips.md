@@ -4,7 +4,7 @@ summary: How uploaded photos become events, week groups and trips, how a late ph
 type: flow
 audience: [family, developer, agent]
 sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Events and trips flow
@@ -19,7 +19,7 @@ Two readers. A parent who wants new photos to land in the right cards without so
 
 - The family settings name the members and, for the trip rule, the homes (see "Where home and distances are set"). Without any home the trip rule is off. Photos then go by day and place only.
 - Events of the first archive (the original library) arrive already formed. The rules below place only uploaded and imported photos. An archive event can receive photos but its own photos cannot be moved out one by one.
-- Photos need a capture date. A photo with no date at all fails at import finish. The upload page can take a typed date.
+- Photos without a capture date land under **Old photos** (`unknown`), and scans of old photos can carry an explicit folder year or unknown year. The upload page can also take a typed date, and administrators can correct dates later in **Fix dates**.
 
 ## How photos become events
 
@@ -134,7 +134,7 @@ How they reach the service today:
 2. The maintainer runs `shared_edits.py homes-set FILE` on the server. It stores `homes`, `awayKm`, `bridgeKm` and `weeklyHomeGroups` in four rows of the `settings` table (`grouping.homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups`). It prints only the number of homes. Run it again when the file changes. A file with no homes turns the rule off.
 3. At run time the database rows win over the family settings file (`UploadStore.trip_settings`, `group_settings`). On the server, the file in the web root has no homes, so the database is the only source.
 4. `GET /api/uploads/status` field `tripRule` says whether homes exist. No public answer says where home is.
-5. There is no field for homes on the admin page, and the browser copy of the settings omits them.
+5. Signed-in administrators can also view and edit private home places and grouping rules directly on the admin page under **Homes and trips** (`GET/POST /api/admin/homes*`), previewing affected photo and event counts before applying and undoing the latest change. Public settings and browsers still never receive home places.
 
 ### Regrouping an existing album
 
@@ -169,7 +169,7 @@ flowchart TD
 | Problem | What happens |
 |---|---|
 | A home photo is sent into a trip | 400 with `tripDoubt`. Choose another event, or confirm with `onTrip`. |
-| A photo has no date | It fails at finish: "This photo has no capture date. Add it on the upload page, where the date can be entered". |
+| A photo has no date | It lands under **Old photos** (`unknown`) with its original preserved; year-only photos land in their year without inventing 1 January. Administrators can also adjust dates later in **Fix dates**. |
 | The index is not ready | "The existing album index is still being prepared". |
 | Event edited by someone else | 409. Copy your text and reopen the editor. |
 | An archive photo is moved | "Only uploaded photos can be moved; photos of the original archive stay in their event". |

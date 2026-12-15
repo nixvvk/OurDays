@@ -4,7 +4,7 @@ summary: Every test suite and GitHub workflow of the repository, what each cover
 type: reference
 audience: [developer, agent]
 sources: [.github/workflows/album.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Checks reference
@@ -88,7 +88,8 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_album_core.js` | Browser logic of the album page: URL state, filters. | `node --test test_album_core.js` in `album/` | Node |
 | `album/test_family_filter.cjs` | The people filter, "any" and "all together". | `node --test test_family_filter.cjs` | Node |
 | `album/test_locales.cjs` | English and Ukrainian locale loading and language redirects. | `node --test test_locales.cjs` | Node |
-| `album/test_tv.cjs` | The TV view logic: hidden photos and removed events never shown, grid movement, dates, keys. | `node --test test_tv.cjs` | Node |
+| `album/test_tv.cjs` | The TV view logic: hidden photos and removed events never shown, grid movement, dates (including year-only and unknown), keys. | `node --test test_tv.cjs` | Node |
+| `album/test_theme_tokens.cjs`, `test_admin_tokens.cjs`, `test_dark_theme.cjs`, `test_christmas_theme.cjs`, `test_tv_themes.cjs` | CSS colour tokens, Dark/Christmas/TV themes, WCAG AA 4.5:1 contrast, Safari-safe SVG `var()` attributes, print-safe Light fallback. | `node --test test_*theme*.cjs test_admin_tokens.cjs` | Node |
 | `album/recognition/test_*.py` (16 files) | Optional recognition: indexer, matcher, planning, readers, parity, near copies, models, made-up trials. | `python -B -m unittest discover -s recognition -t .` in `album/` | `numpy`, `opencv-python-headless` (tests skip without them) |
 | `scripts/test-support-report.py` | `support-report.py` prints no user text and does not write. | `python3 scripts/test-support-report.py` | none |
 | `scripts/test_check_docs.py` | `check-docs.py` rules: route headings with method and path, existing `verified` git revisions, and front matter headers/exceptions. | `python3 scripts/test_check_docs.py` | git |
@@ -99,7 +100,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `demo/test.mjs` | The generated fictional weekend. | `node demo/test.mjs` | Node |
 | `demo/test_reconnect.py` | A returning computer: request and byte counters against a temporary album. | `python3 -B demo/test_reconnect.py` | album environment |
 | `demo/test_scans.mjs` | The generated fictional scan folder and its PNG `eXIf` chunks. | `node demo/test_scans.mjs` | Node |
-| `demo/test_scans.py` | Album EXIF reading, screenshot check and visual distinctness on the fictional scan folder. | `python3 -B demo/test_scans.py` | Node, album environment |
+| `demo/test_scans.py` | Album EXIF reading, screenshot check, visual distinctness, and end-to-end scan import proving no scan lands in the scan year. | `python3 -B demo/test_scans.py` | Node, album environment |
 | `scripts/check-install.py` | A running album's nine routes. | `python3 scripts/check-install.py ORIGIN` | a running album |
 | `scripts/rehearse-install.py` | Clean install with the example family. | `album/.venv/bin/python scripts/rehearse-install.py` | album environment |
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and rollback. | `album/.venv/bin/python scripts/rehearse-update.py` | album environment, git history with the tag |
@@ -107,8 +108,8 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/check-journey.sh` | Swift client against the real service, real text recognition and Chrome rendering. | `PATH="$PWD/album/.venv/bin:$PATH" bash scripts/check-journey.sh` | Mac, Swift, Node, Chrome, tesseract with English data, album environment |
 | `scripts/check-resume.py` | Interrupt and resume of 1,001 files. | `python3 scripts/check-resume.py` | Mac, Swift, album environment |
 | `swift run ImportChecks` | Mac importer: selection, SQLite compatibility, images. | in the repository root | Swift |
-| `dotnet run --project windows/Checks` | Windows importer engine. | in the repository root | .NET 10 |
-| `windows/check_service.py` | The .NET engine against a temporary album. | `python3 windows/check_service.py` | .NET, Node, tesseract, album environment |
+| `dotnet run --project windows/Checks` | Windows importer engine checks plus (on Windows) automated 5-step WPF `OurDays.exe` UI walk-through (`DesktopUiCheck`: mid-import close, Resume, repeat, Ukrainian, scans panel gating). | in the repository root | .NET 10 |
+| `windows/check_service.py` / `windows/check_ui.py` | The .NET engine (`check_service.py`) or real WPF window (`check_ui.py`, Windows) against a temporary live album. | `python3 windows/check_service.py` | .NET, Node, tesseract, album environment |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
 Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/check-tv-browser.py`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.

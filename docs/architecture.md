@@ -4,7 +4,7 @@ summary: The components of Our Days, how data moves between them, where it is st
 type: overview
 audience: [developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/home_album.py, album/privacy_worker.py, album/recognition/build_index.py, Sources/AlbumCore/AlbumClient.swift, windows/Import/AlbumClient.cs]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Architecture

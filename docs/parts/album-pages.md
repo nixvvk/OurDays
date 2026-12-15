@@ -3,8 +3,8 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs]
-verified: f4e97d8
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+verified: a408428
 ---
 
 # Album pages
@@ -38,7 +38,7 @@ The album pages are the website the family opens on a phone or a computer: `/` i
 
 The page is plain HTML and JavaScript with no framework. It loads in this order:
 
-1. `/api/settings.js` sets `window.AlbumSettings` (album name, caption, languages, festive flag, family members). `site-settings.js` writes the name, caption, icon letter, page title and festive flag into the page.
+1. `/api/settings.js` sets `window.AlbumSettings` (album name, caption, `oldPhotosTitle`, languages, `design` and `festive` flag, family members). `site-settings.js` writes the name, caption, icon letter, page title and design template into the page.
 2. `family-filter.js` knows the family members and the library names (aliases) that map to each member. It uses the live members from `AlbumSettings` when they exist and the members written at build time otherwise.
 3. `album-core.js` holds the pure rules: the place of a photo, the address query string, year counts, card titles, stacks and the crop position. It has no page code, so the tests run it in Node.
 4. `locale.js` and `locale-data.js` translate for the Ukrainian page.
@@ -231,7 +231,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
 | People filter | `album/dist/family-filter.js`: `create`, `matches`, `fromSettings` |
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
-| Name and decoration | `album/dist/site-settings.js`, `album/dist/seasonal.css` |
+| Name and design templates | `album/dist/site-settings.js`, `album/dist/seasonal.css`, `album/dist/theme-dark.css`, `album/dist/theme-christmas.css` |
 | Build | `album/build_locales.py`: `build`, `family`, `translate`; `album/refresh_static_frontend.py`: `frontend`, `site_texts`, `hashed_copy` |
 | Edit rules | `album/hosting/shared_edits.py`: `Store.save`, `public_edit`; `Admin.public_year`, `favourite`, `favourites`, `download_prepare`, `download_files`, `download_photo`, `print_copy`, `zip_stream` |
 
@@ -240,6 +240,6 @@ For the translation rules and the other word lists, see [album/locales/README.md
 - `album/test_album_core.js`: address round trip, year counts, card titles, place fallback, stacks, crop position.
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.
-- `album/test_theme_tokens.cjs`: no hardcoded colours outside `:root` in `style.css` and `tv.css`, every colour variable defined, and default text/background pairs meet 4.5:1 contrast.
+- `album/test_theme_tokens.cjs`, `album/test_dark_theme.cjs`, `album/test_christmas_theme.cjs`: no hardcoded colours outside `:root`, every colour variable defined, Dark overrides every admin token without tinting photos, Christmas stays print-safe and pauses when hidden, and text/background pairs meet 4.5:1 WCAG AA contrast.
 - `album/test_shared_edits.py` and `album/test_admin.py`: edit rules, conflicts, favourites, downloads and what public edits may not do.
 - `album/test_local_album.py`: the pages are served by the real service with a made-up family.

@@ -4,7 +4,7 @@ summary: What the album service is responsible for, how it handles a request, ho
 type: part
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # The album service

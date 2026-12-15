@@ -4,7 +4,7 @@ summary: How to go from nothing to a working family album, by hand or with a cod
 type: flow
 audience: [family, developer, agent]
 sources: [album/SETUP.md, docs/Agent-setup.md, album/home_album.py, album/local_album.py, album/home_tls.py, album/album_config.py, album/config/family.example.json, album/hosting/shared_edits.py, album/hosting/requirements.txt, scripts/try-demo.py, scripts/check-install.py, scripts/rehearse-install.py, scripts/stage-tv.py, AGENTS.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Set up a family album
