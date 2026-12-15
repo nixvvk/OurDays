@@ -406,6 +406,35 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],404)
    self.assertIn('file:photo-a',worker.audit_pool(db)[1])
 
+ def test_run_retry_keeps_a_manual_return_between_scoring_and_commit(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as j
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  photos=['photo-a','photo-b']
+  for p in photos:worker.score(p,admin.review_index()[p][1])
+  handlers={'documents':worker}
+  with closing(admin.store.connect()) as db,closing(admin.store.connect()) as writer:
+   with db:
+    db.execute("BEGIN IMMEDIATE")
+    db.execute('''INSERT INTO training_audit(module,version,created,admin,candidates,sample,state)
+                  VALUES('documents',1,1,'Sky','{}','[]','passed')''')
+    run=j.start(db,'documents',photos)
+   part=processing.take(db,handlers)
+   apply=worker(part)
+   with writer:
+    writer.execute("BEGIN IMMEDIATE")
+    admin.store.hold(writer,['photo-a'],'manual','Sky')
+    admin.store.release(writer,['photo-a'],'manual')
+   self.assertFalse(processing.finish(db,part,apply))
+   self.assertFalse(admin.hidden_ids())
+   self.assertTrue(processing.work(db,handlers))
+   self.assertEqual(admin.hidden_ids(),{'photo-b'})
+   row=db.execute('SELECT state,report FROM training_run WHERE id=?',(run,)).fetchone()
+   self.assertEqual((row[0],json.loads(row[1])),('done',{'hide':1}))
+
  def test_filter_action_prepared_before_rule_restore_cannot_publish(self):
   from contextlib import closing
   from types import SimpleNamespace

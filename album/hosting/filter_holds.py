@@ -87,7 +87,12 @@ def allowed(db, module, version):
 
 def hide(worker, db, run, photo, event, kind, expected):
     module, source = worker.module, 'filter-'+worker.module
-    if journal.latest(db, module, 'hold', photo)[1] != expected:
+    last, version, _ = journal.latest(db, module, 'hold', photo)
+    if version != expected:
+        return
+    # Retrying refreshes the version stamp. An intervening return must still
+    # win even if it left the same visible value as before the scoring pass.
+    if last and db.execute("SELECT 1 FROM training_action WHERE id=? AND run IS NULL", (last,)).fetchone():
         return
     if db.execute("SELECT 1 FROM photo_hold WHERE reason=? AND photo=?", (module, photo)).fetchone():
         return
