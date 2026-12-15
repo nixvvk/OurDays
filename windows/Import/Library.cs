@@ -902,6 +902,26 @@ public sealed record Library(
         return output.ToString();
     }
 
+    // Before a send: scan a Takeout export again and stop if a part or a copy went missing or unreadable since the
+    // scan, because that copy may carry a Keep out label (G4). An unreadable part is left to the upload, which retries
+    // a part held by another program (FileInUse).
+    internal void CheckNothingLost(CancellationToken stop)
+    {
+        if (!IsTakeout) return;
+        var freshLib = ArchivePaths is { Length: > 0 }
+            ? ScanArchives(ArchivePaths, stop, logicalRoot: Root)
+            : Scan(Root, IsTakeout, stop);
+        try
+        {
+            if ((freshLib.MissingParts is { Length: > 0 }) || freshLib.CopiesNotRead > 0)
+                throw new ImportProblem("Part of this Google Takeout export cannot be read now. Restore the missing parts or access, then scan again. Nothing was sent.");
+        }
+        finally
+        {
+            freshLib.ReleaseArchives();
+        }
+    }
+
     internal void Recheck(IReadOnlyCollection<Choice> chosen, CancellationToken stop)
     {
         var freshLib = ArchivePaths is { Length: > 0 }

@@ -107,6 +107,7 @@ internal static class Strings
         return message switch
         {
             "Checking the folder for changes…" => "Перевіряємо папку на зміни…",
+            "Checking the export for missing parts…" => "Перевіряємо, чи не бракує частин експорту…",
             "Checking for earlier imports…" => "Перевіряємо попередні імпорти…",
             "Computing local photo checksums…" => "Обчислюємо локальні контрольні суми фото…",
             "Comparing checksums with the album…" => "Порівнюємо контрольні суми з альбомом…",
