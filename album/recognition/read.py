@@ -30,15 +30,22 @@ def load_model(weights):
     return WORKER.model
 
 
+class FrameError(Exception):
+    """The native reader rejected a particular frame after model setup."""
+
+
 def picture(path, weights):
     model = load_model(weights)
     # Reading bytes first avoids logging private paths from native decoders.
     import numpy as np
-    image = model.cv.imdecode(np.frombuffer(path.read_bytes(), np.uint8), model.cv.IMREAD_COLOR)
-    if image is None:
-        raise ValueError('Unreadable picture')
-    h, w = image.shape[:2]
-    _, readings = model.extract(image)
+    try:
+        image = model.cv.imdecode(np.frombuffer(path.read_bytes(), np.uint8), model.cv.IMREAD_COLOR)
+        if image is None:
+            raise ValueError('Unreadable picture')
+        h, w = image.shape[:2]
+        _, readings = model.extract(image)
+    except model.cv.error as exc:
+        raise FrameError from exc
     return w, h, [dict(x=(x + dx / 2) / w, y=(y + dy / 2) / h, size=max(dx, dy) / max(w, h),
                  width=dx / w, height=dy / h, usable=bool(f.usable()), strong=bool(f.usable(reference=True)),
                  vector=f.vector.astype("<f4").tobytes().hex())
@@ -85,14 +92,25 @@ def run(target, source, weights, workers=2, only=False, reader=picture, partial=
                 load_model(weights)  # a failed installation fails the job, not every photo
             try:
                 before = path.stat()
-                try:
-                    width, height, values = reader(path, weights)
-                except ValueError:
-                    if partial:
-                        return k, stamp, None, None, 0, '[]'
-                    raise
-                if any(type(n) is not int or n <= 0 for n in (width, height)):
-                    raise ValueError
+                # Bound retries for a native failure on one unchanged picture.
+                # Missing models, I/O and process failures still fail the portion.
+                for attempt in range(3):
+                    try:
+                        width, height, values = reader(path, weights)
+                        if any(type(n) is not int or n <= 0 for n in (width, height)):
+                            raise ValueError
+                        break
+                    except FrameError:
+                        if not partial:
+                            raise
+                        if attempt < 2:
+                            continue
+                        width, height, values = None, None, []
+                    except ValueError:
+                        if not partial:
+                            raise
+                        width, height, values = None, None, []
+                        break
                 after = path.stat()
                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                     raise ValueError

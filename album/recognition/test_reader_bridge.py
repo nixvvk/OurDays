@@ -96,6 +96,26 @@ class IncrementalReader(unittest.TestCase):
             self.reader.update(self.data(),list('abc'))
         self.assertEqual(self.reader.dirty(self.data()),[])
 
+    def test_bad_dimensions_and_repeated_native_errors_skip_only_this_revision(self):
+        calls = []
+        def mixed(module,*args,**kwargs):
+            opts = dict(zip(args[::2],args[1::2]))
+            def native(path,_):
+                if path.name == 'b':
+                    calls.append(path.name)
+                    raise read.FrameError
+                return (0,20,[]) if path.name == 'a' else (30,20,[])
+            self.assertEqual(read.run(opts['--faces'],opts['--list'],(),reader=native,partial=True),0)
+        with patch.object(self.reader,'child',mixed):
+            self.reader.update(self.data(),list('abc'))
+            self.reader.update(self.data(),list('abc'))
+        self.assertEqual(calls,['b']*3)
+        with closing(sqlite3.connect(self.reader.path)) as db:
+            self.assertEqual(db.execute('SELECT photo,width,height FROM readings ORDER BY photo').fetchall(),
+                             [('a',None,None),('b',None,None),('c',30,20)])
+        (self.root/'b').write_bytes(b'changed')
+        self.assertEqual(self.reader.dirty(self.data()),['b'])
+
     def test_isolated_child_has_no_inherited_secret_and_a_bounded_timeout(self):
         from hosting.people_worker import check_readings
         with self.assertRaises(ValueError):

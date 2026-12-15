@@ -1152,6 +1152,95 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_live_reader_rechecks_revision_outside_the_writer(self):
+  from hosting import people_live,processing
+  from hosting.people_worker import Reader
+  self.login();self.index()
+  store=self.people.store
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  engine=people_live.Live(self.people.admin,reader)
+  with opened(store.db) as db:
+   def during(source):
+    self.assertFalse(db.in_transaction)
+    self.birthday('2022')
+    return list(source.files)
+   with patch.object(reader,'dirty',during):
+    engine.poll(db)
+   self.assertFalse(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
+   engine.poll(db)
+   self.assertTrue(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
+
+ def test_live_reader_purges_held_readings_and_recovers_from_a_bad_pointer(self):
+  from hosting import people_live
+  from hosting.people_worker import Reader
+  self.login();self.index()
+  store=self.people.store
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  engine=people_live.Live(self.people.admin,reader)
+  reader.save([('photo-a','stamp','demo','[]',2,2)])
+  self.hide(['photo-a'])
+  with opened(store.db) as db:
+   db.execute("UPDATE people_generation SET active='bad'")
+   db.commit()
+   engine.poll(db)
+   self.assertTrue(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
+  with opened(reader.path) as cache:self.assertEqual(cache.execute('SELECT count(*) FROM readings').fetchone()[0],0)
+
+ def test_live_reader_only_reopens_changed_visible_files(self):
+  from hosting import people_live,processing
+  from hosting.people_worker import Reader
+  self.login();self.index()
+  store=self.people.store
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  called=[]
+  def fake(module,*args,**kwargs):
+   options=dict(zip(args[::2],args[1::2]))
+   if module=='read':
+    with opened(options['--faces']) as cache:
+     cache.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+     from recognition.pins import VERSION
+     for line in options['--list'].read_text(encoding='utf-8').splitlines():
+      item=json.loads(line);called.append(item['photo'])
+      cache.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(called[-1],item['stamp'],VERSION,'[]'))
+   else:
+    options['--output'].write_text(json.dumps(dict(interface=2,rule='review-1',names=[],placements=[],people={},
+                                                 cards=[],unknown=[],faces=[])),encoding='utf-8')
+  reader.child=fake
+  engine=people_live.Live(self.people.admin,reader)
+  handlers={'faces':engine}
+  with opened(store.db) as db:
+   engine.poll(db)
+   self.assertTrue(processing.work(db,handlers))
+   engine.poll(db)
+   self.assertEqual(called,['photo-a','photo-b','photo-c'])
+   first=self.people.path
+   self.assertNotEqual(first,self.people.original)
+   self.birthday('2022')
+   engine.poll(db)
+   self.assertTrue(processing.work(db,handlers))
+   engine.poll(db)
+   self.assertEqual(len(called),3)
+   second=self.people.path
+   self.assertNotEqual(first,second)
+   self.assertFalse(processing.work(db,handlers))
+   (self.root/'media/b.jpg').write_bytes(b'changed')
+   db.execute('BEGIN IMMEDIATE')
+   processing.enqueue(db,'index-new','faces','new-file','1',['photo-b'])
+   db.commit()
+   self.assertTrue(processing.work(db,handlers))
+   engine.poll(db)
+   self.assertEqual(called,['photo-a','photo-b','photo-c','photo-b'])
+   self.assertFalse(first.exists())
+   self.assertTrue(second.is_file())
+   self.hide(['photo-a'])
+   self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
+   for file in (second,self.people.original,self.people.path,reader.path):
+    table='readings' if file==reader.path else 'image'
+    with opened(file) as con:self.assertFalse(con.execute("SELECT photo FROM "+table+" WHERE photo='photo-a'").fetchall())
+   fallback=people_live.Live(self.people.admin,None)
+   self.assertEqual(self.people.path,self.people.original)
+   self.assertIsNotNone(fallback(None))
+
  def test_switch_immutable_face_generations(self):
   from hosting import people_generation as gen
   from hosting.people_input import snapshot

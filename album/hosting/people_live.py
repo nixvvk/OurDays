@@ -1,0 +1,145 @@
+"""Connect the optional, separately provisioned face reader to the album queue."""
+from contextlib import closing, contextmanager
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+
+try:
+    from . import people_generation as generations, people_input, processing
+except ImportError:
+    import people_generation as generations, people_input, processing
+
+
+def configured(admin):
+    # The presence of an old offline index is not permission to start a new reader.
+    python = os.environ.get('OURDAYS_FACE_PYTHON')
+    models = os.environ.get('OURDAYS_FACE_MODELS')
+    reader = None
+    if python and models and Path(python).is_absolute() and Path(models).is_absolute():
+        if __package__:
+            from .people_worker import Reader
+        else:
+            from people_worker import Reader
+        reader = Reader(admin.store.db, python, models)
+    return Live(admin, reader)
+
+
+def files(database):
+    base = Path(database)
+    pattern = re.escape(base.name)+r'\.people-v2-([0-9a-f]{32})\.sqlite3'
+    for path in base.parent.iterdir():
+        hit = re.fullmatch(pattern, path.name)
+        if hit and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1:
+            yield path, hit[1]
+
+
+def erase(people, db, photo):
+    """Also remove the picture from the rollback reader and disposable readings."""
+    base = people.store.db
+    caches = [(p, 'image') for p in (people.original, *(p for p,_ in files(base))) if p != people.path]
+    caches.append((Path(str(base)+'.readings-v2.sqlite3'), 'readings'))
+    caches.append((Path(str(base)+'.readings-v2.links.sqlite3'), 'ranking'))
+    db.execute('PRAGMA foreign_keys=ON')
+    attached = []
+    for n,(path,table) in enumerate(caches):
+        if not path.is_file() or path.is_symlink() or path.stat().st_nlink != 1:
+            continue
+        db.execute(f'ATTACH DATABASE ? AS prior{n}', (str(path),))
+        db.execute(f'PRAGMA prior{n}.secure_delete=ON')
+        if db.execute(f"SELECT 1 FROM prior{n}.sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+            attached.append((n, table))
+    for n, table in attached:
+        if table == 'ranking':
+            db.execute(f'DELETE FROM prior{n}.ranking')
+        else:
+            db.execute(f'DELETE FROM prior{n}.{table} WHERE photo=?', (photo,))
+
+
+class Live:
+    job_kinds = ('index-new', 'rescore-all', 'run')
+    portion = processing.LIMIT
+
+    def __init__(self, admin, reader):
+        self.admin, self.people, self.reader = admin, admin.people, reader
+        self.seen = self.batch = self.input = None
+        if reader:
+            reader.sweep()
+            with admin.import_review_lock, closing(admin.store.connect()) as db, db:
+                generations.observe(db)
+        generations.activate(self.people, legacy=reader is None)
+
+    @contextmanager
+    def guard(self, ids):
+        with self.admin.import_review_lock, self.people.lock, closing(self.admin.store.connect()) as db:
+            if self.batch is not None and generations.revision(db)!=self.batch[1]:
+                raise FileExistsError
+            if any(db.execute('SELECT 1 FROM admin_purged WHERE photo=?',(p,)).fetchone() for p in ids):
+                raise FileExistsError
+            yield
+
+    def poll(self, db):
+        """Detect label-only changes even without an import. Do no work in a request."""
+        if not self.reader or not processing.epoch(db):
+            return
+        sql = 'SELECT revision,active,previous FROM people_generation'
+        revision, active, previous = observed = db.execute(sql).fetchone()
+        if self.seen == (revision,active) and (not active or self.people.path.is_file()):
+            return
+        busy = "SELECT 1 FROM processing_job WHERE module='faces' AND state IN ('working','queued') LIMIT 1"
+        if db.execute(busy).fetchone():
+            return
+        with self.admin.import_review_lock, self.people.lock:
+            if observed != db.execute(sql).fetchone():
+                return
+            generations.activate(self.people)
+            for path, token in files(self.admin.store.db):
+                if token not in (active,previous) and path != self.people.path:
+                    try:
+                        path.unlink()
+                    except PermissionError:
+                        pass  # A Windows reader is still finishing.
+        source = people_input.snapshot(self.admin)
+        missing = self.reader.dirty(source)
+        current = False
+        if not missing and isinstance(active,str) and re.fullmatch('[a-f0-9]{32}',active):
+            if self.people.path == generations.filename(self.admin.store.db,active):
+                try:
+                    uri = self.people.path.absolute().as_uri()+'?mode=ro'
+                    with closing(sqlite3.connect(uri, uri=True)) as index:
+                        current = index.execute('SELECT version FROM snapshot').fetchone() == (source.version,)
+                except (sqlite3.Error,OSError):
+                    pass
+        self.reader.prune(source)
+        with self.admin.import_review_lock, db:
+            db.execute('BEGIN IMMEDIATE')
+            if observed != db.execute(sql).fetchone() or db.execute(busy).fetchone():
+                return
+            if current:
+                db.execute('UPDATE people_generation SET ready=revision WHERE ready!=revision')
+            elif source.files and not db.execute(
+                    "SELECT 1 FROM processing_job WHERE module='faces' AND state='failed' AND version=?",
+                    (source.version,)).fetchone():
+                processing.enqueue(db,'rescore-all','faces','replan:'+secrets.token_hex(16),
+                                   source.version,missing or list(source.files)[:1])
+        self.seen = revision,active
+
+    def __call__(self, part):
+        if not self.reader:
+            # Optional stage. No weights means no guesses, and later stages still run.
+            return lambda db: None
+        with closing(self.admin.store.connect()) as db:
+            revision = generations.revision(db)
+        if self.batch != (part.job,revision) or part.last:
+            self.input = people_input.snapshot(self.admin)
+            self.batch = part.job,revision
+        source = self.input
+        self.reader.update(source,part.photos,self.guard)
+        if not part.last:
+            return lambda db: None
+        self.batch = self.input = self.seen = None
+        if not source.files or self.reader.dirty(source):
+            return lambda db: None  # poll enqueues any readings missing after a restore.
+        result = self.reader.plan(source)
+        return generations.prepare(self.admin.store.db,self.reader.path,source,result,revision)

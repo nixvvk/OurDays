@@ -28,11 +28,15 @@ The service prepares a separate snapshot of visible photos and saved decisions. 
 
 Birth dates limit eligibility without sending dates of birth to the reader. A shared alias, an unknown label or a pet label cannot turn a group photo into a single-person example. Building the snapshot leaves the working index, names and manual decisions untouched.
 
-The offline reader is still disconnected from live album requests. It works in a separate process and receives a temporary list of new or changed files. Every result must match its requested photo, revision and model. The service validates dimensions, positions and face prints before updating the private cache in a single transaction. An incomplete batch or reader failure leaves the last good readings in place. An unreadable image has no faces or dimensions in the cache. It is retried when its revision changes. The worker exits when its parent closes the pipe. A later update checks for leftover private scratch files older than 15 minutes. The original index stays separate.
+The service queues optional background reads outside album requests. The reader runs in a separate process and receives a temporary list of new or changed files. Every result must match its requested photo, revision and model. The service validates dimensions, positions and face prints before updating the private cache in a single transaction. An incomplete batch or reader failure leaves the last good readings in place. A native image processing error gets at most three attempts on the same revision. An unreadable image has no faces or dimensions in the cache. It is retried when its revision changes. The worker exits when its parent closes the pipe. A later update checks for leftover private scratch files older than 15 minutes. The original index stays separate.
 
 The planner can reuse the readings after a correction to a name, event or date. It compares new queries with the updated examples and drops cache entries that no longer belong to the plan. Each saved decision must appear exactly once, either on its original photo at the position returned by the reader or explicitly marked unplaced. A conflicting result stops the update. The service rechecks the readings after planning. Birth dates restrict who can be suggested before a round is filled. A plan returns suggestions for review and cannot publish names.
 
 A completed review index has its own file. The queue checks it before starting a database write and switches the pointer only if the underlying decisions are current. Readers already in progress finish on the earlier file. If the new file is incomplete or linked elsewhere, the last working index remains available. The original index stays in place for rollback.
+
+### Optional background updates
+
+With administrator approval, the upload service can run the separate reader on visible pictures. Configure the two absolute paths in the [recognition guide](../../album/recognition/README.md) and restart. Without these settings the service uses the original index. A change to a birthday, name or decision can trigger a new plan without reading unchanged photos. A changed input cancels a stale result. The next fresh plan removes cached readings for photos no longer visible. Permanent deletion clears those readings and the rollback index entry as part of the deletion.
 
 ## Which source of a name wins
 
