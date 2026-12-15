@@ -99,6 +99,7 @@ def plan(data, readings, dimensions=None, *, links=None):
             selected.append(key)
             counts[m] += 1
             seen.add(pair)
+    references = set(selected)
     queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
     ranks = {}
     if selected and queries and links is not None:
@@ -149,7 +150,15 @@ def plan(data, readings, dimensions=None, *, links=None):
             rows.append(dict(photo=p, x=face['x'], y=face['y'], size=face['size'],
                              person=who, source=source, suggestion=suggestion))
             if version == 2:
-                rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key))
+                eligible = None
+                if suggestion and result > 0 and face['strong'] and top in members and top not in photo['names']:
+                    best = ranking[0].score
+                    runner = ranking[1].score if len(ranking)>1 else 0
+                    threshold = personal.get(top,limits)
+                    if best > threshold.score and best-runner > threshold.margin:
+                        eligible = top
+                rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key),
+                                reference=key in references,eligible=eligible)
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
                                  'no_family' if keys else 'no_people')

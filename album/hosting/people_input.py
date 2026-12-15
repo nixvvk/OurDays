@@ -11,6 +11,8 @@ class Snapshot:
     files: dict = field(repr=False)
     unplaced: int = 0
     conflicts: int = 0
+    birthdays: dict = field(default_factory=dict,repr=False)
+    calendar: dict = field(default_factory=dict,repr=False)
 
 
 def stamp(path):
@@ -80,7 +82,7 @@ def snapshot(admin, rule=None):
             alias = person_key(label)
             if aliases.setdefault(alias, key) != key:
                 aliases[alias] = None  # shared aliases never provide a reference
-    photos, files = {}, {}
+    photos, files, calendar = {}, {}, {}
     birthdays = admin.store.birthdays()
     added = {}
     with admin.store.connect() as db:
@@ -98,6 +100,7 @@ def snapshot(admin, rule=None):
         except (OSError, LookupError):
             continue
         year = str(photo.get('date') or '')[:4]
+        calendar[key] = {k:photo.get(k) for k in ('date','dateFrom')}
         names = {aliases.get(person_key(t)) for t in photo.get('people', []) + photo.get('selections', []) if t}
         names.update(added.get(key, ()))
         blocked = sorted(before_birth(photo, birthdays))
@@ -119,9 +122,9 @@ def snapshot(admin, rule=None):
                 photos[p]['links'] = values
         saved, missing, conflicts = answers(db, photos, members, files)
     for p in missing | conflicts:
-        del photos[p], files[p]
+        del photos[p], files[p], calendar[p]
     data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
                 rule=rule or dict(version='review-1', score=.68, margin=.10, line=.40, calibrate=True), saved=saved, hints=[])
-    payload = (data, [(p, s) for p, (_, s) in files.items()])
+    payload = (data, birthdays, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return Snapshot(key, data, files, len(missing), len(conflicts))
+    return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, calendar)

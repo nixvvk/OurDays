@@ -131,6 +131,38 @@ class FaceAuditTests(unittest.TestCase):
   self.assertEqual((self.status()['state'],self.status()['checked']),('running',0))
   self.assertFalse(db.execute("SELECT 1 FROM person_sample WHERE rule='r' AND face=?",(victim,)).fetchone())
   with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+ def test_startup_without_optional_recognition_package(self):
+  import importlib.util,sys
+  spec=importlib.util.find_spec('hosting.face_candidates')
+  module=importlib.util.module_from_spec(spec)
+  with patch.dict(sys.modules,{'hosting.people_worker':None,'recognition.pins':None}):
+   spec.loader.exec_module(module)
+   self.assertTrue(callable(module.inventory))
+ def test_independent_candidate_pool(self):
+  from hosting.face_candidates import plan
+  from types import SimpleNamespace
+  photos=[dict(photo=str(i),names=[],date='2030-07-14',event=str(i)) for i in range(7)]
+  photos[0]['names']=['m']
+  photos[1]['event']='0'
+  photos[2]['links']=photos[3]['links']=['same']
+  photos[5]['date']='2029-01-03'
+  photos[6]['links']=photos[0]['links']=['duplicate']
+  source=SimpleNamespace(data=dict(photos=photos,rule={'version':'v'},saved=[]),birthdays={'m':'2000'},calendar={p['photo']:p for p in photos},
+                         files={str(i):(None,'1') for i in range(7)})
+  rows=[dict(photo=str(i),index=0,eligible='m' if i else None,person=None if i else 'm',reference=not i)
+        for i in range(7)]
+  out=dict(faces=rows,people={'m':{}})
+  first,targets=plan(source,out)
+  self.assertEqual(set(targets),{('2',0),('4',0),('5',0)})
+  source.birthdays['m']='2020'
+  second,targets=plan(source,out)
+  self.assertFalse(targets)
+  self.assertNotEqual(first,second)
+  source.data['saved']=[{'is':'m','photo':'0'}]
+  second,targets=plan(source,out)
+  self.assertEqual(len(targets),3)
+  source.files['0']=(None,'2')
+  self.assertNotEqual(second,plan(source,out)[0])
  def test_age(self):
   a=self.a.eligible_age
   day={'date':'2016-05-04'}
