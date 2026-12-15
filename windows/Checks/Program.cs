@@ -1179,10 +1179,9 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     Check(sel.ConflictingRuleMembers().Select(m => m.Id).SequenceEqual(["sky"]), "conflicting labels for same member reported");
 
     sel.ApplyRules();
-    // Conflicting rules for the same member must block sending (Reviewed throws), matching the Mac.
-    bool blockedByConflict = false;
-    try { _ = sel.Reviewed(); } catch (ImportProblem) { blockedByConflict = true; }
-    Check(blockedByConflict, "conflicting rules for the same member block Reviewed()");
+    // Conflicting rules for the same member must block sending/comparing, matching the Mac.
+    using (var conflictClient = new AlbumClient(new Simulated()))
+        await Refused(() => conflictClient.Compare(sel, "k"), "conflicting rules for the same member block Compare/Send");
     Check(sel.Count == 3, $"Takeout withOthers expected 3 selected (sky+fern, sky+reed, sky+pip), got {sel.Count}");
     Check(sel.Blocked == 1, $"Takeout KeepOut over two withOthers expected 1 blocked, got {sel.Blocked}");
     Check(sel.SkippedAlone == 3, $"Takeout expected 3 alone-only (alone, two aliases, stranger), got {sel.SkippedAlone}");
