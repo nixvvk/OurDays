@@ -78,7 +78,7 @@ For an extracted folder, follow these steps.
 
 These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
 
-A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. An excluded or untyped label, a Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata blocks the transfer. Restore the skipped files and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
+A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. In People, a name found only on a skipped file is marked **Skipped files only**. When pets are on, choose Person or Pet for every label on a skipped photo. With pets off, an untyped Include or No rule label alone does not block the rest. Keep out, including a linked name, still stops sending. A Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata also stops it. Check access and the JSON files. For empty or oversized files, use a complete replacement export and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
 
 ### Selection rules
 

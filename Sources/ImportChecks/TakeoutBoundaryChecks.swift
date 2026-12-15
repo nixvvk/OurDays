@@ -185,11 +185,28 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     let one = try scan()
     precondition(one.totals.skippedFiles == 1)
     try requireBlocked(one, choice)
+    precondition(one.catalog.people.contains { $0.id == sky } && one.catalog.counts[sky] == nil)
     choice.policy.rules[sky] = .neutral
     choice.policy.takeoutKinds?[sky] = nil
+    _ = try one.checkedCatalog(history: choice)
+    choice.policy.rules[sky] = .include
+    _ = try one.checkedCatalog(history: choice)
+    choice.policy.includePets = true
+    try requireBlocked(one, choice)
+    choice.policy.rules[sky] = .neutral
     try requireBlocked(one, choice)
     choice.policy.takeoutKinds?[sky] = false
     _ = try one.checkedCatalog(history: choice)
+    choice.policy.rules[sky] = .exclude
+    try requireBlocked(one, choice)
+    choice.policy.rules[sky] = .neutral
+    choice.policy.includePets = false
+    choice.policy.takeoutKinds?[sky] = nil
+    choice.policy.aliases = [cloud:"same",sky:"same"]
+    choice.policy.rules[cloud] = .exclude
+    try requireBlocked(one,choice)
+    choice.policy.aliases = [:]
+    choice.policy.rules[cloud] = .include
     let json = locked.appendingPathExtension("json")
     try Data(#"{"trashed":true}"#.utf8).write(to: json)
     try requireBlocked(scan(), choice)
@@ -197,6 +214,18 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     try requireBlocked(scan(), choice)
     try veto.write(to: json)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+    let empty = root.appendingPathComponent("empty.jpg")
+    let info = empty.appendingPathExtension("json")
+    try Data().write(to: empty)
+    try label.write(to: info)
+    choice.policy.takeoutKinds = nil
+    let withEmpty = try scan()
+    precondition(withEmpty.totals.skippedFiles == 1)
+    _ = try withEmpty.checkedCatalog(history: choice)
+    choice.policy.rules[cloud] = .exclude
+    try requireBlocked(withEmpty,choice)
+    try fm.removeItem(at: info)
+    try fm.removeItem(at: empty)
     let companion = root.appendingPathComponent("lake.jpg.json")
     try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: companion.path)
     defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: companion.path) }

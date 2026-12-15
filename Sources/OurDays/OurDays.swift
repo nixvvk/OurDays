@@ -290,10 +290,11 @@ struct WizardView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(model.shown) { person in
                         HStack {
-                            if model.source?.takeout != nil && (model.policy.includePets || person.pet) {
+                            if model.source?.takeout != nil {
                                 googleKind(person)
                             }
                             PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
+                                      skippedOnly: model.source?.takeout != nil && model.library.counts[person.id] == nil,
                                       ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
                                       role: model.role(person))
                         }
@@ -569,6 +570,7 @@ struct WizardView: View {
 private struct PersonRow: View {
     let person: Person
     let count: Int
+    var skippedOnly = false
     let ambiguous: Bool
     @Binding var role: Rule
 
@@ -578,7 +580,8 @@ private struct PersonRow: View {
                 .frame(width: 34, height: 34).background(pine.opacity(0.1), in: Circle())
             VStack(alignment: .leading) {
                 Text(person.name).bold().lineLimit(1)
-                Text(ambiguous ? "\(count.formatted()) photos · card …\(person.id.suffix(5))" : "\(count.formatted()) photos")
+                Text(skippedOnly ? previewText("Skipped files only", "Лише пропущені файли") :
+                     ambiguous ? "\(count.formatted()) photos · card …\(person.id.suffix(5))" : "\(count.formatted()) photos")
                     .font(.caption).foregroundStyle(muted)
             }
             Spacer()

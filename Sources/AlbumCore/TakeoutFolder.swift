@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum TakeoutIssue: LocalizedError {
-    case layout, offline, tooLarge, zone, skippedFolder, uncheckedCopy
+    case layout, offline, tooLarge, zone, skippedFolder, uncheckedCopy, excludedCopy, skippedLabel
     public var errorDescription: String? {
         let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
         switch self {
@@ -10,8 +10,14 @@ public enum TakeoutIssue: LocalizedError {
             return uk ? "Надсилання призупинено. Відновіть доступ до пропущених папок і повторіть пошук, щоб перевірити всі копії."
                       : "Sending paused. Restore access to the skipped folders and scan again to check all copies."
         case .uncheckedCopy:
-            return uk ? "Не вдалося перевірити виключення для всіх копій. Збережіть пропущені фото та їхні файли JSON на цьому Mac і повторіть пошук."
-                      : "Some copies could have exclusions. Make the skipped photos and their JSON files readable on this Mac, then scan again."
+            return uk ? "Не вдалося перевірити всі копії. Перевірте доступ і файли JSON. Для порожніх або завеликих файлів виберіть інший повний експорт і повторіть пошук."
+                      : "Some copies couldn’t be checked. Check access and the JSON files. For empty or oversized files, choose another complete export and scan again."
+        case .excludedCopy:
+            return uk ? "Пропущене фото має позначку «Виключити». Виберіть повний експорт і повторіть пошук, щоб виключити всі його копії."
+                      : "A skipped photo has a Keep out label. Choose a complete export and scan again so all its copies can be excluded."
+        case .skippedLabel:
+            return uk ? "На кроці «Люди» виберіть «Людина» або «Тварина» для позначок пропущених фото або вимкніть імпорт тварин."
+                      : "In People, choose Person or Pet for labels on skipped photos, or turn off pet import."
         case .layout:
             return uk ? "Виберіть розпаковану папку Google Фото з файлами JSON поруч із фотографіями."
                       : "Choose the extracted Google Photos folder with the JSON files beside the photos."

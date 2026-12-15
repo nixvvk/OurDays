@@ -50,9 +50,11 @@ public struct TakeoutLibrary: Sendable {
     // Keep preview local, and evaluate against the final choices on every send.
     public func transferIssue(for policy: Policy) -> TakeoutIssue? {
         if !skipped.isEmpty { return .skippedFolder }
-        if unsafeCopy || skippedCards.contains(where: {
-            policy.takeoutKinds?[$0] == nil || policy.effectiveRule($0) == .exclude
-        }) { return .uncheckedCopy }
+        if unsafeCopy { return .uncheckedCopy }
+        if skippedCards.contains(where: { policy.effectiveRule($0) == .exclude }) { return .excludedCopy }
+        if policy.includePets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
+            return .skippedLabel
+        }
         return nil
     }
 
@@ -173,8 +175,13 @@ public struct TakeoutLibrary: Sendable {
                     skipped += 1
                     if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
                         unsafeCopy = true
+                    } else {
+                        for label in meta.people {
+                            let card = cardID(label)
+                            names[card] = Person(id:card, name:label)
+                            skippedCards.insert(card)
+                        }
                     }
-                    skippedCards.formUnion(meta.people.map(cardID))
                     return
                 }
                 let id = key(data, secret)
@@ -223,7 +230,7 @@ public struct TakeoutLibrary: Sendable {
             return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
         }
         let visible = sorted.reduce(into: Set<String>()) { if !$1.hidden { $0.formUnion($1.cards) } }
-        let people = names.values.filter { visible.contains($0.id) }
+        let people = names.values.filter { visible.contains($0.id) || skippedCards.contains($0.id) }
             .sorted { ($0.name,$0.id) < ($1.name,$1.id) }
         let visibleShots = sorted.filter { !$0.hidden }
         let totals = Totals(trashed: sorted.count - visibleShots.count,
