@@ -319,12 +319,14 @@ def scene_change(a,b,prints,details):
   change=max(change,shift/.22,local/46)
  return change
 
-def scene_partition(ids,prints,details,quality,protected,probability):
+def scene_partition(ids,prints,details,quality,protected,probability,preference=(0.,0.,0.)):
  """Choose distinct representatives and assign each remaining frame to its closest one."""
  chosen=[k for k in ids if k in protected]
  if len(chosen)>3:return None
  peak=max(1,max(quality.get(k,0) for k in ids))
- def merit(k):return min(1.,quality.get(k,0)/peak)+.12*bool(details.get(k))
+ def merit(k):
+  sharp=min(1.,quality.get(k,0)/peak);face=bool(details.get(k))
+  return sharp+.12*face+sum(w*x for w,x in zip(preference,(sharp,face,ids.index(k)/max(1,len(ids)-1))))
  if not chosen:chosen=[max(ids,key=merit)]
  while len(chosen)<min(3,len(ids)-1):
   gap={k:min(scene_change(c,k,prints,details) for c in chosen) for k in ids}

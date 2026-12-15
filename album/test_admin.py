@@ -1754,6 +1754,33 @@ class AllYearsSeriesTests(AdminBase):
    self.assertEqual(self.request(api+'/runs')[1]['runs'][0]['state'],'done')
    self.assertIsNone(self.request(api+'/round')[1]['round'])
    self.assertEqual(admin.scene_run()['tucked'],0)
+ def test_one_stack_action_one_signal_and_no_training_from_unrelated_hides(self):
+  from contextlib import closing
+  from hosting import series_rounds as series
+  admin=self.server.admin
+  self.login()
+  admin.scene_run()
+  stacks=admin.stack_list()['stacks']
+  self.hide(['photo-a'])
+  with closing(admin.store.connect()) as db:
+   def signals():return list(db.execute("SELECT answer FROM training_answer WHERE module='series' AND signal IS NOT NULL"))
+   self.assertEqual(signals(),[])
+   ident=stacks[0]['id']
+   next_cover=next(p['id'] for p in stacks[0]['photos'] if not p['shown'])
+   admin.stack_cover(ident,next_cover)
+   admin.stack_cover(ident,next_cover)
+   self.assertEqual(signals(),[('cover',)])
+   examples=series.cover_examples(db)
+   self.assertEqual(len(examples),1)
+   self.assertEqual(examples[0]['cover'],next_cover)
+   shifts=series.preference(examples,{}, {next_cover:True})
+   self.assertGreater(shifts[1],0)
+   admin.stack_decide(ident,'separate')
+   admin.stack_decide(stacks[1]['id'],'hide')
+   self.assertCountEqual(signals(),[('cover',),('different',),('compact',)])
+   self.assertEqual(db.execute('SELECT count(*) FROM event_series_choices').fetchone()[0],2)
+   self.assertEqual(len(series.cover_examples(db)),1)
+
  def test_compact_first_reuses_stacks_and_undo_restores_the_original_partition(self):
   self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],401)
   self.login();admin=self.server.admin
