@@ -131,16 +131,17 @@ def change(admin, db, action, body, stamp, *, retry=True):
         prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
         generation = db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
         ticket = digest([generation,prior,new,counts,remove,write,row])
-        if action=='apply':
-            db.execute('BEGIN IMMEDIATE')
+        # A preview writes nothing. Apply recomputes this ticket and checks
+        # for concurrent writes under the lock before changing the album.
+        if action=='preview':
+            return dict(counts,ticket=ticket)
+        db.execute('BEGIN IMMEDIATE')
         if db.execute('PRAGMA data_version').fetchone()!=version:
             # One fresh calculation after an unrelated write. Still require the original ticket.
             db.rollback()
             if retry:
                 return change(admin, db, action, body, stamp, retry=False)
             raise FileExistsError
-        if action=='preview':
-            return dict(counts,ticket=ticket)
         if ticket!=body.get('ticket'):
             raise FileExistsError
         token = secrets.token_urlsafe(24)
