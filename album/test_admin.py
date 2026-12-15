@@ -2648,13 +2648,13 @@ class BackupTests(AdminBase):
   self.assertTrue(self.keeper.run()['ok'])
   before={p:p.read_bytes() for p in self.copy().rglob('*') if p.is_file()}
   self.new_event(41,'Winter')
-  drive=self.root/'media';away=self.root/'offline';copy=shutil.copy2
-  def disconnect(src,dst):
-   copied=copy(src,dst)
+  drive=self.root/'media';away=self.root/'offline';copy=shutil.copyfileobj
+  def disconnect(src,dst,length):
+   copied=copy(src,dst,length)
    if drive.exists():drive.rename(away)
    return copied
   try:
-   with patch.object(shutil,'copy2',disconnect):failed=self.keeper.run(removals=True)
+   with patch.object(shutil,'copyfileobj',disconnect):failed=self.keeper.run(removals=True)
    self.assertEqual((failed['ok'],failed['removed']),(False,0))
    self.assertIn('source',failed['error'])
    self.assertEqual({p:p.read_bytes() for p in self.copy().rglob('*') if p.is_file()},before)
@@ -2928,6 +2928,26 @@ class BackupTests(AdminBase):
   for path in ('/api/settings','/api/settings.js','/api/library','/api/uploads/status'):self.assertNotIn(self.folder.name.encode(),self.request(path,raw=True)[1],path)
   log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual(log[0]['action'],'backup-folder');self.assertNotIn(self.folder.name,json.dumps(log))
   self.assertEqual(self.request('/api/admin/backup',{'folder':''})[1]['folder'],'')
+ def test_private_modes_on_new_backup_files(self):
+  import os,stat
+  if os.name!='posix':self.skipTest('Needs POSIX file modes')
+  mode=lambda p:stat.S_IMODE(p.stat().st_mode)
+  source=self.root/'media'/'a.jpg'
+  source.chmod(0o644)
+  self.new_event(22)
+  parent_mode=mode(self.folder)
+  self.keeper.set_folder(str(self.folder))
+  self.assertEqual(mode(self.copy()),0o700)
+  self.assertEqual(mode(self.copy()/'ALBUM-BACKUP.json'),0o600)
+  for _ in range(2):
+   saved=self.keeper.run()
+   self.assertTrue(saved['ok'],saved)
+   for path in [self.copy(),*self.copy().rglob('*')]:
+    with self.subTest(path=path.relative_to(self.folder)):
+     self.assertEqual(mode(path),0o700 if path.is_dir() else 0o600)
+  self.assertEqual(mode(source),0o644)
+  self.assertEqual(mode(self.folder),parent_mode)
+  self.assertEqual(len(self.files('database')),2)
  def test_network_drive_gets_only_plain_writes(self):
   real=sqlite3.connect
   def local_only(path,*args,**kw):

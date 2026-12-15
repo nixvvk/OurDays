@@ -259,7 +259,7 @@ The service reads this folder and never writes to it. "Delete for good" of an ar
 
 ### The backup folder
 
-When an administrator sets a backup folder, the service writes only inside `<folder>/album-backup/`:
+The service writes only inside `<folder>/album-backup/`. It requests owner-only access for new folders (`0700`) and files (`0600`) on systems that support these modes. Existing copies and the chosen parent keep their permissions. Check access on older backups and shared drives separately.
 
 | Path | Content |
 |---|---|

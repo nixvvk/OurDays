@@ -714,6 +714,25 @@ def same_file(name,here,there):
  """Is the copy `there` (size, time) the file `here`? A photo file never changes once written, so its size settles
  it; an album file can change, so its time must match too, within the two seconds some disks round to."""
  return bool(there) and here[0]==there[0] and (not name.endswith('.json') or abs(here[1]-there[1])<=2)
+def backup_directory(path):
+ # Ask for owner-only access at creation, without changing the service's
+ # process-wide umask or chmod'ing a family's chosen parent folder.
+ path.mkdir(mode=0o700,exist_ok=True)
+ if path.is_symlink() or path.is_junction():raise ValueError('Use a private backup folder without symbolic links')
+
+def backup_opener(path,flags):
+ return os.open(path,flags,0o600)
+
+def backup_write(path,data):
+ # Replace the previous file with a privately created one, even on a repeat.
+ out=tempfile.NamedTemporaryFile(dir=path.parent,suffix='.part',delete=False)
+ try:
+  with out:out.write(data)
+  os.replace(out.name,path)
+ except BaseException:
+  Path(out.name).unlink(missing_ok=True)
+  raise
+
 class Backup:
  """A second copy of the album in a folder the family chose: every uploaded photo, the photos and album files of
  the first archive, and dated copies of the database. It is a plain copy that any file manager can read. The folder
@@ -759,7 +778,8 @@ class Backup:
   root=path/BACKUP_FOLDER
   if root.exists() and any(root.iterdir()) and not (root/BACKUP_MARK).is_file():raise ValueError('This folder already holds an “album-backup” folder that this album did not make. Choose another folder')
   try:
-   root.mkdir(exist_ok=True);probe=root/('.write-test-'+secrets.token_hex(4));probe.write_bytes(b'ok');probe.unlink()
+   backup_directory(root)
+   with tempfile.NamedTemporaryFile(dir=root) as probe:probe.write(b'ok')
   except OSError:raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
   return path
  def disk_check(self,path):
@@ -814,7 +834,7 @@ class Backup:
   # folder that is not connected is never taken for an empty backup folder and filled again on the album's own disk.
   if mark.is_file():self.check_owner(mark)
   else:
-   with mark.open('x',encoding='utf-8') as out:
+   with open(mark,'x',encoding='utf-8',opener=backup_opener) as out:
     json.dump({'album':'family photo album backup','albumId':self.album_id(),'at':now(),'files':0,'bytes':0},out)
   # Keep the original database-disk guard separate from the wider warning.
   with self.store.lock,self.store.connect() as db:
@@ -834,6 +854,7 @@ class Backup:
   if not folder:raise ValueError('No backup folder is set')
   root=Path(folder)/BACKUP_FOLDER
   disconnected='The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page'
+  if root.is_symlink() or root.is_junction():raise ValueError('Use a private backup folder without symbolic links')
   if not (root/BACKUP_MARK).is_file():raise ValueError(disconnected)
   home,shared=self.disk_check(root)
   if home and self.read('backup.home') is not True:raise ValueError(disconnected)
@@ -909,7 +930,7 @@ class Backup:
   if shutil.disk_usage(parent).free<Path(self.store.db).stat().st_size+50*1024*1024:
    raise ValueError('Free space on the album computer is too low to make a local database copy')
   with tempfile.TemporaryDirectory(dir=parent,prefix='.backup-') as local:
-   snapshot=Path(local)/'snapshot.sqlite3'
+   snapshot=Path(local)/'snapshot.sqlite3';snapshot.touch(mode=0o600,exist_ok=False)
    def copied(status,remaining,total):
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
@@ -942,7 +963,7 @@ class Backup:
    part=target.with_name(target.name+'.part')
    recovery.update(albumId=owner,pendingUploads=pending,missingOriginals=legacy)
    try:
-    with snapshot.open('rb') as source,part.open('xb') as out:
+    with snapshot.open('rb') as source,open(part,'xb',opener=backup_opener) as out:
      for block in iter(lambda:source.read(1024*1024),b''):
       out.write(block);self.advance()
      out.flush();os.fsync(out.fileno())
@@ -971,7 +992,7 @@ class Backup:
    if config is None:raise ValueError('Cannot back up the private family settings. Check the configured file')
    # First take a local snapshot, without locking the live album during the media copy.
    # The photos are listed after it, so every photo the copied database knows is in the listing.
-   self.advance();self.progress={'step':'database','done':0,'of':1};(root/'database').mkdir(exist_ok=True)
+   self.advance();self.progress={'step':'database','done':0,'of':1};backup_directory(root/'database')
    if shutil.disk_usage(root).free<Path(self.store.db).stat().st_size+50*1024*1024:raise ValueError('Not enough free space in the backup folder for the album database')
    target=root/'database'/('edits-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')+'.sqlite3')
    digest,recovery,required,deleted=self.copy_database(target)
@@ -1016,12 +1037,24 @@ class Backup:
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
    total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
+   prepared=set()
    for source,dest,todo,extra,have,there in plan:
     for f in todo:
      if self.stop.is_set():raise ValueError('The backup was stopped')
-     out=dest/f;out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_name(out.name+'.part')
-     staged.append((tmp,out))
-     try:shutil.copy2(source/f,tmp)
+     out=dest/f
+     if out.parent not in prepared:
+      # mkdir(parents=True) gives intermediate folders the default permissions.
+      folder=root
+      for piece in out.parent.relative_to(root).parts:
+       folder=folder/piece
+       if folder not in prepared:backup_directory(folder);prepared.add(folder)
+     try:
+      # Keep the source time for incremental comparison, never its access mode.
+      info=(source/f).stat()
+      with (source/f).open('rb') as src,tempfile.NamedTemporaryFile(dir=out.parent,suffix='.part',delete=False) as dst:
+       tmp=Path(dst.name);staged.append((tmp,out))
+       shutil.copyfileobj(src,dst,1024*1024)
+      os.utime(tmp,ns=(info.st_atime_ns,info.st_mtime_ns))
      except FileNotFoundError:raise ValueError(MISSING_SOURCE) from None
      done+=1;result['copied']+=1;self.advance();self.progress={'step':'photos','done':done,'of':total}
    # Validate every source before installing any new file or removing any old one.
@@ -1049,19 +1082,17 @@ class Backup:
    if os.environ.get('OURDAYS_BACKUP_MEDIA_DIGESTS')=='1':
     if result['heldRemovals']:raise ValueError('Review pending removals before checking every photo')
     recovery['mediaSHA256']=self.media_digests(root,plan)
-   (root/'README.txt').write_text(BACKUP_README,encoding='utf-8')
+   backup_write(root/'README.txt',BACKUP_README.encode('utf-8'))
    record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':digest}
    if config is not None:
-    private=root/'private';private.mkdir(mode=0o700,exist_ok=True)
-    if private.is_symlink():raise ValueError('Use a private backup folder without symbolic links')
-    with tempfile.NamedTemporaryFile(dir=private,delete=False) as out:out.write(config)
-    os.replace(out.name,private/'family.json')
+    private=root/'private';backup_directory(private)
+    backup_write(private/'family.json',config)
     record['familySHA256']=hashlib.sha256(config).hexdigest()
    self.check_owner(root/BACKUP_MARK)
    os.replace(part,target);part=None
    record.update(recovery)
    evidence=json.dumps(record).encode('utf-8')
-   mark=root/(BACKUP_MARK+'.part');mark.write_bytes(evidence);os.replace(mark,root/BACKUP_MARK)
+   backup_write(root/BACKUP_MARK,evidence)
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()
    result['ok']=True
