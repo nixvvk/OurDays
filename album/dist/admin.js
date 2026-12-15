@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -25,11 +25,12 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;
+ homesState=null;homesPreview=null;$('#homes-preview').hidden=true;$('#homes-undo').hidden=true;$('#homes-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
@@ -185,6 +186,116 @@ $('#admin-imports-list').addEventListener('click',ev=>{
  const undoBtn=ev.target.closest('[data-import-undo]');
  if(undoBtn)return undoImport(undoBtn.closest('[data-import-batch]').dataset.importBatch,undoBtn.dataset.importUndo,undoBtn);
 });
+// "Homes and trips": private home places and trip grouping rules, with preview counts before apply and undo.
+let homesState=null,homesPreview=null,homesSeq=0;
+function clearHomesPreview(){
+ homesPreview=null;
+ $('#homes-preview').hidden=true;
+ $('#homes-preview-title').textContent='';
+ $('#homes-preview-detail').textContent='';
+}
+function homeRowMarkup(h){
+ const id=h.id||('home-'+(++homesSeq));
+ return `<fieldset class="settings-language home-row" data-home-id="${esc(id)}"><legend>${esc(h.name||'Home place')}</legend><div class="home-row-grid"><label>Home label<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label><label>Place name<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label><label>Latitude<input type="number" name="homeLat" step="any" min="-90" max="90" required value="${h.lat==null?'':esc(h.lat)}"></label><label>Longitude<input type="number" name="homeLon" step="any" min="-180" max="180" required value="${h.lon==null?'':esc(h.lon)}"></label><label>From date<input type="date" name="homeFrom" value="${esc(h.from||'')}"></label><label>Until date<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label></div><div class="settings-actions"><button type="button" class="text-button" data-home-remove>Remove home place</button></div></fieldset>`;
+}
+function renderHomes(){
+ const form=$('#homes-form');
+ if(!homesState||homesState.available===false){$('#admin-homes').hidden=true;return}
+ $('#admin-homes').hidden=false;
+ $('#homes-list').innerHTML=(homesState.homes||[]).map(homeRowMarkup).join('');
+ const g=homesState.grouping||{};
+ if(form.elements){
+  if(form.elements.awayKm)form.elements.awayKm.value=g.awayKm??'';
+  if(form.elements.weeklyHomeGroups)form.elements.weeklyHomeGroups.checked=!!g.weeklyHomeGroups;
+ }
+ $('#homes-undo').hidden=!homesState.undo;
+ $('#homes-error').textContent='';
+ clearHomesPreview();
+}
+function readHomesPayload(){
+ const form=$('#homes-form');
+ const rows=[...($('#homes-list').querySelectorAll?.('.home-row')||[])];
+ const homes=[];
+ for(let i=0;i<rows.length;i++){
+  const row=rows[i],get=name=>row.querySelector(`[name="${name}"]`)?.value?.trim()??'';
+  const name=get('homeName'),place=get('homePlace'),lat=Number(get('homeLat')),lon=Number(get('homeLon'));
+  const from=get('homeFrom')||null,until=get('homeUntil')||null;
+  if(!name)throw Error('Enter a label for each home place.');
+  if(!Number.isFinite(lat)||lat<-90||lat>90||!Number.isFinite(lon)||lon<-180||lon>180)throw Error('Enter valid coordinates for each home place.');
+  if(from&&until&&from>until)throw Error('The start date must be on or before the end date.');
+  homes.push({id:row.dataset.homeId||('home-'+(i+1)),name,place,lat,lon,from,until});
+ }
+ const awayKm=Number(form.elements?.awayKm?.value);
+ if(!Number.isInteger(awayKm)||awayKm<1||awayKm>2000)throw Error('Enter a distance between 1 and 2000 km.');
+ const grouping={awayKm,weeklyHomeGroups:!!form.elements?.weeklyHomeGroups?.checked};
+ if(homesState?.grouping&&homesState.grouping.bridgeKm!==undefined)grouping.bridgeKm=homesState.grouping.bridgeKm;
+ return {homes,grouping};
+}
+async function loadHomes(){
+ try{homesState=await api('/api/admin/homes')}
+ catch(err){if(err.status!==404)throw err;homesState={available:false}}
+ renderHomes();
+}
+async function previewHomes(){
+ $('#homes-error').textContent='';
+ const btn=$('#homes-preview-btn');
+ let payload;
+ try{payload=readHomesPayload()}catch(err){$('#homes-error').textContent=err.message;return false}
+ if(btn)btn.disabled=true;
+ try{
+  const result=await api('/api/admin/homes/preview',payload);
+  homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
+  $('#homes-preview-title').textContent=`Preview: ${photoWord(result.moved)} would change event`;
+  $('#homes-preview-detail').textContent=`Events before: ${result.before} · Events after: ${result.after}. Manual titles, splits and merges stay intact.`;
+  $('#homes-preview').hidden=false;
+  return true;
+ }catch(err){clearHomesPreview();$('#homes-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+async function applyHomes(){
+ if(!homesPreview)return false;
+ $('#homes-error').textContent='';
+ const btn=$('#homes-apply');
+ if(btn)btn.disabled=true;
+ try{
+  const result=await api('/api/admin/homes/apply',{homes:homesPreview.homes,grouping:homesPreview.grouping,ticket:homesPreview.ticket});
+  homesState={...homesState,homes:homesPreview.homes,grouping:homesPreview.grouping,undo:result.undo||null};
+  clearHomesPreview();
+  $('#homes-undo').hidden=!homesState.undo;
+  toast(`Grouping updated. Events now: ${result.after}.`);
+  return true;
+ }catch(err){
+  if(err.status===409){clearHomesPreview();$('#homes-error').textContent='Events changed while previewing. Run Preview changes again.'}
+  else $('#homes-error').textContent=err.message;
+  return false;
+ }finally{if(btn)btn.disabled=false}
+}
+async function undoHomes(){
+ if(!homesState?.undo)return false;
+ $('#homes-error').textContent='';
+ const btn=$('#homes-undo');
+ if(btn)btn.disabled=true;
+ try{
+  await api('/api/admin/homes/undo',{undo:homesState.undo});
+  toast('Grouping change undone.');
+  await loadHomes();
+  return true;
+ }catch(err){$('#homes-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+$('#home-add').onclick=()=>{
+ $('#homes-list').insertAdjacentHTML('beforeend',homeRowMarkup({}));
+ clearHomesPreview();
+};
+$('#homes-list').addEventListener('click',ev=>{
+ const rem=ev.target.closest('[data-home-remove]');
+ if(rem){rem.closest('.home-row').remove();clearHomesPreview()}
+});
+$('#homes-form').addEventListener('input',clearHomesPreview);
+$('#homes-form').addEventListener('change',clearHomesPreview);
+$('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
+$('#homes-apply').onclick=()=>applyHomes();
+$('#homes-undo').onclick=()=>undoHomes();
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Possible documents','Looks like a document'],sensitive:['Possibly intimate photos','May be intimate']};
 let review=null;const reviewPicked=new Set();
@@ -1485,7 +1596,8 @@ const emptyMessages={
  held:'No uploads are waiting for review.',
  removed:'There are no removed events.',
  series:'Similar photo review is unavailable.',
- stacks:'Stacks are unavailable.'
+ stacks:'Stacks are unavailable.',
+ homes:'Homes and trips settings are unavailable on this server version.'
 };
 async function openTool(move=false){
  if($('#admin-confirm').open)$('#admin-confirm').close();
@@ -1518,6 +1630,7 @@ async function openTool(move=false){
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
+   case 'homes':await loadHomes();break;
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;

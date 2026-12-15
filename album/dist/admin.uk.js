@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','homes-apply':'Оновлено доми та правила групування','homes-undo':'Скасовано зміну групування','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення',design:'Оформлення альбому'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -25,11 +25,12 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;
+ homesState=null;homesPreview=null;$('#homes-preview').hidden=true;$('#homes-undo').hidden=true;$('#homes-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
@@ -185,6 +186,116 @@ $('#admin-imports-list').addEventListener('click',ev=>{
  const undoBtn=ev.target.closest('[data-import-undo]');
  if(undoBtn)return undoImport(undoBtn.closest('[data-import-batch]').dataset.importBatch,undoBtn.dataset.importUndo,undoBtn);
 });
+// "Homes and trips": private home places and trip grouping rules, with preview counts before apply and undo.
+let homesState=null,homesPreview=null,homesSeq=0;
+function clearHomesPreview(){
+ homesPreview=null;
+ $('#homes-preview').hidden=true;
+ $('#homes-preview-title').textContent='';
+ $('#homes-preview-detail').textContent='';
+}
+function homeRowMarkup(h){
+ const id=h.id||('home-'+(++homesSeq));
+ return `<fieldset class="settings-language home-row" data-home-id="${esc(id)}"><legend>${esc(h.name||'Дім')}</legend><div class="home-row-grid"><label>Назва дому<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label><label>Місце<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label><label>Широта<input type="number" name="homeLat" step="any" min="-90" max="90" required value="${h.lat==null?'':esc(h.lat)}"></label><label>Довгота<input type="number" name="homeLon" step="any" min="-180" max="180" required value="${h.lon==null?'':esc(h.lon)}"></label><label>З дати<input type="date" name="homeFrom" value="${esc(h.from||'')}"></label><label>До дати<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label></div><div class="settings-actions"><button type="button" class="text-button" data-home-remove>Прибрати дім</button></div></fieldset>`;
+}
+function renderHomes(){
+ const form=$('#homes-form');
+ if(!homesState||homesState.available===false){$('#admin-homes').hidden=true;return}
+ $('#admin-homes').hidden=false;
+ $('#homes-list').innerHTML=(homesState.homes||[]).map(homeRowMarkup).join('');
+ const g=homesState.grouping||{};
+ if(form.elements){
+  if(form.elements.awayKm)form.elements.awayKm.value=g.awayKm??'';
+  if(form.elements.weeklyHomeGroups)form.elements.weeklyHomeGroups.checked=!!g.weeklyHomeGroups;
+ }
+ $('#homes-undo').hidden=!homesState.undo;
+ $('#homes-error').textContent='';
+ clearHomesPreview();
+}
+function readHomesPayload(){
+ const form=$('#homes-form');
+ const rows=[...($('#homes-list').querySelectorAll?.('.home-row')||[])];
+ const homes=[];
+ for(let i=0;i<rows.length;i++){
+  const row=rows[i],get=name=>row.querySelector(`[name="${name}"]`)?.value?.trim()??'';
+  const name=get('homeName'),place=get('homePlace'),lat=Number(get('homeLat')),lon=Number(get('homeLon'));
+  const from=get('homeFrom')||null,until=get('homeUntil')||null;
+  if(!name)throw Error('Введіть назву для кожного дому.');
+  if(!Number.isFinite(lat)||lat<-90||lat>90||!Number.isFinite(lon)||lon<-180||lon>180)throw Error('Введіть правильні координати для кожного дому.');
+  if(from&&until&&from>until)throw Error('Дата початку не може бути пізнішою за дату завершення.');
+  homes.push({id:row.dataset.homeId||('home-'+(i+1)),name,place,lat,lon,from,until});
+ }
+ const awayKm=Number(form.elements?.awayKm?.value);
+ if(!Number.isInteger(awayKm)||awayKm<1||awayKm>2000)throw Error('Введіть відстань від 1 до 2000 км.');
+ const grouping={awayKm,weeklyHomeGroups:!!form.elements?.weeklyHomeGroups?.checked};
+ if(homesState?.grouping&&homesState.grouping.bridgeKm!==undefined)grouping.bridgeKm=homesState.grouping.bridgeKm;
+ return {homes,grouping};
+}
+async function loadHomes(){
+ try{homesState=await api('/api/admin/homes')}
+ catch(err){if(err.status!==404)throw err;homesState={available:false}}
+ renderHomes();
+}
+async function previewHomes(){
+ $('#homes-error').textContent='';
+ const btn=$('#homes-preview-btn');
+ let payload;
+ try{payload=readHomesPayload()}catch(err){$('#homes-error').textContent=err.message;return false}
+ if(btn)btn.disabled=true;
+ try{
+  const result=await api('/api/admin/homes/preview',payload);
+  homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
+  $('#homes-preview-title').textContent=`Попередній перегляд: ${photoWord(result.moved)} змінять подію`;
+  $('#homes-preview-detail').textContent=`Подій до: ${result.before} · Подій після: ${result.after}. Ручні назви, поділи й об’єднання залишаться без змін.`;
+  $('#homes-preview').hidden=false;
+  return true;
+ }catch(err){clearHomesPreview();$('#homes-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+async function applyHomes(){
+ if(!homesPreview)return false;
+ $('#homes-error').textContent='';
+ const btn=$('#homes-apply');
+ if(btn)btn.disabled=true;
+ try{
+  const result=await api('/api/admin/homes/apply',{homes:homesPreview.homes,grouping:homesPreview.grouping,ticket:homesPreview.ticket});
+  homesState={...homesState,homes:homesPreview.homes,grouping:homesPreview.grouping,undo:result.undo||null};
+  clearHomesPreview();
+  $('#homes-undo').hidden=!homesState.undo;
+  toast(`Групування оновлено. Подій тепер: ${result.after}.`);
+  return true;
+ }catch(err){
+  if(err.status===409){clearHomesPreview();$('#homes-error').textContent='Події змінилися під час перегляду. Натисніть «Переглянути зміни» ще раз.'}
+  else $('#homes-error').textContent=err.message;
+  return false;
+ }finally{if(btn)btn.disabled=false}
+}
+async function undoHomes(){
+ if(!homesState?.undo)return false;
+ $('#homes-error').textContent='';
+ const btn=$('#homes-undo');
+ if(btn)btn.disabled=true;
+ try{
+  await api('/api/admin/homes/undo',{undo:homesState.undo});
+  toast('Зміну групування скасовано.');
+  await loadHomes();
+  return true;
+ }catch(err){$('#homes-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+$('#home-add').onclick=()=>{
+ $('#homes-list').insertAdjacentHTML('beforeend',homeRowMarkup({}));
+ clearHomesPreview();
+};
+$('#homes-list').addEventListener('click',ev=>{
+ const rem=ev.target.closest('[data-home-remove]');
+ if(rem){rem.closest('.home-row').remove();clearHomesPreview()}
+});
+$('#homes-form').addEventListener('input',clearHomesPreview);
+$('#homes-form').addEventListener('change',clearHomesPreview);
+$('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
+$('#homes-apply').onclick=()=>applyHomes();
+$('#homes-undo').onclick=()=>undoHomes();
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Можливі документи','Схоже на документ'],sensitive:['Можливо інтимні фото','Можливо інтимне']};
 let review=null;const reviewPicked=new Set();
@@ -1485,7 +1596,8 @@ const emptyMessages={
  held:'Немає нових фото на розгляді.',
  removed:'Вилучених подій немає.',
  series:'Перегляд схожих фото недоступний.',
- stacks:'Серії недоступні.'
+ stacks:'Серії недоступні.',
+ homes:'Налаштування домів і поїздок недоступні в цій версії сервера.'
 };
 async function openTool(move=false){
  if($('#admin-confirm').open)$('#admin-confirm').close();
@@ -1518,6 +1630,7 @@ async function openTool(move=false){
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
+   case 'homes':await loadHomes();break;
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;

@@ -395,6 +395,85 @@ for(const lang of ['en','uk']){
   await ctx.loadImports();
   assert.equal(node('#admin-imports').hidden,true);
  });
+
+ test(lang+' homes and trips previews counts before apply, preserves bridgeKm, handles 409, and supports undo',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/data-tool="homes"/);
+  assert.match(html,/id="admin-homes"/);
+  const fields=new Map();
+  let homeRows=[];
+  function node(key){
+   if(!fields.has(key))fields.set(key,{dataset:{},classList:{add(){},remove(){},toggle(){}},querySelector:node,
+    querySelectorAll:s=>s==='.home-row'?homeRows:[],replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(k){delete this[k]},
+    scrollIntoView(){},focus(){},textContent:'',innerHTML:'',hidden:false,disabled:false});
+   return fields.get(key);
+  }
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>node(sel)||prevQuery(sel);
+  const awayInput={value:'60'},weeklyInput={checked:true};
+  node('#homes-form').elements={awayKm:awayInput,weeklyHomeGroups:weeklyInput};
+  function makeRow(h){
+   const vals={homeName:h.name,homePlace:h.place,homeLat:String(h.lat),homeLon:String(h.lon),homeFrom:h.from||'',homeUntil:h.until||''};
+   return {dataset:{homeId:h.id},querySelector:s=>{const m=s.match(/name="([^"]+)"/);return m?{value:vals[m[1]]}:null}};
+  }
+  const calls=[];
+  let conflictOnApply=false,status404=false,undoKey=null;
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   calls.push({url,body});
+   if(url==='/api/admin/homes')return status404
+    ?{ok:false,status:404,json:async()=>({error:'Not found'})}
+    :{ok:true,status:200,json:async()=>({homes:[{id:'h1',name:'Base',place:'Lisbon',lat:38.72,lon:-9.14,from:'2023-01-01',until:null}],grouping:{awayKm:50,bridgeKm:25,weeklyHomeGroups:true},undo:undoKey})};
+   if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,moved:11,ticket:'tk-h1'})};
+   if(url==='/api/admin/homes/apply'){
+    if(conflictOnApply)return {ok:false,status:409,json:async()=>({error:'Changed'})};
+    undoKey='u-h1';
+    return {ok:true,status:200,json:async()=>({before:42,after:39,moved:11,undo:undoKey})};
+   }
+   if(url==='/api/admin/homes/undo'){undoKey=null;return {ok:true,status:200,json:async()=>({ok:true})}}
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};
+  await ctx.loadHomes();
+  assert.equal(node('#admin-homes').hidden,false);
+  assert.equal(awayInput.value,50);
+  assert.equal(weeklyInput.checked,true);
+  assert.equal(node('#homes-undo').hidden,true);
+  homeRows=[makeRow({id:'h1',name:'Base',place:'Lisbon',lat:38.72,lon:-9.14,from:'2023-01-01',until:''})];
+  // Invalid awayKm stops before /preview.
+  awayInput.value='5000';
+  assert.equal(await ctx.previewHomes(),false);
+  assert.ok(!calls.some(c=>c.url==='/api/admin/homes/preview'));
+  assert.ok(node('#homes-error').textContent.length>0);
+  // Valid preview preserves bridgeKm and shows counts before Apply.
+  awayInput.value='80';
+  weeklyInput.checked=false;
+  assert.equal(await ctx.previewHomes(),true);
+  const previewCall=calls.find(c=>c.url==='/api/admin/homes/preview');
+  assert.deepEqual(previewCall.body.grouping,{awayKm:80,bridgeKm:25,weeklyHomeGroups:false});
+  assert.equal(node('#homes-preview').hidden,false);
+  assert.match(node('#homes-preview-title').textContent,/11/);
+  assert.match(node('#homes-preview-detail').textContent,/42.*39/);
+  // 409 on apply clears stale preview and asks to preview again.
+  conflictOnApply=true;
+  assert.equal(await ctx.applyHomes(),false);
+  assert.equal(node('#homes-preview').hidden,true);
+  assert.match(node('#homes-error').textContent,lang==='uk'?/Переглянути зміни/:/Preview changes/);
+  // Preview again, then apply succeeds and shows Undo.
+  conflictOnApply=false;
+  assert.equal(await ctx.previewHomes(),true);
+  assert.equal(await ctx.applyHomes(),true);
+  assert.equal(calls.filter(c=>c.url==='/api/admin/homes/apply').at(-1).body.ticket,'tk-h1');
+  assert.equal(node('#homes-undo').hidden,false);
+  // Undo restores previous grouping.
+  assert.equal(await ctx.undoHomes(),true);
+  assert.deepEqual(calls.find(c=>c.url==='/api/admin/homes/undo').body,{undo:'u-h1'});
+  assert.equal(node('#homes-undo').hidden,true);
+  // 404 hides section gracefully on older servers.
+  status404=true;
+  await ctx.loadHomes();
+  assert.equal(node('#admin-homes').hidden,true);
+ });
 }
 
 // Exercise the upload page with a minimal DOM model for review cards and batch controls.

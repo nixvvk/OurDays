@@ -187,6 +187,14 @@ Events someone removed whole. The list holds events whose photos are in no live 
 |---|---|---|
 | "Restore event" | Shows the event again for everyone. Photos hidden inside it stay hidden. Asks first. | Anyone can remove the event again in its edit window |
 
+#### Homes and trips (`#admin-homes`)
+
+| Control | What it does | Undo |
+|---|---|---|
+| Home places (label, place, coordinates, optional from/until dates) | Private list of where the family lived, used to tell trips apart from everyday home days. Visible only to signed-in administrators and cleared on sign-out. | Edit again or "Undo last grouping change" |
+| "Distance that counts as away (km, 1–2000)" and "Group everyday photos near home by week" | Grouping rules applied across the album while preserving manual event titles, splits and merges. | Edit again or "Undo last grouping change" |
+| "Preview changes" → "Apply changes" | Previews how many photos and events would change (`POST /api/admin/homes/preview`) before applying (`POST /api/admin/homes/apply`). Editing any field clears an outdated preview. | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
+
 #### Family (`#admin-members`)
 
 | Control | What it does | Undo |
