@@ -3,7 +3,8 @@ import hashlib
 import json
 
 FIRST_SCHEMA = 7
-DECISIONS = ('person_choice', 'person_exclusion', 'event_cover_vote', 'event_series_choices',
+DECISIONS = ('edits', 'admin_purged', 'person_birthday', 'person_check', 'series',
+             'person_choice', 'person_exclusion', 'event_cover_vote', 'event_series_choices',
              'photo_stacks', 'training_module', 'training_rule', 'training_round', 'training_question',
              'training_answer', 'training_action', 'training_run', 'training_receipt')
 

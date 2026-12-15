@@ -2936,6 +2936,22 @@ class BackupTests(AdminBase):
    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all'").fetchone()[0],3)
    self.assertFalse(db.execute("SELECT 1 FROM processing_item WHERE photo='photo-c'").fetchone())
 
+ def test_existing_family_decisions_are_covered_even_if_counts_do_not_change(self):
+  from hosting import processing_backup as pb
+  cases=[
+   ("INSERT INTO person_birthday VALUES('sky','2000')","UPDATE person_birthday SET born='2001'"),
+   ("INSERT INTO person_check VALUES(1,1,'photo-a','sky',1,'x',1,'yes')","UPDATE person_check SET result='no'"),
+   ("INSERT INTO series(id,event,photos,state,created_at,kept) VALUES('s','event','[]','done','now','[]')",
+    "UPDATE series SET kept='[\"photo-b\"]'"),
+   ("INSERT INTO admin_purged VALUES('photo-c','event','old','now')","UPDATE admin_purged SET photo='photo-b'"),
+   ("INSERT INTO edits VALUES('event','{}',1,'now')","UPDATE edits SET payload='{\"deleted\":true}'")]
+  with self.server.store.connect() as db:
+   for setup,change in cases:
+    with self.subTest(change=change):
+     db.execute(setup)
+     before=pb.proof(db)['decisionsSHA256']
+     db.execute(change)
+     self.assertNotEqual(pb.proof(db)['decisionsSHA256'],before)
  def test_decision_identity_changes_with_constant_totals_and_old_source_is_allowed(self):
   import restore_check as rc
   from hosting import processing_backup as pb
