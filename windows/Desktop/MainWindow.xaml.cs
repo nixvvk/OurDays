@@ -167,6 +167,7 @@ public partial class MainWindow : Window
                     " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
                     " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
                 RenderLabels();
+                RenderMemberRules();
                 Next.Content = Strings.T("Review photos", "Переглянути фото");
                 break;
             case 3:
@@ -187,6 +188,7 @@ public partial class MainWindow : Window
                     : Strings.T("Check the destination before you share.", "Перевірте адресу призначення перед надсиланням.");
                 OpenAlbum.Visibility = finished ? Visibility.Visible : Visibility.Collapsed;
                 Comparison.Visibility = Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
+                if (finished) AloneBanner.Visibility = Visibility.Collapsed;
                 if (!finished)
                 {
                     ShowComparison();
@@ -199,8 +201,21 @@ public partial class MainWindow : Window
                     Details.Text = scanLine + Strings.T(
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
-                        string.Join("\n", s.Album.Info.Members.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
+                        string.Join("\n", s.MembersByGroup.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
                             .Where(x => x.count > 0).Select(x => $"{x.m.Name}    {x.count:N0}"));
+                    if (s.SkippedAlone > 0)
+                    {
+                        var names = s.AloneOnlyMemberNames();
+                        string who = names.Length > 0 ? $" ({string.Join(", ", names)})" : "";
+                        AloneStatus.Text = Strings.T(
+                            $"Skipped {s.SkippedAlone:N0}: only one selected member recognised{who}. Check skipped photos on this PC.",
+                            $"Пропущено {s.SkippedAlone:N0}: упізнано лише одного вибраного учасника{who}. Перевірте пропущені фото на цьому ПК.");
+                        AloneBanner.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        AloneBanner.Visibility = Visibility.Collapsed;
+                    }
                     Warning.Text = (s.Album.Address.Scheme == "http"
                         ? Strings.T("HTTP is unencrypted on your network. ", "HTTP передає дані мережею без шифрування. ")
                         : "") +
@@ -252,7 +267,11 @@ public partial class MainWindow : Window
                 selection.SetScans(false, null);
                 rulesChanged = true;
             }
-            if (rulesChanged) selection.ApplyRules();
+            if (rulesChanged)
+            {
+                if (selection.Rules.Count > 0) selection.ApplyRules();
+                else selection.ReapplyWithOthersToChoices();
+            }
             rulesChanged = false;
             SaveChoices();
             ShowStep(3);
@@ -643,7 +662,8 @@ public partial class MainWindow : Window
         marked.Clear();
         dateLabels.Clear();
         visible = [];
-        foreach (Panel panel in new Panel[] { Samples, Cards, Labels, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
+        foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
+        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = Visibility.Collapsed;
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;

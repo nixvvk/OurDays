@@ -1,9 +1,18 @@
 namespace OurDays.Import;
 
-public sealed record Member(string Id, string Name, string[] Aliases, string Kind)
+public enum SelectionOutcome { Ready, OnlyAlone, NoMatch, Blocked }
+public readonly record struct EvaluationEntry(string MemberId, string Rule, bool IsPet = false);
+
+public sealed record Member(string Id, string Name, string[] Aliases, string Kind, string? Group = null)
 {
+    public static readonly string[] GroupOrder = ["family", "relatives", "friends", "pets"];
+    public bool IsPet => string.Equals(EffectiveGroup, "pets", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Kind, "pet", StringComparison.OrdinalIgnoreCase);
+    public string EffectiveGroup => Group != null && GroupOrder.Contains(Group, StringComparer.OrdinalIgnoreCase)
+        ? Group.ToLowerInvariant()
+        : string.Equals(Kind, "pet", StringComparison.OrdinalIgnoreCase) ? "pets" : "family";
     public bool Matches(string label) => Aliases.Append(Name).Contains(label, StringComparer.OrdinalIgnoreCase);
-    public override string ToString() => Kind == "pet" ? Name + " (pet)" : Name;
+    public override string ToString() => IsPet ? Name + " (pet)" : Name;
 }
 
 public sealed record AlbumInfo(
@@ -32,6 +41,7 @@ public sealed record Destination(Uri Address, AlbumInfo Info, Limits Limits);
 public sealed record LabelRule(string Label, int Count)
 {
     public Member? Include { get; set; }
+    public bool WithOthers { get; set; }
     public bool KeepOut { get; set; }
 }
 
@@ -44,15 +54,24 @@ public sealed class Selection
     public IReadOnlyDictionary<string, LabelRule> Rules { get; }
     private readonly Dictionary<Photo, Choice> chosen = [];
     private readonly HashSet<Photo> excluded = [];
+    private readonly HashSet<Photo> aloneOnly = [];
     private readonly HashSet<Photo> available;
+    private readonly Dictionary<string, bool> memberWithOthers = new(StringComparer.Ordinal);
     private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
     private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
     public DateOnly? StartDate { get; private set; }
     public string? SenderId { get; private set; }
     public bool SenderChosen { get; private set; }
+    public bool IncludePets { get; set; } = true;
     public ScanSettings? Scans { get; private set; }
-    public Member[] PersonSenders => Album.Info.Members
-        .Where(m => string.Equals(m.Kind, "person", StringComparison.OrdinalIgnoreCase))
+    public Member[] MembersByGroup => Album.Info.Members
+        .Select((m, index) => (m, index, rank: Array.IndexOf(Member.GroupOrder, m.EffectiveGroup)))
+        .OrderBy(x => x.rank < 0 ? Member.GroupOrder.Length : x.rank)
+        .ThenBy(x => x.index)
+        .Select(x => x.m)
+        .ToArray();
+    public Member[] PersonSenders => MembersByGroup
+        .Where(m => !m.IsPet)
         .ToArray();
     public int Count => chosen.Count;
     // This selection belongs to one connected album. No answer is different from zero matches.
@@ -60,12 +79,120 @@ public sealed class Selection
     public int StillToCheck => Known.HasValue ? 0 : Count;
     public void ClearComparison() => Known = null;
     public int Blocked => excluded.Count;
+    public int SkippedAlone => aloneOnly.Count;
+    public IReadOnlyList<Photo> AlonePhotos => Library.Photos.Where(aloneOnly.Contains).ToArray();
+    public bool IsAloneOnly(Photo photo) => aloneOnly.Contains(photo);
     public int Unsupported => Library.Photos.Count - available.Count;
     public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && !MatchesStartDate(p));
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
     public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo) && MatchesStartDate(photo);
     public bool IsBlocked(Photo photo) => excluded.Contains(photo) || Veto(photo);
     public string DefaultTimeZoneId => defaultZone.Id;
+
+    public bool IsMemberWithOthers(string memberId) => memberWithOthers.GetValueOrDefault(memberId);
+
+    public void SetMemberWithOthers(string memberId, bool withOthers)
+    {
+        var member = Album.Info.Members.FirstOrDefault(m => string.Equals(m.Id, memberId, StringComparison.Ordinal));
+        if (member == null || member.IsPet) return;
+        ClearComparison();
+        if (withOthers) memberWithOthers[member.Id] = true;
+        else memberWithOthers.Remove(member.Id);
+    }
+
+    public static SelectionOutcome EvaluateEntries(
+        IEnumerable<EvaluationEntry> entries,
+        bool detectedPet = false,
+        bool includePets = true,
+        int minimum = 1)
+    {
+        var includedHumans = new HashSet<string>(StringComparer.Ordinal);
+        var restrictedHumans = new HashSet<string>(StringComparer.Ordinal);
+        bool hasPetCard = false;
+
+        foreach (var entry in entries)
+        {
+            if (string.Equals(entry.Rule, "exclude", StringComparison.OrdinalIgnoreCase))
+                return SelectionOutcome.Blocked;
+            bool isInclude = string.Equals(entry.Rule, "include", StringComparison.OrdinalIgnoreCase);
+            bool isWithOthers = string.Equals(entry.Rule, "withOthers", StringComparison.OrdinalIgnoreCase);
+            if (!isInclude && !isWithOthers) continue;
+
+            if (entry.IsPet)
+            {
+                hasPetCard = true;
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(entry.MemberId)) continue;
+            if (isWithOthers)
+            {
+                restrictedHumans.Add(entry.MemberId);
+                includedHumans.Remove(entry.MemberId);
+            }
+            else if (!restrictedHumans.Contains(entry.MemberId))
+            {
+                includedHumans.Add(entry.MemberId);
+            }
+        }
+
+        bool hasAllowedPet = includePets && (hasPetCard || detectedPet);
+        int humanCount = includedHumans.Count + restrictedHumans.Count;
+        int totalQualified = humanCount + (hasAllowedPet ? 1 : 0);
+        if (totalQualified == 0) return SelectionOutcome.NoMatch;
+        if (includedHumans.Count == 0 && !hasAllowedPet && restrictedHumans.Count == 1)
+            return SelectionOutcome.OnlyAlone;
+        return totalQualified >= Math.Max(1, minimum)
+            ? SelectionOutcome.Ready
+            : SelectionOutcome.NoMatch;
+    }
+
+    public Member[] ConflictingRuleMembers()
+    {
+        var rulesByMember = new Dictionary<string, (bool sawInclude, bool sawWithOthers)>(StringComparer.Ordinal);
+        foreach (var rule in Rules.Values)
+        {
+            if (rule.KeepOut || rule.Include == null || rule.Include.IsPet) continue;
+            var cur = rulesByMember.GetValueOrDefault(rule.Include.Id);
+            if (rule.WithOthers) cur.sawWithOthers = true;
+            else cur.sawInclude = true;
+            rulesByMember[rule.Include.Id] = cur;
+        }
+        return MembersByGroup
+            .Where(m => rulesByMember.TryGetValue(m.Id, out var c) && c.sawInclude && c.sawWithOthers)
+            .ToArray();
+    }
+
+    private HashSet<string> EffectiveWithOthersMembers()
+    {
+        var strict = new HashSet<string>(
+            memberWithOthers.Where(kv => kv.Value).Select(kv => kv.Key),
+            StringComparer.Ordinal);
+        foreach (var rule in Rules.Values)
+        {
+            if (!rule.KeepOut && rule.Include != null && !rule.Include.IsPet && rule.WithOthers)
+                strict.Add(rule.Include.Id);
+        }
+        return strict;
+    }
+
+    public string[] AloneOnlyMemberNames()
+    {
+        var strict = EffectiveWithOthersMembers();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var photo in aloneOnly)
+        {
+            foreach (var label in photo.Data.People)
+            {
+                if (Rules.TryGetValue(label, out var r) && !r.KeepOut && r.Include != null && strict.Contains(r.Include.Id))
+                    ids.Add(r.Include.Id);
+            }
+        }
+        if (ids.Count == 0)
+        {
+            foreach (var id in strict) ids.Add(id);
+        }
+        return MembersByGroup.Where(m => ids.Contains(m.Id)).Select(m => m.Name).ToArray();
+    }
 
     public DateOnly? EffectiveDate(Photo photo)
     {
@@ -174,30 +301,84 @@ public sealed class Selection
     {
         ClearComparison();
         excluded.Clear();
+        aloneOnly.Clear();
         chosen.Clear();
+        var strictMembers = EffectiveWithOthersMembers();
         foreach (var photo in available)
         {
-            if (Veto(photo)) { excluded.Add(photo); continue; }
+            var entries = new List<EvaluationEntry>();
+            var matched = new List<Member>();
+            foreach (var label in photo.Data.People)
+            {
+                var rule = Rules[label];
+                if (rule.KeepOut)
+                {
+                    entries.Add(new EvaluationEntry("", "exclude", false));
+                    continue;
+                }
+                if (rule.Include is { } member)
+                {
+                    bool withOthers = !member.IsPet && (rule.WithOthers || strictMembers.Contains(member.Id));
+                    entries.Add(new EvaluationEntry(member.Id, withOthers ? "withOthers" : "include", member.IsPet));
+                    if (!member.IsPet || IncludePets) matched.Add(member);
+                }
+            }
+            var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: 1);
+            if (outcome == SelectionOutcome.Blocked) { excluded.Add(photo); continue; }
             if (!MatchesStartDate(photo)) continue;
-            var matches = photo.Data.People.Select(label => Rules[label].Include).OfType<Member>().ToArray();
-            if (matches.Length != 0) Assign(photo, matches);
+            if (outcome == SelectionOutcome.OnlyAlone) { aloneOnly.Add(photo); continue; }
+            if (outcome == SelectionOutcome.Ready && matched.Count != 0)
+            {
+                var ids = matched.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
+                chosen[photo] = new Choice(photo, ids, null);
+            }
         }
     }
 
-    public void Assign(Photo photo, IEnumerable<Member> members, DateOnly? date = null)
+    public SelectionOutcome EvaluateManualMembers(IEnumerable<Member> members)
+    {
+        var strict = EffectiveWithOthersMembers();
+        var entries = members.Select(m => new EvaluationEntry(
+            m.Id,
+            !m.IsPet && strict.Contains(m.Id) ? "withOthers" : "include",
+            m.IsPet));
+        return EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: 1);
+    }
+
+    public SelectionOutcome AssignChecked(Photo photo, IEnumerable<Member> members, DateOnly? date = null)
     {
         if (!CanChoose(photo) || Veto(photo)) throw new ImportProblem("This photo is excluded.");
-        var ids = members.Select(m => m.Id).Distinct().Order().ToArray();
+        var list = members.ToArray();
+        var ids = list.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
         if (ids.Length == 0 || ids.Any(id => !Album.Info.Members.Any(m => m.Id == id)))
             throw new ImportProblem("Choose at least one family member or pet.");
         ClearComparison();
+        var outcome = EvaluateManualMembers(list);
+        if (outcome == SelectionOutcome.OnlyAlone)
+        {
+            chosen.Remove(photo);
+            aloneOnly.Add(photo);
+            return SelectionOutcome.OnlyAlone;
+        }
+        if (outcome != SelectionOutcome.Ready)
+        {
+            chosen.Remove(photo);
+            aloneOnly.Remove(photo);
+            return outcome;
+        }
+        aloneOnly.Remove(photo);
         chosen[photo] = new Choice(photo, ids, date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture));
+        return SelectionOutcome.Ready;
     }
+
+    public void Assign(Photo photo, IEnumerable<Member> members, DateOnly? date = null) =>
+        AssignChecked(photo, members, date);
 
     public void Remove(Photo photo)
     {
         ClearComparison();
         chosen.Remove(photo);
+        aloneOnly.Remove(photo);
     }
 
     // A Unix timestamp gives the instant but not the time zone where the photo was taken.
@@ -226,7 +407,12 @@ public sealed class Selection
     {
         var rules = Rules.Values
             .Where(r => r.KeepOut || r.Include != null)
-            .Select(r => new SavedRule(r.Label, r.Include?.Id, r.KeepOut))
+            .Select(r => new SavedRule(r.Label, r.Include?.Id, r.KeepOut, !r.KeepOut && r.Include != null && !r.Include.IsPet && r.WithOthers))
+            .ToArray();
+        var withOthersMembers = memberWithOthers
+            .Where(kv => kv.Value)
+            .Select(kv => kv.Key)
+            .Order(StringComparer.Ordinal)
             .ToArray();
         var choices = Library.Photos
             .Where(chosen.ContainsKey)
@@ -257,7 +443,8 @@ public sealed class Selection
             SenderId,
             SenderChosen,
             Album.Info.AlbumId,
-            Album.Info.Generation);
+            Album.Info.Generation,
+            withOthersMembers.Length > 0 ? withOthersMembers : null);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
@@ -278,13 +465,23 @@ public sealed class Selection
             SenderChosen = saved.SenderChosen;
         }
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
-        foreach (var rule in Rules.Values) { rule.KeepOut = false; rule.Include = null; }
+        memberWithOthers.Clear();
+        if (saved.WithOthersMembers != null)
+        {
+            foreach (var id in saved.WithOthersMembers)
+            {
+                if (membersById.TryGetValue(id, out var m) && !m.IsPet)
+                    memberWithOthers[m.Id] = true;
+            }
+        }
+        foreach (var rule in Rules.Values) { rule.KeepOut = false; rule.Include = null; rule.WithOthers = false; }
         foreach (var savedRule in saved.Rules)
         {
             if (!Rules.TryGetValue(savedRule.Label, out var rule)) continue;
             rule.KeepOut = savedRule.KeepOut;
             rule.Include = !savedRule.KeepOut && savedRule.MemberId != null
                 && membersById.TryGetValue(savedRule.MemberId, out var member) ? member : null;
+            rule.WithOthers = !rule.KeepOut && rule.Include != null && !rule.Include.IsPet && savedRule.WithOthers;
         }
         ApplyRules();
 
@@ -336,10 +533,32 @@ public sealed class Selection
         }
     }
 
+    public void ReapplyWithOthersToChoices()
+    {
+        ClearComparison();
+        var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        foreach (var (photo, choice) in chosen.ToArray())
+        {
+            var members = choice.Members.Where(membersById.ContainsKey).Select(id => membersById[id]).ToArray();
+            var outcome = EvaluateManualMembers(members);
+            if (outcome == SelectionOutcome.OnlyAlone)
+            {
+                chosen.Remove(photo);
+                aloneOnly.Add(photo);
+            }
+            else if (outcome != SelectionOutcome.Ready)
+            {
+                chosen.Remove(photo);
+            }
+        }
+    }
+
     internal Choice[] Reviewed()
     {
+        var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
-        if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)))
+        if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)
+            || EvaluateManualMembers(c.Members.Where(membersById.ContainsKey).Select(id => membersById[id])) != SelectionOutcome.Ready))
             throw new ImportProblem("Check the selected photos and exclusions again.");
         return items;
     }

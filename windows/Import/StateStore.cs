@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace OurDays.Import;
 
-public sealed record SavedRule(string Label, string? MemberId, bool KeepOut);
+public sealed record SavedRule(string Label, string? MemberId, bool KeepOut, bool WithOthers = false);
 public sealed record SavedChoice(string Relative, string[] Members, string? FallbackDate);
 public sealed record SavedZone(string Relative, string ZoneId);
 
@@ -43,7 +43,8 @@ public sealed record SavedAlbumState(
     string? SenderId = null,
     bool SenderChosen = false,
     string? AlbumId = null,
-    long? Generation = null)
+    long? Generation = null,
+    string[]? WithOthersMembers = null)
 {
     public const int CurrentVersion = 1;
 }

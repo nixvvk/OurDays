@@ -43,29 +43,125 @@ public partial class MainWindow
         if (selection != null && step == 2) RenderLabels();
     }
 
+    private sealed record LabelOption(Member? Member, bool WithOthers, bool KeepOut, string Display)
+    {
+        public override string ToString() => Display;
+    }
+
+    private static string GroupDisplayName(string group) => group switch
+    {
+        "relatives" => Strings.T("Relatives", "Родичі"),
+        "friends" => Strings.T("Friends", "Друзі"),
+        "pets" => Strings.T("Pets", "Тварини"),
+        _ => Strings.T("Family", "Сім’я")
+    };
+
+    private void UpdateRuleConflictNote()
+    {
+        if (selection == null) { RuleConflictNote.Visibility = Visibility.Collapsed; return; }
+        var conflicts = selection.ConflictingRuleMembers();
+        if (conflicts.Length == 0)
+        {
+            RuleConflictNote.Text = "";
+            RuleConflictNote.Visibility = Visibility.Collapsed;
+            return;
+        }
+        string names = string.Join(", ", conflicts.Select(m => m.Name));
+        RuleConflictNote.Text = Strings.T(
+            $"Choose one rule per person ({names}). While two labels disagree, Only with others applies.",
+            $"Виберіть одне правило для кожної людини ({names}). Поки два підписи різняться, діє «Тільки разом з іншими».");
+        RuleConflictNote.Visibility = Visibility.Visible;
+    }
+
+    private void RenderMemberRules()
+    {
+        MemberRulesList.Children.Clear();
+        if (selection == null || selection.Rules.Count > 0 || selection.PersonSenders.Length == 0)
+        {
+            MemberRulesPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        MemberRulesPanel.Visibility = Visibility.Visible;
+        var people = selection.PersonSenders;
+        bool multiGroup = people.Select(m => m.EffectiveGroup).Distinct().Count() > 1;
+        string? lastGroup = null;
+        foreach (var member in people)
+        {
+            if (multiGroup && member.EffectiveGroup != lastGroup)
+            {
+                lastGroup = member.EffectiveGroup;
+                MemberRulesList.Children.Add(new TextBlock
+                {
+                    Text = GroupDisplayName(lastGroup) + ":",
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.DarkSlateGray,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 4, 8, 6)
+                });
+            }
+            var box = new CheckBox
+            {
+                Content = member,
+                IsChecked = selection.IsMemberWithOthers(member.Id),
+                Margin = new Thickness(0, 4, 15, 6),
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            box.Checked += (_, _) => { selection.SetMemberWithOthers(member.Id, true); rulesChanged = true; SaveChoices(); };
+            box.Unchecked += (_, _) => { selection.SetMemberWithOthers(member.Id, false); rulesChanged = true; SaveChoices(); };
+            MemberRulesList.Children.Add(box);
+        }
+    }
+
     private void RenderLabels()
     {
         var review = selection!;
         Labels.Children.Clear();
         PeopleNav.Children.Clear();
+        UpdateRuleConflictNote();
         if (review.Rules.Count == 0) return;
         var list = review.Rules.Values.Where(r => r.Label.Contains(LabelSearch.Text, StringComparison.OrdinalIgnoreCase)).ToArray();
         Navigation(PeopleNav, labelPage, list.Length, page => { labelPage = page; RenderLabels(); });
+        var roster = review.MembersByGroup;
+        bool multiGroup = roster.Select(m => m.EffectiveGroup).Distinct().Count() > 1;
         foreach (var rule in list.Skip(labelPage * PageSize).Take(PageSize))
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
-            var box = new ComboBox { Width = 235, Padding = new Thickness(7) };
-            box.Items.Add(Strings.T("No rule", "Без правила"));
-            box.Items.Add(Strings.T("Keep out", "Не додавати"));
-            var roster = review.Album.Info.Members;
+            var box = new ComboBox { Width = 290, Padding = new Thickness(7) };
+            var options = new List<LabelOption>
+            {
+                new(null, false, false, Strings.T("No rule", "Без правила")),
+                new(null, false, true, Strings.T("Keep out", "Не додавати"))
+            };
             foreach (var member in roster)
-                box.Items.Add(Strings.T("Include · ", "Додати · ") + member + (member.Matches(rule.Label) ? Strings.T(" (match)", " (збіг)") : ""));
-            box.SelectedIndex = rule.KeepOut ? 1 : rule.Include == null ? 0 : Array.IndexOf(roster, rule.Include) + 2;
+            {
+                string groupSuffix = multiGroup ? $" [{GroupDisplayName(member.EffectiveGroup)}]" : "";
+                string matchSuffix = member.Matches(rule.Label) ? Strings.T(" (match)", " (збіг)") : "";
+                options.Add(new(member, false, false,
+                    Strings.T("Include · ", "Додати · ") + member + groupSuffix + matchSuffix));
+                if (!member.IsPet)
+                {
+                    options.Add(new(member, true, false,
+                        Strings.T("Only with others · ", "Тільки разом з іншими · ") + member + groupSuffix));
+                }
+            }
+            foreach (var option in options) box.Items.Add(option);
+            int selected = 0;
+            if (rule.KeepOut) selected = 1;
+            else if (rule.Include != null)
+            {
+                selected = options.FindIndex(o => string.Equals(o.Member?.Id, rule.Include.Id, StringComparison.Ordinal)
+                    && o.WithOthers == (!rule.Include.IsPet && rule.WithOthers));
+                if (selected < 0) selected = 0;
+            }
+            box.SelectedIndex = selected;
             box.SelectionChanged += (_, _) =>
             {
-                rule.KeepOut = box.SelectedIndex == 1;
-                rule.Include = box.SelectedIndex < 2 ? null : roster[box.SelectedIndex - 2];
+                if (box.SelectedItem is not LabelOption chosenOption) return;
+                rule.KeepOut = chosenOption.KeepOut;
+                rule.Include = chosenOption.Member;
+                rule.WithOthers = chosenOption.WithOthers;
                 rulesChanged = true;
+                UpdateRuleConflictNote();
             };
             System.Windows.Automation.AutomationProperties.SetName(box, rule.Label);
             DockPanel.SetDock(box, Dock.Right);
@@ -75,11 +171,57 @@ public partial class MainWindow
         }
     }
 
+    private void UpdateTagsAloneWarning()
+    {
+        if (selection == null)
+        {
+            TagsAloneWarning.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var checkedMembers = Tags.Children.OfType<CheckBox>()
+            .Where(b => b.IsChecked == true && b.Content is Member)
+            .Select(b => (Member)b.Content)
+            .ToArray();
+        if (checkedMembers.Length > 0 && selection.EvaluateManualMembers(checkedMembers) == SelectionOutcome.OnlyAlone)
+        {
+            TagsAloneWarning.Text = Strings.T(
+                "Only one 'Only with others' person is selected — nothing from these photos will be sent unless another family member or pet is also tagged.",
+                "Позначено лише одну людину з правилом «Тільки разом з іншими» — із цих фото нічого не буде надіслано, доки поруч не позначено ще когось із родини чи улюбленця.");
+            TagsAloneWarning.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TagsAloneWarning.Text = "";
+            TagsAloneWarning.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void BuildTags()
     {
         Tags.Children.Clear();
-        foreach (var member in selection!.Album.Info.Members)
-            Tags.Children.Add(new CheckBox { Content = member, Margin = new Thickness(0, 4, 15, 6), VerticalContentAlignment = VerticalAlignment.Center });
+        var members = selection!.MembersByGroup;
+        bool multiGroup = members.Select(m => m.EffectiveGroup).Distinct().Count() > 1;
+        string? lastGroup = null;
+        foreach (var member in members)
+        {
+            if (multiGroup && member.EffectiveGroup != lastGroup)
+            {
+                lastGroup = member.EffectiveGroup;
+                Tags.Children.Add(new TextBlock
+                {
+                    Text = GroupDisplayName(lastGroup) + ":",
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.DarkSlateGray,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 4, 8, 6)
+                });
+            }
+            var box = new CheckBox { Content = member, Margin = new Thickness(0, 4, 15, 6), VerticalContentAlignment = VerticalAlignment.Center };
+            box.Checked += (_, _) => UpdateTagsAloneWarning();
+            box.Unchecked += (_, _) => UpdateTagsAloneWarning();
+            Tags.Children.Add(box);
+        }
+        UpdateTagsAloneWarning();
     }
 
     private void SearchClick(object sender, RoutedEventArgs e) => RefreshPhotos();
@@ -106,12 +248,15 @@ public partial class MainWindow
         PhotoNav.Children.Add(ActionButton(Strings.T("Clear checks", "Зняти позначки"), () => { foreach (var box in marked.Values) box.IsChecked = false; }));
         Tally.Text = Strings.T(
             $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported" +
+            (s.SkippedAlone > 0 ? $"  ·  {s.SkippedAlone:N0} skipped (only one selected member)" : "") +
             (s.StartDate != null ? $"  ·  {s.BeforeStartDate:N0} before {s.StartDate:yyyy-MM-dd} or without a date" : ""),
             $"Усього вибрано: {s.Count:N0}  ·  показано: {visible.Length:N0}  ·  заблоковано: {s.Blocked:N0}  ·  поза межами або не підтримується: {s.Unsupported:N0}" +
+            (s.SkippedAlone > 0 ? $"  ·  пропущено (упізнано лише одного учасника): {s.SkippedAlone:N0}" : "") +
             (s.StartDate != null ? $"  ·  раніше за {s.StartDate:yyyy-MM-dd} або без дати: {s.BeforeStartDate:N0}" : ""));
         Next.IsEnabled = s.Count > 0;
         Feedback.Text = "";
         foreach (var item in Tags.Children.OfType<CheckBox>()) item.IsChecked = false;
+        UpdateTagsAloneWarning();
         Date.SelectedDate = null;
         if (visible.Length == 0) Cards.Children.Add(new TextBlock { Text = Strings.T("No photos match this view. Try All available or change your search.", "Жодне фото не відповідає фільтру. Спробуйте «Усі доступні» або змініть пошук.") });
         foreach (var p in visible.Skip(photoPage * PageSize).Take(PageSize))
@@ -186,7 +331,51 @@ public partial class MainWindow
         var members = Tags.Children.OfType<CheckBox>().Where(b => b.IsChecked == true).Select(b => (Member)b.Content).ToArray();
         if (members.Length == 0) { Feedback.Text = Strings.T("Choose who’s in the checked photos.", "Виберіть, хто на позначених фото."); return; }
         DateOnly? date = Date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
-        ApplyMarked(p => selection!.Assign(p, members, date));
+        int skippedAlone = 0;
+        ApplyMarked(p =>
+        {
+            if (selection!.AssignChecked(p, members, date) == SelectionOutcome.OnlyAlone)
+                skippedAlone++;
+        });
+        if (skippedAlone > 0)
+        {
+            Feedback.Text = Strings.T(
+                $"Skipped {skippedAlone:N0}: only one selected 'Only with others' person was tagged. Add another family member or pet to include them.",
+                $"Пропущено {skippedAlone:N0}: позначено лише одну людину з правилом «Тільки разом з іншими». Додайте ще когось із родини чи улюбленця.");
+        }
+    }
+
+    private void ShowAloneExamplesClick(object sender, RoutedEventArgs e)
+    {
+        if (selection == null || selection.SkippedAlone == 0) return;
+        var sample = selection.AlonePhotos.Take(12).ToArray();
+        var panel = new WrapPanel { Margin = new Thickness(14) };
+        foreach (var photo in sample)
+        {
+            var card = new StackPanel { Width = 155, Margin = new Thickness(0, 0, 10, 10) };
+            card.Children.Add(Thumbnail(photo, 155));
+            card.Children.Add(new TextBlock
+            {
+                Text = System.IO.Path.GetFileName(photo.Relative),
+                ToolTip = photo.Relative,
+                FontSize = 13,
+                Margin = new Thickness(4, 4, 4, 2),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            panel.Children.Add(card);
+        }
+        var view = new Window
+        {
+            Owner = this,
+            Title = Strings.T(
+                $"Skipped photos (local preview only · {sample.Length} of {selection.SkippedAlone:N0})",
+                $"Пропущені фото (лише локальний перегляд · {sample.Length} із {selection.SkippedAlone:N0})"),
+            Width = Math.Min(820, Width * .85),
+            Height = Math.Min(640, Height * .85),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+        };
+        view.ShowDialog();
     }
 
     private void RemoveClick(object sender, RoutedEventArgs e) => ApplyMarked(p => selection!.Remove(p));
