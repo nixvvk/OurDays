@@ -3068,7 +3068,13 @@ class Admin:
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    keepers.update(r[0] for r in version[4])
    rows={r[0]:r for r in version[3]}
-   choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
+   # Replaying an older width rule can use only its surviving choices.
+   # All more recent human decisions still protect their groups from changes.
+   cutoff=db.execute("""SELECT coalesce(json_extract(r.rule,'$.choice'),0)
+       FROM training_module m JOIN training_rule r ON m.module=r.module AND m.version=r.version
+       WHERE m.module='series' AND r.source='restore'""").fetchone()
+   choices=db.execute("""SELECT photos,kept,event FROM event_series_choices WHERE kept!=''
+       AND action!='series-different' AND (? IS NULL OR id<=?) ORDER BY id""",cutoff*2 if cutoff else (None,None)).fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
   events=self.review_events();hidden=self.hidden_ids()

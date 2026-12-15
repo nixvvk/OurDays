@@ -2559,6 +2559,12 @@ class SeriesRoundsJourney(AdminBase):
   return result
 
  def test_three_short_rounds_then_a_repeatable_pass_over_untouched_events(self):
+  self.try_policy(False)
+
+ def test_reversing_answers_changes_which_untouched_series_are_collapsed(self):
+  self.try_policy(True)
+
+ def try_policy(self,inverse):
   from contextlib import closing
   from hosting import processing
   self.login()
@@ -2585,7 +2591,7 @@ class SeriesRoundsJourney(AdminBase):
      row=self.request(api+'/round')[1]
      self.assertEqual(row['total'],10,row)
      question=row['question']
-     answer='compact' if question['kind'] in ('width-1','width-2') else 'all'
+     answer='compact' if (question['kind'] in ('width-1','width-2'))!=inverse else 'all'
      self.assertEqual(self.request(api+'/answer',dict(question=question['id'],revision=row['revision'],
                        answer=answer,retry=str(question['id'])))[0],200)
    while processing.work(db,store.processing_handlers):pass
@@ -2595,11 +2601,27 @@ class SeriesRoundsJourney(AdminBase):
                       WHERE position=1 AND kind LIKE 'width-%' ORDER BY id""").fetchall()
    self.assertEqual(depths,[(1,),(2,),(3,)])
    stacks=admin.active_stacks(db)
-   self.assertIn('scene-0-6',stacks)
-   self.assertNotIn('scene-4-6',stacks)
+   self.assertEqual(['scene-'+str(i)+'-6' in stacks for i in range(4)],
+                    [not inverse,not inverse,inverse,inverse])
+   self.assertNotIn('scene-4-6',stacks)  # visual difference still protects this pair
    self.assertEqual(admin.hidden_ids(),set())
+   state=self.request(api+'/runs')[1]
+   latest=state['runs'][0]
+   self.assertGreaterEqual(latest['report']['answers'],16)
    admin.scene_run()
    self.assertEqual(stacks,admin.active_stacks(db))
+   revision=self.request(api+'/runs')[1]['revision']
+   code,undo=self.request(api+'/runs/'+str(latest['id'])+'/undo',dict(revision=revision,retry='undo'))
+   self.assertEqual((code,undo['restored'],undo['skipped']),(200,2,[]))
+   remaining=admin.active_stacks(db)
+   self.assertEqual(len(remaining),18 if inverse else 12)
+   self.assertTrue(all(not key.endswith('-6') for key in remaining))
+   revision=self.request(api+'/runs')[1]['revision']
+   self.assertEqual(self.request(api+'/restore',dict(revision=revision,version=1,retry='restore'))[0],200)
+   while processing.work(db,store.processing_handlers):pass
+   self.assertIsNone(self.request(api+'/round')[1]['round'])
+   self.assertFalse(db.execute("SELECT id FROM processing_job WHERE state!='done'").fetchall())
+   self.assertEqual(self.request(api+'/runs')[1]['runs'][0]['report']['answers'],0)
 
 
 class AllYearsSeriesTests(AdminBase):

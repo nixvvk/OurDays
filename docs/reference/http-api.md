@@ -564,7 +564,7 @@ After a reload, GET the round again. When `canBack` is true, send the returned `
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
 
 #### POST /api/admin/training/<module>/restore
-Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold.
+Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold. Restoring a series rule runs a pass with its earlier evidence cutoff and opens no new round.
 
 #### POST /api/admin/training/<module>/runs/<id>/undo
 Reverse actions that still belong to this completed or superseded run and whose current value matches. Returns `restored` and `skipped` (an array of object types, ids and reasons). A `laterEdit` or `laterUndo` supersedes this action. A `changed` object no longer matches the saved result. The run report retains its original counts and adds `undone`, `restored`, `skipped` and `laterUndo`. The current rule remains in effect.

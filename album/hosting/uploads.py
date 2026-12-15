@@ -349,15 +349,26 @@ def scene_model(rows,validation=None):
  if not usable:return SEVERAL_DEFAULT
  train=usable
  if validation is None:
-  events=sorted({r[2] for r in usable if len(r)>2},key=lambda k:hashlib.sha256(k.encode()).digest())
-  reserved=set(events[:len(events)//5])
-  checks=[r for r in usable if len(r)>2 and r[2] in reserved]
+  by_event={}
+  for row in usable:
+   if len(row)>2:by_event.setdefault(row[2],[]).append(row)
+  events=sorted(by_event,key=lambda k:hashlib.sha256(k.encode()).digest())
+  # One fifth is usually enough. For small rounds extend the fixed prefix
+  # to at most one third of events, never selecting on prediction quality.
+  reserved=set();checks=[]
+  for event in events[:len(events)//3]:
+   reserved.add(event);checks.extend(by_event[event])
+   if (len(reserved)>=len(events)//5 and len(checks)>=SEVERAL_MIN_CHECK
+       and len({bool(r[1]) for r in checks})==2):break
   # A moved or reused photo can be present in more than one event.
   shared={key for r in checks if len(r)>3 for key in r[3]}
   train=[r for r in usable if len(r)>2 and r[2] not in reserved and (len(r)<4 or shared.isdisjoint(r[3]))]
   validation=[r[:2] for r in checks]
  if len(validation)>=SEVERAL_MIN_CHECK and len({bool(y) for _,y in validation})==2:
-  model=fit_several([r[:2] for r in train])
+  # Small sets need enough steps to fit the boundary before shrinkage.
+  # Cap extra work so large histories retain the usual 80 passes.
+  steps=max(80,min(600,18000//max(1,len(train))))
+  model=fit_several([r[:2] for r in train],steps=steps)
   if model:
    def loss(m):return sum((several_probability(m,f)-float(y))**2 for f,y in validation)
    if loss(model)>=loss(SEVERAL_DEFAULT):return {**SEVERAL_DEFAULT,'fallback':True}

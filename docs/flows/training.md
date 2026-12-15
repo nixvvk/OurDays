@@ -4,7 +4,7 @@ summary: What the admin Training page does on main today (processing summary, sh
 type: flow
 audience: [family, developer, agent]
 sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
-verified: cff8d0b
+verified: 81fc4d6
 ---
 
 # Training and post-import processing

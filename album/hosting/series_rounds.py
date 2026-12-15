@@ -72,7 +72,8 @@ class Series:
     def learn(self, db, prior):
         # The existing event choices are the unique training rows for the width model.
         return dict(rounds=db.execute("""SELECT count(*) FROM training_round
-            WHERE module='series' AND closed IS NOT NULL""").fetchone()[0])
+            WHERE module='series' AND closed IS NOT NULL""").fetchone()[0],
+                    choice=db.execute('SELECT coalesce(max(id),0) FROM event_series_choices').fetchone()[0])
 
     def decide(self, db, rid, actor):
         from datetime import datetime, timezone
@@ -132,6 +133,10 @@ class Series:
             stamp = self.admin.scene_version(db, part.scope)
             cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
             chosen = training.choose(db, self.module, cards) if cards else ()
+            if part.kind == 'run' and (training.previous_round(db,self.module)[1] >= 5 or db.execute(
+                    "SELECT 1 FROM training_rule WHERE module=? AND version=? AND source='restore'",
+                    (self.module,version)).fetchone()):
+                chosen = ()  # Restore runs a pass. It never prompts for another round.
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
         plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
 
