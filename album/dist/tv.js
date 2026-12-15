@@ -7,14 +7,15 @@
  const node=typeof module==='object'&&module.exports;
  let family=node?require('./family-filter.js'):root.FamilyFilter;
  const album=node?require('./album-core.js'):root.AlbumCore;
- function visibleEvents(events,edits,{people=[],mode='any',trips=false}={}){
+ function visibleEvents(events,edits,{people=[],mode='any',trips=false,prefs=null,filter=null}={}){
+  const activeFilter=filter||family;
   const out=[];
   for(const source of events||[]){
    const e=Object.assign({},source,(edits||{})[source.id]||{});
    if(e.deleted||(trips&&e.kind!=='trip'))continue;
    // Filter before choosing the series tile. A different frame may match
    // even when the chosen cover is hidden or shows someone else.
-   const matches=people.length?family.visible(e,people,mode):family.unhidden(e);
+   const matches=mode==='groups'?activeFilter.visible(e,people,'groups',prefs):(people.length?activeFilter.visible(e,people,mode):activeFilter.unhidden(e));
    if(!matches.length)continue;
    const photos=album.stackTiles(matches,e.stacks||[]).map(tile=>tile.photo);
    const cover=photos.find(p=>p.id===e.cover)||photos[0];
@@ -27,6 +28,36 @@
    if(!sb)return -1;
    return sa<sb?1:sa>sb?-1:0;
   });
+ }
+ // Pure remote navigation for the filter row and expandable group-members strip.
+ // Down on a group opens its members; Up/Back returns to groups; Down from members moves to years so Down never traps focus.
+ function stepFilterNav(nav,key,tools,memberCount){
+  const next={zone:nav.zone,tool:nav.tool,openGroup:nav.openGroup||null,memberIndex:nav.memberIndex||0};
+  if(next.zone==='filters'){
+   const minTool=tools.length?-1:0,maxTool=tools.length-1;
+   const current=next.tool>=0&&next.tool<tools.length?tools[next.tool]:null;
+   if(key==='left'&&next.tool>minTool){next.tool--;next.openGroup=null}
+   else if(key==='right'&&next.tool<maxTool){next.tool++;next.openGroup=null}
+   else if(key==='down'){
+    if(current&&current.kind==='group'){
+     next.openGroup=current.group;
+     next.zone='members';
+     next.memberIndex=0;
+    }else{
+     next.openGroup=null;
+     next.zone='years';
+    }
+   }else if(key==='back'){
+    next.openGroup=null;
+    next.zone='years';
+   }
+  }else if(next.zone==='members'){
+   if(key==='left'&&next.memberIndex>0)next.memberIndex--;
+   else if(key==='right'&&next.memberIndex+1<memberCount)next.memberIndex++;
+   else if(key==='up'||key==='back'){next.openGroup=null;next.zone='filters'}
+   else if(key==='down'){next.openGroup=null;next.zone='years'}
+  }
+  return next;
  }
  // Grid movement. Returns the new index, or 'up' when leaving the grid from the first row.
  function moveInGrid(index,count,columns,key){
@@ -68,20 +99,40 @@
   if(code===10252||code===415||code===19||key==='MediaPlayPause')return 'playpause';
   return '';
  }
- const core={visibleEvents,moveInGrid,dateRange,keyName};
+ const core={visibleEvents,moveInGrid,stepFilterNav,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
  // ---- Page ----
  const $=id=>document.getElementById(id);
  const LOCALE='en-GB',SLIDE_MS=6000,CARD_MS=3500,STALE_MS=10*60*1000;
+ const GROUP_LABELS={family:'Family',relatives:'Relatives',friends:'Friends',pets:'Pets'};
  const text=value=>String(value==null?'':value);   // album text is stored in English
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function safeStorage(){try{return root.localStorage||null}catch{return null}}
 
  const ALL='*';
  const state={years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
-              trips:false,people:[],mode:'any',tool:1,loading:false,error:false,previousYear:null,settings:null};
+              trips:false,prefs:null,people:[],mode:'groups',openGroup:null,memberIndex:0,tool:1,loading:false,error:false,previousYear:null,settings:null};
  const player={open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
+
+ function filterTools(){
+  const groups=family.nonEmptyGroups();
+  const chosen=new Set(state.people);
+  const allOn=family.members.length>0&&family.members.every(m=>chosen.has(m.id));
+  return [
+   {kind:'view',label:'All events',pressed:String(!state.trips)},
+   {kind:'view',label:'Trips',pressed:String(state.trips)},
+   {kind:'reset',label:'Everyone',pressed:String(allOn&&state.mode!=='all')},
+   ...groups.map(g=>{
+    const members=family.groupMembers(g),on=members.filter(m=>chosen.has(m.id)).length;
+    const pressed=on===0?'false':on===members.length?'true':'mixed';
+    const label=pressed==='mixed'?`${GROUP_LABELS[g]} (${on}/${members.length})`:GROUP_LABELS[g];
+    return {kind:'group',group:g,label,pressed};
+   }),
+   {kind:'mode',label:state.mode==='groups'?'By groups':state.mode==='all'?'Only together':'Only selected',pressed:String(state.mode!=='groups')}
+  ];
+ }
 
  async function getJSON(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error(url+' '+r.status);return r.json()}
  async function loadYears(token){
@@ -90,10 +141,16 @@
   state.settings=settings;
   family=root.FamilyFilter.fromSettings(settings);
   root.SiteSettings.apply(document,settings);
-  const ids=new Set(family.all());
-  state.people=state.people.filter(id=>ids.has(id));
-  if(!state.people.length)state.mode='any';
-  state.tool=Math.min(state.tool,family.members.length+3);
+  state.prefs=family.readPrefs(safeStorage());
+  if(state.mode==='groups'){
+   state.people=family.selectedFromPrefs(state.prefs);
+  }else{
+   const ids=new Set(family.all());
+   state.people=state.people.filter(id=>ids.has(id));
+   if(!state.people.length)state.mode='groups',state.people=family.selectedFromPrefs(state.prefs);
+  }
+  if(state.openGroup&&!family.groupMembers(state.openGroup).length){state.openGroup=null;if(state.zone==='members')state.zone='filters'}
+  state.tool=Math.min(state.tool,filterTools().length-1);
   state.years=album.sortYears((library.years||[]).filter(y=>y.photos>0));state.loadedAt=Date.now();state.cache.clear();
  }
  // Cache raw year data so changing a person can bring other photos back.
@@ -114,33 +171,78 @@
  }
 
  function renderFilters(){
-  const buttons=[['view','All events',!state.trips],['view','Trips',state.trips],
-   ['reset','Everyone',!state.people.length],
-   ...family.members.map(m=>['person',m.label,state.people.includes(m.id)]),
-   ['mode',state.mode==='all'?'Only together':'Any selected',state.mode==='all']];
-  $('filters').innerHTML='<button class="filter refresh" data-tool="-1">↻ Refresh</button>'+buttons.map(([kind,label,on],i)=>
-   `<button class="filter ${kind}" data-tool="${i}" aria-pressed="${on}">${esc(label)}</button>`).join('');
+  const tools=filterTools();
+  $('filters').innerHTML='<button class="filter refresh" data-tool="-1">↻ Refresh</button>'+tools.map((t,i)=>
+   `<button class="filter ${t.kind}${t.kind==='group'&&state.openGroup===t.group?' open':''}" data-tool="${i}" aria-pressed="${t.pressed}">${esc(t.label)}</button>`).join('');
+  renderGroupMembers();
+ }
+ function renderGroupMembers(){
+  const box=$('group-members');
+  if(!box)return;
+  const members=state.openGroup?family.groupMembers(state.openGroup):[];
+  box.hidden=!members.length;
+  if(!members.length){box.replaceChildren();return}
+  state.memberIndex=Math.min(state.memberIndex,members.length-1);
+  const chosen=new Set(state.people);
+  box.innerHTML=`<span class="group-members-label">${esc(GROUP_LABELS[state.openGroup])}:</span>`+members.map((m,i)=>
+   `<button class="filter person" data-member-index="${i}" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}">${esc(m.label)}</button>`).join('');
+ }
+ function toggleGroupMember(index){
+  const members=state.openGroup?family.groupMembers(state.openGroup):[];
+  const member=members[index];
+  if(!member)return;
+  state.memberIndex=index;state.zone='members';
+  if(state.mode==='groups'){
+   state.prefs=family.toggleMember(member.id,state.prefs||family.defaultPrefs());
+   family.writePrefs(state.prefs,safeStorage());
+   state.people=family.selectedFromPrefs(state.prefs);
+  }else{
+   state.people=state.people.includes(member.id)?state.people.filter(p=>p!==member.id):[...state.people,member.id];
+  }
+  renderFilters();
+  selectYear(state.year,true);paintFocus();
  }
  function changeFilter(index){
+  const tools=filterTools();
   state.tool=index;state.zone='filters';
-  if(index===-1){start();return}
+  if(index===-1){state.openGroup=null;start();return}
+  const item=tools[index];
+  if(!item)return;
   let year=state.year;
-  if(index<2){
+  if(item.kind==='view'){
+   state.openGroup=null;
    const trips=index===1;
    if(trips!==state.trips){
     if(trips)state.previousYear=year;
     year=trips?ALL:state.previousYear;
     state.trips=trips;
    }
-  }else if(index===2){
-   state.people=[];state.mode='any';
-  }else if(index===family.members.length+3){
-   if(!state.people.length)state.people=family.all();
-   state.mode=state.mode==='any'?'all':'any';
-  }else{
-   const id=family.members[index-3].id;
-   state.people=state.people.includes(id)?state.people.filter(p=>p!==id):[...state.people,id];
-   if(!state.people.length)state.mode='any';
+  }else if(item.kind==='reset'){
+   state.openGroup=null;
+   state.mode='groups';
+   state.prefs={excludedGroups:[],members:{}};
+   family.writePrefs(state.prefs,safeStorage());
+   state.people=family.all();
+  }else if(item.kind==='mode'){
+   state.openGroup=null;
+   state.mode=state.mode==='groups'?'any':state.mode==='any'?'all':'groups';
+   if(state.mode==='groups'){
+    state.prefs=family.readPrefs(safeStorage());
+    state.people=family.selectedFromPrefs(state.prefs);
+   }else if(!state.people.length){
+    state.people=family.all();
+   }
+  }else if(item.kind==='group'){
+   if(state.mode==='groups'){
+    state.prefs=family.toggleGroup(item.group,state.prefs||family.defaultPrefs());
+    family.writePrefs(state.prefs,safeStorage());
+    state.people=family.selectedFromPrefs(state.prefs);
+   }else{
+    const members=family.groupMembers(item.group),next=new Set(state.people);
+    const allOn=members.every(m=>next.has(m.id));
+    for(const m of members)allOn?next.delete(m.id):next.add(m.id);
+    state.people=[...next];
+   }
   }
   renderFilters();
   state.strip=stripFor(year);selectYear(year,true);paintFocus();
@@ -174,8 +276,22 @@
   const photos=list.reduce((n,e)=>n+e.photos.length,0);
   const period=state.year===ALL?'All years':yearTitle(state.year);
   const kind=state.trips?'trip':'event';
-  const names=family.members.filter(m=>state.people.includes(m.id)).map(m=>m.label);
-  const who=names.length?' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or '):'';
+  const chosen=new Set(state.people);
+  let who='';
+  if(state.mode==='groups'){
+   const groups=family.nonEmptyGroups(),parts=[];
+   let allOn=true;
+   for(const g of groups){
+    const members=family.groupMembers(g),on=members.filter(m=>chosen.has(m.id)).length;
+    if(on<members.length)allOn=false;
+    if(on===members.length)parts.push(GROUP_LABELS[g]);
+    else if(on>0)parts.push(`${GROUP_LABELS[g]} (${on}/${members.length})`);
+   }
+   who=allOn?'':' · '+(parts.length?parts.join(', '):'No people groups');
+  }else{
+   const names=family.members.filter(m=>chosen.has(m.id)).map(m=>m.label);
+   who=names.length?' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or '):'';
+  }
   const count=list.length?`${list.length} ${kind}${list.length===1?'':'s'} · ${photos} photo${photos===1?'':'s'}`:
    `No matching ${kind}s. Try another year or choose Everyone.`;
   $('status').textContent=period+' · '+count+who;
@@ -188,12 +304,16 @@
    b.classList.toggle('selected',on);
    if(b.hasAttribute('role'))b.setAttribute('aria-selected',String(on));
   }
-  const tool=state.zone==='filters';
-  $('guide').textContent=tool?(state.tool===-1?'OK to refresh people and photos':state.tool<2?'OK to change view · ▼ Years':
+  const tool=state.zone==='filters',inMembers=state.zone==='members';
+  const tools=filterTools(),curTool=tool&&state.tool>=0?tools[state.tool]:null;
+  $('guide').textContent=inMembers?'OK to toggle person · ▲ or Back for groups · ▼ Years':
+   tool?(state.tool===-1?'OK to refresh people and photos':curTool&&curTool.kind==='group'?'OK to toggle group · ▼ Open people in group':
+    curTool&&curTool.kind==='view'?'OK to change view · ▼ Years':
+    state.mode==='groups'?'OK to change filter · ▼ Years':
     state.mode==='all'?'Only these people together, no other tagged family members':'Match any selected person · Everyone clears the filter'):
-    state.zone==='years'?`▲ Trips & people (${family.members.length})`:'▲ Years';
-  const i=tool?state.tool:state.zone==='years'?state.strip:state.eventIndex;
-  const active=$(state.zone).children[tool?i+1:i];
+    state.zone==='years'?`▲ Trips & people (${family.nonEmptyGroups().length} groups)`:'▲ Years';
+  const active=inMembers?$('group-members').querySelector(`[data-member-index="${state.memberIndex}"]`):
+   $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.eventIndex];
   if(active){active.classList.add('focus');active.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})}
  }
  async function selectYear(year,immediate=false){
@@ -220,11 +340,17 @@
 
  function browseKey(key){
   if(!state.years.length){if(key==='ok')start();else if(key==='back')exitApp();return}
-  if(state.zone==='filters'){
-   if(key==='left'&&state.tool>-1)state.tool--;
-   else if(key==='right'&&state.tool+2<$('filters').children.length)state.tool++;
-   else if(key==='ok'){changeFilter(state.tool);return}
-   else if(key==='back'||key==='down')state.zone='years';
+  if(state.zone==='filters'||state.zone==='members'){
+   if(key==='ok'){
+    if(state.zone==='filters')changeFilter(state.tool);
+    else toggleGroupMember(state.memberIndex);
+    return;
+   }
+   const tools=filterTools();
+   const memberCount=state.openGroup?family.groupMembers(state.openGroup).length:0;
+   const prevGroup=state.openGroup;
+   Object.assign(state,stepFilterNav(state,key,tools,memberCount));
+   if(prevGroup!==state.openGroup)renderFilters();
   }else if(state.zone==='years'){
    const old=state.strip;
    if(key==='left'&&state.strip>0)state.strip--;
@@ -253,7 +379,8 @@
   if(!state.years.length||state.loading)return;
   // Preserve the original across-year surprise for unfiltered browsing.
   // With a filter, choose only from the events the viewer can see.
-  if(!state.trips&&!state.people.length&&state.year!==ALL){
+  const defaultUnfiltered=state.mode==='groups'&&family.members.every(m=>state.people.includes(m.id));
+  if(!state.trips&&(!state.people.length||defaultUnfiltered)&&state.year!==ALL){
    const pool=state.years,total=pool.reduce((n,y)=>n+y.events,0);
    let pick=Math.random()*total,chosen=pool[0];
    for(const y of pool){pick-=y.events;if(pick<=0){chosen=y;break}}
@@ -343,6 +470,9 @@
  $('filters').addEventListener('click',event=>{
   const b=event.target.closest('[data-tool]');if(b)changeFilter(+b.dataset.tool);
  });
+ $('group-members')?.addEventListener('click',event=>{
+  const b=event.target.closest('[data-member-index]');if(b)toggleGroupMember(+b.dataset.memberIndex);
+ });
  $('years').addEventListener('click',event=>{
   const b=event.target.closest('[data-strip]');if(!b)return;
   state.zone='years';state.strip=+b.dataset.strip;
@@ -361,7 +491,9 @@
  async function start(){
   const token=++state.loadToken;
   state.loading=true;state.years=[];state.events=[];state.cache.clear();
-  for(const id of ['events','years','filters'])$(id).replaceChildren();
+  for(const id of ['events','years','filters','group-members'])$(id)?.replaceChildren();
+  if($('group-members'))$('group-members').hidden=true;
+  state.openGroup=null;
   try{
    $('status').textContent='Loading the album…';
    await loadYears(token);

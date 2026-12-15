@@ -1,5 +1,6 @@
 const test=require('node:test'),assert=require('node:assert');
-const {visibleEvents,moveInGrid,dateRange,keyName}=require('./dist/tv.js');
+const {visibleEvents,moveInGrid,stepFilterNav,dateRange,keyName}=require('./dist/tv.js');
+const FamilyFilter=require('./dist/family-filter.js');
 const photo=id=>({id,src:'/media/'+id+'.jpg'});
 
 test('removed events and hidden photos are never shown',()=>{
@@ -112,4 +113,57 @@ test('unknown-year and year-only events sort cleanly and never invent a day',()=
   {id:'d',start:'2026-06-01',end:'2026-06-01',photos:[photo('d1')]}
  ],{});
  assert.deepStrictEqual(shown.map(e=>e.id),['d','y','u']);
+});
+
+test('TV groups mode hides friends-only photos, keeps mixed and untagged photos, and falls back when storage throws',()=>{
+ const filter=FamilyFilter.fromSettings({
+  site:{sourceLanguage:'en'},
+  members:[
+   {id:'anna',name:{en:'Anna'},aliases:['Anna'],group:'family'},
+   {id:'sam',name:{en:'Sam'},aliases:['Sam'],group:'friends'},
+   {id:'rex',name:{en:'Rex'},aliases:['Rex'],kind:'pet'}
+  ]
+ });
+ const brokenStorage={getItem(){throw Error('quota')},setItem(){throw Error('quota')}};
+ const prefs=filter.readPrefs(brokenStorage);
+ assert.deepStrictEqual(prefs,{excludedGroups:['friends'],members:{}});
+ assert.strictEqual(filter.writePrefs(prefs,brokenStorage),false);
+ const people=filter.selectedFromPrefs(prefs);
+ const events=[
+  {id:'friends-only',start:'2026-06-01',photos:[{...photo('f1'),people:['Sam']}]},
+  {id:'mixed',start:'2026-06-02',photos:[{...photo('m1'),people:['Sam','Anna']}]},
+  {id:'landscape',start:'2026-06-03',photos:[photo('l1')]}
+ ];
+ const shown=visibleEvents(events,{},{people,mode:'groups',prefs,filter});
+ assert.deepStrictEqual(shown.map(e=>e.id),['landscape','mixed']);
+});
+
+test('TV remote navigation opens group members with Down, returns with Up/Back, and never traps Down',()=>{
+ const tools=[
+  {kind:'view',label:'All events'},
+  {kind:'view',label:'Trips'},
+  {kind:'reset',label:'Everyone'},
+  {kind:'group',group:'family',label:'Family'},
+  {kind:'group',group:'friends',label:'Friends'},
+  {kind:'mode',label:'By groups'}
+ ];
+ // Down on a non-group filter button goes straight to years.
+ let nav={zone:'filters',tool:1,openGroup:null,memberIndex:0};
+ assert.deepStrictEqual(stepFilterNav(nav,'down',tools,0),{zone:'years',tool:1,openGroup:null,memberIndex:0});
+ // Right to Family group, then Down opens its member strip.
+ nav={zone:'filters',tool:3,openGroup:null,memberIndex:0};
+ nav=stepFilterNav(nav,'down',tools,3);
+ assert.deepStrictEqual(nav,{zone:'members',tool:3,openGroup:'family',memberIndex:0});
+ // Right moves within the member strip and clamps at end.
+ nav=stepFilterNav(nav,'right',tools,3);
+ assert.strictEqual(nav.memberIndex,1);
+ // Back closes strip and returns focus to the Family group button.
+ const back=stepFilterNav(nav,'back',tools,3);
+ assert.deepStrictEqual(back,{zone:'filters',tool:3,openGroup:null,memberIndex:1});
+ // Up also returns to the Family group button.
+ const up=stepFilterNav(nav,'up',tools,3);
+ assert.deepStrictEqual(up,{zone:'filters',tool:3,openGroup:null,memberIndex:1});
+ // Down from the member strip closes it and moves cleanly to years (never traps).
+ const down=stepFilterNav(nav,'down',tools,3);
+ assert.deepStrictEqual(down,{zone:'years',tool:3,openGroup:null,memberIndex:1});
 });
