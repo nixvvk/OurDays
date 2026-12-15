@@ -49,6 +49,12 @@ func checkFacePositions(in folder: URL, album: AlbumInfo, suffix: String) throws
     }
     let pair = image("pair")
     precondition(plain.memberPositions(for: pair, policy: policy, album: album).isEmpty)
+    policy.rules["first"] = .withOthers
+    precondition(positions(pair).count == 2)
+    var alone = pair
+    alone.cards = ["first"]
+    precondition(policy.evaluate(alone) == .onlyAlone && positions(alone).isEmpty)
+    policy.rules["first"] = .include
     let two = positions(pair)
     precondition(two.count == 2 && two["a"]?.x == 0.2 && two["a"]?.y == 0.7)
     let upright = UprightPosition(photos: two["a"]!)
@@ -120,6 +126,9 @@ func checkFacePositions(in folder: URL, album: AlbumInfo, suffix: String) throws
     policy.rules["second"] = .exclude
     precondition(positions(pair).isEmpty)
     policy.rules["second"] = .neutral
+    // A conflicting saved alias blocks transfer until resolved in People.
+    precondition(policy.conflicts == ["second", "unknown"] && positions(pair).isEmpty)
+    policy.aliases["second"] = nil
     precondition(Set(positions(pair).keys) == ["a"])
     policy.rules["second"] = .include
     policy.aliases["second"] = "a"

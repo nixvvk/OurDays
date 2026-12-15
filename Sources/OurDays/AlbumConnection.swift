@@ -4,11 +4,11 @@ import SwiftUI
 extension Wizard {
     var selectedCards: [Person] {
         let ids = policy.included
-        return library.people.filter { ids.contains($0.id) }
+        return library.people.filter { ids.contains($0.id) && (!$0.pet || policy.includePets) }
     }
 
     var mapped: Bool {
-        guard let album else { return false }
+        guard let album, policy.conflicts.isEmpty else { return false }
         return selectedCards.allSatisfy { card in
             album.choices(for: card).contains { $0.id == policy.aliases[card.id] }
         }
@@ -33,7 +33,9 @@ extension Wizard {
                     "Цей незавершений імпорт належить іншому альбому або попередній версії. Під’єднайте початковий альбом або відкладіть імпорт у попередньому перегляді.")
                 return
             }
-            for person in selectedCards {
+            let switched = !history.address.isEmpty && (!history.matches(info)
+                || (info.albumId == nil && history.address != next.address))
+            for person in library.people where next.policy.rules[person.id]?.selected == true {
                 next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])
             }
             try store?.save(next)
@@ -41,7 +43,17 @@ extension Wizard {
             policy = next.policy
             address = next.address
             album = info
+            if switched { reviewDestination() }
         } catch { message = error.localizedDescription }
+    }
+}
+
+private func groupName(_ group: String) -> String {
+    switch group {
+    case "relatives": previewText("Relatives", "Родичі")
+    case "friends": previewText("Friends", "Друзі")
+    case "pets": previewText("Pets", "Тварини")
+    default: previewText("Family", "Родина")
     }
 }
 
@@ -94,13 +106,23 @@ struct AlbumConnection: View {
                             get: { model.policy.aliases[card.id] ?? "" },
                             set: { model.policy.aliases[card.id] = $0.isEmpty ? nil : $0 })) {
                             Text("Choose a member").tag("")
-                            ForEach(album.choices(for: card)) { member in
-                                Text(member.name).tag(member.id)
+                            ForEach(["family", "relatives", "friends", "pets"], id: \.self) { group in
+                                let choices = album.choices(for: card).filter { $0.displayGroup == group }
+                                if !choices.isEmpty {
+                                    Section(groupName(group)) {
+                                        ForEach(choices) { member in Text(member.name).tag(member.id) }
+                                    }
+                                }
                             }
                         }.labelsHidden().frame(maxWidth: 250)
                     }
                 }
-                if !model.mapped {
+                if !model.policy.conflicts.isEmpty {
+                    let names = model.library.people.filter { model.policy.conflicts.contains($0.id) }.map(\.name)
+                    Text(previewText("Cards for one person have different rules. Go back to People and choose the same rule for ",
+                                     "Картки однієї людини мають різні правила. Поверніться до людей і виберіть спільне правило для ") + names.joined(separator: ", "))
+                        .foregroundStyle(.orange)
+                } else if !model.mapped {
                     Text("Missing someone? Add them on the album’s admin page, then press Refresh. Match each included card before sending.")
                 }
             } else {

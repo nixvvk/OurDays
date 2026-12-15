@@ -18,6 +18,8 @@ public enum TransferError: LocalizedError, Sendable {
 public struct Member: Codable, Identifiable, Hashable, Sendable {
     public let id, name, kind: String
     public let aliases: [String]
+    public var group: String?
+    public var displayGroup: String { group ?? (kind == "pet" ? "pets" : "family") }
 }
 
 public struct AlbumInfo: Codable, Equatable, Sendable {

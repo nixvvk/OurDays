@@ -43,5 +43,27 @@ func checkTogether(_ root: URL) throws {
             precondition(policy.evaluate(shot) == (result == .ready ? .known : result))
         }
     }
+    var item = Shot(id: "sample", cards: ["a"])
+    item.revision = Date()
+    policy.includePets = true
+    precondition(policy.needsPetCheck(item))
+    item.cards.insert("c")
+    precondition(!policy.needsPetCheck(item))
+    item.cards = ["a"]
+    policy.rules["a"] = .include
+    policy.minimum = 1
+    precondition(policy.conflicts == ["a", "a2"] && policy.evaluate(item) == .onlyAlone)
+    policy.rules["a2"] = .exclude
+    precondition(policy.evaluate(item) == .blocked && !policy.needsPetCheck(item))
+    policy.rules["a2"] = .withOthers
+    policy.rules["a"] = .withOthers
+    let people = table.cards.map { Person(id: $0.id, name: $0.member) }
+    var samples = (0..<30).map { Shot(id: "sample-\($0)", cards: ["a"]) }
+    samples[0].hidden = true
+    samples[1].screenshot = true
+    samples[2].cards.insert("d")
+    let plan = policy.plan(Catalog(people: people, shots: samples))
+    precondition(plan[.onlyAlone] == 27 && plan.ready.isEmpty && plan.alone.count == 12)
+    precondition(plan.alone.allSatisfy { policy.evaluate($0) == .onlyAlone })
     print("Shared selection cases passed at both minimums")
 }

@@ -179,6 +179,8 @@ func checkAlbumIdentity(_ old: Shot, history: History, store: HistoryFile, info:
     var saved = history
     try saved.connect(home, album: one)
     saved.policy.aliases["A"] = "b"
+    saved.policy.rules["A"] = .withOthers
+    saved.policy.includePets = true
     saved.record(old, as: .confirmed)
     try store.save(saved)
     saved = try store.load()
@@ -188,10 +190,13 @@ func checkAlbumIdentity(_ old: Shot, history: History, store: HistoryFile, info:
     precondition(saved.policy.aliases["A"] == "b" && saved.receipts[old.id] != nil)
     try saved.connect(moved, album: two)
     precondition(saved.receipts.isEmpty && saved.policy.aliases.isEmpty)
+    precondition(saved.policy.included.isEmpty && !saved.policy.includePets)
+    precondition(saved.policy.blocked == history.policy.blocked)
     try store.save(saved)
     saved = try store.load()
     try saved.connect(home, album: one)
     precondition(saved.policy.aliases["A"] == "b" && saved.receipts[old.id] != nil)
+    precondition(saved.policy.rules["A"] == .withOthers && saved.policy.includePets)
     let raw = #"{"id":"pending","items":[],"received":[],"skipped":[],"unavailable":0}"#
     saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(raw.utf8))
     for other in [two, recovered] {
@@ -204,7 +209,7 @@ func checkAlbumIdentity(_ old: Shot, history: History, store: HistoryFile, info:
     try saved.connect(home, album: recovered)
     precondition(saved.receipts.isEmpty && saved.policy.aliases.isEmpty)
     precondition(!one.sameDestination(as: two) && !one.sameDestination(as: recovered))
-    precondition(saved.library == history.library && saved.policy.rules == history.policy.rules)
+    precondition(saved.library == history.library && saved.policy.included.isEmpty && !saved.policy.includePets)
     try store.save(history)
     print("Album identity, replacement, recovery and change of address passed")
 }

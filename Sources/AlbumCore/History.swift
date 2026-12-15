@@ -47,6 +47,8 @@ public struct History: Codable, Sendable {
         let generation: Int?
         let aliases: [String:String]
         let receipts: [String:Receipt]
+        let selection: Policy?
+        let labels: [String:Person]?
     }
     private var otherAlbums: [String:Memory]?
     public private(set) var albumId: String?
@@ -54,6 +56,13 @@ public struct History: Codable, Sendable {
 
     public func matches(_ album: AlbumInfo) -> Bool {
         albumId == album.albumId && generation == album.generation
+    }
+
+    private mutating func clearPermission() {
+        policy.rules = policy.rules.filter { $0.value == .exclude }
+        policy.includePets = false
+        policy.aliases.removeAll()
+        includedCards = nil
     }
 
     /// Keep library rules and exclusions local. Reuse an unfinished batch
@@ -64,11 +73,19 @@ public struct History: Codable, Sendable {
         if !same {
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
-                otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts)
+                otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts,
+                                          selection: policy, labels: includedCards)
             }
+            if albumId != nil || (!address.isEmpty && address != newAddress) { clearPermission() }
             let memory = album.albumId.flatMap { otherAlbums?.removeValue(forKey: $0) }
             if let memory, memory.generation == album.generation {
-                policy.aliases = memory.aliases
+                if let saved = memory.selection {
+                    let vetoes = policy.blocked
+                    policy = saved
+                    for card in vetoes { policy.rules[card] = .exclude }
+                    includedCards = memory.labels?.filter { policy.included.contains($0.key) }
+                }
+                policy.aliases = memory.aliases.filter { policy.rules[$0.key]?.selected == true }
                 receipts = memory.receipts
             } else {
                 policy.aliases.removeAll()
@@ -82,6 +99,7 @@ public struct History: Codable, Sendable {
 
     public mutating func connect(_ newAddress: String) {
         if newAddress != address {
+            if !address.isEmpty { clearPermission() }
             address = newAddress
             albumId = nil
             generation = nil

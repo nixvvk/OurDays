@@ -167,12 +167,13 @@ public struct Policy: Codable, Sendable, Equatable {
             }
         }
         let count = matches.count + (hasPet(shot) ? 1 : 0)
-        if restricted && count == 1 { return .onlyAlone }
-        guard count >= max(1, minimum) else { return .noMatch }
+        let alone = restricted && count == 1
+        guard alone || count >= max(1, minimum) else { return .noMatch }
         if !includesDate(shot.date) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }
+        if alone { return .onlyAlone }
         return shot.known ? .known : .ready
     }
 
