@@ -773,6 +773,18 @@ class Backup:
   with self.store.lock,self.store.connect() as db:
    db.execute("INSERT OR IGNORE INTO settings VALUES('albumId',?,?)",(json.dumps(secrets.token_hex(16)),now()))
    return json.loads(db.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
+ def initialize_generation(self):
+  with self.store.lock,opened(self.store.db,timeout=10) as db:
+   db.execute('BEGIN IMMEDIATE')
+   row=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
+   pending=db.execute("DELETE FROM settings WHERE key='restore.pending'").rowcount
+   prior=json.loads(row[0]) if row else 0
+   if type(prior) is not int or not 0<=prior<2**53-1:raise ValueError('Invalid request')
+   if not row or pending:
+    # A sequence from the snapshot alone would repeat on a second restore.
+    # UTC microseconds fit exactly in a JSON number on all current clients.
+    value=max(prior+1,time.time_ns()//1000)
+    db.execute("INSERT OR REPLACE INTO settings VALUES('generation',?,?)",(str(value),now()))
  def check_owner(self,mark):
   try:
    record=json.loads(mark.read_text(encoding='utf-8'))
@@ -892,6 +904,9 @@ class Backup:
    with opened(snapshot) as copy:
     owner=json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
     if not owner or owner!=self.read('albumId'):raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
+    # Only the copy is marked. Its first startup after recovery consumes
+    # the marker atomically, even when restoring the same old backup again.
+    copy.execute("INSERT OR REPLACE INTO settings VALUES('restore.pending','true',?)",(now(),))
     legacy=0
     if hasattr(self.store,'uploads'):
      legacy=missing_originals(copy)
@@ -3334,7 +3349,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     extra=self.server.name_checks.info() if isinstance(self.connection,ssl.SSLSocket) else {}
+     extra=self.server.name_checks.info(secure=isinstance(self.connection,ssl.SSLSocket))
      return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
@@ -3595,7 +3610,8 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  if uploads:
   try:from .import_update import Checks
   except ImportError:from import_update import Checks
-  if not server.backup.read('albumId'):server.backup.album_id()
+  server.backup.album_id()
+  server.backup.initialize_generation()
   server.name_checks=Checks(server.admin)
  return server
 if __name__=='__main__':

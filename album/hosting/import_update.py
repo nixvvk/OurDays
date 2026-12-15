@@ -168,8 +168,10 @@ class Checks:
         self.lock = threading.Lock()
         self.pages = OrderedDict()
 
-    def info(self):
+    def info(self, secure=True):
         with closing(self.admin.store.connect()) as db:
+            if not secure:
+                return scope(db)
             return dict(scope(db), update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
 
     def preview(self, session, body):

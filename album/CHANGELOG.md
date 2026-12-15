@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Import apps can tell a restored album from the original
+
+Every album has an id and a generation, and import apps now receive both when they connect. A backup copy carries a one-time marker. The first time a restored copy starts, it gets a new generation, even when the same old backup is restored twice. An ordinary restart keeps the generation, and a different album has its own id. Import apps can then recheck what a restored album really holds instead of trusting their own history. Checked: a made-up backup rehearsal, two restores of the same backup, a restart and a second album. Not checked: real devices and a clock set back. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The Mac app can check names without sending pictures
 
 The Mac app has a separate, private connection for administrators to check names on photos already in the album, and optionally to remember exact matches. It works only over the album's own HTTPS, sends identifiers and optional checksums but never pictures, can retry a lost approval safely, and can show the history and undo. The screen for it follows separately. Checked: the Swift build, the import checks, both demo languages and a made-up exchange with exclusions, proposals, a lost reply, history and undo, with no picture sent. Not checked: real libraries and certificates. No deployment.
