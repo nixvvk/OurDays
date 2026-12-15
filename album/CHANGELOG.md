@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Undo of automatic grouping keeps what you changed afterwards
+
+Undoing an automatic grouping run now restores the earlier stacks for each group on its own. A group you changed after the run is left as you made it. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Series collapse into a stack instead of hiding frames
 
 When you review photos taken in quick succession, the default now gathers them into a stack under the frames you keep. Nothing is hidden. Hiding the extra frames is a separate button that asks first. Stacks you separated earlier stay separated. Checked: the service and page tests. No deployment.

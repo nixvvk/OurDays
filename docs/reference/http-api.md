@@ -677,16 +677,16 @@ Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos 
 Request `{"stack", "photo"}`. Shows another photo of the stack. Response `{"ok"}`.
 
 #### POST /api/admin/stacks/run
-Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel"}`. `more: true` asks the page to call again with the same batch.
+Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel", "fallback"}`. `more: true` asks the page to call again with the same batch.
 
 #### POST /api/admin/stacks/compact
 Request `{}`. Starts the scene pass in a background thread and answers its progress.
 
 #### GET /api/admin/stacks/compact
-Response `{"busy", "events"?, "total"?, "stale"?, "failed"?, ...report}`.
+Response `{"busy", "events"?, "total"?, "stale"?, "failed"?, ...report}`. The completed report contains `ok, rounds, stacked, replaced, tucked, pending, separate, settled, answers, fallback, collapsed, separated, unchanged`. The last three counts cover new stacks, groups left separate and existing stacks left untouched. A series training run also records its batch ID.
 
 #### POST /api/admin/stacks/undo
-Request `{"batch": "auto-..." | "scene-<24 hex digits>"}`. Opens the stacks of that run. Response `{"ok", "removed", "restored"?}`.
+Request `{"batch": "auto-..." | "scene-<24 hex digits>"}`. Opens the stacks of that run. Response `{"ok", "removed", "restored"?, "skipped"?}`. A journalled scene run restores each unchanged connected group. Each skipped group has a type, an opaque ID and a reason. The older receipt still requires every stack to match.
 
 #### GET /api/admin/series
 The older queue of series found by `series/scan`. Response `{"open", "decided", "series": [...], "available"}`.

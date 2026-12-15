@@ -1884,6 +1884,9 @@ class Admin:
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
+  try:from . import scene_journal
+  except ImportError:import scene_journal
+  self.training_restore={'series':scene_journal.restore}
   # A review decision and batch Undo must see one another's complete change.
   # Leave unrelated reads, background scoring and the login lock alone.
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
@@ -2145,11 +2148,17 @@ class Admin:
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
   self.log('logout')
- def fingerprint(self):
-  self.store.catalog()
-  with self.store.connect() as db:
+ def fingerprint(self,current=None):
+  # Capture the catalogue key before the transaction. Writers compare the
+  # in-memory key and folded-archive marker without opening any album files.
+  if current is None or not current.in_transaction:self.store.catalog()
+  with contextlib.closing(self.store.connect()) if current is None else contextlib.nullcontext(current) as db:
+   catalog=self.store.catalog_key
+   if current is not None:
+    folded=db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
+    if folded:catalog='db:'+json.loads(folded[0])['at']
    key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -2166,7 +2175,7 @@ class Admin:
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
  def cover_stamp(self,db):
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','event-cover','event-cover-undo')").fetchone(),
@@ -3015,12 +3024,14 @@ class Admin:
 
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
-  return (self.fingerprint(),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
           db.execute("SELECT batch FROM scene_review").fetchone(),
-          tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')))
+          tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')),
+          db.execute("SELECT max(id) FROM training_action WHERE module='series'").fetchone(),
+          tuple(db.execute("SELECT object_id,max(version_after) FROM training_action WHERE module='series' AND object_type='partition' GROUP BY object_id ORDER BY object_id")))
 
  def scene_start(self):
   with self.scene_lock:
@@ -3136,14 +3147,18 @@ class Admin:
      gain+=len(part)-1
     settled+=1
   report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
+  report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
-  with self.store.connect() as db:
+  with self.import_review_lock,self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    if version!=self.scene_version(db):raise FileExistsError()
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
    if after:
+    try:from . import scene_journal
+    except ImportError:import scene_journal
+    scene_journal.record(db,batch,before,after,report,expected=dict(version[-1]))
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
    db.execute('DELETE FROM scene_review')
@@ -3152,10 +3167,17 @@ class Admin:
   return report
 
  def scene_undo(self,batch):
-  with self.store.connect() as db:
+  with self.import_review_lock,self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    saved=db.execute('SELECT prior,installed FROM scene_restore WHERE batch=?',(batch,)).fetchone()
    if not saved:raise FileExistsError()
+   try:from . import scene_journal
+   except ImportError:import scene_journal
+   outcome=scene_journal.undo(self,db,batch)
+   if outcome is not None:
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+               (now(),'scene-undo',str(outcome['removed']),'','series',getattr(self.actor,'name','')))
+    return outcome
    prior,installed=map(json.loads,saved)
    live={r[0]:list(r) for r in db.execute('SELECT * FROM photo_stacks WHERE batch=?',(batch,))}
    expected={r[0]:r for r in installed}
