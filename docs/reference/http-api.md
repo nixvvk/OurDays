@@ -461,6 +461,9 @@ Requires an administrator session. Returns nine points in the order shown. An ol
 - `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue.
 - An absent check is off. A failed check needs attention. Privacy stays unknown until a working reader has given a result since startup. Opening this page runs no recognition.
 
+#### GET /api/admin/processing
+Administrator only. Returns queue totals by state. When a job fails, `blocked` counts waiting jobs that depend on a failed stage, and `blockedModules` lists the affected modules. These jobs also count toward `queued`. A temporary worker error adds `retrying: true`. The response contains no photo IDs or exception details.
+
 #### GET /api/admin/backup
 Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "drill", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available.
 

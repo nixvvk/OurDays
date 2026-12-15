@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=3
+SCHEMA_VERSION=4
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_4(db):
+  try:from . import processing
+  except ImportError:import processing
+  processing.migrate(db)
  @staticmethod
  def _schema_3(db):
   db.execute("""CREATE TABLE photo_hold(
@@ -877,6 +882,10 @@ class Backup:
    pending=db.execute("DELETE FROM settings WHERE key='restore.pending'").rowcount
    prior=json.loads(row[0]) if row else 0
    if type(prior) is not int or not 0<=prior<2**53-1:raise ValueError('Invalid request')
+   if pending:
+    try:from . import processing
+    except ImportError:import processing
+    processing.restored(db)
    if not row or pending:
     # A sequence from the snapshot alone would repeat on a second restore.
     # UTC microseconds fit exactly in a JSON number on all current clients.
@@ -2328,6 +2337,9 @@ class Admin:
   with self.people.lock,self.store.connect() as db:
    self.people.erase(db,photo)
    self.store.release(db,{photo},None)
+   try:from . import processing
+   except ImportError:import processing
+   processing.invalidate(db,{photo})
    db.execute("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",(photo,))
    db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
@@ -3750,6 +3762,12 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/ready':
     secure='done' if getattr(self.server,'home_tls',None) else 'unknown' if self.headers.get('X-Forwarded-Proto')=='https' else 'needs'
     return self.reply(200,admin.readiness(secure),robots)
+   if method=='GET' and path=='/api/admin/processing':
+    try:from . import processing
+    except ImportError:import processing
+    with contextlib.closing(admin.store.connect()) as db:result=processing.progress(db)
+    if getattr(getattr(admin.store,'uploads',None),'processing_error',False):result['retrying']=True
+    return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
    if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
    if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)

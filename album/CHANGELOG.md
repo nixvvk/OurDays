@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Background work resumes safely
+
+The album now has a queue for the work it does after an upload (filters, faces, series, covers). If the computer restarts or the album is restored from a backup, the work continues where it stopped, without doing anything twice, and nothing computed before a restore is applied afterwards. If a photo is hidden, moved or changed while it is being processed, that result is not published. The admin page shows any stage that failed or is waiting. Nothing uses the queue yet; the checks that will use it come next. The database moves to version 4, and the previous release refuses it. To go back, restore the backup taken before the update. Checked: 238 service tests, including restart, restore, and deleting a photo mid-run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Windows: no duplicates from Google Takeout
 
 The Windows importer now finds identical copies inside one Takeout export (for example, the same photo in an album folder and a year folder) and sends each copy once, keeping all its names. On a second computer, an administrator can compare the export with the album by exact checksum. Photos the album already has are linked without sending their bytes, and new names are added only after you approve them. The administrator's password is typed into the app, used once and never saved. Checked: Windows checks, and a live test against the album service with three pages and a lost reply. No deployment.

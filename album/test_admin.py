@@ -1597,6 +1597,49 @@ class AdminUploadTests(AdminBase):
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
   b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   store.rebuild_index();checked(store,b);store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
+ def test_busy_background_does_not_block_admission_or_publish_private_details(self):
+  from test_uploads import photo
+  import threading
+  store=self.server.uploads
+  begun,release=threading.Event(),threading.Event()
+  def handler(part):
+   begun.set()
+   if not release.wait(12):raise TimeoutError
+   return lambda db:None
+  store.processing_handlers={'documents':handler}
+  try:
+   self.publish_upload()
+   store.wake.set()
+   self.assertTrue(begun.wait(6))
+   api='/api/admin/processing'
+   self.assertEqual(self.request(api)[0],401)
+   self.login()
+   self.assertEqual(self.request(api),(200,{'working':1,'queued':4}))
+   batch=store.create({'title':'','place':'','target':'event','kind':'day'})['id']
+   content=photo(19)
+   seen=threading.Event()
+   def read(path):
+    seen.set()
+    return {'suspected':False,'reason':''}
+   store.ocr_function=read
+   store.receive(batch,'second','other.jpg',io.BytesIO(content),len(content))
+   self.assertTrue(seen.wait(6))
+   self.assertFalse(store.index_error)
+  finally:release.set()
+
+ def test_published_upload_queues_ordered_work_once(self):
+  from hosting import processing
+  ident=self.publish_upload()
+  with self.server.store.connect() as db:
+   self.assertEqual(processing.progress(db),{'queued':5})
+   db.execute('BEGIN IMMEDIATE')
+   processing.published(db,[ident])
+   db.commit()
+   for stage in processing.STAGES:
+    part=processing.take(db,processing.STAGES)
+    self.assertEqual((part.module,part.photos),(stage,('upload-'+ident,)))
+    self.assertTrue(processing.finish(db,part,lambda db:None))
+   self.assertEqual(processing.progress(db),{'done':5})
  def test_hidden_upload_kept_out_of_public_and_deleted_for_good(self):
   i=self.publish_upload();pid='upload-'+i
   self.assertEqual(self.request(f'/api/upload-media/{i}/thumb',raw=True)[0],200)

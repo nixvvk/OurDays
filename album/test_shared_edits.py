@@ -2,6 +2,186 @@ import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,Store
+class ProcessingQueueTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import processing
+  from contextlib import closing
+  root=self.enterContext(tempfile.TemporaryDirectory())
+  self.store=Store(root,Path(root)/'test.db')
+  self.db=self.enterContext(closing(self.store.connect()))
+  self.queue=processing
+
+ def submit(self,key='one',version='1',ids=('p1','p2','p3')):
+  with self.db:
+   self.db.execute('BEGIN IMMEDIATE')
+   return self.queue.enqueue(self.db,'run','documents',key,version,ids)
+
+ def test_retry_expiry_restart_and_atomic_progress(self):
+  job=self.submit()
+  self.assertEqual(self.submit(),job)
+  with self.assertRaises(ValueError):self.submit(ids=('p4',))
+  q=self.queue
+  first=q.take(self.db,{'documents'},limit=2,clock=1)
+  self.assertEqual(first.photos,('p1','p2'))
+  self.assertIsNone(q.take(self.db,{'documents'},clock=2))
+  replacement=q.take(self.db,{'documents'},limit=2,clock=400)
+  self.assertFalse(q.finish(self.db,first,self.fail,clock=401))
+  def apply(db):
+   self.assertTrue(db.in_transaction)
+   db.execute("INSERT INTO settings VALUES('result','1','now')")
+  self.assertTrue(q.finish(self.db,replacement,apply,clock=401))
+  self.assertFalse(q.finish(self.db,replacement,self.fail,clock=402))
+  from contextlib import closing
+  with closing(Store(self.store.webroot,self.store.db).connect()) as db:
+   last=q.take(db,{'documents'},clock=403)
+   self.assertEqual(last.photos,('p3',))
+   self.assertTrue(q.finish(db,last,lambda db:None,clock=404))
+   self.assertIsNone(q.take(db,{'documents'},clock=405))
+   self.assertEqual(q.progress(db),{'done':1})
+  self.assertEqual(self.submit(),job)
+
+ def test_restore_fences_snapshot_and_expired_worker(self):
+  q=self.queue
+  self.submit()
+  task=q.take(self.db,{'documents'},clock=1)
+  with self.db:self.db.execute("INSERT INTO settings VALUES('restore.pending','true','now')")
+  self.assertFalse(q.finish(self.db,task,self.fail,clock=2))
+  self.assertIsNone(q.take(self.db,{'documents'},clock=3))
+  from hosting.shared_edits import Backup
+  Backup(self.store).initialize_generation()
+  self.assertFalse(q.finish(self.db,task,self.fail,clock=4))
+  fresh=q.take(self.db,{'documents'},clock=4)
+  self.assertNotEqual(fresh.epoch,task.epoch)
+  self.assertEqual(fresh.photos,task.photos)
+
+ def test_priority_and_input_version(self):
+  self.submit()
+  q=self.queue
+  with self.db:
+   self.db.execute("CREATE TABLE upload_files(status TEXT)")
+   self.db.execute("INSERT INTO upload_files VALUES('queued')")
+  self.assertIsNone(q.take(self.db,{'documents'}))
+  with self.db:self.db.execute("UPDATE upload_files SET status='published'")
+  task=q.take(self.db,{'documents'})
+  with self.db:q.invalidate(self.db,('other',))
+  with self.db:q.invalidate(self.db,('p2',))
+  self.assertFalse(q.finish(self.db,task,self.fail))
+  self.assertEqual(q.progress(self.db),{'stale':1})
+  self.assertIsNone(q.take(self.db,{'documents'}))
+
+ def test_removed_photo_fences_its_lease_but_other_photos_finish_in_order(self):
+  q,db=self.queue,self.db
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.published(db,['a','b','c','d'])
+  handlers=set(q.STAGES)
+  first=q.take(db,handlers,limit=1)
+  self.assertEqual(first.photos,('upload-a',))
+  self.assertTrue(q.finish(db,first,lambda db:None))
+  old=q.take(db,handlers)
+  with db:q.invalidate(db,['upload-b'])
+  self.assertFalse(q.finish(db,old,self.fail))
+  next_part=q.take(db,handlers)
+  self.assertIsNotNone(next_part)
+  self.assertEqual((next_part.module,next_part.photos),('documents',('upload-c','upload-d')))
+  # A second deletion before commit must invalidate only the removed input.
+  with db:db.execute("INSERT INTO admin_purged VALUES('upload-c','sample','upload','today')")
+  self.assertFalse(q.finish(db,next_part,self.fail))
+  for module in q.STAGES:
+   work=q.take(db,handlers)
+   self.assertEqual((work.module,work.photos),(module,('upload-d',) if module=='documents' else ('upload-a','upload-d')))
+   self.assertTrue(q.finish(db,work,lambda db:None))
+  self.assertIsNone(q.take(db,handlers))
+  self.assertEqual(q.progress(db),{'done':5,'stale':10})
+
+ def test_hold_move_merge_date_and_people_fence_just_the_current_inputs(self):
+  import sqlite3
+  from hosting.uploads import UploadStore
+  from contextlib import closing
+  # Check deterministic close even on systems that allow deleting an open file.
+  schema_connection=self.enterContext(closing(sqlite3.connect(self.store.db)))
+  with patch.object(UploadStore,'connect',return_value=schema_connection):
+   uploads=UploadStore(self.store.webroot,self.store.db,start_worker=False)
+  self.addCleanup(uploads.close)
+  with self.assertRaises(sqlite3.ProgrammingError):schema_connection.execute('SELECT 1')
+  db,q=self.db,self.queue
+  with db:
+   for name in ('one','two'):
+    db.execute('INSERT INTO upload_events VALUES(?,?)',(name,json.dumps({'photos':[{'id':'p1' if name=='one' else 'p3'}]})))
+  self.submit(ids=['p1'])
+  def race(operation):
+   old=q.take(db,{'documents'})
+   self.assertIsNotNone(old)
+   with db:operation()
+   self.assertFalse(q.finish(db,old,self.fail))
+  race(lambda:self.store.hold(db,{'p1'},'manual','admin'))
+  race(lambda:self.store.release(db,{'p1'},'manual'))
+  race(lambda:db.execute("INSERT INTO photo_dates VALUES('one','p1','two','2023-08-01')"))
+  race(lambda:db.execute("UPDATE upload_timeline SET payload=json_set(payload,'$.photos[0].people',json_array('Example')) WHERE id='one'"))
+  race(lambda:db.execute("UPDATE upload_events SET payload=json_remove(payload,'$.photos[0]') WHERE id='one'"))
+  race(lambda:db.execute("INSERT OR REPLACE INTO upload_events VALUES('two',?)",(json.dumps({'photos':[{'id':'p1'}]}),)))
+  race(lambda:db.execute("DELETE FROM upload_events WHERE id='two'"))
+  last=q.take(db,{'documents'})
+  with db:
+   self.store.hold(db,{'p3'},'manual','admin')
+   db.execute("INSERT INTO edits VALUES('one','{}',1,'now')")
+  self.assertTrue(q.finish(db,last,lambda db:None))
+
+ def test_republish_after_completed_undo_and_blocked_stages(self):
+  db,q=self.db,self.queue
+  def publish():
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.published(db,['abc'])
+  publish()
+  for _ in q.STAGES:q.finish(db,q.take(db,set(q.STAGES)),lambda db:None)
+  publish()
+  self.assertEqual(q.progress(db),{'done':5})
+  with db:q.invalidate(db,['upload-abc'])
+  publish()
+  for _ in range(3):q.finish(db,q.take(db,set(q.STAGES)),None)
+  progress=q.progress(db)
+  self.assertEqual((progress['failed'],progress['blocked']),(1,4))
+  self.assertEqual(set(progress['blockedModules']),set(q.STAGES[1:]))
+
+ def test_long_portion_renews_until_takeover_and_rejects_an_early_commit(self):
+  db,q=self.db,self.queue
+  self.submit()
+  with db:
+   db.execute("CREATE TABLE upload_files(status TEXT)")
+   db.execute("INSERT INTO upload_files VALUES('queued')")
+  lease=q.take(db,{'documents'},clock=0,admission=False)
+  self.assertTrue(q.renew(db,lease,clock=110))
+  self.assertIsNone(q.take(db,{'documents'},clock=125,admission=False))
+  self.assertFalse(q.renew(db,lease,clock=231))
+  other=q.take(db,{'documents'},clock=232,admission=False)
+  self.assertFalse(q.renew(db,lease,clock=233))
+  def commit(db):
+   db.execute("INSERT INTO settings VALUES('early','1','now')")
+   db.commit()
+  import sqlite3
+  with self.assertRaises(sqlite3.DatabaseError):q.finish(db,other,commit,clock=234)
+  self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='early'").fetchone())
+
+ def test_child_priority_never_changes_the_parent(self):
+  import os
+  argv,kwargs=self.queue.worker_command(['worker','--check'])
+  self.assertEqual(argv[-2:],['worker','--check'])
+  if os.name=='nt':self.assertIn('creationflags',kwargs)
+  else:self.assertEqual(argv[:3],['nice','-n','10'])
+
+ def test_failure_rolls_back_result_and_retries_portion(self):
+  self.submit()
+  def compute(part):
+   self.assertFalse(self.db.in_transaction)
+   def bad(db):
+    db.execute("INSERT INTO settings VALUES('mistake','1','now')")
+    raise RuntimeError('private detail')
+   return bad
+  for _ in range(3):self.queue.work(self.db,{'documents':compute})
+  self.assertEqual(self.queue.progress(self.db),{'failed':1,'blocked':0,'blockedModules':[]})
+  self.assertIsNone(self.db.execute("SELECT value FROM settings WHERE key='mistake'").fetchone())
+
 class VersionTests(unittest.TestCase):
  def test_both_steps_and_reopen(self):
   from hosting.shared_edits import opened,SCHEMA_VERSION
