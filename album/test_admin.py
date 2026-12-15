@@ -2407,6 +2407,8 @@ class HeldInboxTests(AdminBase):
   return batch,ids
  def test_hide_while_a_quality_score_arrives(self):
   self.login()
+  self.assertIs(self.server.admin.import_review_lock,self.server.uploads.processing_commit)
+  self.server.uploads.processing_handlers.clear()
   batch,ids=self.finished_import([held_scene(31)])
   api='/api/admin/imports/'
   body={'batch':batch}
@@ -2482,7 +2484,9 @@ class HeldInboxTests(AdminBase):
  def test_previews_during_continuous_quality_writes(self):
   from hosting import home_rules
   self.login()
-  self.assertIs(self.server.admin.import_review_lock,self.server.uploads.processing_commit)
+  # Only the preview may call the instrumented reader. Its test double writes
+  # twice on every invocation, so an unrelated index read would skew the count.
+  self.server.uploads.processing_handlers.clear()
   batch,ids=self.finished_import([held_scene(31)])
   store=self.server.store
   def preview(page,body,target,method):
