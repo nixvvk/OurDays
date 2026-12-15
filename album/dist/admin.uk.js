@@ -1171,8 +1171,8 @@ function renderSeries(){
  }
  if(!s){box.innerHTML='';seriesShown='';return}
  if(s.id!==seriesShown){seriesShown=s.id;seriesKeep.clear();for(const p of s.photos)if(p.keep)seriesKeep.add(p.id)}
- const top=Math.max(...s.photos.map(p=>p.sharp)),kept=s.photos.filter(p=>seriesKeep.has(p.id)).length,back=s.photos.filter(p=>seriesKeep.has(p.id)&&p.hidden).length;
- box.innerHTML=`<h3>${esc(Locale.content(s.eventTitle)||'Без назви')}</h3><p class="muted">${esc(fmt(s.date))} · ${photoWord(s.photos.length)}</p><div class="series-grid">${s.photos.map(p=>{const on=seriesKeep.has(p.id);return `<article class="admin-photo series-frame${on?' kept':' dropped'}" data-frame="${esc(p.id)}"><img decoding="async" src="${esc(p.preview)}" alt="Кадр серії, ${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}"><div class="admin-photo-body"><button type="button" aria-pressed="${on}">${on?'Залишається в альбомі':'Буде приховано'}</button><small>${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}${p.sharp===top?' · Найчіткіший':''}${p.cover?' · Обкладинка події':''}${p.hidden?' · Зараз приховано':''}</small><small><a href="${esc(p.full)}" target="_blank" rel="noopener">Відкрити в повному розмірі</a></small></div></article>`}).join('')}</div><p id="series-error" role="alert"></p><div class="settings-actions"><button type="button" class="primary${kept?'':' danger'}" data-series="confirm">${kept===s.photos.length?'Залишити всі кадри':kept?`Залишити ${kept}, приховати ${s.photos.length-kept}`:`Приховати всі кадри: ${s.photos.length}`}</button><button type="button" class="text-button" data-series="none">Не залишати жодного</button><button type="button" class="text-button" data-series="all">Різні миті</button><button type="button" class="text-button" data-series="skip">Переглянути пізніше</button></div>${back?`<p class="muted">Кадри, які зараз приховані й позначені «залишити» (${back}), знову з’являться в альбомі.</p>`:''}`;
+ const top=Math.max(...s.photos.map(p=>p.sharp)),kept=s.photos.filter(p=>seriesKeep.has(p.id)).length,extra=s.photos.length-kept,back=s.photos.filter(p=>seriesKeep.has(p.id)&&p.hidden).length;
+ box.innerHTML=`<h3>${esc(Locale.content(s.eventTitle)||'Без назви')}</h3><p class="muted">${esc(fmt(s.date))} · ${photoWord(s.photos.length)}</p><div class="series-grid">${s.photos.map(p=>{const on=seriesKeep.has(p.id);return `<article class="admin-photo series-frame${on?' kept':' dropped'}" data-frame="${esc(p.id)}"><img decoding="async" src="${esc(p.preview)}" alt="Кадр серії, ${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}"><div class="admin-photo-body"><button type="button" aria-pressed="${on}">${on?'Показано в стопці':'У стопці за обкладинкою'}</button><small>${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}${p.sharp===top?' · Найчіткіший':''}${p.cover?' · Обкладинка події':''}${p.hidden?' · Зараз приховано':''}</small><small><a href="${esc(p.full)}" target="_blank" rel="noopener">Відкрити в повному розмірі</a></small></div></article>`}).join('')}</div><p id="series-error" role="alert"></p><div class="settings-actions"><button type="button" class="primary" data-series="collapse"${kept?'':' disabled'}>${kept===s.photos.length?'Залишити всі окремо':`Згорнути в стопку (${kept} показано, ${extra} сховано в стопку)`}</button>${extra?`<button type="button" class="admin-delete" data-series="hide">${kept?`Приховати зайві кадри (${extra})`:`Приховати всі кадри: ${s.photos.length}`}</button>`:''}<button type="button" class="text-button" data-series="none">Не залишати жодного</button><button type="button" class="text-button" data-series="all">Різні миті</button><button type="button" class="text-button" data-series="skip">Переглянути пізніше</button></div>${back?`<p class="muted">Кадри, які зараз приховані й позначені «залишити» (${back}), знову з’являться в альбомі.</p>`:''}`;
  box.querySelector('[data-series="skip"]').disabled = series.open < 2;
 }
 async function loadSeries(focus='', refresh=false) {
@@ -1205,13 +1205,22 @@ async function decideSeries(how){
   finally { seriesBusy = false; }
   return;
  }
- if(!keep.length&&!await askAdmin('series',`Приховати всі кадри (${s.photos.length})?`,'Приховати з альбому',
-  'Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото».'))return;
+ const wantsHide = how === 'hide';
+ if (how === 'collapse' && !keep.length) return;
+ if (wantsHide) {
+  const extra = s.photos.length - keep.length;
+  if (!extra) return;
+  const title = keep.length ? `Приховати зайві кадри (${extra})?` : `Приховати всі кадри (${s.photos.length})?`;
+  const text = keep.length
+   ? 'Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото».'
+   : 'Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото».';
+  if (!await askAdmin('series', title, keep.length ? 'Приховати зайві кадри' : 'Приховати з альбому', text, {danger:true})) return;
+ }
  seriesBusy=true;
  try {
   const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
-  const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
-  toast(r.hidden ? `Приховано кадрів: ${r.hidden}. Повернено: ${r.returned}.` : 'Усі кадри залишено');
+  const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all',collapse:!wantsHide&&how!=='all',hide:wantsHide});
+  toast(wantsHide && r.hidden ? `Приховано кадрів: ${r.hidden}. Повернено: ${r.returned||0}.` : how==='all' ? 'Позначено як різні миті' : keep.length===s.photos.length ? 'Усі кадри залишено окремо' : 'Серію згорнуто в стопку');
   await loadSeries();
   if (!eventReview) {
    if(series.compact&&(series.compact.newAnswers>=10||!series.open))await compactScenes(false,true);
@@ -1257,7 +1266,7 @@ $('#series-scan').onclick = async ev => {
 document.addEventListener('keydown',ev=>{
  if((!eventReview && (activeTool!=='series'||view.hidden))||ev.ctrlKey||ev.metaKey||ev.altKey||/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(ev.target.tagName)||document.querySelector('dialog[open]')||$('#admin-workspace').hidden||!series||!series.series.length)return;
  const box=$('#series-current').getBoundingClientRect();if(!box.height||box.bottom<0||box.top>innerHeight)return;
- const how={Enter:'confirm',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
+ const how={Enter:'collapse',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
 });
 let settings=null,chosenDesign='light';
 const designCards={
@@ -1784,7 +1793,9 @@ const TRAINING_CHOICE_LABELS={
  hide:'Сховати',
  keep:'Залишити',
  collapse:'Згорнути в одне',
+ compact:'Згорнути в одне',
  keep_all:'Залишити всі',
+ all:'Залишити всі',
  different:'Різні миті',
  confirm:'Підтвердити',
  other:'Це інша людина',
@@ -1879,6 +1890,7 @@ function drawTrainingCards(){
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
+  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.</p>':'';
   const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
@@ -1886,7 +1898,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
@@ -2558,10 +2570,16 @@ async function compactScenes(resume=false,learn=false){
   }
   if(!r.ok)throw Error(r.stale?'Альбом змінився. Запустіть перевірку ще раз, щоб врахувати останні зміни.':'Не вдалося завершити порівняння сцен. Спробуйте ще раз.');
   if(activeTool==='series')await loadSeries();else if(activeTool==='stacks')await loadStacks();
-  toast(`Менше обкладинок · ${r.tucked}`);
+  const msg=Number.isInteger(r.collapsed)?`Згорнуто ${r.collapsed}, розібрано ${r.separated||0}, без змін ${r.unchanged||0}`:`Менше обкладинок · ${r.tucked}`;
+  toast(msg);
  }catch(err){$('#series-status').textContent=err.message;toast(err.message)}
  finally{compactBusy=false;box.inert=false;run.disabled=now.disabled=false}
 }
+$('#series-training-link')?.addEventListener('click',()=>{
+ pendingTrainingModule='series';
+ if(location.hash==='#admin-training')loadTraining();
+ else location.hash='#admin-training';
+});
 $('#series-compact').onclick=()=>compactScenes();
 $('#stacks-run').onclick=()=>compactScenes();
 $('#stacks-undo').onclick=async()=>{

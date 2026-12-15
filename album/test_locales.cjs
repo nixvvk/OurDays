@@ -1665,4 +1665,70 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].url,'/api/admin/training/nudity/back');
   assert.equal(calls[0].body.question,101);
  });
+
+ test(lang+' admin series N6 collapses into a stack by default and requires explicit confirmation to Hide extra frames',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="series-training-link"/);
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''},
+   querySelector(){return {disabled:false}}
+  });
+  const nodes={
+   '#admin-series':el(),'#series-current':el(),'#series-undo':el(),'#series-status':el(),
+   '#series-compact':el(),'#series-intro':el(),'#scene-help':el(),'#series-summary':el(),
+   '#series-continue':el(),'#series-error':el(),'#toast':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+
+  const sampleSeries={
+   available:true,open:2,next:'s2',undo:null,compact:{tucked:4,answers:2,newAnswers:2,rounds:0},
+   series:[{
+    id:'s1',event:'ev1',eventTitle:'Coast',date:'2026-07-01',
+    photos:[
+     {id:'p1',date:'2026-07-01T10:00:00Z',preview:'/p1',full:'/f1',sharp:0.9,keep:true},
+     {id:'p2',date:'2026-07-01T10:00:02Z',preview:'/p2',full:'/f2',sharp:0.5,keep:false}
+    ]
+   }]
+  };
+  vm.runInContext(`series=${JSON.stringify(sampleSeries)};`,ctx);
+  ctx.renderSeries();
+  // Primary button collapses into a stack; Hide extra frames is a separate explicit button.
+  assert.match(nodes['#series-current'].innerHTML,/data-series="collapse"/);
+  assert.match(nodes['#series-current'].innerHTML,/data-series="hide"/);
+  assert.ok(nodes['#series-current'].innerHTML.includes(lang==='uk'?'Згорнути в стопку':'Collapse into stack'));
+  assert.ok(nodes['#series-current'].innerHTML.includes(lang==='uk'?'Приховати зайві кадри':'Hide extra frames'));
+
+  const calls=[];
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({url,body:opts.body?JSON.parse(opts.body):null});
+   return {ok:true,status:200,json:async()=>({hidden:0,returned:0,...sampleSeries})};
+  };
+  let confirmCalls=0,confirmAnswer=false;
+  ctx.askAdmin=async()=>{confirmCalls++;return confirmAnswer};
+
+  // Default collapse sends collapse:true, hide:false without asking to hide anything.
+  await ctx.decideSeries('collapse');
+  assert.equal(confirmCalls,0);
+  assert.equal(calls[0].body.collapse,true);
+  assert.equal(calls[0].body.hide,false);
+
+  // Explicit "Hide extra frames" asks first; cancelling sends ZERO requests.
+  calls.length=0;confirmCalls=0;confirmAnswer=false;
+  vm.runInContext(`series=${JSON.stringify(sampleSeries)};seriesShown='s1';seriesKeep.clear();seriesKeep.add('p1');`,ctx);
+  await ctx.decideSeries('hide');
+  assert.equal(confirmCalls,1);
+  assert.equal(calls.length,0);
+
+  // Confirming "Hide extra frames" sends hide:true, collapse:false.
+  confirmAnswer=true;
+  await ctx.decideSeries('hide');
+  assert.equal(confirmCalls,2);
+  assert.equal(calls[0].body.hide,true);
+  assert.equal(calls[0].body.collapse,false);
+  assert.equal(ctx.trainingChoiceText('compact'),lang==='uk'?'Згорнути в одне':'Collapse into one');
+  assert.equal(ctx.trainingChoiceText('all'),lang==='uk'?'Залишити всі':'Keep all');
+ });
 }

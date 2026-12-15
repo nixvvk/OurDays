@@ -1171,8 +1171,8 @@ function renderSeries(){
  }
  if(!s){box.innerHTML='';seriesShown='';return}
  if(s.id!==seriesShown){seriesShown=s.id;seriesKeep.clear();for(const p of s.photos)if(p.keep)seriesKeep.add(p.id)}
- const top=Math.max(...s.photos.map(p=>p.sharp)),kept=s.photos.filter(p=>seriesKeep.has(p.id)).length,back=s.photos.filter(p=>seriesKeep.has(p.id)&&p.hidden).length;
- box.innerHTML=`<h3>${esc(Locale.content(s.eventTitle)||'Untitled')}</h3><p class="muted">${esc(fmt(s.date))} · ${photoWord(s.photos.length)}</p><div class="series-grid">${s.photos.map(p=>{const on=seriesKeep.has(p.id);return `<article class="admin-photo series-frame${on?' kept':' dropped'}" data-frame="${esc(p.id)}"><img decoding="async" src="${esc(p.preview)}" alt="Frame of the series, ${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}"><div class="admin-photo-body"><button type="button" aria-pressed="${on}">${on?'Stays in the album':'Will be hidden'}</button><small>${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}${p.sharp===top?' · Sharpest':''}${p.cover?' · Event cover':''}${p.hidden?' · Hidden now':''}</small><small><a href="${esc(p.full)}" target="_blank" rel="noopener">Open full size</a></small></div></article>`}).join('')}</div><p id="series-error" role="alert"></p><div class="settings-actions"><button type="button" class="primary${kept?'':' danger'}" data-series="confirm">${kept===s.photos.length?'Keep all frames':kept?`Keep ${kept}, hide ${s.photos.length-kept}`:`Hide all ${s.photos.length} frames`}</button><button type="button" class="text-button" data-series="none">Mark none to keep</button><button type="button" class="text-button" data-series="all">Different moments</button><button type="button" class="text-button" data-series="skip">Review later</button></div>${back?`<p class="muted">Frames that are hidden now and marked to stay (${back}) will appear in the album again.</p>`:''}`;
+ const top=Math.max(...s.photos.map(p=>p.sharp)),kept=s.photos.filter(p=>seriesKeep.has(p.id)).length,extra=s.photos.length-kept,back=s.photos.filter(p=>seriesKeep.has(p.id)&&p.hidden).length;
+ box.innerHTML=`<h3>${esc(Locale.content(s.eventTitle)||'Untitled')}</h3><p class="muted">${esc(fmt(s.date))} · ${photoWord(s.photos.length)}</p><div class="series-grid">${s.photos.map(p=>{const on=seriesKeep.has(p.id);return `<article class="admin-photo series-frame${on?' kept':' dropped'}" data-frame="${esc(p.id)}"><img decoding="async" src="${esc(p.preview)}" alt="Frame of the series, ${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}"><div class="admin-photo-body"><button type="button" aria-pressed="${on}">${on?'Shown in stack':'Tucked in stack'}</button><small>${esc(new Date(p.date).toLocaleTimeString(Locale.locale))}${p.sharp===top?' · Sharpest':''}${p.cover?' · Event cover':''}${p.hidden?' · Hidden now':''}</small><small><a href="${esc(p.full)}" target="_blank" rel="noopener">Open full size</a></small></div></article>`}).join('')}</div><p id="series-error" role="alert"></p><div class="settings-actions"><button type="button" class="primary" data-series="collapse"${kept?'':' disabled'}>${kept===s.photos.length?'Keep all separately':`Collapse into stack (${kept} shown, ${extra} tucked)`}</button>${extra?`<button type="button" class="admin-delete" data-series="hide">${kept?`Hide extra frames (${extra})`:`Hide all ${s.photos.length} frames`}</button>`:''}<button type="button" class="text-button" data-series="none">Mark none to keep</button><button type="button" class="text-button" data-series="all">Different moments</button><button type="button" class="text-button" data-series="skip">Review later</button></div>${back?`<p class="muted">Frames that are hidden now and marked to stay (${back}) will appear in the album again.</p>`:''}`;
  box.querySelector('[data-series="skip"]').disabled = series.open < 2;
 }
 async function loadSeries(focus='', refresh=false) {
@@ -1205,13 +1205,22 @@ async function decideSeries(how){
   finally { seriesBusy = false; }
   return;
  }
- if(!keep.length&&!await askAdmin('series',`Hide every frame (${s.photos.length})?`,'Hide from the album',
-  'No frames from this group will stay visible. You can restore them later from Hidden photos.'))return;
+ const wantsHide = how === 'hide';
+ if (how === 'collapse' && !keep.length) return;
+ if (wantsHide) {
+  const extra = s.photos.length - keep.length;
+  if (!extra) return;
+  const title = keep.length ? `Hide extra frames (${extra})?` : `Hide every frame (${s.photos.length})?`;
+  const text = keep.length
+   ? 'Unchecked frames will be hidden from the album. You can restore them later from Hidden photos.'
+   : 'No frames from this group will stay visible. You can restore them later from Hidden photos.';
+  if (!await askAdmin('series', title, keep.length ? 'Hide extra frames' : 'Hide from the album', text, {danger:true})) return;
+ }
  seriesBusy=true;
  try {
   const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
-  const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all'});
-  toast(r.hidden ? `Frames hidden: ${r.hidden}. Returned: ${r.returned}.` : 'All frames kept');
+  const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all',collapse:!wantsHide&&how!=='all',hide:wantsHide});
+  toast(wantsHide && r.hidden ? `Frames hidden: ${r.hidden}. Returned: ${r.returned||0}.` : how==='all' ? 'Marked as different moments' : keep.length===s.photos.length ? 'All frames kept separately' : 'Series collapsed into a stack');
   await loadSeries();
   if (!eventReview) {
    if(series.compact&&(series.compact.newAnswers>=10||!series.open))await compactScenes(false,true);
@@ -1257,7 +1266,7 @@ $('#series-scan').onclick = async ev => {
 document.addEventListener('keydown',ev=>{
  if((!eventReview && (activeTool!=='series'||view.hidden))||ev.ctrlKey||ev.metaKey||ev.altKey||/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(ev.target.tagName)||document.querySelector('dialog[open]')||$('#admin-workspace').hidden||!series||!series.series.length)return;
  const box=$('#series-current').getBoundingClientRect();if(!box.height||box.bottom<0||box.top>innerHeight)return;
- const how={Enter:'confirm',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
+ const how={Enter:'collapse',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
 });
 let settings=null,chosenDesign='light';
 const designCards={
@@ -1784,7 +1793,9 @@ const TRAINING_CHOICE_LABELS={
  hide:'Hide',
  keep:'Keep',
  collapse:'Collapse into one',
+ compact:'Collapse into one',
  keep_all:'Keep all',
+ all:'Keep all',
  different:'Different moments',
  confirm:'Confirm',
  other:'Someone else',
@@ -1879,6 +1890,7 @@ function drawTrainingCards(){
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
+  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — it matched more checked examples.</p>':'';
   const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
@@ -1886,7 +1898,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
@@ -2558,10 +2570,16 @@ async function compactScenes(resume=false,learn=false){
   }
   if(!r.ok)throw Error(r.stale?'The album changed. Run again to include the latest edits.':'Could not finish comparing scenes. Try again.');
   if(activeTool==='series')await loadSeries();else if(activeTool==='stacks')await loadStacks();
-  toast(`Fewer covers · ${r.tucked}`);
+  const msg=Number.isInteger(r.collapsed)?`Collapsed ${r.collapsed}, separated ${r.separated||0}, unchanged ${r.unchanged||0}`:`Fewer covers · ${r.tucked}`;
+  toast(msg);
  }catch(err){$('#series-status').textContent=err.message;toast(err.message)}
  finally{compactBusy=false;box.inert=false;run.disabled=now.disabled=false}
 }
+$('#series-training-link')?.addEventListener('click',()=>{
+ pendingTrainingModule='series';
+ if(location.hash==='#admin-training')loadTraining();
+ else location.hash='#admin-training';
+});
 $('#series-compact').onclick=()=>compactScenes();
 $('#stacks-run').onclick=()=>compactScenes();
 $('#stacks-undo').onclick=async()=>{

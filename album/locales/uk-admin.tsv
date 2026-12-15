@@ -5,7 +5,8 @@
 (this is you)	(це ви)
 ) for good?	) назавжди?
 ) will appear in the album again.	), знову з’являться в альбомі.
-, hide 	, приховати 
+ shown, 	 показано, 
+ tucked)	 сховано в стопку)
 , password changed on	, пароль змінено
 . Events with hidden photos:	. Подій із прихованими фото:
 . Returned:	. Повернено:
@@ -25,7 +26,6 @@ Administrators	Адміністратори
 Administrators only	Лише для адміністраторів
 Album name	Назва альбому
 Album settings	Налаштування альбому
-All frames kept	Усі кадри залишено
 and everyone who opens the album will see it. You can hide it again in the event editor.	і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.
 and everyone who opens the album will see them. The picture shows the first of them. You can hide photos again in the event editor.	і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.
 Archive photo	архів
@@ -74,8 +74,18 @@ Hide selected	Приховати вибрані
 Hide the archive photo for good?	Приховати фото з архіву назавжди?
 Hide the selected photos (	Приховати вибрані фото (
 In the album now	Зараз в альбомі
-Keep 	Залишити 
-Keep all frames	Залишити всі кадри
+Collapse into stack (	Згорнути в стопку (
+Keep all separately	Залишити всі окремо
+Hide extra frames (	Приховати зайві кадри (
+Hide extra frames	Приховати зайві кадри
+More series rounds	Ще раунд серій
+Marked as different moments	Позначено як різні миті
+All frames kept separately	Усі кадри залишено окремо
+Series collapsed into a stack	Серію згорнуто в стопку
+Unchecked frames will be hidden from the album. You can restore them later from Hidden photos.	Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото».
+Collapsed 	Згорнуто 
+, separated 	, розібрано 
+, unchanged 	, без змін 
 Keep in the album	Залишити в альбомі
 Keep it hidden	Залишити прихованим
 Keep selected	Залишити вибрані
@@ -155,7 +165,7 @@ Signed in	Вхід
 Signed in as	Ви увійшли як
 Signed in as an administrator.	Ви увійшли як адміністратор.
 Signed out	Вихід
-Stays in the album	Залишається в альбомі
+Shown in stack	Показано в стопці
 Tagged on:	Позначено на:
 The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.	Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.
 The photo will appear again in the event	Фото знову з’явиться в події
@@ -180,7 +190,7 @@ What happened	Дія
 will appear again in the event	знову з’являться в події
 will appear again in their events, and everyone who opens the album will see them. The picture shows the first of them.	знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.
 will be deleted from the home server. This cannot be undone, and they cannot be uploaded again.	буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться.
-Will be hidden	Буде приховано
+Tucked in stack	У стопці за обкладинкою
 Wrong password	Неправильний пароль
 You are signed in with the shared password that was set when the album was installed. Create your own account with a name: the log will then show who did what, and you can change the password here. Once it is created the shared password stops working, and you sign in again by name.	Зараз вхід за спільним паролем, який задали під час встановлення альбому. Створіть власний обліковий запис з іменем: тоді в журналі буде видно, хто що зробив, а пароль можна буде змінювати тут. Після створення спільний пароль перестане діяти, і потрібно буде увійти знову вже за іменем.
 You are signed out.	Ви вийшли.
@@ -389,6 +399,7 @@ Breast zone	Зона грудей
 High sensitivity	Висока чутливість
 Medium sensitivity	Середня чутливість
 Low sensitivity	Низька чутливість
+Using the default series rule — it matched more checked examples.	Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями
@@ -454,7 +465,7 @@ You can enjoy the album while you work through these suggestions.	Альбом �
 These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.	На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.
 Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.	Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.
 Group similar photos	Згрупувати схожі фото
-Run after adding photos. Uncheck a photo only if you want to hide it. After ten decisions or the last group, the album learns and checks again.	Запустіть після додавання фото. Знімайте позначку лише з фото, які хочете приховати. Після десяти рішень або останньої групи альбом врахує ваш вибір і повторить перевірку.
+Confirming collapses extra frames into an expandable stack without hiding anything. Use “Hide extra frames” only when you want to hide unchecked frames.	Підтвердження згортає зайві кадри в розгорнуту стопку й нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.
 Only administrators can see these photos. Select photos to return them to the album or remove them permanently.	Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.
 Restore an event to show it in the album again. Any hidden photos inside it stay hidden.	Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.
 Your changes appear for everyone when you save. Leave a translation blank to use the main language.	Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.
