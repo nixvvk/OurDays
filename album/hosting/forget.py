@@ -89,10 +89,27 @@ def attach(db,path,alias):
 
 
 def prepare(people, db):
-    # Attach the complete set before reserving the album writer. No path
-    # discovery, stat calls or catalogue reads inside the transaction.
+    # Both locks are held. Keep the two published generations, the current
+    # reader and the legacy index atomic with the album. Old, disposable
+    # generations can outnumber SQLite's ATTACH slots after interrupted cleanup.
+    kept = set(db.execute("SELECT active,previous FROM people_generation").fetchone())
+    live = {people.original,people.path}
+    live.update(path for path,token in people_live.files(people.store.db) if token in kept)
+    paths = list(indices(people))
+    # A worker may have finished writing a file without publishing it yet.
+    if any(p not in live for p in paths) and db.execute(
+            "SELECT 1 FROM processing_job WHERE module='faces' AND state='working' LIMIT 1").fetchone():
+        raise FileExistsError
     schemas = {}
-    for n,path in enumerate(indices(people)):
+    for n,path in enumerate(paths):
+        if path not in live:
+            # Only disposable single-link indexes enumerated by files().
+            # A busy copy must not silently survive a successful erasure.
+            try:
+                path.unlink()
+            except PermissionError as error:
+                raise FileExistsError from error
+            continue
         schema = 'idx'+str(n)
         attach(db,path,schema)
         schemas[schema] = path != people.original
@@ -128,6 +145,9 @@ def erase(people, db, member, rows, schemas):
         db.executemany('UPDATE prints.readings SET faces=? WHERE photo=?',((r[3],r[0]) for r in mask(readings,banned)))
     if 'links' in schemas:
         db.execute('DELETE FROM links.ranking')
+    for table in ('person_exclusion','person_rejected'):
+        db.executemany(f'DELETE FROM {table} WHERE face=? AND photo=? AND member=?',
+                       ((i,p,member) for i,p,_ in rows))
     for table in ('person_choice','person_check','person_system','person_sample','person_audit','person_other'):
         db.execute(f'DELETE FROM {table} WHERE member=?',(member,))
     for table in ('person_round_step','person_focus_step'):
@@ -137,6 +157,10 @@ def erase(people, db, member, rows, schemas):
 
 
 def request(admin, member, data, actor):
+    if __package__:
+        from .shared_edits import now
+    else:
+        from shared_edits import now
     people = admin.people
     with admin.import_review_lock,people.lock,closing(admin.store.connect()) as db:
         db.execute('PRAGMA foreign_keys=ON')
@@ -158,6 +182,8 @@ def request(admin, member, data, actor):
         start = people.db_stamp(db)
         rows,counts = targets(people,db,member)
         revision = face_candidates.digest([start,member,rows,counts])
+        if data is not None and revision != data.get('revision'):
+            raise FileExistsError
         if data is None:
             return dict(revision=revision,member=member,**counts)
         schemas = prepare(people,db)
@@ -168,7 +194,7 @@ def request(admin, member, data, actor):
                 raise FileExistsError
             erase(people,db,member,rows,schemas)
             db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
-                        VALUES(datetime('now'),'person-automatic','','','forget',?)""",(actor,))
+                        VALUES(?,'person-automatic','','','forget',?)""",(now(),actor))
             result = dict(ok=True,**counts)
             db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,json.dumps(result)))
         return result

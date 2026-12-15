@@ -70,7 +70,7 @@ Check up to five randomly selected additions after a pass. One confirmed mistake
 
 ### Forget a person
 
-Review the counts first. Confirming removes the person's examples, confirmations, system names and stored face prints. It leaves the original photos, birthdays and names supplied by the library in place. The service remembers the affected face locations so those examples cannot be learned again after a rebuild. A different photograph may still show this person as an unfamiliar face.
+Review the counts first. Confirming removes the person's examples, confirmations, system names and stored face prints. It leaves the original photos, birthdays and names supplied by the library in place. The service remembers the affected face locations so those examples cannot be learned again after a rebuild. It clears past rejections for those faces for this person only. A different photograph may still show this person as an unfamiliar face. If a reader is still writing an index, wait for it to finish, refresh the counts and confirm again.
 
 ## Which source of a name wins
 
