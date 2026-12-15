@@ -1762,4 +1762,80 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.answer,'all');
   assert.equal(calls[0].body.cover,undefined);
  });
+
+ test(lang+' admin training N7 renders Other faces sorted by count, honest auto-name bounds, disabled switch until passed, and Set by the system removal',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="training-other-faces"/);
+  assert.match(html,/id="training-autoname"/);
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''}
+  });
+  const nodes={
+   '#admin-training':el(),'#training-cards':el(),'#training-error':el(),'#toast':el(),
+   '#training-other-faces':el(),'#other-faces-list':el(),'#other-faces-status':el(),
+   '#training-autoname':el(),'#autoname-list':el(),'#autoname-status':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  vm.runInContext(`family={sourceLanguage:'en',members:[{id:'anna',name:{en:'Anna'},kind:'person'}]}`,ctx);
+
+  const calls=[];
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url.startsWith('/api/admin/people/other-faces?')){
+    return res(200,{revision:4,total:2,items:[
+     {id:'g-small',photos:12,events:3,years:[2025],oftenWith:['anna'],faces:[{face:'f-s1',photo:'p1',date:'2025-05-01'}]},
+     {id:'g-big',photos:40,events:9,years:[2023,2026],oftenWith:['anna'],faces:[{face:'f-b1',photo:'p2',date:'2026-01-01'},{face:'f-b2',photo:'p3',date:'2023-08-02',uncertain:true}]}
+    ]});
+   }
+   if(url==='/api/admin/people/auto-name'){
+    return res(200,{revision:7,people:[
+     {member:'anna',name:'Anna',enabled:false,paused:false,audit:{state:'passed',checked:100,candidates:1000,errors:0,bound:2.8,target:3.0},recent:[{face:'face-sys-1',photo:'p-99',date:'2026-07-01',eventTitle:'Porto',source:'system'}]},
+     {member:'ben',name:'Ben',enabled:false,paused:false,audit:{state:'insufficient',checked:15,candidates:400,errors:0,bound:null,target:3.0},recent:[]},
+     {member:'mia',name:'Mia',enabled:false,paused:true,audit:{state:'paused',checked:100,candidates:500,errors:1,bound:4.7,target:3.0},recent:[]}
+    ]});
+   }
+   if(url==='/api/admin/people/auto-name/toggle'||url==='/api/admin/people/auto-name/remove'){
+    return res(200,{ok:true,revision:8});
+   }
+   return res(404,{error:'Not found'});
+  };
+
+  // 1. Other faces sorts 40-photo group before 12-photo group and defaults New person group to relatives.
+  await ctx.loadOtherFaces();
+  assert.equal(nodes['#training-other-faces'].hidden,false);
+  const ofHtml=nodes['#other-faces-list'].innerHTML;
+  assert.ok(ofHtml.indexOf('data-other-group="g-big"') < ofHtml.indexOf('data-other-group="g-small"'),'40-photo group must come first');
+  assert.match(ofHtml,/<option value="relatives" selected>/);
+
+  // 2. Auto-name renders honest audit bounds, disables toggle for insufficient & paused, enables for passed, shows Set by the system.
+  await ctx.loadAutoName();
+  assert.equal(nodes['#training-autoname'].hidden,false);
+  const anHtml=nodes['#autoname-list'].innerHTML;
+  assert.match(anHtml,/Anna.*100.*1000.*2\.8%.*3\.0%/);
+  assert.match(anHtml,/data-autoname-toggle="anna"[^>]*>/);
+  assert.doesNotMatch(anHtml,/data-autoname-toggle="anna"[^>]*disabled/);
+  assert.match(anHtml,/data-autoname-toggle="ben"[^>]*disabled/);
+  assert.match(anHtml,/data-autoname-toggle="mia"[^>]*disabled/);
+  assert.ok(anHtml.includes(lang==='uk'?'Поставила система':'Set by the system'));
+
+  // 3. Explicit toggle & one-click removal send idempotent retry keys.
+  calls.length=0;
+  await ctx.toggleAutoName('anna',true);
+  assert.equal(calls[0].url,'/api/admin/people/auto-name/toggle');
+  assert.equal(calls[0].body.member,'anna');
+  assert.equal(calls[0].body.enabled,true);
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+
+  calls.length=0;
+  await ctx.removeAutoName('face-sys-1','p-99','anna');
+  assert.equal(calls[0].url,'/api/admin/people/auto-name/remove');
+  assert.equal(calls[0].body.face,'face-sys-1');
+  assert.equal(calls[0].body.member,'anna');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+ });
 }

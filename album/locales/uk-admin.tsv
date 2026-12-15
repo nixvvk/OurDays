@@ -402,6 +402,33 @@ High sensitivity	Висока чутливість
 Medium sensitivity	Середня чутливість
 Low sensitivity	Низька чутливість
 Using the default series rule — it matched more checked examples.	Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.
+Other faces	Інші обличчя
+Automatic naming	Автоназивання
+Unnamed people groups:	Групи невідомих людей:
+Only checked faces on a card are confirmed immediately; the rest go to short rounds.	Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.
+No unnamed face groups waiting right now.	Зараз немає груп невідомих облич.
+Possibly the same person:	Можливо, та сама людина:
+Often with:	Часто разом із:
+Uncertain	Сумнівний приклад
+This is…	Це…
+Not a relative	Не родич
+Hide this group as not a relative?	Приховати цю групу як «Не родич»?
+This group will leave Other faces. You can bring it back later.	Ця група зникне з «Інших облич». Її можна буде повернути пізніше.
+Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.	Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.
+No people ready for automatic naming yet.	Поки ніхто не готовий до автоназивання.
+Automatic naming on	Автоназивання увімкнено
+Paused	Призупинено
+Turn off automatic naming	Вимкнути автоназивання
+Turn on automatic naming for 	Увімкнути автоназивання для 
+Set by the system	Поставила система
+Remove name	Зняти ім’я
+Automatic naming turned on	Автоназивання увімкнено
+Automatic naming turned off	Автоназивання вимкнено
+Name removed	Ім’я знято
+paused after a confirmed error — new automatic names are off.	призупинено після підтвердженої помилки — нові автоімена вимкнено.
+not checked yet — suggestions only.	ще не перевірено — лише підказки.
+checked 	перевірено 
+Saved	Збережено
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями

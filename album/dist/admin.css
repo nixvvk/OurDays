@@ -745,4 +745,13 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .training-hidden{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .training-hidden-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .training-hidden-card.is-blurred .training-hidden-img{filter:blur(18px)}
+.other-face-card,.autoname-card{padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.other-face-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin:10px 0}
+.other-face-tile{display:grid;gap:4px;font-size:12px}
+.other-face-tile img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:block}
+.other-face-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px}
+.autoname-recent{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
+.autoname-face{display:flex;align-items:center;gap:10px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.autoname-face img{width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none}
+.system-name-badge{display:inline-block;padding:2px 7px;border-radius:999px;border:1px solid var(--line-strong);font-size:11px;font-weight:600;color:var(--muted)}
 @media(max-width:580px){.hotkey-hint{display:none}.training-choices{grid-template-columns:1fr}}

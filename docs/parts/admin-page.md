@@ -86,6 +86,8 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 | "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
 | "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run (`POST /runs/<id>/undo`), or restores an earlier rule version (`POST /restore`). | n/a |
 | "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), kept closed until "Show photo". "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
+| "Other faces" (`#training-other-faces`) | Lists unnamed face groups sorted by photo count (`GET /api/admin/people/other-faces`) showing up to 6 faces, photo and event counts, years, and frequent companions. Confirming "This is…" or "New person" (defaults to Relatives) confirms only checked faces on the card and sends remaining faces to short rounds. | "Not a relative" / face checks |
+| "Automatic naming" (`#training-autoname`) | Shows per-person honest audit bounds (`checked N of M, no errors, upper bound X%`) from `GET /api/admin/people/auto-name`. The switch stays disabled until the audit passes, never turns on automatically, pauses after one confirmed error, and marks system-assigned faces "Set by the system" with one-click "Remove name" (`POST /api/admin/people/auto-name/remove`). | "Turn off automatic naming" / "Remove name" |
 
 #### Sort imports (`#admin-held`)
 
