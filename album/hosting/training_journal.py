@@ -165,6 +165,10 @@ def undo(admin, db, module, run, actor, *, view=None):
     db.execute("""UPDATE training_run SET report=json_set(report,'$.undone',json('true'),
                   '$.restored',?,'$.skipped',?,'$.laterUndo',?) WHERE id=?""",
                (restored, len(skipped), sum(s['reason'] == 'laterUndo' for s in skipped), run))
+    if module == 'series':
+        for table in ('scene_restore', 'scene_review'):
+            db.execute("DELETE FROM "+table+" WHERE batch=(SELECT json_extract(report,'$.batch') FROM training_run WHERE id=?)",
+                       (run,))
     return dict(restored=restored, skipped=skipped)
 
 

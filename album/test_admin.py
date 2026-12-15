@@ -2589,6 +2589,44 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(stacks(),{})
   admin.scene_run()
   self.assertEqual(stacks(),{})
+ def test_connected_partition_journal_keeps_a_merge_and_split_together(self):
+  from hosting import scene_journal
+  def row(key,*photos):
+   return [key,'trip-2014',*photos[:2],'batch',json.dumps(photos),.2,'time',photos[0]]
+  before=[row('old','a','b'),row('other','c','d'),row('alone','e','f')]
+  after=[row('new','a','c'),row('split','b','d'),row('neighbour','e','f','g')]
+  groups=list(scene_journal.partitions(before,after))
+  self.assertEqual(len(groups),2)
+  self.assertEqual(sorted(len(members) for members,old,new in groups),[3,4])
+  for photos,old,new in groups:
+   self.assertEqual({p for r in old+new for p in json.loads(r[5])},set(photos))
+
+ def test_old_undo_receipt_survives_upgrade_and_journal_undo_skips_a_changed_cover(self):
+  self.login()
+  admin=self.server.admin
+  admin.scene_run()
+  batch=admin.stack_list()['last']['batch']
+  with admin.store.connect() as db:
+   db.execute("DELETE FROM training_action WHERE module='series'")
+   db.execute("DELETE FROM training_run WHERE module='series'")
+  self.assertEqual(admin.stack_undo(batch)['removed'],2)
+  admin.scene_run()
+  path='/api/admin/training/series'
+  state=self.request(path+'/runs')[1]
+  run=state['runs'][0]
+  self.assertEqual(run['report']['collapsed'],2)
+  card=admin.stack_list()['stacks'][0]
+  cover=next(p['id'] for p in card['photos'] if p['shown'])
+  other=next(p['id'] for p in card['photos'] if not p['shown'])
+  admin.stack_cover(card['id'],other)
+  admin.stack_cover(card['id'],cover)
+  undo=path+'/runs/'+str(run['id'])+'/undo'
+  revision=self.request(path+'/runs')[1]['revision']
+  code,result=self.request(undo,dict(retry='recover',revision=revision))
+  self.assertEqual(code,200,result)
+  self.assertEqual((result['restored'],len(result['skipped'])),(1,1))
+  self.assertEqual(admin.stack_list()['total'],1)
+  self.assertIsNone(admin.stack_list()['last'])
  def test_compact_first_reuses_stacks_and_undo_restores_the_original_partition(self):
   self.assertEqual(self.request('/api/admin/stacks/compact',{})[0],401)
   self.login();admin=self.server.admin
@@ -2626,9 +2664,10 @@ class AllYearsSeriesTests(AdminBase):
   card=next(s for s in listing['stacks'] if s['event']=='trip-2026')
   other=next(p['id'] for p in card['photos'] if not p['shown'])
   self.assertEqual(self.request('/api/admin/stacks/cover',{'stack':card['id'],'photo':other})[0],200)
-  with self.assertRaises(FileExistsError):admin.stack_undo(listing['last']['batch'])
+  result=admin.stack_undo(listing['last']['batch'])
+  self.assertEqual((result['removed'],len(result['skipped'])),(1,1))
   self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':card['id'],'action':'separate'})[0],200)
-  self.assertEqual(admin.scene_run()['tucked'],0)
+  self.assertEqual(admin.scene_run()['tucked'],1)  # Only the untouched earlier group was undone.
   self.assertEqual(self.request('/api/library/year/2026')[1]['events'][0].get('stacks',[]),[])
  def test_series_rounds_count_only_ten_new_album_choices_once(self):
   self.login();admin=self.server.admin
