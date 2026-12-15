@@ -141,7 +141,8 @@ A series is stored as one shown photo and the photos behind it, and the stored g
 - **Shown photo hidden, only one other visible:** that lone frame is shown on its own without a stack sign.
 - **Shown photo returned:** the stored series is complete again and is drawn with its original shown photo back as cover.
 - **A photo behind the shown one hidden:** the series stays with fewer photos. If no other photo is left, the shown photo stands alone without the sign.
-- **Shown photo deleted for good:** permanently removed from the visible frames; remaining frames follow the same stand-in or lone-frame rule, while the stored series record stays out of the admin "Groups and covers" list if fewer than two visible frames remain.
+- **Shown photo deleted for good:** permanently removed from the visible frames; remaining frames follow the same stand-in or lone-frame rule in the public album and TV views.
+- **Series as seen in the admin "Groups and covers" list:** a stack appears in "Groups and covers" only when its shown photo (`stack[0]`) is visible and at least one other photo of it is visible. If the shown photo is hidden or deleted, the stack is omitted from the admin list even while the public album and TV views still draw it with a stand-in cover.
 
 The page code applies the same rule again, so a photo hidden after the page loaded changes the tiles on the next edits refresh.
 
