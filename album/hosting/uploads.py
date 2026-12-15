@@ -1282,7 +1282,7 @@ class UploadStore:
    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
    d=json.loads(r['payload']);seen.add(r['id'])
    # Only the authenticated, single-item admin route can set this internal argument.
-   if self.screening and d.get('privacy')!='clear' and reviewed_private!=r['id']:
+   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and reviewed_private!=r['id']:
     raise ValueError('This photo needs a private review by an administrator')
    # A copy checked before an admin deleted the same picture for good must not slip through.
    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'],con)):raise ValueError(REMOVED_REASON)
@@ -2264,7 +2264,7 @@ class UploadStore:
   allowed=state=='published' and visible
   if admin:allowed=waiting or (not held and state in ('published','dismissed'))
   elif waiting and not finished and (private or app) and batch==owner:
-   allowed=not self.screening or privacy=='clear'
+   allowed=(not self.screening and privacy is None) or privacy=='clear'
   if not allowed:raise LookupError('Photo not found')
   if size=='print':return self.original(ident) or self.media(ident,'full')
   return self.media(ident,size)

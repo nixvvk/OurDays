@@ -2765,8 +2765,14 @@ class Admin:
   waiting=[{**i,'twin':found[i['id']]} if i['id'] in found else i for i in waiting]
   categories=('sensitive','document','unmatched') if gated else ('match','document','unmatched')
   totals={k:sum(kind(i)==k for i in waiting) for k in categories}
-  if category not in ('all',*totals):raise ValueError('Invalid request')
-  unsure=[i for i in waiting if category=='all' or kind(i)==category]
+  ordinary=set()
+  docs=self.store.uploads.processing_handlers.get('documents')
+  if docs and any(i['status']=='document' for i in waiting):
+   with self.store.connect() as db:ordinary=docs.ordinary(db)
+  if ordinary:totals['ordinary']=len(ordinary)
+  if category not in ('all','ordinary',*totals):raise ValueError('Invalid request')
+  unsure=[i for i in waiting if category=='all' or kind(i)==category or
+          (category=='ordinary' and i['id'] in ordinary and kind(i)=='document')]
   offset=max(0,min(int(offset),max(len(unsure)-1,0)))
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
