@@ -15,7 +15,8 @@ public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
 public sealed class AlbumClient : IDisposable
 {
     private readonly HttpClient http;
-    private readonly TimeSpan requestTimeout, uploadTimeout;
+    private readonly TimeSpan requestTimeout, uploadTimeout, retryDelay;
+    private readonly int maxRetries;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         RespectRequiredConstructorParameters = true,
@@ -27,17 +28,38 @@ public sealed class AlbumClient : IDisposable
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
     private sealed record Item(Choice Choice, string Id, string? DateHint);
-    private sealed class StatusProblem(HttpStatusCode code, string message) : Exception(message)
+    private sealed class StatusProblem(HttpStatusCode code, string message, string? serverError = null) : Exception(message)
     {
         public HttpStatusCode Code { get; } = code;
+        public string? ServerError { get; } = serverError;
+    }
+
+    private static string? TryReadAlbumError(byte[] bytes)
+    {
+        if (bytes.Length == 0) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("error", out var err)
+                && err.ValueKind == JsonValueKind.String)
+            {
+                var text = err.GetString()?.Trim();
+                if (!string.IsNullOrEmpty(text)) return text;
+            }
+        }
+        catch (JsonException) { }
+        return null;
     }
     private static ImportProblem Unexpected() => new("Unexpected response from the album. Check its address and import version.");
 
     public AlbumClient(HttpMessageHandler? testHandler = null, TimeSpan? requestTimeout = null,
-        TimeSpan? uploadTimeout = null)
+        TimeSpan? uploadTimeout = null, TimeSpan? retryDelay = null, int maxRetries = 3)
     {
         this.requestTimeout = requestTimeout ?? TimeSpan.FromMinutes(3);
         this.uploadTimeout = uploadTimeout ?? TimeSpan.FromMinutes(15);
+        this.retryDelay = retryDelay ?? TimeSpan.FromSeconds(2);
+        this.maxRetries = Math.Max(0, maxRetries);
         http = new HttpClient(testHandler ?? new HttpClientHandler
         {
             AllowAutoRedirect = false,
@@ -76,8 +98,13 @@ public sealed class AlbumClient : IDisposable
             {
                 if ((int)response.StatusCode is >= 300 and < 400)
                     throw new ImportProblem("The album redirected the request. Enter the final address directly.");
+                byte[] errBytes = [];
+                try { errBytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is HttpRequestException or IOException) { }
+                var albumError = TryReadAlbumError(errBytes);
                 throw new StatusProblem(response.StatusCode,
-                    $"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
+                    albumError ?? $"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.",
+                    albumError);
             }
             var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
             return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw Unexpected();
@@ -95,6 +122,124 @@ public sealed class AlbumClient : IDisposable
     {
         try { return await Request<T>(url, body, expected, stop).ConfigureAwait(false); }
         catch (StatusProblem problem) { throw new ImportProblem(problem.Message); }
+    }
+
+    private static bool IsTransientStatus(HttpStatusCode code) =>
+        code is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout
+            or HttpStatusCode.RequestTimeout;
+
+    private static bool IsTransientProblem(Exception ex, CancellationToken stop) =>
+        !stop.IsCancellationRequested && ex switch
+        {
+            HttpRequestException => true,
+            TaskCanceledException => true,
+            StatusProblem s => IsTransientStatus(s.Code),
+            ImportProblem p => p.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                || p.Message.Contains("too long to reply", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+    private async Task<T> WithRetry<T>(
+        Func<Task<T>> action, IProgress<string>? progress, CancellationToken stop)
+    {
+        int attempt = 0;
+        while (true)
+        {
+            try { return await action().ConfigureAwait(false); }
+            catch (Exception ex) when (attempt < maxRetries && IsTransientProblem(ex, stop))
+            {
+                attempt++;
+                progress?.Report($"Connection interrupted — retrying ({attempt} of {maxRetries})…");
+                var delay = TimeSpan.FromMilliseconds(retryDelay.TotalMilliseconds * (1 << (attempt - 1)));
+                if (delay > TimeSpan.FromSeconds(15)) delay = TimeSpan.FromSeconds(15);
+                if (delay > TimeSpan.Zero) await Task.Delay(delay, stop).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsTransientProblem(ex, stop))
+            {
+                throw new ImportProblem("Connection to the album was lost. Check the network and that the album is running, then choose Resume import.");
+            }
+        }
+    }
+
+    private async Task<SkipReason?> TryUploadResilient(
+        Uri endpoint, Item item, string libraryRoot, long maxFileBytes, IProgress<string>? progress, CancellationToken stop)
+    {
+        bool fileRetried = false;
+        bool interruptedRetried = false;
+        int netAttempt = 0;
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            if (!Directory.Exists(libraryRoot))
+                throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+            try
+            {
+                if (item.Choice.Photo.Bytes > maxFileBytes) return SkipReason.TooLarge;
+                var info = new FileInfo(item.Choice.Photo.PathName);
+                if (!info.Exists) return SkipReason.Missing;
+                if (info.Length > maxFileBytes) return SkipReason.TooLarge;
+                await UploadRaw(endpoint, item, stop).ConfigureAwait(false);
+                return null;
+            }
+            catch (StatusProblem problem) when (problem.Code == HttpStatusCode.BadRequest
+                && !interruptedRetried
+                && problem.ServerError?.Contains("Upload interrupted", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                interruptedRetried = true;
+                progress?.Report("Connection interrupted — retrying (1 of 1)…");
+                if (retryDelay > TimeSpan.Zero) await Task.Delay(retryDelay, stop).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (netAttempt < maxRetries && IsTransientProblem(ex, stop))
+            {
+                netAttempt++;
+                progress?.Report($"Connection interrupted — retrying ({netAttempt} of {maxRetries})…");
+                var delay = TimeSpan.FromMilliseconds(retryDelay.TotalMilliseconds * (1 << (netAttempt - 1)));
+                if (delay > TimeSpan.FromSeconds(15)) delay = TimeSpan.FromSeconds(15);
+                if (delay > TimeSpan.Zero) await Task.Delay(delay, stop).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsTransientProblem(ex, stop))
+            {
+                throw new ImportProblem("Connection to the album was lost. Check the network and that the album is running, then choose Resume import.");
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+            catch (FileNotFoundException)
+            {
+                if (!Directory.Exists(libraryRoot))
+                    throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+                return SkipReason.Missing;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                if (!Directory.Exists(libraryRoot))
+                    throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+                return SkipReason.Missing;
+            }
+            catch (IOException)
+            {
+                if (!Directory.Exists(libraryRoot))
+                    throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+                if (!fileRetried)
+                {
+                    fileRetried = true;
+                    if (retryDelay > TimeSpan.Zero) await Task.Delay(retryDelay, stop).ConfigureAwait(false);
+                    continue;
+                }
+                return SkipReason.FileInUse;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return SkipReason.Unreadable;
+            }
+            catch (ImportProblem problem) when (problem.Message == Library.Changed().Message)
+            {
+                if (!Directory.Exists(libraryRoot))
+                    throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+                return File.Exists(item.Choice.Photo.PathName) ? SkipReason.Changed : SkipReason.Missing;
+            }
+        }
     }
 
     private static StringContent Body(object obj) => new(JsonSerializer.Serialize(obj, Json), Encoding.UTF8, "application/json");
@@ -163,12 +308,16 @@ public sealed class AlbumClient : IDisposable
         return (toAsk.Length, key, pending);
     }
 
-    private async Task<State> PollBatch(Uri endpoint, IReadOnlyCollection<string> requiredIds, bool allowExtraFiles, CancellationToken stop)
+    private async Task<State> PollBatch(
+        Uri endpoint, IReadOnlyCollection<string> requiredIds, bool allowExtraFiles,
+        CancellationToken stop, IProgress<string>? progress = null, bool retry = false)
     {
         var deadline = DateTime.UtcNow.AddMinutes(30);
         while (true)
         {
-            var state = await CheckedRequest<State>(endpoint, null, HttpStatusCode.OK, stop);
+            var state = retry
+                ? await WithRetry(() => Request<State>(endpoint, null, HttpStatusCode.OK, stop), progress, stop).ConfigureAwait(false)
+                : await CheckedRequest<State>(endpoint, null, HttpStatusCode.OK, stop).ConfigureAwait(false);
             var ids = state.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
             bool idsOk = allowExtraFiles ? requiredIds.All(ids.Contains) : ids.SetEquals(requiredIds);
             if (!idsOk) throw Unexpected();
@@ -180,11 +329,16 @@ public sealed class AlbumClient : IDisposable
         }
     }
 
-    private async Task<Summary> FinishBatch(Uri url, string batch, IReadOnlyList<Item> items, CancellationToken stop)
+    private async Task<Summary> FinishBatch(
+        Uri url, string batch, IReadOnlyList<Item> items, CancellationToken stop,
+        IProgress<string>? progress = null, bool retry = false)
     {
         var photos = items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false });
-        var result = await CheckedRequest<Summary>(new(url, $"api/import/batches/{batch}/finish"),
-            Body(new { photos }), HttpStatusCode.OK, stop);
+        var result = retry
+            ? await WithRetry(() => Request<Summary>(new(url, $"api/import/batches/{batch}/finish"),
+                Body(new { photos }), HttpStatusCode.OK, stop), progress, stop).ConfigureAwait(false)
+            : await CheckedRequest<Summary>(new(url, $"api/import/batches/{batch}/finish"),
+                Body(new { photos }), HttpStatusCode.OK, stop).ConfigureAwait(false);
         if (result.Added < 0 || result.AlreadyInAlbum < 0 || result.Waiting < 0 || result.Failed < 0 ||
             (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Count)
             throw Unexpected();
@@ -281,10 +435,14 @@ public sealed class AlbumClient : IDisposable
             saved = exported;
         }
 
-        await VerifyAlbum(review, stop);
+        if (!Directory.Exists(review.Library.Root))
+            throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
+
+        await WithRetry(async () => { await VerifyAlbum(review, stop).ConfigureAwait(false); return true; }, progress, stop);
 
         var total = new Summary(0, 0, 0, 0);
         var resumeReport = ResumeReport.Empty;
+        var skippedFiles = new List<SkippedFile>();
         var handledInPending = new HashSet<string>(StringComparer.Ordinal);
         bool hadPending = false;
 
@@ -298,7 +456,7 @@ public sealed class AlbumClient : IDisposable
             State? remote = null;
             try
             {
-                remote = await Request<State>(endpoint, null, HttpStatusCode.OK, stop);
+                remote = await WithRetry(() => Request<State>(endpoint, null, HttpStatusCode.OK, stop), progress, stop);
             }
             catch (StatusProblem problem) when (problem.Code == HttpStatusCode.NotFound)
             {
@@ -330,21 +488,37 @@ public sealed class AlbumClient : IDisposable
                     }
                     else
                     {
+                        var readyToFinish = new List<Item>();
                         int sent = 0;
                         foreach (var item in keepItems)
                         {
                             stop.ThrowIfCancellationRequested();
                             progress?.Report($"Resuming batch · photo {++sent:N0} of {keepItems.Count:N0}…");
-                            if (!received.Contains(item.Id))
-                                await Upload(endpoint, item, stop);
+                            if (received.Contains(item.Id))
+                            {
+                                readyToFinish.Add(item);
+                                continue;
+                            }
+                            var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
+                            if (skip is { } reason)
+                            {
+                                skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
+                                handledInPending.Add(item.Id);
+                                continue;
+                            }
+                            readyToFinish.Add(item);
                         }
 
-                        progress?.Report($"Album checking resumed batch · {keepItems.Count:N0} photos");
-                        var settled = await PollBatch(endpoint, keepItems.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
-                        var result = await FinishBatch(url, pending.BatchId, keepItems, stop);
-                        total = total.Plus(result);
-                        RecordReceipts(receipts, keepItems, settled);
-                        foreach (var item in keepItems) handledInPending.Add(item.Id);
+                        if (readyToFinish.Count > 0)
+                        {
+                            progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
+                            var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
+                                allowExtraFiles: false, stop, progress, retry: true);
+                            var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true);
+                            total = total.Plus(result);
+                            RecordReceipts(receipts, readyToFinish, settled);
+                            foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                        }
                         SaveCheckpoint(null);
                     }
                 }
@@ -353,41 +527,68 @@ public sealed class AlbumClient : IDisposable
 
         if (review.Count == 0)
         {
-            if (hadPending) return new SendOutcome(total, resumeReport);
+            if (hadPending) return new SendOutcome(total, resumeReport, [.. skippedFiles]);
             review.Reviewed(); // preserves standard error when nothing was ever selected
         }
 
-        var (count, _, remaining) = await Preflight(review, localKey, progress, stop, handledInPending);
+        var selected = review.Reviewed();
+        var toAsk = selected
+            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+            .Where(f => !handledInPending.Contains(f.Id))
+            .ToArray();
+        var remaining = new List<Item>();
+        progress?.Report("Checking for earlier imports…");
+        foreach (var files in toAsk.Chunk(2000))
+        {
+            var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
+            var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
+                Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
+            var known = prior.Known.ToHashSet();
+            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
+            remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
+        }
+
+        int count = toAsk.Length;
         int done = count - remaining.Count;
         total = total.Plus(new Summary(0, done, 0, 0));
 
         foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();
-            var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), Body(new { source, library = key }),
-                HttpStatusCode.Created, stop);
+            var created = await WithRetry(() => Request<Batch>(new(url, "api/import/batches"),
+                Body(new { source, library = key }), HttpStatusCode.Created, stop), progress, stop);
             if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
             string batch = created.Id;
-            var ack = new HashSet<string>(StringComparer.Ordinal);
-            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, ack));
+            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, []));
 
             var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
+            var readyToFinish = new List<Item>();
             foreach (var item in items)
             {
                 stop.ThrowIfCancellationRequested();
                 progress?.Report($"Sending photo {++done:N0} of {count:N0}…");
-                await Upload(endpoint, item, stop);
+                var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
+                if (skip is { } reason)
+                {
+                    skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
+                    continue;
+                }
+                readyToFinish.Add(item);
             }
 
-            progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
-            var settled = await PollBatch(endpoint, items.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
-            var result = await FinishBatch(url, batch, items, stop);
-            total = total.Plus(result);
-            RecordReceipts(receipts, items, settled);
+            if (readyToFinish.Count > 0)
+            {
+                progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
+                var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
+                    allowExtraFiles: false, stop, progress, retry: true);
+                var result = await FinishBatch(url, batch, readyToFinish, stop, progress, retry: true);
+                total = total.Plus(result);
+                RecordReceipts(receipts, readyToFinish, settled);
+            }
             SaveCheckpoint(null);
         }
 
-        return new SendOutcome(total, resumeReport);
+        return new SendOutcome(total, resumeReport, [.. skippedFiles]);
     }
 
     public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
@@ -434,7 +635,7 @@ public sealed class AlbumClient : IDisposable
         return total;
     }
 
-    private async Task Upload(Uri endpoint, Item item, CancellationToken stop)
+    private async Task UploadRaw(Uri endpoint, Item item, CancellationToken stop)
     {
         var photo = item.Choice.Photo;
         using var content = new StreamContent(photo.Open());
@@ -447,6 +648,12 @@ public sealed class AlbumClient : IDisposable
         headers.Add("X-File-Name", item.Id + photo.Extension);
         if (item.DateHint is string time) headers.Add("X-Taken-At", time);
         if (photo.Data.Location is string location) headers.Add("X-Location", location);
-        await CheckedRequest<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
+        await Request<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
+    }
+
+    private async Task Upload(Uri endpoint, Item item, CancellationToken stop)
+    {
+        try { await UploadRaw(endpoint, item, stop).ConfigureAwait(false); }
+        catch (StatusProblem problem) { throw new ImportProblem(problem.Message); }
     }
 }

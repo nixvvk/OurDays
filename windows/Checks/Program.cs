@@ -234,6 +234,10 @@ try
     // P1: atomic per-album state persistence and cross-restart resume (all 6 D3 cases).
     await CheckPersistentResume(root.FullName);
     Console.WriteLine("Persistent per-album state and all six D3 resume cases passed.");
+
+    // P2: resilience (damaged picture, locked file, missing folder, transient network/restart/sleep) + bilingual skip reports.
+    await CheckResilience(root.FullName);
+    Console.WriteLine("Windows resilience (bad file, file in use, missing folder, disconnect/restart retries) passed.");
 }
 finally { root.Delete(true); }
 
@@ -483,6 +487,152 @@ static async Task CheckPersistentResume(string parentRoot)
     }
 }
 
+static async Task CheckResilience(string parentRoot)
+{
+    // 1a. A file that exceeds the album's size limit before sending is skipped as TooLarge without uploading it.
+    {
+        var folder = Path.Combine(parentRoot, "p2-too-large");
+        var sdir = Path.Combine(parentRoot, "p2-state-too-large");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        string bigPath = Path.Combine(folder, "b.jpg");
+        File.WriteAllText(bigPath, "small-at-scan");
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "good-2");
+        var server = new ResumeSimulated();
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        // File grows past the album's 5000-byte limit before sending.
+        File.WriteAllText(bigPath, new string('x', 5001));
+        var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && server.TotalUploads == 2, "oversized file skipped before sending");
+        Check(outcome.Skipped.Length == 1 && outcome.Skipped[0].Reason == SkipReason.TooLarge, "too-large skip reason");
+        Check(SkippedReport.Format(outcome.Skipped, false).Contains("too large") &&
+              SkippedReport.Format(outcome.Skipped, true).Contains("завеликий"), "bilingual too-large report");
+    }
+
+    // 1b. HTTP 400 "Upload interrupted" resends once and succeeds.
+    {
+        var folder = Path.Combine(parentRoot, "p2-interrupted");
+        var sdir = Path.Combine(parentRoot, "p2-state-interrupted");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "good-2");
+        var server = new ResumeSimulated { InterruptedUploads = 1 };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && outcome.Skipped.Length == 0 && server.InterruptedUploads == 0,
+            "Upload interrupted 400 resent once and succeeded");
+    }
+
+    // 1c. Any other HTTP 400 (such as low disk space) stops the import with the album's own message and keeps the checkpoint.
+    {
+        var folder = Path.Combine(parentRoot, "p2-low-space");
+        var sdir = Path.Combine(parentRoot, "p2-state-low-space");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "triggers-400");
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "good-2");
+        var server = new ResumeSimulated
+        {
+            RejectBody = "triggers-400",
+            RejectError = "The server is running low on free space"
+        };
+        var st = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        try
+        {
+            await client.SendWithState(sel, "win-key", st, null, default);
+            throw new Exception("400 low on free space did not stop import");
+        }
+        catch (ImportProblem p) when (p.Message == "The server is running low on free space") { }
+        Check(server.FinishCalls == 0, "low-space 400 did not finish the batch");
+        Check(st.Load(dest.Address)?.Pending != null, "low-space 400 kept checkpoint for Resume");
+    }
+
+    // 2. File in use (locked on Windows with FileShare.None; on Unix verify deleted/vanished mid-upload) does not stop batch.
+    {
+        var folder = Path.Combine(parentRoot, "p2-locked");
+        var sdir = Path.Combine(parentRoot, "p2-state-locked");
+        Directory.CreateDirectory(folder);
+        string p1 = Path.Combine(folder, "a.jpg");
+        string p2 = Path.Combine(folder, "b.jpg");
+        File.WriteAllText(p1, "good-1");
+        File.WriteAllText(p2, "good-2");
+        var server = new ResumeSimulated();
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        if (OperatingSystem.IsWindows())
+        {
+            using var locker = new FileStream(p1, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+            Check(outcome.Summary == new Summary(1, 0, 0, 0), "locked file skipped while other succeeds");
+            Check(outcome.Skipped.Length == 1 && outcome.Skipped[0].Reason == SkipReason.FileInUse, "file-in-use reason");
+            Check(SkippedReport.Format(outcome.Skipped, false).Contains("file in use") &&
+                  SkippedReport.Format(outcome.Skipped, true).Contains("зайнятий"), "bilingual file-in-use report");
+        }
+        else
+        {
+            File.Delete(p1);
+            var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+            Check(outcome.Summary == new Summary(1, 0, 0, 0) && outcome.Skipped.Length == 1 &&
+                  outcome.Skipped[0].Reason == SkipReason.Missing, "vanished file skipped");
+        }
+    }
+
+    // 3. Missing root folder stops cleanly with clear next-step guidance.
+    {
+        var folder = Path.Combine(parentRoot, "p2-missing-root");
+        var sdir = Path.Combine(parentRoot, "p2-state-missing-root");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        var server = new ResumeSimulated();
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 1);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        sel.Assign(lib.Photos[0], [dest.Info.Members[0]]);
+        Directory.Delete(folder, true);
+        try
+        {
+            await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+            throw new Exception("missing root folder did not stop");
+        }
+        catch (ImportProblem p) when (p.Message.Contains("no longer available")) { }
+    }
+
+    // 4. Lost connection / album restart (transient HttpRequestException + HTTP 503) retries automatically and finishes cleanly.
+    {
+        var folder = Path.Combine(parentRoot, "p2-transient");
+        var sdir = Path.Combine(parentRoot, "p2-state-transient");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "good-2");
+        var server = new ResumeSimulated { TransientDisconnects = 1, Transient503s = 1 };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 3);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && outcome.Skipped.Length == 0, "transient failures recovered");
+        Check(server.TransientDisconnects == 0 && server.Transient503s == 0, "both transient faults exercised");
+    }
+}
+
 sealed class ResumeSimulated : HttpMessageHandler
 {
     private sealed class BatchData
@@ -495,6 +645,10 @@ sealed class ResumeSimulated : HttpMessageHandler
     private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
     public int BatchesCreated, TotalUploads, FinishCalls;
     public int AfterUploads;
+    public string? RejectBody;
+    public string RejectError = "The server is running low on free space";
+    public int InterruptedUploads;
+    public int TransientDisconnects, Transient503s;
     public Action? OnHitUpload;
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
@@ -509,6 +663,11 @@ sealed class ResumeSimulated : HttpMessageHandler
             new((HttpStatusCode)status) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
         var path = req.RequestUri!.AbsolutePath;
         string body = req.Content == null ? "" : await req.Content.ReadAsStringAsync(stop);
+        if (path.EndsWith("/files"))
+        {
+            if (TransientDisconnects > 0) { TransientDisconnects--; throw new HttpRequestException("simulated drop"); }
+            if (Transient503s > 0) { Transient503s--; return Reply(new { error = "restarting" }, 503); }
+        }
         switch (path)
         {
             case "/api/import/info":
@@ -542,6 +701,12 @@ sealed class ResumeSimulated : HttpMessageHandler
 
         if (path.EndsWith("/files"))
         {
+            if (InterruptedUploads > 0)
+            {
+                InterruptedUploads--;
+                return Reply(new { error = "Upload interrupted. Please send the file again." }, 400);
+            }
+            if (RejectBody != null && body == RejectBody) return Reply(new { error = RejectError }, 400);
             string id = req.Content!.Headers.GetValues("X-Upload-Id").Single();
             string rev = req.Content.Headers.GetValues("X-Source-Rev").Single();
             batch.Received[id] = rev;

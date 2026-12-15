@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app goes on past a bad file or a short disconnection, in English and Ukrainian
+
+A locked, vanished or changed file, or one too large for the album, no longer stops a Windows import: it is left out and listed with its reason at the end. A lost connection or a restarting album is tried again a few times before the app asks to resume. A missing photo folder, a full album disk or any other refusal stops with a clear message and keeps the place to resume from. Every text of the window is now also in Ukrainian. Checked: on GitHub's Windows computers with a made-up album, for a locked, vanished and too-large file, a missing folder and a dropped connection. Not checked: the window in Ukrainian on a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Mac app can say who sent the photos
 
 When the album records senders, the Mac app asks "Who is sending these photos?" with "Rather not say" as the default and only the album's people to choose from. The choice is remembered for that album on this Mac and goes with new batches; only administrators see it. Older albums are not asked. Checked: two albums, opting out, a pet, and older albums, against a made-up album. Not checked: a real second Mac. No deployment.

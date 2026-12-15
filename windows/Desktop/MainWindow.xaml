@@ -7,8 +7,8 @@
         <DockPanel Background="{StaticResource Pine}" TextElement.Foreground="White">
             <TextBlock DockPanel.Dock="Top" Margin="24,28,8,44" FontFamily="Cambria" FontSize="30" FontWeight="Bold">Our Days</TextBlock>
             <StackPanel DockPanel.Dock="Bottom" Margin="22,20">
-                <TextBlock FontWeight="SemiBold">Private review</TextBlock>
-                <TextBlock Foreground="#C3D7D1" Margin="0,7,0,0" FontSize="14">Photos stay on this PC until you choose Send.</TextBlock>
+                <TextBlock x:Name="SidebarTitle" FontWeight="SemiBold">Private review</TextBlock>
+                <TextBlock x:Name="SidebarNote" Foreground="#C3D7D1" Margin="0,7,0,0" FontSize="14">Photos stay on this PC until you choose Send.</TextBlock>
             </StackPanel>
             <StackPanel x:Name="Steps"/>
         </DockPanel>
@@ -47,35 +47,35 @@
                             <StackPanel>
                                 <RadioButton x:Name="Google" IsChecked="True" GroupName="Source" FontSize="19"
                                              VerticalContentAlignment="Center" FontWeight="SemiBold" Content="Google Photos Takeout"/>
-                                <TextBlock Margin="20,7,0,0">Extract all the ZIP parts into one folder first. Keep the JSON files beside the photos so we can match dates, places and people.</TextBlock>
+                                <TextBlock x:Name="GoogleDesc" Margin="20,7,0,0">Extract all the ZIP parts into one folder first. Keep the JSON files beside the photos so we can match dates, places and people.</TextBlock>
                             </StackPanel>
                         </Border>
                         <Border Background="#EEF4ED" Padding="22" CornerRadius="12">
                             <StackPanel>
-                                <RadioButton GroupName="Source" FontSize="19" VerticalContentAlignment="Center"
+                                <RadioButton x:Name="FolderRadio" GroupName="Source" FontSize="19" VerticalContentAlignment="Center"
                                              FontWeight="SemiBold" Content="Photo folder on this PC"/>
-                                <TextBlock Margin="20,7,0,0">Browse photos in the folder and its subfolders. Choose pictures and tag family members or pets by hand.</TextBlock>
+                                <TextBlock x:Name="FolderDesc" Margin="20,7,0,0">Browse photos in the folder and its subfolders. Choose pictures and tag family members or pets by hand.</TextBlock>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource Section}">Try one small folder first</TextBlock>
-                        <TextBlock Margin="0,0,0,8">You can check the scan here. To share photos later, you’ll need the address of the computer running your home album.</TextBlock>
-                        <TextBlock>Use a local copy outside cloud sync. We skip links, offline files, hidden items and common screenshot names. Check the pictures yourself for private content.</TextBlock>
-                        <TextBlock Margin="0,12,0,0" Foreground="{StaticResource Muted}">JPEG, PNG, HEIC, HEIF and WebP · You can scan without an album.</TextBlock>
+                        <TextBlock x:Name="SourceTryHeading" Style="{StaticResource Section}">Try one small folder first</TextBlock>
+                        <TextBlock x:Name="SourceTryNote1" Margin="0,0,0,8">You can check the scan here. To share photos later, you’ll need the address of the computer running your home album.</TextBlock>
+                        <TextBlock x:Name="SourceTryNote2">Use a local copy outside cloud sync. We skip links, offline files, hidden items and common screenshot names. Check the pictures yourself for private content.</TextBlock>
+                        <TextBlock x:Name="SourceFormats" Margin="0,12,0,0" Foreground="{StaticResource Muted}">JPEG, PNG, HEIC, HEIF and WebP · You can scan without an album.</TextBlock>
                     </StackPanel>
                     <StackPanel Name="AlbumPage" Visibility="Collapsed">
                         <Border Background="#EDF3EE" Padding="20,12" CornerRadius="10">
                             <StackPanel>
                                 <TextBlock Name="Report" LineHeight="22"/>
                                 <TextBlock Name="LocalStatus" FontWeight="SemiBold" Margin="0,3,0,9"/>
-                                <Button HorizontalAlignment="Left" Click="CopyCounts" Content="Copy counts only"/>
+                                <Button x:Name="CopyCountsButton" HorizontalAlignment="Left" Click="CopyCounts" Content="Copy counts only"/>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource Section}">Your home album address</TextBlock>
+                        <TextBlock x:Name="AlbumAddressHeading" Style="{StaticResource Section}">Your home album address</TextBlock>
                         <TextBox Name="Address" AutomationProperties.Name="Home album address" MaxLength="512" MinHeight="40" VerticalContentAlignment="Center"
                                  ToolTip="Paste the full address, including the port if shown."/>
-                        <TextBlock Margin="0,9,0,10">Paste the address printed by the computer running your album. Connect looks up family names and upload limits. No pictures are sent yet.</TextBlock>
+                        <TextBlock x:Name="AlbumAddressHint" Margin="0,9,0,10">Paste the address printed by the computer running your album. Connect looks up family names and upload limits. No pictures are sent yet.</TextBlock>
                         <Border Background="#FFF1DF" Padding="12" CornerRadius="8" Margin="0,2,0,14">
-                            <TextBlock Foreground="#793C1B">Prefer HTTPS. A local HTTP address sends photos and locations unencrypted on your network.</TextBlock>
+                            <TextBlock x:Name="AlbumHttpWarning" Foreground="#793C1B">Prefer HTTPS. A local HTTP address sends photos and locations unencrypted on your network.</TextBlock>
                         </Border>
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
@@ -89,32 +89,32 @@
                     <StackPanel Name="ReviewPage" Visibility="Collapsed">
                         <WrapPanel>
                             <ComboBox Name="Filter" SelectedIndex="0" Width="172" Margin="0,0,8,0" Padding="6" AutomationProperties.Name="Photo filter">
-                                <ComboBoxItem>All available</ComboBoxItem>
-                                <ComboBoxItem>Selected only</ComboBoxItem>
-                                <ComboBoxItem>Not selected</ComboBoxItem>
+                                <ComboBoxItem x:Name="FilterAllItem">All available</ComboBoxItem>
+                                <ComboBoxItem x:Name="FilterSelectedItem">Selected only</ComboBoxItem>
+                                <ComboBoxItem x:Name="FilterUnselectedItem">Not selected</ComboBoxItem>
                             </ComboBox>
                             <TextBox Name="Search" MinWidth="200" AutomationProperties.Name="Filter by file or folder name" ToolTip="File or folder name"/>
-                            <Button Content="Search" Click="SearchClick" Margin="8,0,0,0"/>
+                            <Button x:Name="SearchButton" Content="Search" Click="SearchClick" Margin="8,0,0,0"/>
                         </WrapPanel>
                         <TextBlock Name="Tally" FontWeight="SemiBold" Margin="0,9,0,5"/>
                         <Border Background="#EAF2ED" CornerRadius="8" Padding="12,7">
                             <StackPanel>
                                 <WrapPanel Name="Tags"/>
                                 <WrapPanel>
-                                    <TextBlock Text="Missing date" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="MissingDateLabel" Text="Missing date" VerticalAlignment="Center"/>
                                     <DatePicker x:Name="Date" Width="150" Margin="8,3,12,3" VerticalAlignment="Center" AutomationProperties.Name="Optional fallback date"/>
-                                    <Button Style="{StaticResource Primary}" Content="Apply to checked" Click="TagClick"/>
-                                    <Button Content="Remove checked" Click="RemoveClick"/>
+                                    <Button x:Name="ApplyCheckedButton" Style="{StaticResource Primary}" Content="Apply to checked" Click="TagClick"/>
+                                    <Button x:Name="RemoveCheckedButton" Content="Remove checked" Click="RemoveClick"/>
                                 </WrapPanel>
-                                <TextBlock FontSize="13">Tags replace earlier choices. The optional date fills in at noon only if the file and Takeout both lack a date.</TextBlock>
+                                <TextBlock x:Name="TagsHelp" FontSize="13">Tags replace earlier choices. The optional date fills in at noon only if the file and Takeout both lack a date.</TextBlock>
                                 <Expander Name="ZoneTools" Visibility="Collapsed" Margin="0,8,0,3" Header="Takeout dates and time zones">
                                     <StackPanel>
-                                        <TextBlock FontSize="14" Margin="0,5">The album uses the date inside the photo first. Takeout times start in this PC’s time zone. For trips, choose where the photos were taken.</TextBlock>
+                                        <TextBlock x:Name="ZoneHelp" FontSize="14" Margin="0,5">The album uses the date inside the photo first. Takeout times start in this PC’s time zone. For trips, choose where the photos were taken.</TextBlock>
                                         <ComboBox Name="ZonePicker" DisplayMemberPath="DisplayName" SelectedValuePath="Id"
                                                   Padding="6" AutomationProperties.Name="Takeout capture time zone"/>
                                         <WrapPanel>
-                                            <Button Content="Set zone for checked" Click="CheckedZoneClick"/>
-                                            <Button Content="Set zone for all" Click="AllZoneClick"/>
+                                            <Button x:Name="ZoneCheckedButton" Content="Set zone for checked" Click="CheckedZoneClick"/>
+                                            <Button x:Name="ZoneAllButton" Content="Set zone for all" Click="AllZoneClick"/>
                                         </WrapPanel>
                                     </StackPanel>
                                 </Expander>

@@ -27,13 +27,13 @@ public partial class MainWindow
     {
         panel.Children.Clear();
         int last = Math.Max(0, (count - 1) / PageSize);
-        var prev = ActionButton("Previous", () => { go(page - 1); Scroll.ScrollToTop(); });
-        var next = ActionButton("Next page", () => { go(page + 1); Scroll.ScrollToTop(); });
+        var prev = ActionButton(Strings.T("Previous", "Назад"), () => { go(page - 1); Scroll.ScrollToTop(); });
+        var next = ActionButton(Strings.T("Next page", "Наступна сторінка"), () => { go(page + 1); Scroll.ScrollToTop(); });
         prev.IsEnabled = page > 0;
         next.IsEnabled = page < last;
         panel.Children.Add(prev);
         panel.Children.Add(next);
-        panel.Children.Add(new TextBlock { Text = $"Page {page + 1} of {last + 1}", VerticalAlignment = VerticalAlignment.Center,
+        panel.Children.Add(new TextBlock { Text = Strings.T($"Page {page + 1} of {last + 1}", $"Сторінка {page + 1} із {last + 1}"), VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(5, 0, 15, 0) });
     }
 
@@ -55,11 +55,11 @@ public partial class MainWindow
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             var box = new ComboBox { Width = 235, Padding = new Thickness(7) };
-            box.Items.Add("No rule");
-            box.Items.Add("Keep out");
+            box.Items.Add(Strings.T("No rule", "Без правила"));
+            box.Items.Add(Strings.T("Keep out", "Не додавати"));
             var roster = review.Album.Info.Members;
             foreach (var member in roster)
-                box.Items.Add($"Include · {member}" + (member.Matches(rule.Label) ? " (match)" : ""));
+                box.Items.Add(Strings.T("Include · ", "Додати · ") + member + (member.Matches(rule.Label) ? Strings.T(" (match)", " (збіг)") : ""));
             box.SelectedIndex = rule.KeepOut ? 1 : rule.Include == null ? 0 : Array.IndexOf(roster, rule.Include) + 2;
             box.SelectionChanged += (_, _) =>
             {
@@ -102,14 +102,16 @@ public partial class MainWindow
         marked.Clear();
         dateLabels.Clear();
         Navigation(PhotoNav, photoPage, visible.Length, page => { photoPage = page; RenderCards(); });
-        PhotoNav.Children.Add(ActionButton("Check page", () => { foreach (var box in marked.Values) box.IsChecked = true; }));
-        PhotoNav.Children.Add(ActionButton("Clear checks", () => { foreach (var box in marked.Values) box.IsChecked = false; }));
-        Tally.Text = $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported";
+        PhotoNav.Children.Add(ActionButton(Strings.T("Check page", "Позначити сторінку"), () => { foreach (var box in marked.Values) box.IsChecked = true; }));
+        PhotoNav.Children.Add(ActionButton(Strings.T("Clear checks", "Зняти позначки"), () => { foreach (var box in marked.Values) box.IsChecked = false; }));
+        Tally.Text = Strings.T(
+            $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported",
+            $"Усього вибрано: {s.Count:N0}  ·  показано: {visible.Length:N0}  ·  заблоковано: {s.Blocked:N0}  ·  поза межами або не підтримується: {s.Unsupported:N0}");
         Next.IsEnabled = s.Count > 0;
         Feedback.Text = "";
         foreach (var item in Tags.Children.OfType<CheckBox>()) item.IsChecked = false;
         Date.SelectedDate = null;
-        if (visible.Length == 0) Cards.Children.Add(new TextBlock { Text = "No photos match this view. Try All available or change your search." });
+        if (visible.Length == 0) Cards.Children.Add(new TextBlock { Text = Strings.T("No photos match this view. Try All available or change your search.", "Жодне фото не відповідає фільтру. Спробуйте «Усі доступні» або змініть пошук.") });
         foreach (var p in visible.Skip(photoPage * PageSize).Take(PageSize))
         {
             var choice = s.Get(p);
@@ -127,7 +129,7 @@ public partial class MainWindow
             };
             marked.Add(p, box);
             card.Children.Add(box);
-            var names = choice == null ? "Not selected" : "✓ " + string.Join(", ",
+            var names = choice == null ? Strings.T("Not selected", "Не вибрано") : "✓ " + string.Join(", ",
                 s.Album.Info.Members.Where(m => choice.Members.Contains(m.Id)).Select(m => m.Name));
             card.Children.Add(new TextBlock { Text = names, FontSize = 14, Margin = new Thickness(4, 1, 4, 3) });
             if (s.DateHint(p) is { } stamp)
@@ -145,7 +147,7 @@ public partial class MainWindow
     private static void ShowDate(TextBlock label, string stamp)
     {
         label.Text = stamp.Length > 19 ? stamp[..16].Replace('T', ' ') + "\nUTC" + stamp[19..] : stamp[..10];
-        label.ToolTip = "Used only when the file has no capture date.";
+        label.ToolTip = Strings.T("Used only when the file has no capture date.", "Використовується лише тоді, коли у файлі немає дати зйомки.");
     }
 
     private void CheckedZoneClick(object sender, RoutedEventArgs e) => ApplyZone(false);
@@ -156,28 +158,31 @@ public partial class MainWindow
         if (selection == null || ZonePicker.SelectedItem is not TimeZoneInfo zone) return;
         if (all)
         {
-            if (MessageBox.Show(this, "Replace all Takeout time zones, including earlier choices on other pages?",
-                    "Apply to the whole import", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (MessageBox.Show(this,
+                    Strings.T("Replace all Takeout time zones, including earlier choices on other pages?", "Замінити всі часові пояси Takeout, зокрема попередні вибори на інших сторінках?"),
+                    Strings.T("Apply to the whole import", "Застосувати до всього імпорту"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             selection.SetTimeZone(zone);
         }
         else
         {
             var photos = marked.Where(kv => kv.Value.IsChecked == true && kv.Key.Data.TakenAt != null)
                 .Select(kv => kv.Key).ToArray();
-            if (photos.Length == 0) { Feedback.Text = "Check a photo with a Takeout date first."; return; }
+            if (photos.Length == 0) { Feedback.Text = Strings.T("Check a photo with a Takeout date first.", "Спочатку позначте фото з датою Takeout."); return; }
             foreach (var photo in photos) selection.SetTimeZone(photo, zone);
         }
         // Leave checkboxes, tags and the optional date field intact.
         foreach (var (photo, label) in dateLabels)
             if (selection.DateHint(photo) is { } stamp) ShowDate(label, stamp);
-        Feedback.Text = all ? "Updated all Takeout times." : "Updated the checked Takeout times.";
+        Feedback.Text = all
+            ? Strings.T("Updated all Takeout times.", "Оновлено час для всіх фото Takeout.")
+            : Strings.T("Updated the checked Takeout times.", "Оновлено час для позначених фото Takeout.");
         SaveChoices();
     }
 
     private void TagClick(object sender, RoutedEventArgs e)
     {
         var members = Tags.Children.OfType<CheckBox>().Where(b => b.IsChecked == true).Select(b => (Member)b.Content).ToArray();
-        if (members.Length == 0) { Feedback.Text = "Choose who’s in the checked photos."; return; }
+        if (members.Length == 0) { Feedback.Text = Strings.T("Choose who’s in the checked photos.", "Виберіть, хто на позначених фото."); return; }
         DateOnly? date = Date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
         ApplyMarked(p => selection!.Assign(p, members, date));
     }
@@ -187,7 +192,7 @@ public partial class MainWindow
     private void ApplyMarked(Action<Photo> apply)
     {
         var items = marked.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToArray();
-        if (items.Length == 0) { Feedback.Text = "Check at least one photo on this page."; return; }
+        if (items.Length == 0) { Feedback.Text = Strings.T("Check at least one photo on this page.", "Позначте принаймні одне фото на цій сторінці."); return; }
         foreach (var p in items) apply(p);
         SaveChoices();
         RefreshPhotos(false);
@@ -204,7 +209,7 @@ public partial class MainWindow
     private Grid Thumbnail(Photo photo, double size)
     {
         var grid = new Grid { Width = size, Height = size * .78, Background = Brushes.WhiteSmoke };
-        var placeholder = new TextBlock { Text = "Loading…", FontSize = 13, Margin = new Thickness(6),
+        var placeholder = new TextBlock { Text = Strings.T("Loading…", "Завантаження…"), FontSize = 13, Margin = new Thickness(6),
             Foreground = Brushes.DarkSlateGray, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
         grid.Children.Add(placeholder);
         var stop = thumbnails.Token;
@@ -236,7 +241,7 @@ public partial class MainWindow
                 finally { decoders.Release(); }
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { placeholder.Text = "Preview unavailable. Check the file or Windows codec."; }
+            catch (Exception) { placeholder.Text = Strings.T("Preview unavailable. Check the file or Windows codec.", "Попередній перегляд недоступний. Перевірте файл або кодек Windows."); }
         };
         return grid;
     }
