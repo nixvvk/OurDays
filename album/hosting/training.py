@@ -1,0 +1,219 @@
+"""Small administrator rounds. Only a POST may open a round or change a rule."""
+from dataclasses import dataclass
+import hashlib
+import json
+import random
+import re
+import time
+
+try:
+    from . import processing
+except ImportError:
+    import processing
+
+CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
+           'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
+           'series': ['compact', 'all', 'different'], 'covers': ['first', 'second', 'third', 'current']}
+
+
+def migrate(db):
+    for table in (
+        'module(module TEXT PRIMARY KEY,revision INTEGER DEFAULT 0,version INTEGER DEFAULT 1)',
+        'rule(module,version,rule,created,source,answers,PRIMARY KEY(module,version))',
+        'round(id INTEGER PRIMARY KEY,module,version,created,closed,admin)',
+        'question(id INTEGER PRIMARY KEY,round,position,kind,subject,score,UNIQUE(round,position))',
+        'answer(id INTEGER PRIMARY KEY,module,question,signal,answer,admin,at,undone,shown_version,sample_role,rule_version,retry)',
+        'receipt(admin,retry,digest,response,PRIMARY KEY(admin,retry))',
+        'run(id INTEGER PRIMARY KEY,module,version,started,finished,state,report)',
+    ):
+        db.execute('CREATE TABLE training_' + table)
+    db.execute('CREATE UNIQUE INDEX one_round ON training_round(module) WHERE closed IS NULL')
+    db.execute('CREATE UNIQUE INDEX one_answer ON training_answer(question) WHERE undone IS NULL')
+    for module in processing.STAGES:
+        db.execute('INSERT INTO training_module(module) VALUES(?)', (module,))
+        db.execute("INSERT INTO training_rule VALUES(?,1,'{}',?,'default',0)", (module, time.time()))
+
+
+@dataclass(frozen=True)
+class Card:
+    photos: tuple
+    kind: str
+    score: float
+    event: str
+    stack: str = ''
+    face: str = ''
+
+    def subject(self):
+        return dict(photos=self.photos, face=self.face)
+
+
+def select(cards, seen):
+    pool = list(cards)
+    rng = random.SystemRandom()
+    rng.shuffle(pool)
+    events, stacks = {}, set()
+    for kind, count in [('random', 1), ('sure-yes', 2), ('border', 5), ('sure-no', 2)]:
+        for c in pool:
+            if kind != 'random' and (c.kind != kind or kind == 'sure-no' and not c.score):
+                continue
+            keys = {(p, c.face) for p in c.photos}
+            if not keys or seen & keys or events.get(c.event, 0) >= 2 or c.stack and c.stack in stacks:
+                continue
+            seen.update(keys)
+            events[c.event] = events.get(c.event, 0) + 1
+            stacks.add(c.stack)
+            yield c, kind
+            count -= 1
+            if not count:
+                break
+
+
+def pending(db, module):
+    return db.execute("""SELECT q.id,q.position,q.kind,q.subject,r.id FROM training_round r
+        JOIN training_question q ON q.round=r.id WHERE r.module=? AND r.closed IS NULL
+        AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)
+        ORDER BY q.position""", (module,)).fetchall()
+
+
+def current(db, module, revision):
+    rows = pending(db, module)
+    result = dict(module=module, revision=revision, round=None, total=0, answered=0, question=None)
+    if rows:
+        key, pos, kind, raw, rid = rows[0]
+        s = json.loads(raw)
+        q = dict(id=key, position=pos, kind=kind, photos=s['photos'],
+                 choices=CHOICES[module]+['unsure'], private=module in ('documents', 'nudity'))
+        if module == 'faces':
+            q['subject'] = dict(photo=s['photos'][0], face=s['face'])
+        result.update(round=rid, total=pos-1+len(rows), answered=pos-1, question=q)
+    return result
+
+
+def dashboard(db):
+    modules = []
+    for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
+        count = len(pending(db, m))
+        audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
+                     target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
+        rounds = db.execute('SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL', (m,)).fetchone()[0]
+        answers = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
+            AND undone IS NULL AND answer!='unsure'""", (m,)).fetchone()[0]
+        running = bool(db.execute("SELECT 1 FROM training_run WHERE module=? AND state='running'", (m,)).fetchone())
+        modules.append(dict(module=m, revision=rev, version=version, rounds=rounds, answers=answers,
+                            pending=count, state='review' if count else 'idle', audit=audit, running=running))
+    counts = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone():
+        counts = dict(db.execute('SELECT status,count(*) FROM upload_files GROUP BY status'))
+    jobs = dict(ready=counts.get('published', 0),
+                waiting=sum(counts.get(k, 0) for k in ('similar', 'document', 'ready')),
+                background=sum(counts.get(k, 0) for k in ('queued', 'processing')),
+                failed=counts.get('error', 0))
+    return dict(modules=modules, jobs=jobs)
+
+
+def open_round(db, module, version, actor, cards):
+    seen = set()
+    for raw, in db.execute("""SELECT q.subject FROM training_question q JOIN training_answer a
+        ON a.question=q.id WHERE a.module=? AND a.undone IS NULL""", (module,)):
+        s = json.loads(raw)
+        seen.update((p, s['face']) for p in s['photos'])
+    chosen = list(select(cards, seen))
+    if not chosen:
+        return None
+    rid = db.execute('INSERT INTO training_round(module,version,created,admin) VALUES(?,?,?,?)',
+                     (module, version, time.time(), actor)).lastrowid
+    db.executemany('INSERT INTO training_question(round,position,kind,subject,score) VALUES(?,?,?,?,?)',
+                   ((rid, i, kind, json.dumps(c.subject()), c.score) for i, (c, kind) in enumerate(chosen, 1)))
+    return rid
+
+
+def read(db, module, route, revision):
+    if route == 'round':
+        return current(db, module, revision)
+    if route == 'runs':
+        return dict(revision=revision,
+                    runs=[dict(id=k, version=v, state=s, report=json.loads(r)) for k, v, s, r in db.execute(
+                        'SELECT id,version,state,report FROM training_run WHERE module=? ORDER BY id DESC', (module,))],
+                    versions=[v for v, in db.execute('SELECT version FROM training_rule WHERE module=? ORDER BY version', (module,))])
+    raise LookupError('Not found')
+
+
+def answer(db, module, revision, version, actor, payload):
+    row = current(db, module, revision)
+    q = row['question']
+    if not q or q['id'] != payload['question']:
+        raise FileExistsError
+    if payload.get('answer') not in q['choices']:
+        raise ValueError('Invalid request')
+    db.execute("""INSERT INTO training_answer(module,question,answer,admin,at,shown_version,sample_role,rule_version,retry)
+        VALUES(?,?,?,?,?,?,?,?,?)""", (module, q['id'], payload['answer'], actor, time.time(), revision,
+                                       q['kind'], version, payload['retry']))
+    if row['total'] == q['position']:
+        db.execute('UPDATE training_round SET closed=? WHERE id=?', (time.time(), row['round']))
+        return True
+    return False
+
+
+def back(db, module, actor, question):
+    last = db.execute("""SELECT a.id,a.question,a.admin FROM training_answer a JOIN training_question q ON q.id=a.question
+        JOIN training_round r ON q.round=r.id WHERE r.module=? AND r.closed IS NULL AND a.undone IS NULL
+        ORDER BY a.id DESC LIMIT 1""", (module,)).fetchone()
+    if not last or last[1:] != (question, actor):
+        raise FileExistsError
+    db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), last[0]))
+
+
+def request(admin, db, route, post, data):
+    module, _, action = route.partition('/')
+    if not route and not post:
+        return 200, dashboard(db)
+    if module not in CHOICES:
+        raise LookupError('Not found')
+    db.execute('BEGIN IMMEDIATE' if post else 'BEGIN')
+    rev, version = db.execute('SELECT revision,version FROM training_module WHERE module=?', (module,)).fetchone()
+    if not post:
+        return 200, read(db, module, action, rev)
+    actor, retry = admin.actor.name, data.get('retry')
+    if not isinstance(retry, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', retry) or type(data.get('revision')) is not int:
+        raise ValueError('Invalid request')
+    digest = hashlib.sha256(json.dumps([route, data], sort_keys=True).encode()).hexdigest()
+    receipt = db.execute('SELECT digest,response FROM training_receipt WHERE admin=? AND retry=?', (actor, retry)).fetchone()
+    if receipt:
+        if receipt[0] != digest:
+            raise FileExistsError
+        return 200, json.loads(receipt[1])
+    question = data.get('question')
+    if action in ('answer', 'back') and (type(question) is not int or not 0 < question < 2**63):
+        raise ValueError('Invalid request')
+    if action == 'answer':
+        other = db.execute("""SELECT admin,answer FROM training_answer
+            WHERE module=? AND question=? AND undone IS NULL""", (module, question)).fetchone()
+        if other:
+            return 409, dict(answeredBy=other[0], answer=other[1], revision=rev)
+    if rev != data['revision']:
+        raise FileExistsError
+    result = dict(ok=True, revision=rev+1)
+    if action == 'more':
+        if pending(db, module):
+            raise FileExistsError
+        provider = getattr(admin, 'training_sources', {}).get(module)
+        result['round'] = open_round(db, module, version, actor, provider(db) if provider else ())
+    elif action == 'answer':
+        result['closed'] = answer(db, module, rev, version, actor, data)
+    elif action == 'back':
+        back(db, module, actor, question)
+    else:
+        raise LookupError('Not found')
+    db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (module,))
+    db.execute('INSERT INTO training_receipt VALUES(?,?,?,?)', (actor, retry, digest, json.dumps(result)))
+    return 200, result
+
+
+def preview(admin, db, photo):
+    for module in CHOICES:
+        rows = pending(db, module)
+        if rows and photo in json.loads(rows[0][3])['photos']:
+            item = admin.review_index().get(photo)
+            if item and not item[0].get('deleted'):
+                return admin.file_of(item[1], 'preview')
+    raise LookupError('Photo not found')

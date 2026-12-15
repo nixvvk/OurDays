@@ -512,10 +512,33 @@ Response `{"kinds": {"document": {"total", "items": [...]}, "sensitive": {...}},
 #### POST /api/admin/review/decide
 Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | "keep"}`. Closes the proposals. Response `{"ok", "decided", "changed", "stillHidden", "skipped"}`. `changed` counts visibility changes. `stillHidden` counts photos kept in this check that another reason still hides.
 
+### Training
+
+#### GET /api/admin/training
+Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Answers exclude unsure and undone responses. Audit includes `state, checked, candidates, errors, bound, target`. A target alone grants no permission. The upload totals in `jobs` are `ready, waiting, background, failed`.
+
+#### GET /api/admin/training/<module>/round
+Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
+
+#### GET /api/admin/training/photo/<id>/preview
+Private, uncached JPEG for a current question. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
+
+#### POST /api/admin/training/<module>/more
+All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
+
+#### POST /api/admin/training/<module>/answer
+Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
+
+#### POST /api/admin/training/<module>/back
+Add `question` to retract your latest answer while it is still the most recent in the open round.
+
+#### GET /api/admin/training/<module>/runs
+Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
+
 ### Held uploads (inbox)
 
 #### GET /api/admin/inbox
-Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?}`.
+Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?}`.
 
 #### GET /api/admin/optional-tools
 Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "off" | "configured" | "incomplete"}`. It reads configuration only.
