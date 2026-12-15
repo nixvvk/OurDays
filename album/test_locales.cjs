@@ -1634,6 +1634,23 @@ for(const lang of ['en','uk']){
   assert.equal(calls.filter(c=>c.url==='/api/admin/training/hidden/return').length,2,'the second filter is still tried');
   assert.match(nodes['#training-error'].textContent,/1/);
   assert.ok(nodes['#training-error'].textContent.includes(lang==='uk'?'Не повернуто':'Not returned'),nodes['#training-error'].textContent);
+  // Switching tools while a return is in flight drops its reply but never blocks the next return.
+  let releaseReturn;
+  ctx.fetch=async(url,opts={})=>{
+   if(url==='/api/admin/training/hidden/return'){calls.push({method:'POST',url,body:JSON.parse(opts.body)});return new Promise(r=>{releaseReturn=()=>r({ok:true,status:200,json:async()=>({returned:1,stillHidden:0,revision:11})})})}
+   return okFetch(url,opts);
+  };
+  vm.runInContext(`trainingHiddenPicked.clear();trainingHiddenPicked.add('documents p-doc-1')`,ctx);
+  calls.length=0;
+  const pending=ctx.returnHiddenSelection();
+  for(let i=0;i<50&&calls.length<1;i++)await new Promise(r=>setImmediate(r));
+  vm.runInContext('navigation++',ctx);
+  releaseReturn();await pending;
+  vm.runInContext(`trainingHiddenPicked.clear();trainingHiddenPicked.add('documents p-doc-1')`,ctx);
+  const again=ctx.returnHiddenSelection();
+  for(let i=0;i<50&&calls.length<2;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(calls.length,2,'a new return is sent after the tool switch');
+  releaseReturn();await again;
   // A tab whose list fails to load does not change which filter the list belongs to.
   ctx.fetch=async(url,opts={})=>url.startsWith('/api/admin/training/hidden?module=nudity')?{ok:false,status:500,json:async()=>({error:'x'})}:okFetch(url,opts);
   await ctx.loadTrainingHidden('nudity');

@@ -2248,7 +2248,8 @@ async function returnHiddenFilter(module,photos,{ask=true,quiet=false}={}){
  if(ask&&photos.length>1&&!await askAdmin('training',`Повернути вибрані фото (${photos.length})?`,'Повернути вибрані',
   'Знімає лише приховування цим фільтром і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.'))return null;
  if(version!==navigation)return null;
- if(!quiet){trainingHiddenReturning=true;$('#training-error').textContent=''}
+ const mine={};
+ if(!quiet){trainingHiddenReturning=mine;$('#training-error').textContent=''}
  const slot=`return:${module}:${photos.join(',')}`;
  const retry=trainingRetryFor(slot);
  try{
@@ -2273,7 +2274,7 @@ async function returnHiddenFilter(module,photos,{ask=true,quiet=false}={}){
    if(version===navigation){await loadTraining();toast(err.message||'Альбом змінився. Показано актуальний список.')}
   }else $('#training-error').textContent=err.message;
   return null;
- }finally{if(!quiet&&version===navigation)trainingHiddenReturning=false}
+ }finally{if(!quiet&&trainingHiddenReturning===mine)trainingHiddenReturning=false}
 }
 async function startTrainingAudit(module){
  if(trainingBusy)return;
@@ -2349,7 +2350,7 @@ async function returnHiddenSelection(){
  if(!await askAdmin('training',`Повернути вибрані фото (${total})?`,'Повернути вибрані',
   'Знімає лише власне приховування кожного фільтра й учить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.'))return;
  if(version!==navigation)return;
- trainingHiddenReturning=true;
+ const mine={};trainingHiddenReturning=mine;
  let returned=0,stillHidden=0,failed=0,problem='';
  try{
   // Every filter is tried; one that fails does not stop the others.
@@ -2359,11 +2360,11 @@ async function returnHiddenSelection(){
     if(version!==navigation)return;
     if(r){returned+=r.returned;stillHidden+=r.stillHidden}
    }catch(err){
-    if(version!==navigation||err.status===401)return;
+    if(version!==navigation)return;
     failed+=ids.length;problem=err.message||problem;
    }
   }
- }finally{if(version===navigation)trainingHiddenReturning=false}
+ }finally{if(trainingHiddenReturning===mine)trainingHiddenReturning=false}
  if(returned)toast(hiddenReturnToast(returned,stillHidden,byMod.size));
  await loadTrainingHidden(trainingHiddenFilter);
  if(version!==navigation)return;
