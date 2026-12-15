@@ -551,8 +551,8 @@ public partial class MainWindow : Window
                 if (!CanContinueFromAlbumStep())
                 {
                     Feedback.Text = Strings.T(
-                        "Some archive parts are missing or unreadable. Tick “Import the parts I have” to continue.",
-                        "Деякі частини архіву відсутні або нечитабельні. Позначте «Імпортувати наявні частини», щоб продовжити.");
+                        "Part of this export is missing or cannot be read. Restore it, then choose the export again.",
+                        "Частина цього експорту відсутня або не читається. Відновіть її, а потім виберіть експорт знову.");
                     return;
                 }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
