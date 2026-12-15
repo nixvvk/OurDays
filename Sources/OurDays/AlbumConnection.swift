@@ -119,8 +119,8 @@ struct AlbumConnection: View {
                 }
                 if !model.policy.conflicts.isEmpty {
                     let names = model.library.people.filter { model.policy.conflicts.contains($0.id) }.map(\.name)
-                    Text(previewText("Cards for one person have different rules. Go back to People and choose the same rule for ",
-                                     "Картки однієї людини мають різні правила. Поверніться до людей і виберіть спільне правило для ") + names.joined(separator: ", "))
+                    Text(previewText("In People, give all cards for this member the same rule. Choose Keep out for all to exclude them, or Include for all to share. Check these cards — ",
+                                     "У розділі «Люди» застосуйте одне правило до всіх карток цієї людини. Щоб виключити, виберіть Keep out для всіх, щоб додати — Include для всіх. Перевірте картки — ") + names.joined(separator: ", "))
                         .foregroundStyle(.orange)
                 } else if !model.mapped {
                     Text("Missing someone? Add them on the album’s admin page, then press Refresh. Match each included card before sending.")
