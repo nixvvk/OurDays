@@ -2,7 +2,9 @@ import AlbumCore
 import SwiftUI
 import Photos
 
+#if !WIZARD_CHECKS
 @main
+#endif
 struct OurDaysApp: App {
     @StateObject private var wizard = Wizard()
 
@@ -463,9 +465,9 @@ struct WizardView: View {
                                           "Пропущені папки · перевірте доступ і повторіть пошук"), t.skippedFolders)
                     }
                     let archived = t.archived
-                    if archived > 0 {
-                        Toggle(previewText("Include archived photos (\(archived) before other filters)",
-                                           "Додати фото з архіву (\(archived) до інших фільтрів)"),
+                    if model.showArchiveChoice {
+                        Toggle(previewText("Include archived Google Photos (\(archived))",
+                                           "Додати фото з архіву Google Фото (\(archived))"),
                                isOn: Binding(get: { model.policy.skipArchived != true },
                                              set: { value in Task { await model.includeArchived(value) } }))
                             .disabled(model.busy || model.exporting)

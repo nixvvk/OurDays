@@ -367,6 +367,11 @@ final class Wizard: ObservableObject {
         album = nil
     }
 
+    var showArchiveChoice: Bool {
+        guard let export = source?.takeout else { return false }
+        return export.totals.archived > 0 || policy.skipArchived == true
+    }
+
     func includeArchived(_ include: Bool) async {
         guard source?.takeout != nil, stage == .preview, !busy, !exporting else { return }
         clearComparison()

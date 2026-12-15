@@ -62,13 +62,12 @@ For an extracted folder, follow these steps.
 
 1. Request an export of Google Photos alone. Extract all the parts locally and keep each photo beside its original JSON sidecar. Make sure the files are available offline.
 2. In **Library**, expand **Google Photos Takeout**. Choose the time zone for pictures without a camera time, then **Choose Takeout folder…**. This path uses no Google sign-in or Apple Photos permission. Camera times take priority. For a Google timestamp, the preview uses the chosen calendar day and the upload retains the chosen zone’s offset.
-3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos are included by default. When archived photos are present, switch off **Include archived photos** in Preview to leave them out. This rebuilds the preview and clears the previous comparison. If a skipped image is marked archived, leaving archived photos out also pauses sending until that copy can be checked. Google favorite flags apply to local selection only.
+3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos are included by default. Turn off **Include archived Google Photos** in Preview to leave them out. The count covers readable, non-Trash photos before other filters. A saved exclusion keeps the switch visible even at zero. This rebuilds the preview and clears the previous comparison. If a skipped image is marked archived, leaving archived photos out also pauses sending until that copy can be checked. Google favorite flags apply to local selection only.
 4. In **Preview**, check the counts below. If a folder was skipped, restore access and scan again. You can still preview the readable pictures. Sending and local copies stay paused until the app can check every folder. If access or file details change after preview, scan again before sending.
 
 | Preview count | Meaning |
 |---|---|
 | In Trash · excluded | Unique images with a Trash flag on any copy |
-| Archived before filters | Non-Trash images marked archived, before applying selection rules |
 | Without names | Non-Trash images with no readable names |
 | Unclear Google data | A copy has missing, ambiguous or invalid JSON. It cannot be selected automatically |
 | Screenshots | Non-Trash images identified by filename |
@@ -90,7 +89,7 @@ A skipped image may be a copy of any selected photo. The importer checks that im
 | 2 | hidden | The photo is hidden in Photos. |
 | 3 | blocked | Any person or pet card on the photo is set to "Keep out". This blocks the whole photo, even when an included person is also in it. |
 | 4 | no match or onlyAlone | Each selected member counts once across all their cards. A permitted pet adds one place at most. A lone "Only together" member is counted separately at either minimum. |
-| 5 | skipped | Start date is set and the photo has no capture date or an earlier one; or the photo is a screenshot; or "Only include favorites" is on and the photo is not a favorite. |
+| 5 | skipped | The photo predates the start date or lacks a date when one is required, is a screenshot, is archived with **Include archived Google Photos** off, or fails the favorites filter. |
 | 6 | held | `needsReview` is set. The real scan never sets this flag. Only the demo library does. |
 | 7 | known | In a real import, selected revisions are checked against the album on this run. Only the demo simulates local matches. |
 | 8 | ready | Everything else. |
@@ -163,7 +162,7 @@ Apple Photos uses one JSON file per library at `~/Library/Application Support/Ou
 
 - `library`: the random UUID that identifies this library to the album;
 - `address`: the album address;
-- `policy`: rules by card ID, member matches by card ID, minimum, start date, pets and favorites switches;
+- `policy`: rules by card ID, member matches by card ID, minimum, start date, pets, favorites and the optional `skipArchived` switch (defaults to false).
 - `pending`: the batch in progress (batch ID, items with local ID, edit time, member IDs and pet flag, which were received, skipped, unavailable);
 - `receipts`: for each photo's local ID, the edit time and a result of `confirmed`, `waiting` or `failed`.
 
@@ -193,7 +192,7 @@ Exact labels are in quotes.
 
 | Function | Where | What it does |
 |---|---|---|
-| **Include archived photos** | Takeout preview | Rechecks selection, including any pet checks. Photos in Trash remain excluded even if archived |
+| **Include archived Google Photos** | Takeout preview | Rechecks selection, including any pet checks. Photos in Trash remain excluded even if archived |
 | "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
 | "Use this library" | Library step | Requests full Photos access, then loads the selected library’s history and People index |
 | "Browse…" or drop one library | Library step | Changes the suggested location. Reading starts when you choose to use or check the library |
@@ -294,5 +293,6 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview and saved archive switch recovery with synthetic duplicates, no app window |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |
