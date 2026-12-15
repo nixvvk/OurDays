@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The album tells administrators what is ready
+
+A new admin-only address lists the album's readiness: sign-in, secure connection, free space, backup on another disk, the last restore check, unfinished transfers, photos without a stored original, and the optional checks. A check that is not set up is shown as off, never as passed; nothing is woken or started to draw the list. The upload status now also says whether documents are really checked. Checked: signed-out access, HTTPS, missing and failing checks, a stale restore check, waiting transfers and missing originals, with a made-up album. Not checked: a certificate held by a proxy, an offline backup disk. The admin page part follows separately. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The colours of the admin page have names
 
 Every colour of the admin page, including its overview picture, is now named once, so the designs (light, dark and Christmas) can change it. The page looks exactly as before. Checked: every rule compared with the previous file after replacing the names by their colours; a test finds fixed colours, colours in places some browsers do not read, and text with too little contrast. Not checked: the page in Safari. No deployment.

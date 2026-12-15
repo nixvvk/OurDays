@@ -639,6 +639,8 @@ To restore on the computer that runs the album:
 Do not edit or delete files here by hand: the next backup would copy them again or report a problem.
 """
 MISSING_SOURCE='An album source folder is unavailable. Reconnect the photo drive and try again'
+PENDING_UPLOADS="status IN ('queued','processing') OR (status='error' AND json_extract(payload,'$.retryStorage')=1)"
+
 def missing_originals(db):
  # Older versions could publish a picture without ever recording an original.
  # A recorded file that has since disappeared is a separate, blocking error.
@@ -873,7 +875,7 @@ class Backup:
      legacy=missing_originals(copy)
      # Raw staging never travels. Remove these receipts from the local snapshot
      # only, so the very same sender key can be received after recovery.
-     unfinished="status IN ('queued','processing') OR (status='error' AND json_extract(payload,'$.retryStorage')=1)"
+     unfinished=PENDING_UPLOADS
      copy.execute('DELETE FROM upload_hints WHERE file IN (SELECT id FROM upload_files WHERE '+unfinished+')')
      pending=copy.execute('DELETE FROM upload_files WHERE '+unfinished).rowcount
      for ident,state,ext in copy.execute("SELECT id,status,json_extract(payload,'$.original') FROM upload_files"):
@@ -1792,6 +1794,48 @@ class Admin:
   keeper=getattr(self.store,'backup',None)
   if not keeper:raise ValueError('Backups are not available in this installation')
   return keeper
+ def readiness(self,secure):
+  # Read only local state. Never probe a backup destination or launch
+  # recognition just to draw the overview.
+  rows=[]
+  def add(key,state,**facts):rows.append({'id':key,'state':state,**facts})
+  add('signIn','done' if self.configured() else 'needs')
+  add('secure',secure)
+  uploads=getattr(self.store,'uploads',None)
+  paths=[Path(self.store.db).parent]
+  if uploads:paths.append(uploads.root)
+  needed=uploads.upload_room if uploads else 512*1024**2
+  try:room=all(shutil.disk_usage(p).free>=needed for p in paths)
+  except OSError:add('space','unknown')
+  else:add('space','done' if room else 'needs')
+  backup=self.backup_status() if getattr(self.store,'backup',None) else {}
+  if not backup.get('folder'):
+   add('backupDisk','off');add('restoreCheck','off')
+  else:
+   same=backup.get('sameDisk')
+   last=backup.get('last') or {}
+   bad=backup.get('stalled') or last.get('ok') is False
+   add('backupDisk','needs' if bad or same else 'unknown' if same is None else 'done')
+   report=backup.get('drill') or {}
+   passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
+   add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))
+  if not uploads:
+   for key in ('waiting','originals','documents','privacy'):add(key,'off')
+   return {'points':rows}
+  with self.store.connect() as db:
+   waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]
+   gaps=missing_originals(db)
+  for key,count in (('waiting',waiting),('originals',gaps)):
+   add(key,'needs' if count else 'done',count=count)
+  add('documents','off' if not uploads.document_check or uploads.ocr_function is not None else
+      'done' if uploads.checking_documents else 'needs')
+  if not uploads.screening:add('privacy','off')
+  else:
+   root=uploads.screening.root
+   installed=all((root/part).exists() for part in ('venv/bin/python','privacy_worker.py','clip'))
+   add('privacy','needs' if not installed or uploads.privacy_ok is False else
+       'done' if uploads.privacy_ok else 'unknown')
+  return {'points':rows}
  def backup_status(self):return self.backup().status()
  def backup_set(self,payload):
   """Choose, change or clear the backup folder. The log records that it changed, never the folder itself."""
@@ -3365,6 +3409,9 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/settings':return self.reply(200,admin.settings(),robots)
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
+   if method=='GET' and path=='/api/admin/ready':
+    secure='done' if getattr(self.server,'home_tls',None) else 'unknown' if self.headers.get('X-Forwarded-Proto')=='https' else 'needs'
+    return self.reply(200,admin.readiness(secure),robots)
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
    if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
    if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)
