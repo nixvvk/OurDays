@@ -405,6 +405,79 @@ High sensitivity	Висока чутливість
 Medium sensitivity	Середня чутливість
 Low sensitivity	Низька чутливість
 Using the default series rule — it matched more checked examples.	Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.
+Other faces	Інші обличчя
+Automatic naming	Автоназивання
+Agreement with library labels (not an auto-name audit):	Збіг із підписами бібліотеки (не перевірка автоназивання):
+Starter rule	Початкове правило
+Family rule	Сімейне правило
+Personal rule	Особисте правило
+no holdout checks yet	ще немає контрольних перевірок
+mismatches 	розбіжностей 
+ per 100)	 на 100)
+Unnamed people groups:	Групи невідомих людей:
+Only checked faces on a card are confirmed immediately; the rest go to short rounds.	Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.
+No unnamed face groups waiting right now.	Зараз немає груп невідомих облич.
+Possibly the same person:	Можливо, та сама людина:
+Often with:	Часто разом із:
+Uncertain	Сумнівний приклад
+This is…	Це…
+Not a relative	Не родич
+Set-aside face groups: 	Відкладені групи облич: 
+. You can return any group to Other faces at any time.	. Будь-яку групу можна будь-коли повернути до «Інших облич».
+No set-aside face groups in this list.	У цьому списку немає відкладених груп облич.
+Return to Other faces	Повернути до «Інших облич»
+Returned to Other faces	Повернуто до «Інших облич»
+Set this group aside as not a relative?	Відкласти цю групу як «Не родич»?
+All 	Усі 
+ in this group will be set aside from Other faces. You can return this group at any time from the Not a relative list.	 у цій групі буде відкладено з «Інших облич». Цю групу можна будь-коли повернути зі списку «Не родич».
+Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.	Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.
+No people ready for automatic naming yet.	Поки ніхто не готовий до автоназивання.
+Automatic naming on	Автоназивання увімкнено
+Paused	Призупинено
+Turn off automatic naming	Вимкнути автоназивання
+Turn on automatic naming for 	Увімкнути автоназивання для 
+Set by the system	Поставила система
+Remove name	Зняти ім’я
+Automatic naming turned on	Автоназивання увімкнено
+Automatic naming turned off	Автоназивання вимкнено
+Name removed	Ім’я знято
+Name removed. Automatic naming paused for this person.	Ім’я знято. Автоназивання для цієї людини призупинено.
+Continue verification	Продовжити перевірку
+Check system names (	Перевірити системні імена (
+Recognition is paused because 	Розпізнавання призупинено, оскільки 
+ people were forgotten after this backup was made. Choose a recovery action below before using automatic naming.	 людей було забуто після створення цієї резервної копії. Виберіть дію відновлення нижче перед використанням автоназивання.
+After this backup was taken, 	Після створення цієї резервної копії 
+ people were forgotten. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.	 людей було забуто. Розпізнавання призупинено, доки ви не застосуєте пізніші забування знову (видаливши відновлені відбитки, приклади, підтвердження та автоматичні імена для цих людей) або не очистите всі дані розпізнавання з цієї резервної копії. Самі фото залишаються недоторканими.
+Apply the later Forgets again	Застосувати пізніші забування знову
+Apply the later Forgets again?	Застосувати пізніші забування знову?
+Clear recognition data	Очистити дані розпізнавання
+Clear recognition data?	Очистити дані розпізнавання?
+This removes the restored face prints, examples, confirmations, and automatic names for the 	Це видалить відновлені відбитки облич, приклади, підтвердження та автоматичні імена для 
+ people forgotten after this backup before recognition can resume. The photos themselves stay untouched.	 людей, забутих після цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.
+This clears all face prints, examples, confirmations, and automatic names restored from this backup before recognition can resume. The photos themselves stay untouched.	Це очистить усі відбитки облич, приклади, підтвердження та автоматичні імена, відновлені з цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.
+Later Forgets applied again.	Пізніші забування застосовано знову.
+Recognition data cleared.	Дані розпізнавання очищено.
+Requests to forget a person made after 	Запити забути людину, зроблені після 
+ are not in this backup. Check People.	, не входять до цієї резервної копії. Перевірте розділ «Люди».
+Requests to forget a person made after this backup are not in this backup. Check People.	Запити забути людину, зроблені після цієї резервної копії, не входять до неї. Перевірте розділ «Люди».
+Forget this person	Забути цю людину
+Yes, this person	Так, це ця людина
+Not this person	Не ця людина
+Verification batch	Партія перевірки
+Not sure does not count as checked. One wrong match pauses automatic naming.	«Не впевнений» не зараховується як перевірене. Одна помилка призупиняє автоназивання.
+Save batch	Зберегти партію
+No verification faces waiting right now.	Зараз немає облич для перевірки.
+This removes recognition data for 	Це видалить дані розпізнавання для 
+ examples, 	 прикладів, 
+ face prints, 	 відбитків облич, 
+ confirmations, and 	 підтверджень і 
+ automatic names. The photos themselves stay untouched in the album.	 автоматичних імен. Самі фото залишаються в альбомі недоторканими.
+Forget 	Забути 
+Recognition data removed for this person.	Дані розпізнавання для цієї людини видалено.
+paused after a confirmed error — new automatic names are off.	призупинено після підтвердженої помилки — нові автоімена вимкнено.
+not checked yet — suggestions only.	ще не перевірено — лише підказки.
+checked 	перевірено 
+Saved	Збережено
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями

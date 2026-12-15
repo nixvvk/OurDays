@@ -31,7 +31,7 @@ function showLogin(message=''){
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
  resetTrainingHidden();
- trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';trainingRetryKeys.clear();trainingLastQuestions.clear();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';otherFacesState=null;otherFacesTab='open';autoNameState=null;autoNameCheckState=null;autoNameCheckAnswers.clear();trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1518,6 +1518,8 @@ function renderBackup(){
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
  if(!b.running&&drillFailed(b))text+=' '+'Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.';
+ const recNote=forgetRecoveryNote(b.recovery);
+ if(recNote)text+=' '+recNote;
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.':b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
@@ -1803,12 +1805,15 @@ const TRAINING_CHOICE_LABELS={
  all:'Залишити всі',
  different:'Різні миті',
  confirm:'Підтвердити',
+ yes:'Підтвердити',
  other:'Це інша людина',
  not_family:'Не з родини',
+ outside:'Не з родини',
  keep_current:'Залишити поточну',
  unsure:'Не знаю'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,otherFacesTab='open',autoNameState=null,autoNameCheckState=null;
+const autoNameCheckAnswers=new Map();
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
 let trainingHiddenLoad=0,trainingHiddenReturning=false;
@@ -1844,6 +1849,22 @@ function nuditySensitivityLine(m){
  if(s.male)parts.push(`Чоловіча зона: ${level(s.male)}`);
  if(s.breast)parts.push(`Зона грудей: ${level(s.breast)}`);
  return parts.length?parts.join(' · '):'';
+}
+function facesAgreementBlock(m){
+ const rows=m&&Array.isArray(m.agreement)?m.agreement:[];
+ if(!rows.length)return '';
+ const policyLabel=p=>p==='person'?'Особисте правило':p==='family'?'Сімейне правило':'Початкове правило';
+ const labelOf=id=>{
+  const list=family&&Array.isArray(family.members)?family.members:[];
+  const found=list.find(x=>x&&x.id===id);
+  return found&&found.name?(typeof Locale!=='undefined'&&Locale.content?Locale.content(found.name):(found.name.en||Object.values(found.name)[0]||id)):id;
+ };
+ const items=rows.map(r=>{
+  const who=labelOf(r.member||''),pol=policyLabel(r.policy);
+  const stats=r.per100==null?'ще немає контрольних перевірок':`перевірено ${r.checked||0}, розбіжностей ${r.wrong||0} (${Number(r.per100).toFixed(1)} на 100)`;
+  return `<li>${esc(`${who}: ${stats} · ${pol}`)}</li>`;
+ }).join('');
+ return `<div class="faces-agreement"><p class="muted training-audit">Збіг із підписами бібліотеки (не перевірка автоназивання):</p><ul>${items}</ul></div>`;
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
@@ -1934,18 +1955,20 @@ function drawTrainingCards(){
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.</p>':'';
+  const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
+  const faceBtns=id==='faces'?'<button type="button" class="text-button" data-training-act="other-faces" data-module="faces">Інші обличчя</button><button type="button" class="text-button" data-training-act="autoname" data-module="faces">Автоназивання</button>':'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
-    ${auditBtn}${hiddenBtn}
+    ${auditBtn}${hiddenBtn}${faceBtns}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
    </div>
   </article>`;
@@ -2318,6 +2341,302 @@ async function startTrainingAudit(module){
   else $('#training-error').textContent=err.message;
  }finally{trainingBusy=false}
 }
+function drawOtherFaces(){
+ const box=$('#training-other-faces'),list=$('#other-faces-list'),status=$('#other-faces-status');
+ if(!box||!list)return;
+ if(!otherFacesState||!Array.isArray(otherFacesState.items)){box.hidden=true;list.replaceChildren();return}
+ for(const btn of document.querySelectorAll('[data-other-tab]'))btn.setAttribute('aria-pressed',btn.dataset.otherTab===otherFacesTab?'true':'false');
+ const items=[...otherFacesState.items].sort((a,b)=>(b.photos||0)-(a.photos||0));
+ const isSetAside=otherFacesTab==='later'||otherFacesTab==='not_relative';
+ if(status)status.textContent=items.length
+  ?(isSetAside?`Відкладені групи облич: ${otherFacesState.total||items.length}. Будь-яку групу можна будь-коли повернути до «Інших облич».`:`Групи невідомих людей: ${otherFacesState.total||items.length}. Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.`)
+  :(isSetAside?'У цьому списку немає відкладених груп облич.':'Зараз немає груп невідомих облич.');
+ const knownMembers=(family?.members||[]).filter(m=>m.kind!=='pet');
+ const memberOpts=knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(Locale.member(m.id)||m.name?.[family?.sourceLanguage||'en']||m.id)}</option>`).join('');
+ list.innerHTML=items.map(g=>{
+  const years=Array.isArray(g.years)&&g.years.length?(g.years.length>1?`${Math.min(...g.years)}–${Math.max(...g.years)}`:String(g.years[0])):'';
+  const withNames=(g.oftenWith||[]).map(id=>Locale.member(id)||id).join(', ');
+  const faces=(g.faces||[]).slice(0,6);
+  const maybe=g.maybeSameAs?`<p class="muted">Можливо, та сама людина: ${esc(g.maybeSameAs.name||g.maybeSameAs.member)}</p>`:'';
+  const count=g.photos||faces.length||0;
+  const actions=isSetAside
+   ?'<button type="button" class="primary" data-other-act="return">Повернути до «Інших облич»</button>'
+   :`${knownMembers.length?`<label>Це… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Підтвердити</button>`:''}
+    <label>Нова людина <input type="text" data-other-new-name maxlength="40" placeholder="Name"></label>
+    <label>Група <select data-other-new-group><option value="relatives" selected>Родичі</option><option value="family">Родина</option><option value="friends">Друзі</option></select></label>
+    <button type="button" class="text-button" data-other-act="new">Додати до родини</button>
+    <button type="button" class="text-button" data-other-act="not_relative">Не родич</button>
+    <button type="button" class="text-button" data-other-act="later">На потім</button>`;
+  return `<article class="other-face-card" data-other-group="${esc(g.id)}" data-other-photos="${esc(count)}">
+   <div class="training-card-head"><strong>${photoWord(count)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
+   ${withNames?`<p class="muted">Часто разом із: ${esc(withNames)}</p>`:''}
+   ${maybe}
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}" checked>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Обличчя для перевірки"><button type="button" class="text-button" data-face-reveal>Показати фото</button>`:`<img src="${esc(cropUrl)}" alt="Обличчя для перевірки">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Сумнівний приклад':''}</small></label>`}).join('')}</div>
+   <div class="other-face-actions">${actions}</div>
+  </article>`;
+ }).join('');
+ box.hidden=false;
+}
+async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
+ const state=typeof stateOrOffset==='string'?stateOrOffset:otherFacesTab;
+ const offset=typeof stateOrOffset==='number'?stateOrOffset:offsetArg;
+ otherFacesTab=(state==='later'||state==='not_relative')?state:'open';
+ $('#training-error').textContent='';
+ try{
+  const q=otherFacesTab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(otherFacesTab)}`;
+  otherFacesState=await api(`/api/admin/people/other-faces?${q}`);
+  drawOtherFaces();
+ }catch(err){
+  if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function decideOtherFace(card,action){
+ const id=card.dataset.otherGroup;
+ const faces=[...card.querySelectorAll('[data-other-face]:checked')].map(el=>el.dataset.otherFace);
+ const slot=`other-faces:${id}:${action}`;
+ const payload={id,action,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ if(action!=='return')payload.faces=faces;
+ if(action==='assign'){
+  const member=card.querySelector('[data-other-member]')?.value;
+  if(!member||!faces.length)return;
+  payload.member=member;
+ }else if(action==='new'){
+  const name=(card.querySelector('[data-other-new-name]')?.value||'').trim();
+  const group=card.querySelector('[data-other-new-group]')?.value||'relatives';
+  if(!name||!faces.length)return;
+  payload.name=name;payload.group=group;
+ }else if(action==='not_relative'){
+  const item=(otherFacesState?.items||[]).find(x=>x.id===id);
+  const count=item?.photos||Number(card.dataset.otherPhotos)||faces.length||0;
+  if(!await askAdmin('training','Відкласти цю групу як «Не родич»?','Не родич',
+   `Усі ${photoWord(count)} у цій групі буде відкладено з «Інших облич». Цю групу можна будь-коли повернути зі списку «Не родич».`))return;
+ }
+ $('#training-error').textContent='';
+ try{
+  await api('/api/admin/people/other-faces/decide',payload);
+  clearTrainingRetry(slot);
+  toast(action==='return'?'Повернуто до «Інших облич»':'Збережено');
+  await loadOtherFaces(otherFacesTab);
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadOtherFaces(otherFacesTab);
+  else $('#training-error').textContent=err.message;
+ }
+}
+function forgetRecoveryNote(rec){
+ if(!rec||!rec.missing)return '';
+ const when=rec.at?fmt(rec.at):'';
+ return when?`Запити забути людину, зроблені після ${when}, не входять до цієї резервної копії. Перевірте розділ «Люди».`:'Запити забути людину, зроблені після цієї резервної копії, не входять до неї. Перевірте розділ «Люди».';
+}
+function autoNameAuditText(person){
+ const name=person.name||person.member,a=person.audit;
+ if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`;
+ if(!a||a.state==='none')return `${name}: ще не перевірено — лише підказки.`;
+ if(a.state==='running'||a.state==='insufficient')return `${name}: перевірено ${a.checked||0} з ${a.candidates||0} — даних ще недостатньо.`;
+ const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
+ const errPart=(a.errors||0)===0?'без помилок':`помилок: ${a.errors}`;
+ return `${name}: перевірено ${a.checked||0} з ${a.candidates||0}, ${errPart}, верхня межа ${pct(a.bound)} (ціль ${pct(a.target)}).`;
+}
+function drawAutoName(){
+ const box=$('#training-autoname'),list=$('#autoname-list'),status=$('#autoname-status');
+ if(!box||!list)return;
+ if(!autoNameState||!Array.isArray(autoNameState.people)){box.hidden=true;list.replaceChildren();return}
+ const people=autoNameState.people;
+ const recCount=autoNameState.recovery&&Number.isInteger(autoNameState.recovery.count)&&autoNameState.recovery.count>0?autoNameState.recovery.count:0;
+ const missingNote=autoNameState.recovery&&autoNameState.recovery.missing===true&&!recCount?forgetRecoveryNote(autoNameState.recovery):'';
+ const recovering=recCount>0;
+ const disAttr=recovering?' disabled':'';
+ if(status)status.textContent=recovering
+  ?`Розпізнавання призупинено, оскільки ${recCount} людей було забуто після створення цієї резервної копії. Виберіть дію відновлення нижче перед використанням автоназивання.`
+  :(people.length?'Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.':'Поки ніхто не готовий до автоназивання.');
+ const recoveryBanner=recovering
+  ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`Після створення цієї резервної копії ${recCount} людей було забуто. Розпізнавання призупинено, доки ви не застосуєте пізніші забування знову (видаливши відновлені відбитки, приклади, підтвердження та автоматичні імена для цих людей) або не очистите всі дані розпізнавання з цієї резервної копії. Самі фото залишаються недоторканими.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Застосувати пізніші забування знову</button><button type="button" class="text-button" data-autoname-recover="clear">Очистити дані розпізнавання</button></div></div>`
+  :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
+ list.innerHTML=recoveryBanner+people.map(p=>{
+  const canEnable=p.audit?.state==='passed'&&!p.paused;
+  const recent=Array.isArray(p.recent)?p.recent:[];
+  const toggleBtn=p.enabled
+   ?`<button type="button" class="text-button" data-autoname-toggle="${esc(p.member)}" data-next="off"${disAttr}>Вимкнути автоназивання</button>`
+   :canEnable
+    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Увімкнути автоназивання для ${esc(p.name||p.member)}</button>`
+    :'';
+  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати перевірку</button>`:'';
+  const checkBtn=p.audit?.state==='running'
+   ?`<button type="button" class="primary" data-autoname-check="${esc(p.member)}"${disAttr}>Продовжити перевірку</button>`
+   :(p.controls||0)>0
+    ?`<button type="button" class="text-button" data-autoname-check="${esc(p.member)}"${disAttr}>Перевірити системні імена (${esc(p.controls)})</button>`
+    :'';
+  const forgetBtn=`<button type="button" class="text-button" data-autoname-forget="${esc(p.member)}" data-name="${esc(p.name||p.member)}"${disAttr}>Забути цю людину</button>`;
+  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}">${r.private?`<img hidden data-src="${esc(cropUrl)}" alt="Обличчя для перевірки"><button type="button" class="text-button" data-face-reveal>Показати фото</button>`:`<img src="${esc(cropUrl)}" alt="Обличчя для перевірки">`}<div><span class="system-name-badge">Поставила система</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Зняти ім’я</button></div></div>`}).join('')}</div>`:'';
+  return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
+   <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Автоназивання увімкнено':p.paused?'Призупинено':'Лише підказки'}</span></div>
+   <p class="muted">${esc(autoNameAuditText(p))}</p>
+   <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
+   ${recentHTML}
+  </article>`;
+ }).join('');
+ box.hidden=false;
+}
+async function loadAutoName(){
+ $('#training-error').textContent='';
+ try{
+  autoNameState=await api('/api/admin/people/auto-name');
+  drawAutoName();
+ }catch(err){
+  if(err.status===404){autoNameState=null;$('#training-autoname').hidden=true;return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function toggleAutoName(member,enabled){
+ if(autoNameState?.recovery?.count>0)return;
+ $('#training-error').textContent='';
+ const slot=`autoname:${member}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/people/auto-name/toggle',{member,enabled,revision:autoNameState?.revision??0,retry});
+  clearTrainingRetry(slot);
+  toast(enabled?'Автоназивання увімкнено':'Автоназивання вимкнено');
+  await loadAutoName();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
+}
+async function removeAutoName(face,photo,member){
+ if(autoNameState?.recovery?.count>0)return;
+ $('#training-error').textContent='';
+ const slot=`autoname-remove:${member}:${face}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const r=await api('/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0,retry});
+  clearTrainingRetry(slot);
+  toast(r&&r.paused?'Ім’я знято. Автоназивання для цієї людини призупинено.':'Ім’я знято');
+  await loadAutoName();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
+}
+function drawAutoNameCheck(){
+ const box=$('#autoname-check');
+ if(!box)return;
+ if(!autoNameCheckState||!Array.isArray(autoNameCheckState.items)||!autoNameCheckState.items.length){
+  box.hidden=true;box.replaceChildren();return;
+ }
+ const items=autoNameCheckState.items;
+ const ready=items.every(it=>['yes','no','unsure'].includes(autoNameCheckAnswers.get(String(it.face))));
+ const rows=items.map(it=>{
+  const fid=String(it.face),cur=autoNameCheckAnswers.get(fid)||'';
+  const url=it.crop||`/api/admin/people/${encodeURIComponent(fid)}/crop`;
+  const media=it.private
+   ?`<img hidden data-src="${esc(url)}" alt="Обличчя для перевірки"><button type="button" class="text-button" data-check-reveal>Показати фото</button>`
+   :`<img src="${esc(url)}" alt="Обличчя для перевірки">`;
+  const dis=it.private?' disabled':'';
+  return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(fmt(it.date||''))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes"${dis}>Так, це ця людина</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no"${dis}>Не ця людина</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Не знаю</button></div></div></div>`;
+ }).join('');
+ box.innerHTML=`<div class="training-round-bar"><strong>Партія перевірки</strong><span class="muted">«Не впевнений» не зараховується як перевірене. Одна помилка призупиняє автоназивання.</span><div class="training-round-nav"><button type="button" class="text-button" data-check-close>Закрити</button></div></div><div class="autoname-recent">${rows}</div><div class="training-card-actions"><button type="button" class="primary" data-check-submit${ready?'':' disabled'}>Зберегти партію</button></div>`;
+ box.hidden=false;
+}
+async function startAutoNameAudit(member){
+ if(autoNameState?.recovery?.count>0)return;
+ $('#training-error').textContent='';
+ const slot=`autoname-audit:${member}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/people/auto-name/audit',{member,revision:autoNameState?.revision??0,retry});
+  clearTrainingRetry(slot);
+  await loadAutoName();
+  await loadAutoNameCheck(member);
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
+}
+async function loadAutoNameCheck(member){
+ if(autoNameState?.recovery?.count>0)return;
+ $('#training-error').textContent='';
+ try{
+  autoNameCheckState=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`);
+  autoNameCheckAnswers.clear();
+  drawAutoNameCheck();
+  if(!autoNameCheckState?.items?.length)toast('Зараз немає облич для перевірки.');
+ }catch(err){
+  if(err.status===404){autoNameCheckState=null;drawAutoNameCheck();return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function submitAutoNameCheck(){
+ if(!autoNameCheckState||!Array.isArray(autoNameCheckState.items)||!autoNameCheckState.items.length)return;
+ const member=autoNameCheckState.member,items=autoNameCheckState.items;
+ const answers=items.map(it=>({face:it.face,answer:autoNameCheckAnswers.get(String(it.face))}));
+ if(answers.some(a=>!['yes','no','unsure'].includes(a.answer)))return;
+ $('#training-error').textContent='';
+ const slot=`autoname-check:${member}:${autoNameCheckState.revision}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/people/auto-name/check',{member,revision:autoNameCheckState.revision,retry,answers});
+  clearTrainingRetry(slot);
+  autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+  toast('Збережено');
+  await loadAutoName();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadAutoName();await loadAutoNameCheck(member)}
+  else $('#training-error').textContent=err.message;
+ }
+}
+async function forgetAutoNamePerson(member,label){
+ if(autoNameState?.recovery?.count>0)return;
+ $('#training-error').textContent='';
+ try{
+  const info=await api(`/api/admin/people/auto-name/forget?member=${encodeURIComponent(member)}`);
+  const detail=`Це видалить дані розпізнавання для ${label||member}: ${info.examples||0} прикладів, ${info.prints||0} відбитків облич, ${info.confirmations||0} підтверджень і ${info.automatic||0} автоматичних імен. Самі фото залишаються в альбомі недоторканими.`;
+  if(!await askAdmin('training',`Забути ${label||member}?`,'Забути цю людину',detail,{danger:true}))return;
+  const slot=`autoname-forget:${member}:${info.revision}`;
+  const retry=trainingRetryFor(slot);
+  try{
+   await api('/api/admin/people/auto-name/forget',{member,revision:info.revision,retry,confirm:true});
+   clearTrainingRetry(slot);
+   autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+   toast('Дані розпізнавання для цієї людини видалено.');
+   await loadAutoName();
+  }catch(err){
+   if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(err.status===409)await loadAutoName();
+   else $('#training-error').textContent=err.message;
+  }
+ }catch(err){
+  $('#training-error').textContent=err.message;
+ }
+}
+async function recoverAutoName(action){
+ if(action!=='reapply'&&action!=='clear')return;
+ const count=autoNameState?.recovery?.count||0;
+ const title=action==='reapply'?'Застосувати пізніші забування знову?':'Очистити дані розпізнавання?';
+ const confirmLabel=action==='reapply'?'Застосувати пізніші забування знову':'Очистити дані розпізнавання';
+ const detail=action==='reapply'
+  ?`Це видалить відновлені відбитки облич, приклади, підтвердження та автоматичні імена для ${count} людей, забутих після цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.`
+  :'Це очистить усі відбитки облич, приклади, підтвердження та автоматичні імена, відновлені з цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.';
+ if(!await askAdmin('training',title,confirmLabel,detail,{danger:true}))return;
+ $('#training-error').textContent='';
+ const slot=`autoname-recover:${action}:${autoNameState?.revision??0}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/people/auto-name/recover',{action,revision:autoNameState?.revision??0,retry,confirm:true});
+  clearTrainingRetry(slot);
+  autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+  toast(action==='reapply'?'Пізніші забування застосовано знову.':'Дані розпізнавання очищено.');
+  await loadAutoName();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
+}
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
@@ -2326,7 +2645,64 @@ $('#training-cards')?.addEventListener('click',ev=>{
  else if(act==='more')openTrainingRound(mod,true);
  else if(act==='audit')startTrainingAudit(mod);
  else if(act==='hidden')loadTrainingHidden(mod);
+ else if(act==='other-faces')loadOtherFaces('open');
+ else if(act==='autoname')loadAutoName();
  else if(act==='runs')openTrainingRuns(mod);
+});
+$('#other-faces-tabs')?.addEventListener('click',ev=>{
+ const tab=ev.target.closest('[data-other-tab]');
+ if(tab)loadOtherFaces(tab.dataset.otherTab);
+});
+$('#other-faces-list')?.addEventListener('click',ev=>{
+ const rev=ev.target.closest('[data-face-reveal]');
+ if(rev){const tile=rev.closest('.other-face-tile');const img=tile?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
+ const b=ev.target.closest('[data-other-act]');if(!b)return;
+ const card=b.closest('.other-face-card');if(card)decideOtherFace(card,b.dataset.otherAct);
+});
+$('#autoname-list')?.addEventListener('click',ev=>{
+ const rev=ev.target.closest('[data-face-reveal]');
+ if(rev){const row=rev.closest('.autoname-face');const img=row?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
+ const rec=ev.target.closest('[data-autoname-recover]');
+ if(rec&&!rec.disabled)return recoverAutoName(rec.dataset.autonameRecover);
+ const toggle=ev.target.closest('[data-autoname-toggle]');
+ if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
+ const aud=ev.target.closest('[data-autoname-audit]');
+ if(aud&&!aud.disabled)return startAutoNameAudit(aud.dataset.autonameAudit);
+ const chk=ev.target.closest('[data-autoname-check]');
+ if(chk&&!chk.disabled)return loadAutoNameCheck(chk.dataset.autonameCheck);
+ const fgt=ev.target.closest('[data-autoname-forget]');
+ if(fgt&&!fgt.disabled)return forgetAutoNamePerson(fgt.dataset.autonameForget,fgt.dataset.name);
+ const rem=ev.target.closest('[data-autoname-remove]');
+ if(rem&&!rem.disabled){
+  const row=rem.closest('.autoname-face');
+  if(row)removeAutoName(row.dataset.autoFace,row.dataset.autoPhoto,row.dataset.autoMember);
+ }
+});
+$('#autoname-check')?.addEventListener('click',ev=>{
+ if(ev.target.closest('[data-check-close]')){autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();return}
+ const rev=ev.target.closest('[data-check-reveal]');
+ if(rev){
+  const row=rev.closest('[data-check-face]');
+  const img=row?.querySelector('img[data-src]');
+  if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
+  rev.remove();
+  for(const b of row?.querySelectorAll('[data-check-ans]')||[])b.disabled=false;
+  return;
+ }
+ const ans=ev.target.closest('[data-check-ans]');
+ if(ans&&!ans.disabled){
+  const row=ans.closest('[data-check-face]');
+  if(row){
+   autoNameCheckAnswers.set(row.dataset.checkFace,ans.dataset.checkAns);
+   for(const b of row.querySelectorAll('[data-check-ans]'))b.classList.toggle('primary',b===ans);
+   const items=autoNameCheckState?.items||[];
+   const submit=$('#autoname-check [data-check-submit]');
+   if(submit)submit.disabled=!items.every(it=>['yes','no','unsure'].includes(autoNameCheckAnswers.get(String(it.face))));
+  }
+  return;
+ }
+ const sub=ev.target.closest('[data-check-submit]');
+ if(sub&&!sub.disabled)submitAutoNameCheck();
 });
 $('#training-hidden-tabs')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-hidden-tab]');if(!b)return;
