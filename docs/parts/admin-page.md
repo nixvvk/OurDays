@@ -203,7 +203,7 @@ The section is also where "Match library names" leads: aliases connect the names
 | Control | What it does | Undo |
 |---|---|---|
 | "Album name", "Caption under the name", "Note on the upload page" (per language) | Texts shown on every page. A blank translation uses the main language. | Edit again, or "Reset to original" |
-| "Album design" (Light, Dark, Christmas cards) | Previews the chosen template on the admin page at once; "Save settings" applies `site.design` (and keeps `festive` in sync for rollback) across album, upload, admin and TV pages. Leaving Album settings without saving restores the saved design. Christmas adds warm lights under the top bar and a fir branch without snow over work lists; printing always uses Light. | Edit again, or "Reset to original" |
+| "Album design" (Light, Dark, Christmas cards) | Previews the chosen template on the admin page at once; "Save settings" applies `site.design` (and keeps `festive` in sync for rollback) across album, upload, admin and TV pages. Leaving Album settings without saving restores the saved design. Dark switches every page, form, warning, map and sign-in to a high-contrast dark palette without tinting photos; Christmas adds warm lights under the top bar and a fir branch without snow over work lists; printing always uses Light. | Edit again, or "Reset to original" |
 | "Save settings" | Saves and applies for everyone. The activity log records which settings changed, never the texts. | Edit again |
 | "Reset to original" | Returns name, captions and decoration to the family settings file. Asks first. | Edit again |
 | "Experimental tools" (read-only) | Shows whether the face index and the sensitive-photo screening are on. | n/a |
