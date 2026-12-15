@@ -2156,7 +2156,7 @@ class UploadStore:
     hidden_here=set(e.get('hiddenPhotos',[]))|hidden;visible=[] if e.get('deleted') else [p for p in e['photos'] if p['id'] not in hidden_here]
     if visible:event_count+=1
     for p in visible:
-     place=p.get('country') or NO_LOCATION;key=','.join(family(p));places[place]=places.get(place,0)+1
+     place=p.get('country') or NO_LOCATION;key=','.join(family(p)) or (':pet' if p.get('pet') is True else '');places[place]=places.get(place,0)+1
      groups2=facets.setdefault(place,{});groups2[key]=groups2.get(key,0)+1;count+=1
    m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places})
   m.update(totalPhotos=sum(y['photos'] for y in m['years']),totalEvents=sum(y['events'] for y in m['years']),uploads=True)

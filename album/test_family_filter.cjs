@@ -89,4 +89,59 @@ test('stored exclusions survive new members, partial toggles canonicalize cleanl
  const broken={getItem(){throw Error('blocked')},setItem(){throw Error('blocked')}};
  assert.deepEqual(expanded.readPrefs(broken),{excludedGroups:['friends'],members:{}});
  assert.equal(expanded.writePrefs(reloaded,broken),false);
+
+ // Corrupt but readable JSON and wrong field types fall back safely to defaults.
+ for(const bad of ['{bad','null','[]','42',JSON.stringify({excludedGroups:'friends',members:['anna']})]){
+  const corrupt={getItem:()=>bad};
+  assert.deepEqual(expanded.readPrefs(corrupt),{excludedGroups:['friends'],members:{}});
+ }
+ // Wrong-typed members entries are ignored while valid booleans survive.
+ const partialBad={getItem:()=>JSON.stringify({excludedGroups:['friends','bogus'],members:{anna:'yes',ben:false}})};
+ assert.deepEqual(expanded.readPrefs(partialBad),{excludedGroups:['friends'],members:{ben:false}});
+});
+
+test('group mode respects hidden photos, deleted events, and event cover selection, and leaving a link starts from on-screen selection',()=>{
+ const ff=F.fromSettings({
+  site:{sourceLanguage:'en'},
+  members:[
+   {id:'anna',name:{en:'Anna'},aliases:['Anna'],group:'family'},
+   {id:'ben',name:{en:'Ben'},aliases:['Ben'],group:'family'},
+   {id:'sam',name:{en:'Sam'},aliases:['Sam'],group:'friends'},
+   {id:'rex',name:{en:'Rex'},aliases:['Rex'],kind:'pet',group:'pets'}
+  ]
+ });
+ const event={
+  id:'ev1',
+  cover:'p-hidden',
+  hiddenPhotos:['p-hidden'],
+  photos:[
+   {id:'p-hidden',people:['Anna']},
+   {id:'p-friend',people:['Sam']},
+   {id:'p-anna',people:['Anna']},
+   {id:'p-pet',people:[],pet:true},
+   {id:'p-land',people:[]}
+  ]
+ };
+ const defPrefs=ff.defaultPrefs();
+ const defSel=ff.selectedFromPrefs(defPrefs);
+ // Hidden photo is excluded even though Anna is enabled; cover skips hidden and friend photos to pick p-anna.
+ assert.deepEqual(ff.visible(event,defSel,'groups',defPrefs).map(p=>p.id),['p-anna','p-pet','p-land']);
+ assert.equal(ff.cover(event,defSel,'groups',defPrefs).id,'p-anna');
+ // Deleted event returns zero photos and no cover in group mode.
+ const deletedEvent={...event,deleted:true};
+ assert.deepEqual(ff.visible(deletedEvent,defSel,'groups',defPrefs),[]);
+ assert.equal(ff.cover(deletedEvent,defSel,'groups',defPrefs),undefined);
+ // Leaving a link (?match=groups&people=anna): Family shows 1 of 2; clicking Family turns Family ON (not OFF!).
+ const fromSingle=ff.prefsFromSelection(['anna']);
+ assert.deepEqual(ff.groupState('family',fromSingle),{group:'family',total:2,on:1,state:'partial'});
+ const afterFamilyClick=ff.toggleGroup('family',fromSingle);
+ assert.deepEqual(ff.groupState('family',afterFamilyClick),{group:'family',total:2,on:2,state:'on'});
+ assert.ok(ff.selectedFromPrefs(afterFamilyClick).includes('anna'));
+ assert.ok(ff.selectedFromPrefs(afterFamilyClick).includes('ben'));
+ // Leaving "Show added photos" (all members on screen): clicking Friends turns Friends OFF (not ON!).
+ const fromAll=ff.prefsFromSelection(ff.all());
+ assert.deepEqual(ff.groupState('friends',fromAll),{group:'friends',total:1,on:1,state:'on'});
+ const afterFriendsClick=ff.toggleGroup('friends',fromAll);
+ assert.deepEqual(ff.groupState('friends',afterFriendsClick),{group:'friends',total:1,on:0,state:'off'});
+ assert.ok(!ff.selectedFromPrefs(afterFriendsClick).includes('sam'));
 });

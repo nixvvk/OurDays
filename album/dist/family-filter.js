@@ -4,6 +4,7 @@
  const GROUPS=['family','relatives','friends','pets'];
  const DEFAULT_EXCLUDED=['friends'];
  const STORAGE_KEY='ourdays-people-filter';
+ const PET_FACET=':pet';
  const normalizeGroup=m=>{
   if(m&&GROUPS.includes(m.group))return m.group;
   return m&&m.kind==='pet'?'pets':'family';
@@ -117,6 +118,12 @@
    const next=!isMemberOn(id,p);
    return canonicalize({excludedGroups:p.excludedGroups,members:{...p.members,[id]:next}});
   };
+  const prefsFromSelection=selected=>{
+   const chosen=new Set(selected||[]);
+   const overrides={};
+   for(const m of members)overrides[m.id]=chosen.has(m.id);
+   return canonicalize({excludedGroups:[],members:overrides});
+  };
   const petsEnabled=(selected,prefs)=>{
    if(prefs){
     const p=normalizePrefs(prefs);
@@ -130,6 +137,11 @@
    return petList.some(m=>chosen.has(m.id));
   };
   const people=photo=>new Set([...(photo.people||[]),...(photo.selections||[])].map(name=>aliases.get(normalize(name))).filter(Boolean));
+  const facetKey=photo=>{
+   const ids=[...people(photo)].sort();
+   if(ids.length)return ids.join(',');
+   return photo&&photo.pet===true?PET_FACET:'';
+  };
   function matches(photo,selected,mode='any',prefs=null){
    const chosen=new Set(selected),present=people(photo);
    if(mode==='groups'){
@@ -144,7 +156,7 @@
   const unhidden=event=>event.deleted?[]:event.photos.filter(p=>!(event.hiddenPhotos||[]).includes(p.id));
   const visible=(event,selected,mode='any',prefs=null)=>unhidden(event).filter(p=>matches(p,selected,mode,prefs));
   const cover=(event,selected,mode='any',prefs=null)=>{const photos=visible(event,selected,mode,prefs);return photos.find(p=>p.id===event.cover)||photos[0]};
-  return {GROUPS,STORAGE_KEY,members,all,groupMembers,nonEmptyGroups,defaultPrefs,normalizePrefs,readPrefs,writePrefs,isMemberOn,selectedFromPrefs,groupState,toggleGroup,toggleMember,people,matches,unhidden,visible,cover};
+  return {GROUPS,STORAGE_KEY,PET_FACET,members,all,groupMembers,nonEmptyGroups,defaultPrefs,normalizePrefs,readPrefs,writePrefs,isMemberOn,selectedFromPrefs,prefsFromSelection,petsEnabled,groupState,toggleGroup,toggleMember,people,facetKey,matches,unhidden,visible,cover};
  }
  // An open TV can outlive a settings edit. Rebuild the alias map as well as the buttons.
  function fromSettings(settings){

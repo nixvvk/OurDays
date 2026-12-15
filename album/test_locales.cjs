@@ -1168,6 +1168,9 @@ for(const lang of ['en','uk']){
   const batches={
    batchF:{id:'batchF',title:'Friends picnic',created:'2026-07-01T10:00:00Z',published:false,files:[
     {id:'f1',name:'picnic.jpg',status:'ready',date:'2026-07-01T10:00:00Z',people:['Anna']}
+   ]},
+   batchPet:{id:'batchPet',title:'Park walk',created:'2026-07-02T10:00:00Z',published:false,files:[
+    {id:'f2',name:'dog.jpg',status:'ready',date:'2026-07-02T10:00:00Z',people:[],pet:true}
    ]}
   };
   const server=(path,opts={})=>{
@@ -1175,6 +1178,8 @@ for(const lang of ['en','uk']){
    if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
    if(path==='/api/uploads/batches/batchF'&&!opts.method)return {status:200,body:batches.batchF};
    if(path==='/api/uploads/batches/batchF/publish'){batches.batchF.published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev-friends'}}}
+   if(path==='/api/uploads/batches/batchPet'&&!opts.method)return {status:200,body:batches.batchPet};
+   if(path==='/api/uploads/batches/batchPet/publish'){batches.batchPet.published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev-pet'}}}
    return {status:404,body:{error:'Not found'}};
   };
   // Saved filter excludes the family group so Anna is hidden by the active group filter.
@@ -1185,8 +1190,20 @@ for(const lang of ['en','uk']){
   await page.node('#publish-upload').onclick();
   const out=page.node('#publish-result').innerHTML;
   const expectedText=lang==='uk'?'Показати додані фото':'Show added photos';
-  const expectedPath=lang==='uk'?'/uk.html?year=2026&people=anna&match=any#event=ev-friends':'/?year=2026&people=anna&match=any#event=ev-friends';
+  const expectedNote=lang==='uk'?'Деякі додані фото приховані поточним фільтром людей.':'Some added photos are hidden by your current people filter.';
+  const expectedPath=lang==='uk'?'/uk.html?year=2026&people=anna&match=groups#event=ev-friends':'/?year=2026&people=anna&match=groups#event=ev-friends';
+  assert.ok(out.includes(expectedNote),`missing "${expectedNote}" in ${out}`);
   assert.ok(out.includes(expectedText),`missing "${expectedText}" in ${out}`);
   assert.ok(out.includes(expectedPath),`missing "${expectedPath}" in ${out}`);
+
+  // Unnamed-pet photo when Pets is excluded also triggers the "Show added photos" link.
+  const petPage=uploadPage(lang,server,{storage:{'family-upload-batches':JSON.stringify([{id:'batchPet',title:'Park walk',created:'2026-07-02T10:00:00Z'}]),'ourdays-people-filter':JSON.stringify({excludedGroups:['friends','pets'],members:{}})}});
+  await petPage.flush();
+  petPage.node('#upload-history').value='batchPet';
+  await petPage.node('#upload-history').onchange();
+  await petPage.node('#publish-upload').onclick();
+  const petOut=petPage.node('#publish-result').innerHTML;
+  assert.ok(petOut.includes(expectedNote),`missing pet note in ${petOut}`);
+  assert.ok(petOut.includes(expectedText),`missing pet link in ${petOut}`);
  });
 }

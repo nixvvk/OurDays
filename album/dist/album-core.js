@@ -101,10 +101,16 @@
   if(state.fav)p.set('fav','1');
   return '?'+p.toString();
  }
- function countYear(year,family,place='all',match='any'){
+ function countYear(year,family,place='all',match='any',prefs=null,filter=FamilyFilter){
   if(match==='groups'){
    const selected=new Set(family);
-   return Object.entries(year.facets||{}).reduce((n,[country,groups])=>n+(place==='all'||place===country?Object.entries(groups).reduce((sum,[people,count])=>sum+((!people||people.split(',').some(id=>selected.has(id)))?count:0),0):0),0);
+   const allowPets=filter&&typeof filter.petsEnabled==='function'?filter.petsEnabled(family,prefs):true;
+   const petKey=(filter&&filter.PET_FACET)||':pet';
+   return Object.entries(year.facets||{}).reduce((n,[country,groups])=>n+(place==='all'||place===country?Object.entries(groups).reduce((sum,[people,count])=>{
+    if(!people)return sum+count;
+    if(people===petKey)return sum+(allowPets?count:0);
+    return sum+(people.split(',').some(id=>selected.has(id))?count:0);
+   },0):0),0);
   }
   if(!family.length)return 0;
   const selected=new Set(family),key=[...selected].sort().join(',');
