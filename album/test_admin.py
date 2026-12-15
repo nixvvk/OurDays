@@ -971,14 +971,49 @@ class ReviewListTests(AdminBase):
   # keeping a photo leaves it in the album and closes only that kind of proposal
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[1]['changed'],0);self.assertIn('photo-b',self.visible())
   r=self.request('/api/admin/review')[1]['kinds'];self.assertEqual(r['document']['total'],0);self.assertEqual(r['sensitive']['total'],1)
- def test_keep_returns_a_photo_that_was_already_hidden(self):
+ def test_independent_hides_in_both_orders(self):
+  self.login()
+  for photo,first,other in [('photo-a','document','sensitive'),('photo-b','sensitive','document')]:
+   self.propose((first,photo,.9),(other,photo,.8))
+   def decide(kind,action):
+    status,r=self.request('/api/admin/review/decide',dict(kind=kind,photos=[photo],action=action))
+    self.assertEqual(status,200,r)
+    return r
+   self.assertEqual(decide(first,'hide')['changed'],1)
+   reply=decide(other,'keep')
+   self.assertNotIn(photo,self.visible())
+   self.assertEqual((reply['changed'],reply['stillHidden']),(0,1))
+ def test_keep_releases_its_own_hold_only_after_reopening(self):
+  from hosting.shared_edits import Store
+  store=self.server.store
+  with store.connect() as db:
+   store.hold(db,{'photo-a','photo-b'},'documents','run')
+   store.hold(db,{'photo-b'},'nudity','run')
+  self.assertEqual(self.visible(),{'photo-c'})
+  Store(store.webroot,store.db)
+  self.propose(('document','photo-a',.9),('document','photo-b',.8))
+  self.login()
+  response=self.request('/api/admin/review/decide',dict(kind='document',photos=['photo-a','photo-b'],action='keep'))[1]
+  self.assertEqual((response['changed'],response['stillHidden']),(1,1))
+  self.assertEqual(self.visible(),{'photo-a','photo-c'})
+  self.assertEqual(self.request('/api/admin/restore',dict(photo='photo-b'))[0],200)
+  self.assertIn('photo-b',self.visible())
+ def test_keep_does_not_override_an_earlier_manual_hide(self):
   self.hide(['photo-c']);self.propose(('document','photo-c',.8));self.login()
   item=self.request('/api/admin/review')[1]['kinds']['document']['items'][0];self.assertTrue(item['hidden']);self.assertEqual(item['thumb'],'/api/admin/media/photo-c/thumb')
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-c'],'action':'hide'})[1]['changed'],0);self.assertNotIn('photo-c',self.visible())
-  self.propose(('sensitive','photo-c',.8));self.assertEqual(self.request('/api/admin/review/decide',{'kind':'sensitive','photos':['photo-c'],'action':'keep'})[1]['changed'],1);self.assertIn('photo-c',self.visible())
+  self.propose(('sensitive','photo-c',.8));self.assertEqual(self.request('/api/admin/review/decide',{'kind':'sensitive','photos':['photo-c'],'action':'keep'})[1]['changed'],0);self.assertNotIn('photo-c',self.visible())
+  with self.server.store.connect() as db:
+   self.assertEqual(set(db.execute("SELECT reason FROM photo_hold WHERE photo='photo-c' AND released IS NULL")),{('manual',),('documents',)})
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'photo-c'})[0],200)
+  self.assertIn('photo-c',self.visible())
  def test_a_photo_deleted_for_good_is_never_offered_or_returned(self):
   self.hide(['photo-b']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-b','confirm':'photo-b'})[0],200)
-  self.propose(('document','photo-b',.9));self.assertEqual(self.request('/api/admin/review')[1]['kinds']['document']['total'],0)
+  self.assertEqual(self.propose(('document','photo-b',.9))['added'],0)
+  with self.server.store.connect() as db:
+   self.server.store.hold(db,{'photo-b'},'documents','late')
+   self.assertNotIn('photo-b',self.server.store.active_holds(db))
+  self.assertEqual(self.request('/api/admin/review')[1]['kinds']['document']['total'],0)
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[0],404);self.assertNotIn('photo-b',self.visible())
  def test_bad_proposals_and_decisions_are_refused(self):
   for bad in ([],[{'kind':'series','photo':'photo-a','score':.5}],[{'kind':'document','photo':'../x','score':.5}],[{'kind':'document','photo':'photo-a','score':2}],[{'kind':'document','photo':'photo-a','score':.5,'note':'text'}]):
@@ -1072,12 +1107,12 @@ class SeriesReviewTests(AdminBase):
   self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];before=self.visible()
   self.assertEqual(self.request('/api/admin/series/decide',{'series':s['id'],'skip':True})[1]['hidden'],0);self.assertEqual(self.visible(),before)
   self.assertEqual(self.request('/api/admin/series')[1],{'open':0,'decided':1,'series':[],'available':True})
- def test_frame_hidden_before_can_be_kept_and_returns(self):
+ def test_keep_frame_preserves_manual_hide(self):
   status,d=self.request('/api/events/burst',{'hiddenPhotos':['photo-s3'],'revision':0});self.assertEqual(status,200,d)
   self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];self.assertEqual([p['hidden'] for p in s['photos']],[False,False,True])
   self.assertEqual(s['photos'][2]['preview'],'/api/admin/media/photo-s3/preview')
-  r=self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s3']})[1];self.assertEqual((r['hidden'],r['returned']),(2,1))
-  self.assertEqual(self.visible()&{'photo-s1','photo-s2','photo-s3'},{'photo-s3'})
+  r=self.request('/api/admin/series/decide',{'series':s['id'],'keep':['photo-s3']})[1];self.assertEqual((r['hidden'],r['returned']),(2,0))
+  self.assertFalse(self.visible()&{'photo-s1','photo-s2','photo-s3'})
  def test_frame_deleted_for_good_leaves_the_series(self):
   self.request('/api/events/burst',{'hiddenPhotos':['photo-s1'],'revision':0});self.login();self.scan()
   self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-s1','confirm':'photo-s1'})[0],200)

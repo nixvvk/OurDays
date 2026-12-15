@@ -21,6 +21,20 @@ class VersionTests(unittest.TestCase):
     self.assertEqual(con.execute('SELECT cover,members FROM photo_stacks').fetchall(),[('cover','')])
    with patch.object(Store,'_schema_1',side_effect=AssertionError),patch.object(Store,'_schema_2',side_effect=AssertionError):
     Store(folder,path)
+ def test_old_hidden_photos_gain_one_manual_hold_on_upgrade(self):
+  from hosting.shared_edits import opened
+  with tempfile.TemporaryDirectory() as folder:
+   path=Path(folder)/'old.db'
+   with opened(path) as db:
+    Store._schema_1(db)
+    Store._schema_2(db)
+    db.execute('PRAGMA user_version=2')
+    db.execute('INSERT INTO edits VALUES(?,?,?,?)',('event',json.dumps({'hiddenPhotos':['alpha','beta']}),1,'before'))
+    db.execute('INSERT INTO admin_purged VALUES(?,?,?,?)',('beta','event','album','before'))
+   for _ in range(2):
+    Store(folder,path)
+    with opened(path) as db:
+     self.assertEqual(db.execute('SELECT photo,reason FROM photo_hold WHERE released IS NULL').fetchall(),[('alpha','manual')])
  def test_future_database_refused_without_writes(self):
   from hosting.shared_edits import opened
   with tempfile.TemporaryDirectory() as folder:

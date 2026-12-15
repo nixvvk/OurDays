@@ -507,7 +507,7 @@ Response `{"photos": [<ids of archive photos deleted for good>]}`, sent as an at
 Response `{"kinds": {"document": {"total", "items": [...]}, "sensitive": {...}}, "page": 120}`. Each item is `{"photo", "score", "hidden", "date", "event", "eventTitle", "thumb", "preview"}`. `score` is `null` for proposals from the local privacy check.
 
 #### POST /api/admin/review/decide
-Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | "keep"}`. Closes the proposals. Response `{"ok", "decided", "changed", "skipped"}`.
+Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | "keep"}`. Closes the proposals. Response `{"ok", "decided", "changed", "stillHidden", "skipped"}`. `changed` counts visibility changes. `stillHidden` counts photos kept in this check that another reason still hides.
 
 ### Held uploads (inbox)
 

@@ -135,7 +135,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=2
+SCHEMA_VERSION=3
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -217,6 +217,49 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_3(db):
+  db.execute("""CREATE TABLE photo_hold(
+    photo TEXT NOT NULL, reason TEXT NOT NULL CHECK(reason IN ('manual','documents','nudity','series','import')),
+    source TEXT NOT NULL, at TEXT NOT NULL, released TEXT)""")
+  db.execute("CREATE UNIQUE INDEX active_hold ON photo_hold(photo,reason) WHERE released IS NULL")
+  tables={name for name, in db.execute('SELECT name FROM sqlite_master')}
+  # A batch receipt is proof of provenance. Never infer a reason from an old proposal.
+  receipts=set()
+  if 'import_hidden' in tables:
+   receipts={i for i, in db.execute('SELECT photo FROM import_hidden')}
+  hidden=set()
+  for table in ('edits','upload_timeline'):
+   if table in tables:
+    for payload, in db.execute('SELECT payload FROM '+table):
+     hidden.update(json.loads(payload).get('hiddenPhotos',[]))
+  Store.hold(db,hidden-receipts,'manual','migration')
+  Store.hold(db,hidden&receipts,'import','migration')
+ @staticmethod
+ def active_holds(db):
+  return {i for i, in db.execute('SELECT DISTINCT photo FROM photo_hold WHERE released IS NULL')}
+ @staticmethod
+ def hold(db,photos,reason,source):
+  # All callers own the write transaction. Tombstones always win over late results.
+  stamp=now()
+  db.executemany("""INSERT OR IGNORE INTO photo_hold(photo,reason,source,at)
+      SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM admin_purged WHERE photo=?)""",
+      ((i,reason,source,stamp,i) for i in photos))
+ @staticmethod
+ def release(db,photos,reason):
+  """Return only ids actually released and free of all other reasons."""
+  stamp=now()
+  cleared={i for i in photos if db.execute("""UPDATE photo_hold SET released=?
+      WHERE photo=? AND released IS NULL AND (reason=? OR ? IS NULL)""",(stamp,i,reason,reason)).rowcount}
+  return cleared-Store.active_holds(db) if cleared else set()
+ def apply_holds(self,events):
+  # A move, a split or a second event may have a stale copy of hiddenPhotos.
+  with opened(self.db) as db:hidden=self.active_holds(db)
+  if hidden:
+   for event in events:
+    extra=hidden.intersection(p['id'] for p in event['photos']).difference(event.get('hiddenPhotos',[]))
+    if extra:event['hiddenPhotos']=event.get('hiddenPhotos',[])+sorted(extra)
+  return events
  def birthdays(self):
   with opened(self.db) as db:return dict(db.execute('SELECT member,born FROM person_birthday'))
  def site_settings(self):
@@ -274,7 +317,11 @@ class Store:
    if kind not in REVIEW_KINDS or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo) or type(score) not in (int,float) or not 0<=score<=1:raise ValueError('Invalid review item')
    rows.append((kind,photo,float(score),source,now()))
   with self.connect() as db:
-   before=db.total_changes;db.executemany('INSERT OR IGNORE INTO review_items(kind,photo,score,source,created_at) VALUES(?,?,?,?,?)',rows);added=db.total_changes-before
+   db.execute('BEGIN IMMEDIATE')
+   purged=self.purged(db)
+   before=db.total_changes
+   db.executemany('INSERT OR IGNORE INTO review_items(kind,photo,score,source,created_at) VALUES(?,?,?,?,?)',(r for r in rows if r[1] not in purged))
+   added=db.total_changes-before
   return {'added':added,'known':len(rows)-added}
  def catalog(self):
   with self.lock:
@@ -322,7 +369,7 @@ class Store:
     apply_title(events[ident],edit)
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
-  return list(events.values())
+  return self.apply_holds(list(events.values()))
  def import_dates(self):
   """Count distinct visible photos. Include expandable frames. Keep capture days local."""
   events=self.events()
@@ -381,6 +428,9 @@ class Store:
     updates['hiddenPhotos']=[i for i in updates['hiddenPhotos'] if i not in stale]
     # A photo deleted for good stays hidden wherever it still exists, whatever an open page sends.
     updates['hiddenPhotos']+=[i for i in before if i in purged and i in allowed and i not in updates['hiddenPhotos']]
+    after=set(updates['hiddenPhotos'])
+    self.hold(db,after-before-self.active_holds(db),'manual','editor')
+    if admin:self.release(db,before-after,None)
     if admin and getattr(self,'uploads',None):
      db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in before-set(updates['hiddenPhotos'])))
     if not admin and before-set(updates['hiddenPhotos'])-purged:raise PermissionError('Only an administrator can return hidden photos: use the admin page (/admin.html).')
@@ -630,6 +680,7 @@ def recovery_record(web,db,uploads,media=None):
    prior=hidden_by[key].intersection(photos[key]) if uploads else set()
    hidden_by[key]=prior.union(edit['hiddenPhotos'])
   deleted[key]=edit.get('deleted',deleted[key])
+ if db.execute("SELECT 1 FROM sqlite_master WHERE name='photo_hold'").fetchone():hidden.update(Store.active_holds(db))
  for ids in hidden_by.values():hidden.update(ids)
  visible=set();removed=set();counts.update(totalPhotos=0,totalEvents=0)
  for key,ids in photos.items():
@@ -2052,7 +2103,8 @@ class Admin:
  def fingerprint(self):
   self.store.catalog()
   with self.store.connect() as db:
-   key=[db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+   key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -2224,15 +2276,15 @@ class Admin:
    else:continue
    self.store.save(e['id'],{'hiddenPhotos':hidden,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
  def unhide(self,photos):
-  """Remove every photo in `photos` from hiddenPhotos in all events, with one save per event."""
-  edits=self.store.all()
-  for e in self.store.events():
-   hidden=list(e.get('hiddenPhotos',[]))
-   if not photos&set(hidden):continue
-   self.store.save(e['id'],{'hiddenPhotos':[h for h in hidden if h not in photos],'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
-  uploads=getattr(self.store,'uploads',None)
-  if uploads:
-   for photo in photos:uploads.forget_hidden(photo)
+  """Explicit admin restore clears every reason and projection together."""
+  with opened(self.store.db,timeout=10) as db:
+   version=db.execute('PRAGMA data_version').fetchone()
+   events=self.store.events()
+   db.execute('BEGIN IMMEDIATE')
+   if db.execute('PRAGMA data_version').fetchone()!=version or photos&self.store.purged(db):raise FileExistsError
+   if getattr(self.store,'uploads',None):
+    db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in photos))
+   self.decide_holds(db,events,None,set(),photos,getattr(self.actor,'name','') or '')
  def restore(self,photo):
   e,p=self.find(photo);self.set_hidden(photo,set());self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'photo':photo,'event':e['id']}
@@ -2252,6 +2304,8 @@ class Admin:
   if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
   with self.people.lock,self.store.connect() as db:
    self.people.erase(db,photo)
+   self.store.release(db,{photo},None)
+   db.execute("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",(photo,))
    db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
   # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
@@ -2285,10 +2339,36 @@ class Admin:
   for e in self.store.events():
    hidden=list(e.get('hiddenPhotos',[]));add=sorted((photos&{p['id'] for p in e['photos']})-set(hidden))
    if add:self.store.save(e['id'],{'hiddenPhotos':hidden+add,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
- def review_index(self):
+ def decide_holds(self,db,events,reason,hide,keep,who):
+  """Write the reasons and the existing event projection in the same transaction."""
+  before=self.store.active_holds(db)
+  for event in events:before.update(event.get('hiddenPhotos',[]))
+  if hide:self.store.hold(db,hide,reason,who)
+  released=self.store.release(db,keep,reason)
+  # Explicit restore also clears old hides carried by the archive or an event move.
+  back=(keep if reason is None else released)&before
+  added=hide-before
+  if added or back:
+   for event in events:
+    old=set(event.get('hiddenPhotos',[]))
+    new=(old-back)|added.intersection(p['id'] for p in event['photos'])
+    if new==old:continue
+    key=event['id']
+    row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(key,)).fetchone()
+    edit,rev=(json.loads(row[0]),row[1]) if row else ({},0)
+    edit['hiddenPhotos']=sorted(new)
+    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(key,json.dumps(edit),rev+1,now()))
+   if back and getattr(self.store,'uploads',None):
+    for key,payload in db.execute('SELECT id,payload FROM upload_timeline').fetchall():
+     event=json.loads(payload)
+     if back.intersection(event.get('hiddenPhotos',[])):
+      event['hiddenPhotos']=sorted(set(event['hiddenPhotos'])-back)
+      db.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(event),key))
+  return added,back,len((keep&before)-back)
+ def review_index(self,events=None):
   """{photo id: (event, photo, hidden now)} for every photo not deleted for good, preferring an event that is still in the album."""
   purged=self.store.purged();found={}
-  for e in sorted(self.store.events(),key=lambda e:bool(e.get('deleted'))):
+  for e in sorted(self.store.events() if events is None else events,key=lambda e:bool(e.get('deleted'))):
    hidden=set(e.get('hiddenPhotos',[]))
    for p in e['photos']:
     if p['id'] not in purged and p['id'] not in found:found[p['id']]=(e,p,p['id'] in hidden)
@@ -2309,23 +2389,32 @@ class Admin:
  def review_decide(self,kind,photos,action):
   with self.import_review_lock:return self._review_decide(kind,photos,action)
  def _review_decide(self,kind,photos,action):
-  """The administrator's decision on proposals: 'hide' takes the photos out of the album (they can be returned from the hidden list), 'keep' leaves or puts them in the album. Either way the proposal is closed for good."""
+  """Keep clears only this check. Explicit restore is a separate action."""
   if kind not in REVIEW_KINDS or action not in ('hide','keep'):raise ValueError('Invalid review decision')
   if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
-  index=self.review_index()
-  with self.store.connect() as db:open_now={r[0] for r in db.execute("SELECT photo FROM review_items WHERE kind=? AND state='open'",(kind,))}
-  chosen=[i for i in photos if i in open_now and i in index]
-  if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
-  changed={i for i in chosen if index[i][2]!=(action=='hide')}
-  if changed:self.hide(changed) if action=='hide' else self.unhide(changed)
   with opened(self.store.db,timeout=10) as db:
-   # An explicit review supersedes the earlier batch decision, even if the
-   # picture was already hidden. Retire only that picture from the receipt.
-   if action=='hide' and getattr(self.store,'uploads',None):
-    db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in chosen))
-   db.executemany("UPDATE review_items SET state=?,decided_at=?,admin=? WHERE kind=? AND photo=? AND state='open'",[('hidden' if action=='hide' else 'kept',now(),getattr(self.actor,'name','') or '',kind,i) for i in chosen])
-  for i in chosen:self.log('review-'+action,i,index[i][0]['id'],kind)
-  return {'ok':True,'decided':len(chosen),'changed':len(changed),'skipped':len(photos)-len(chosen)}
+   version=db.execute('PRAGMA data_version').fetchone()
+   events=self.store.events()
+   index=self.review_index(events)
+   db.execute('BEGIN IMMEDIATE')
+   if db.execute('PRAGMA data_version').fetchone()!=version:raise FileExistsError
+   pending={i for i, in db.execute("SELECT photo FROM review_items WHERE kind=? AND state='open'",(kind,))}
+   chosen=set(photos)&pending&index.keys()
+   if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
+   who=getattr(self.actor,'name','') or ''
+   reason={'document':'documents','sensitive':'nudity'}[kind]
+   hide=chosen if action=='hide' else set()
+   added,back,still=self.decide_holds(db,events,reason,hide,chosen-hide,who)
+   if hide and getattr(self.store,'uploads',None):
+    # A specific hide replaces the batch receipt for just this photo.
+    db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in hide))
+    self.store.release(db,hide,'import')
+   stamp=now()
+   db.executemany("UPDATE review_items SET state=?,decided_at=?,admin=? WHERE kind=? AND photo=? AND state='open'",
+                  [('hidden' if hide else 'kept',stamp,who,kind,i) for i in chosen])
+   db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                  [(stamp,'review-'+action,i,index[i][0]['id'],kind,who) for i in photos if i in chosen])
+  return {'ok':True,'decided':len(chosen),'changed':len(added|back),'stillHidden':still,'skipped':len(photos)-len(chosen)}
  # --- the inbox: what waits for an administrator ----------------------------------------------------------------
  def album_index(self):
   """{photo id: (event, photo, hidden)} for the photos of events that are in the album."""
@@ -2593,8 +2682,12 @@ class Admin:
     raise FileExistsError
    if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError
    token=secrets.token_urlsafe(24);stamp=now()
-   if undo:db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
-   else:db.executemany('INSERT INTO import_hidden VALUES(?,?,?)',((batch,p,token) for p in changed))
+   if undo:
+    self.store.release(db,existing,'import')
+    db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
+   else:
+    self.store.hold(db,changed,'import',batch)
+    db.executemany('INSERT INTO import_hidden VALUES(?,?,?)',((batch,p,token) for p in changed))
    for key,(rev,photos) in plan.items():
     edit=edits.get(key,({},0))[0];before=set(edit.get('hiddenPhotos',[]))
     edit['hiddenPhotos']=sorted(before.difference(photos) if undo else before.union(photos))
@@ -3103,6 +3196,7 @@ class Admin:
    db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
               (row[0],json.dumps(members),json.dumps([row[1]] if changed else members),kind,name,revision+bool(changed),stamp,'stack'))
    if changed:
+    self.store.hold(db,changed,'series',name)
     edit['hiddenPhotos']=sorted(hidden|changed)
     db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(row[0],json.dumps(edit,ensure_ascii=False),revision+1,stamp))
    db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',[(stamp,kind,i,row[0],'series',name) for i in sorted(changed) or ['']])
@@ -3310,6 +3404,7 @@ class Admin:
     changed = photos - kept
     if not photos <= {p['id'] for p in event['photos']} or not changed <= hidden or photos & self.store.purged(db):
      raise FileExistsError()
+    changed = self.store.release(db,changed,'series')
     hidden -= changed
     action = 'series-undo'
     db.execute('DELETE FROM event_series_choices WHERE id=?', (last[0],))
@@ -3324,6 +3419,7 @@ class Admin:
     changed = set(group) - set(keep)
     if different and changed:
      raise ValueError('Invalid series choice')
+    self.store.hold(db,changed,'series',self.actor.name)
     hidden.update(changed)
     action = 'series-different' if different else ('series-hide' if changed else 'series-keep')
     source = 'album' if album else 'event'
@@ -3405,10 +3501,13 @@ class Admin:
    self.log('series-skip','',row[1],'series');return {'ok':True,'series':ident,'hidden':0,'returned':0}
   # An empty list is a valid choice: none of the frames stays.
   if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
-  hide={f['id'] for f in frames if f['id'] not in keep and not f['hidden']};back={f['id'] for f in frames if f['id'] in keep and f['hidden']}
-  if hide:self.hide(hide)
-  if back:self.unhide(back)
-  with self.store.connect() as db:db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=?",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident))
+  with opened(self.store.db,timeout=10) as db:
+   version=db.execute('PRAGMA data_version').fetchone()
+   current=self.store.events()
+   db.execute('BEGIN IMMEDIATE')
+   if db.execute('PRAGMA data_version').fetchone()!=version or set(members)&self.store.purged(db):raise FileExistsError
+   if not db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=? AND state='open'",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident)).rowcount:raise FileExistsError
+   hide,back,_=self.decide_holds(db,current,'series',set(members)-set(keep),set(keep),who)
   events={f['id']:f['e']['id'] for f in frames}
   for i in sorted(hide):self.log('series-hide',i,events[i],'series')
   for i in sorted(back):self.log('series-return',i,events[i],'series')

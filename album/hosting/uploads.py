@@ -2135,6 +2135,7 @@ class UploadStore:
      if 'hiddenPhotos' in edit:
       have={p['id'] for p in events[ident]['photos']}
       events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
+   self.edits_store.apply_holds(events.values())
   return sorted(events.values(),key=lambda e:(e['start'],e['end']),reverse=True)
  def name_use(self):
   """How many photos carry each person name (as the photo library or an upload wrote it), hidden photos included."""
