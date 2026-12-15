@@ -220,7 +220,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
         server.home_tls = context
         server.public_ca = public
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
-    store = server.uploads; uploads.save_homes(db, raw)
+    store = server.uploads; uploads.save_homes(db, raw, startup=True)
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
     if document_check or not store.available:       # without text recognition, photos still go in; none is held back as a document
         store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()

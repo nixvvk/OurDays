@@ -6,6 +6,8 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
 
+try:from .home_rules import MAX_AWAY_KM
+except ImportError:from home_rules import MAX_AWAY_KM
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -520,17 +522,21 @@ def trip_doubts(event_photos,incoming,homes,away_km):
   if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
   elif not located(p) and evidence>=TRIP_EVIDENCE and people and not people&who:out[p['id']]='nobody'
  return out
-def save_homes(db,settings):
+def save_homes(db,settings,*,startup=False):
  """Store the homes and the trip distance of a family settings file in the service database. Returns how many homes."""
  if not isinstance(settings,dict) or not isinstance(settings.get('grouping',{}),dict):raise ValueError('Expected a family settings file')
  homes=clean_homes(settings.get('homes',[]));away_km=settings.get('grouping',{}).get('awayKm',60)
- if type(away_km) not in (int,float) or not 1<=away_km<=1000:raise ValueError('grouping.awayKm: expected a number of kilometres')
+ if type(away_km) not in (int,float) or not 1<=away_km<=MAX_AWAY_KM:raise ValueError('grouping.awayKm: expected a number of kilometres')
  bridge_km=settings.get('grouping',{}).get('bridgeKm',300);weekly=settings.get('grouping',{}).get('weeklyHomeGroups',True)
  if type(bridge_km) not in (int,float) or not 0<=bridge_km<=20000:raise ValueError('grouping.bridgeKm: expected a number of kilometres')
  if type(weekly) is not bool:raise ValueError('grouping.weeklyHomeGroups: expected true or false')
  stamp=dt.datetime.now(dt.timezone.utc).isoformat()
  with sqlite3.connect(db,timeout=30) as con:
   con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
+  if startup and con.execute("SELECT 1 FROM settings WHERE key='grouping.custom'").fetchone():
+   return len(json.loads(con.execute("SELECT value FROM settings WHERE key='grouping.homes'").fetchone()[0]))
+  con.execute("DELETE FROM settings WHERE key='grouping.custom'")
+  if con.execute("SELECT 1 FROM sqlite_master WHERE name='home_undo'").fetchone():con.execute('DELETE FROM home_undo')
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.homes',json.dumps(homes,ensure_ascii=False),stamp))
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.awayKm',json.dumps(away_km),stamp))
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.bridgeKm',json.dumps(bridge_km),stamp))
@@ -728,6 +734,7 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(
       generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
@@ -1368,6 +1375,7 @@ class UploadStore:
     p['country']=self.country(p) or self.country_from_place(p['place']) or (p.get('country') if located(p) else '') or NO_LOCATION
     if p['id'] in doubts:p['onTrip']=True
     else:p.pop('onTrip',None)
+   src['manualGroup']=dst['manualGroup']=True
    hidden=(set(src.get('hiddenPhotos',[]))|self.hidden_in(source))&want
    src['photos']=[p for p in src['photos'] if p['id'] not in want];src['hiddenPhotos']=[h for h in src.get('hiddenPhotos',[]) if h not in want]
    dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date']);dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
@@ -1805,7 +1813,7 @@ class UploadStore:
    with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
   except sqlite3.OperationalError:rows={}
   return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
- def auto_groups(self,photos,tag,off_trip=frozenset()):
+ def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None):
   """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
   The rules are the ones the family's regrouping follows:
   - A photo taken at home joins an event that already holds photos of that day nearby, else the week group of that
@@ -1820,8 +1828,12 @@ class UploadStore:
     event of its place.
   `off_trip`: photos the trip rule refused; they are placed as if no trip existed. `tag` makes the ids of new trips
   unique. Returns groups for publish()."""
-  D=dt.date.fromisoformat;homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings()
-  everything=self.events();taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
+  D=dt.date.fromisoformat
+  if rules is None:
+   homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings();everything=self.events()
+  else:
+   homes,away_km,bridge_km,weekly=rules;everything=[]
+  taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
   for e in everything:
    if e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}

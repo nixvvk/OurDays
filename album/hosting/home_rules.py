@@ -1,0 +1,155 @@
+"""Private home rules and a reversible regroup of untouched automatic events."""
+import datetime as dt
+import hashlib
+import json
+import re
+import secrets
+
+MAX_AWAY_KM = 2000
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def settings(db, uploads):
+    saved = db.execute("SELECT value FROM settings WHERE key='grouping.custom'").fetchone()
+    if saved:
+        return json.loads(saved[0])
+    homes, away = uploads.trip_settings(db)
+    bridge, weekly = uploads.group_settings()
+    rows = [dict(h, **{k:None if h[k] == day else h[k] for k, day in
+                       [('from','0001-01-01'),('until','9999-12-31')]}) for h in homes]
+    return dict(homes=rows, grouping=dict(awayKm=away, bridgeKm=bridge, weeklyHomeGroups=weekly))
+
+
+def check(raw):
+    try:
+        from .uploads import clean_homes
+    except ImportError:
+        from uploads import clean_homes
+    homes, group = raw.get('homes'), raw.get('grouping')
+    if not isinstance(group, dict) or set(group) != {'awayKm','bridgeKm','weeklyHomeGroups'}:
+        raise ValueError('Invalid request')
+    for key, low, high in [('awayKm',1,MAX_AWAY_KM), ('bridgeKm',0,20000)]:
+        if type(group[key]) not in (int,float) or not low <= group[key] <= high:
+            raise ValueError('Invalid request')
+    if type(group['weeklyHomeGroups']) is not bool:
+        raise ValueError('Invalid request')
+    clean = clean_homes(homes)
+    for i, (h, entry) in enumerate(zip(clean, homes)):
+        if (set(entry)-set(h) or any(type(entry[k]) is not str or h[k]!=entry[k] for k in ('id','name','place') if k in entry)
+            or not re.fullmatch('[a-zA-Z0-9_-]{1,32}', h['id']) or h['from']>h['until']
+            or any(entry.get(k) is not None and (entry[k]!=h[k] or len(h[k])!=10) for k in ('from','until'))
+            or any(o['id']==h['id'] or max(h['from'],o['from'])<=min(h['until'],o['until']) for o in clean[:i])):
+            raise ValueError('Invalid request')
+    # A home label, address or identifiable key must never become an event title or URL.
+    private = [dict(h, id=digest(h['id'])[:16], name='', place='') for h in clean]
+    return {'homes':homes, 'grouping':group}, private
+
+
+def protected(db):
+    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT event FROM event_cover_vote
+        UNION SELECT event FROM event_series_choices UNION SELECT event FROM series UNION SELECT event FROM photo_stacks""")}
+
+
+def regroup(db, uploads, group, homes):
+    locked = protected(db)
+    original, photos, owner, taken = {}, {}, {}, set()
+    for key, raw in db.execute('SELECT id,payload FROM upload_events ORDER BY id'):
+        taken.add(key)
+        e = json.loads(raw)
+        if (key in locked or not key.startswith('uploaded-event-') or e.get('titleSource')!='auto'
+            or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','deleted'))
+            or any(p.get('onTrip') or not p['id'].startswith('upload-') for p in e['photos'])):
+            continue
+        original[key] = raw
+        for p in e['photos']:
+            photos[p['id']] = p
+            owner[p['id']] = key
+    rules = (homes,group['awayKm'],group['bridgeKm'],group['weeklyHomeGroups'])
+    groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules)
+    result = {}
+    moved = 0
+    for g in groups:
+        rows = sorted([photos['upload-'+i] for i in g['photoIds']],key=lambda p:p['date'])
+        origin = owner[rows[0]['id']]
+        old = json.loads(original[origin])
+        same = len(rows)==len(old['photos']) and all(owner[p['id']]==origin for p in rows)
+        key = origin if same else g['id']
+        if not same and (not key or key in taken):
+            key = 'uploaded-event-'+digest(sorted(p['id'] for p in rows))[:32]
+        if key in result or (key in taken and key not in original) or key in locked:
+            raise FileExistsError
+        moved += sum(owner[p['id']]!=key for p in rows)
+        if same and old.get('kind')==g['kind'] and old.get('title')==g['title'] and old.get('place')==g['place']:
+            result[key] = original[key]
+            continue
+        for p in rows:
+            p['place'] = g['place']
+            p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or p.get('country','')
+        result[key] = json.dumps(dict(id=key, title=g['title'], titleSource='auto', kind=g['kind'], place=g['place'],
+            notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
+            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[]))
+    if sum(len(g['photoIds']) for g in groups)!=len(photos):
+        raise FileExistsError
+    total = sum(not e.get('deleted') and bool(e['photos']) for e in uploads.events())
+    counts = dict(before=total,after=total-len(original)+len(result),moved=moved)
+    for key in list(original):
+        if original[key]==result.get(key):
+            del original[key],result[key]
+    return counts,original,result
+
+
+def change(admin, db, action, body, stamp):
+    uploads = getattr(admin.store,'uploads',None)
+    if not uploads:
+        raise LookupError('Event not found')
+    version = db.execute('PRAGMA data_version').fetchone()
+    row = db.execute('SELECT token FROM home_undo').fetchone()
+    if action=='get':
+        return dict(settings(db, uploads),undo=row[0] if row else None)
+    if action=='undo':
+        db.execute('BEGIN IMMEDIATE')
+        saved = db.execute('SELECT payload FROM home_undo WHERE token=?',(body.get('undo') if type(body.get('undo')) is str else '',)).fetchone()
+        if not saved:
+            raise FileExistsError
+        snapshot = json.loads(saved[0])
+        before, after = snapshot['before'], snapshot['after']
+        changed = before.keys() | after.keys()
+        current = {i:digest(raw) for i,raw in db.execute('SELECT id,payload FROM upload_events') if i in changed}
+        if current!=after or changed & protected(db):
+            raise FileExistsError
+        db.execute("DELETE FROM settings WHERE key LIKE 'grouping.%'")
+        db.executemany('INSERT INTO settings VALUES(?,?,?)',snapshot['settings'])
+        response = {'ok':True}
+        remove, write = after, before
+        db.execute('DELETE FROM home_undo')
+    else:
+        new, clean = check(body)
+        counts, remove, write = regroup(db,uploads,new['grouping'],clean)
+        prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
+        generation = db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
+        ticket = digest([generation,prior,new,counts,remove,write,row])
+        if action=='apply':
+            db.execute('BEGIN IMMEDIATE')
+        if db.execute('PRAGMA data_version').fetchone()!=version:
+            raise FileExistsError
+        if action=='preview':
+            return dict(counts,ticket=ticket)
+        if ticket!=body.get('ticket'):
+            raise FileExistsError
+        token = secrets.token_urlsafe(24)
+        db.execute('DELETE FROM home_undo')
+        db.execute('INSERT INTO home_undo VALUES(?,?)',(token,json.dumps(dict(before=remove,
+            after={i:digest(v) for i,v in write.items()},settings=prior))))
+        db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?,?)',
+            [('grouping.'+key,json.dumps(value),stamp) for key,value in
+             dict(new['grouping'],homes=clean,custom=new).items()])
+        response = dict(counts,undo=token)
+    db.executemany('DELETE FROM upload_events WHERE id=?',[(key,) for key in remove])
+    db.executemany('INSERT INTO upload_events VALUES(?,?)',write.items())
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+               (stamp,'homes-'+action,'','','',getattr(admin.actor,'name','') or ''))
+    admin.cache_key = None
+    return response

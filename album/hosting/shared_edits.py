@@ -3593,6 +3593,12 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
    if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
+   if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo')):
+    try:from . import home_rules
+    except ImportError:import home_rules
+    with opened(admin.store.db,timeout=10) as db:
+     result=home_rules.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
+    return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/imports':return self.reply(200,admin.import_history(),robots)
    if method=='POST' and path in ('/api/admin/imports/preview','/api/admin/imports/hide','/api/admin/imports/undo'):
     return self.reply(200,admin.change_import(path.rsplit('/',1)[1],payload),robots)

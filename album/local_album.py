@@ -113,7 +113,7 @@ def build_pages(work, web, family, catalog='/assets/manifest.json'):
     names into the page sources, so it runs on a copy in `work` and leaves this checkout as it is."""
     shutil.rmtree(work, ignore_errors=True); (work / 'config').mkdir(parents=True); (work / 'hosting').mkdir()
     for name in ('dist', 'locales'): shutil.copytree(ROOT / name, work / name)
-    for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
+    for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/home_rules.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
     code = 'import sys, pathlib, refresh_static_frontend as pages; pages.OUT = pathlib.Path(sys.argv[1]); pages.frontend(sys.argv[2])'
     done = subprocess.run([sys.executable, '-X', 'utf8', '-B', '-c', code, str(web), catalog], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError('The pages could not be built: ' + done.stderr.strip()[-600:])
@@ -135,7 +135,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
     build_pages(folder / 'pages-build', web, family)
     server = shared_edits.serve(web, db, port, hosts={'127.0.0.1', 'localhost'}, uploads=True)
     server.RequestHandlerClass = local_handler(shared_edits.Handler, web)
-    store = server.uploads; uploads.save_homes(db, raw)
+    store = server.uploads; uploads.save_homes(db, raw, startup=True)
     checks = 'a stand-in' if document_check else 'on (tesseract)' if store.available else 'off: tesseract is not installed, so nothing is held back as a document'
     if document_check or not store.available:
         store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()

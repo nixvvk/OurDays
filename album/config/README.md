@@ -23,7 +23,7 @@ python3 album_config.py
 | `members[].born` | Optional birth date kept in the file for reference. Nothing in the code reads it; birthdays used by People review are entered on the admin page. |
 | `members[].kind` | Optional: `"pet"` for the family's dog or cat. Left out, the member is a person. Import apps are told which is which (`IMPORT.md`). |
 | `homes[]` | Where the family lived and when: `id` (short, small latin letters), `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
-| `grouping.awayKm` | Distance from home beyond which photos count as a trip. Default 60. |
+| `grouping.awayKm` | Distance from home beyond which photos count as a trip, from 1 to 2000 km. Default 60. Saved administrator rules survive restart. The explicit homes-set command replaces them and retires the last grouping Undo. |
 | `grouping.bridgeKm` | Two trip days with one empty day between them join when they are closer than this. Default 300. |
 | `grouping.coastKm` | A photo just off a country outline (coasts) still gets that country within this distance. Default 25. |
 | `grouping.weeklyHomeGroups` | `true` groups home photos by week. `false` gives every day at home its own event when an app imports photos. |

@@ -36,6 +36,16 @@ class HomeAlbumTests(unittest.TestCase):
   for address in ('127.0.0.1','10.0.0.7','172.16.4.4','172.31.255.1','192.168.0.20','169.254.10.1','::1','fe80::1%en0','fd12:3456::1','::ffff:192.168.0.20'):self.assertTrue(home_album.home_address(address),address)
   for address in ('8.8.8.8','172.32.0.1','192.169.1.1','100.64.0.1','203.0.113.5','2001:db8::1','::ffff:8.8.8.8','','album.local'):self.assertFalse(home_album.home_address(address),address)
 
+ def test_largest_trip_distance_starts(self):
+  family=self.folder.parent/'fixture.json'
+  raw=json.loads(FAMILY.read_text(encoding='utf-8'));raw['grouping']['awayKm']=2000
+  family.write_text(json.dumps(raw),encoding='utf-8')
+  service,_=self.start(family)
+  self.assertEqual(service.uploads.trip_settings()[1],2000)
+  import album_config
+  raw['grouping']['awayKm']=2001
+  with self.assertRaisesRegex(album_config.ConfigError,'2000'):album_config.Config(raw)
+
  def test_first_start_makes_an_empty_album_for_the_family_and_a_restart_keeps_it(self):
   sources={n:(home_album.ROOT/'dist'/n).read_bytes() for n in ('family-filter.js','locale.js','locale-data.js')}
   server,facts=self.start()
