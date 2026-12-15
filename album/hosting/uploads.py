@@ -720,7 +720,9 @@ class PrivacyGate:
      proc.stdin.write(len(data).to_bytes(4,'big')+request);proc.stdin.write(data);proc.stdin.flush()
      reply=proc.stdout.readline(protocol.LIMIT+1)
     finally:timer.cancel()
-    if expired.is_set() or proc.poll() is not None:raise ValueError('Worker stopped')
+    if expired.is_set() or proc.poll() is not None:
+     self.close()
+     return 'unavailable'
     if not self.legacy:return protocol.decode(reply,request)
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
