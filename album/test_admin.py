@@ -1918,6 +1918,24 @@ class HeldInboxTests(AdminBase):
   checked(store,batch)
   store.import_finish(batch,{'photos':[{'id':str(n),'members':['ben']} for n in range(len(photos))]})
   return batch,ids
+ def test_hide_while_a_quality_score_arrives(self):
+  self.login()
+  batch,ids=self.finished_import([held_scene(31)])
+  api='/api/admin/imports/'
+  body={'batch':batch}
+  preview=self.request(api+'preview',body)[1]
+  store=self.server.store;original=store.events
+  pending=[True]
+  def events():
+   result=original()
+   if pending:
+    pending.pop()
+    with opened(store.db) as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,0.5)',(ids[0],))
+   return result
+  with patch.object(store,'events',side_effect=events):
+   code,receipt=self.request(api+'hide',dict(body,ticket=preview['ticket']))
+  self.assertFalse(pending)
+  self.assertEqual((code,receipt.get('count')),(200,1))
  def test_private_import_log_and_undo(self):
   api='/api/admin/imports';store=self.server.uploads
   for path in ('','/preview','/hide','/undo'):

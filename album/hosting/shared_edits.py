@@ -2478,7 +2478,7 @@ class Admin:
            for b,at,spec in db.execute("""SELECT id,created,json_extract(payload,'$.import') FROM upload_batches
            WHERE published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)
            ORDER BY created DESC,id""")]}
- def change_import(self,action,body):
+ def change_import(self,action,body,*,retry=True):
   batch=body.get('batch');uploads=getattr(self.store,'uploads',None)
   if not uploads or not isinstance(batch,str) or not re.fullmatch('[a-f0-9]{32}',batch):raise ValueError('Invalid request')
   with opened(self.store.db,timeout=10) as db:
@@ -2526,7 +2526,12 @@ class Admin:
    generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
    digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
    if action!='preview':db.execute('BEGIN IMMEDIATE')
-   if db.execute('PRAGMA data_version').fetchone()!=version:raise FileExistsError
+   if db.execute('PRAGMA data_version').fetchone()!=version:
+    # One fresh calculation after an unrelated write. Still require the original ticket.
+    db.rollback()
+    if retry:
+     return self.change_import(action,body,retry=False)
+    raise FileExistsError
    if action=='preview':return {**summary,'ticket':digest}
    if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError
    token=secrets.token_urlsafe(24);stamp=now()
