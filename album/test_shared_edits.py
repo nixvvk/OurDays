@@ -16,6 +16,33 @@ class ProcessingQueueTests(unittest.TestCase):
    self.db.execute('BEGIN IMMEDIATE')
    return self.queue.enqueue(self.db,'run','documents',key,version,ids)
 
+ def test_restore_failure_releases_waiting_run_and_reports_the_wait(self):
+  db,q=self.db,self.queue
+  run={('run','documents')}
+  handlers=run|{('rescore-all','documents')}
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.enqueue(db,'rescore-all','documents','restore:x','v1',['p1'])
+  self.submit()
+  for _ in range(3):
+   part=q.take(db,handlers)
+   self.assertEqual(part.kind,'rescore-all')
+   self.assertEqual(q.progress(db,handlers)['blockedModules'],['documents'])
+   q.finish(db,part,None)
+  progress=q.progress(db,handlers)
+  self.assertEqual((progress['failed'],progress['blocked']),(1,0))
+  self.assertEqual(q.take(db,handlers).kind,'run')
+
+ def test_restore_unavailable_on_this_machine_does_not_block(self):
+  db,q=self.db,self.queue
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.enqueue(db,'rescore-all','documents','restore:x','v1',['p1'])
+  self.submit()
+  available={('run','documents'),('rescore-all','faces')}
+  self.assertEqual(q.progress(db,available),{'queued':2})
+  self.assertEqual(q.take(db,available).kind,'run')
+
  def test_retry_expiry_restart_and_atomic_progress(self):
   job=self.submit()
   self.assertEqual(self.submit(),job)

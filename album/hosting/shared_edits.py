@@ -3786,7 +3786,8 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/processing':
     try:from . import processing
     except ImportError:import processing
-    with contextlib.closing(admin.store.connect()) as db:result=processing.progress(db)
+    handlers=getattr(getattr(admin.store,'uploads',None),'processing_handlers',{})
+    with contextlib.closing(admin.store.connect()) as db:result=processing.progress(db,handlers)
     if getattr(getattr(admin.store,'uploads',None),'processing_error',False):result['retrying']=True
     return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)

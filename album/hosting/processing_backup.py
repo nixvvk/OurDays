@@ -29,6 +29,7 @@ DECISIONS = {
     'scene_review': ('batch,choice','batch'),
 }
 UPLOADS = {
+    'upload_files': ('id,status','id'),
     'removed_photos': ('id,sha,fingerprint,at', 'id'),
     'photo_dates': ('source,photo,target,day','source,photo'),
     'import_hidden': ('batch,photo,token','photo'),

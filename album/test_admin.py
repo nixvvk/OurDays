@@ -2916,7 +2916,7 @@ class BackupTests(AdminBase):
    with db:
     db.execute('BEGIN IMMEDIATE')
     q.enqueue(db,'run','documents','score-dependent','1',['photo-a'])
-   self.assertIsNone(q.take(db,{('run','documents')}))
+   self.assertEqual(q.progress(db)['blockedModules'],['documents'])
    left={}
    while item:=q.take(db,routes):
     left[item.module]=item.photos
@@ -2965,6 +2965,7 @@ class BackupTests(AdminBase):
    ("INSERT INTO photo_dates VALUES('e','p','e','2000-01-01')","UPDATE photo_dates SET day='2000-01-02'"),
    ("INSERT INTO favourites VALUES('p','now')","UPDATE favourites SET photo='q'"),
    ("INSERT INTO import_hidden VALUES('b','p','t')","UPDATE import_hidden SET photo='q'"),
+   ("INSERT INTO upload_files VALUES('u','b','c','x','hash','document','{}')","UPDATE upload_files SET status='dismissed' WHERE id='u'"),
    ("INSERT OR IGNORE INTO privacy_gate VALUES(1)","DELETE FROM privacy_gate"),
    ("INSERT INTO scene_review(batch,choice) VALUES('b',1)","UPDATE scene_review SET choice=2"),
    ("INSERT INTO review_items(kind,photo,score,source,state,created_at) VALUES('document','p',1,'x','kept','now')",

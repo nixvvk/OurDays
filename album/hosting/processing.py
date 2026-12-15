@@ -174,14 +174,31 @@ def invalidate(db, photos):
         replacement[job] = new
 
 
-def progress(db):
+# Only an executable, unfinished restore can make a run wait. A failed
+# rebuild remains visible, but training can proceed without its cache.
+WAITING_FOR_RESTORE = """j.kind='run' AND EXISTS (
+    SELECT 1 FROM processing_job r WHERE r.module=j.module AND r.kind='rescore-all'
+    AND r.retry LIKE 'restore:%' AND r.state IN ('working','queued')
+    AND r.module IN (SELECT value FROM json_each(?)))"""
+
+
+def rebuilders(registered):
+    return json.dumps([module for kind, module in registered if kind == 'rescore-all'])
+
+
+def progress(db, handlers=None):
     result = dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
-    if result.get('failed'):
-        rows = db.execute("""WITH RECURSIVE chain(id,module,state) AS (
+    if result.get('failed') or result.get('queued'):
+        available = json.dumps(STAGES) if handlers is None else rebuilders(routes(handlers))
+        rows = db.execute(f"""WITH RECURSIVE chain(id,module,state) AS (
             SELECT id,module,state FROM processing_job WHERE state='failed'
+            UNION SELECT j.id,j.module,j.state FROM processing_job j
+            WHERE j.state='queued' AND {WAITING_FOR_RESTORE}
             UNION SELECT j.id,j.module,j.state FROM processing_job j JOIN chain b
             ON j.predecessor=b.id WHERE j.state='queued')
-            SELECT module FROM chain WHERE state='queued'""").fetchall()
+            SELECT module FROM chain WHERE state='queued'""", (available,)).fetchall()
+        if not rows and not result.get('failed'):
+            return result
         result['blocked'] = len(rows)
         result['blockedModules'] = sorted({m for m, in rows})
     return result
@@ -240,10 +257,9 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
                     AND (j.kind,j.module) IN (VALUES {placeholders})
-                    AND (j.kind!='run' OR NOT EXISTS (
-                        SELECT 1 FROM processing_job r WHERE r.module=j.module AND r.kind='rescore-all'
-                        AND r.retry LIKE 'restore:%' AND r.state IN ('working','queued','failed')))
-                    ORDER BY (j.kind='rescore-all' AND j.retry LIKE 'restore:%'),j.id LIMIT 1""", values).fetchone()
+                    AND NOT ({WAITING_FOR_RESTORE})
+                    ORDER BY (j.kind='rescore-all' AND j.retry LIKE 'restore:%'),j.id LIMIT 1""",
+                    (*values, rebuilders(registered))).fetchone()
         if not row:
             return None
         job, module, version, cursor, kind, retry, total = row
