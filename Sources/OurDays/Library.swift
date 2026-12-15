@@ -23,7 +23,7 @@ struct SourceLibrary: Sendable {
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         var shots = [Shot]()
-        var crops = [String: (id: String, region: PeopleIndex.Region)]()
+        var crops = FaceExamples()
         var unmatched = false
         var available = Set<String>()
         var adjusted = Set<String>()
@@ -47,11 +47,7 @@ struct SourceLibrary: Sendable {
             }
             shot.favorite = asset.isFavorite
             shot.screenshot = asset.mediaSubtypes.contains(.photoScreenshot)
-            if !shot.screenshot, let regions = index.regions[key] {
-                for (card, region) in regions where region.size > (crops[card]?.region.size ?? 0) {
-                    crops[card] = (id, region)
-                }
-            }
+            if let regions = index.regions[key] { crops.add(shot, regions: regions) }
             shots.append(shot)
         }
         guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }
@@ -78,7 +74,8 @@ struct SourceLibrary: Sendable {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
-              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot), asset.modificationDate == shot.revision
+              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot),
+              asset.creationDate == shot.date, asset.modificationDate == shot.revision
         else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
         options.isSynchronous = true
@@ -106,6 +103,7 @@ struct SourceLibrary: Sendable {
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
                 positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
         throws -> [String: [String: PeopleIndex.Region]] {
+        guard selection.allSatisfy({ policy.includesDate($0.date) }) else { throw ImportProblem.changed }
         var requests = [String: Set<String>]()
         if let album {
             let included = policy.included

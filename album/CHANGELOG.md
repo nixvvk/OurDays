@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Import only photos since a date on the Mac
+
+A second computer could only offer its whole library, although the album already had most of it. "Since a date" now limits the import to photos from a chosen day on, and a Mac without history suggests 30 days before the newest photo of the album, so that nothing between two imports is missed. The preview counts the chosen photos by year. The small faces that help to decide about a person show a recent photo, or an older one if there is no recent one. Checked: the first and the last day, photos without a date, an interrupted import of 1,001 files without repeats and the weekend with two libraries, with made-up photos. Not checked: a real library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — A missing person card can be repaired before an import
 
 When Photos renamed, merged or regrouped a person, the Mac app stopped with a general message, and the only way on was to start over. It now names each missing card and offers to replace it, or to remove the choice. A person who is kept out is never dropped silently: the app stays paused until the card is replaced, or until the owner answers the question "Stop keeping this person out?". After that the privacy question has to be answered again. All other choices stay. Checked: 20,000 random made-up libraries and 32,087 repairs lost no "Keep out" rule; the new question, two missing cards at once and going back, in both languages. Not checked: a real library. No deployment.

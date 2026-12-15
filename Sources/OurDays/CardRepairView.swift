@@ -59,8 +59,8 @@ struct CardRepairView: View {
                     (selection.query.isEmpty || label($0).localizedCaseInsensitiveContains(selection.query))
                 }) { card in
                     HStack {
-                        if let crop = model.library.crops[card.id] {
-                            LocalThumbnail(id: crop.id, region: crop.region)
+                        if let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {
+                            LocalThumbnail(id: crop.id, region: crop.region, since: nil)
                         }
                         Text(label(card))
                         Spacer()
