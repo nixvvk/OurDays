@@ -910,7 +910,9 @@ public sealed class AlbumClient : IDisposable
         }
     }
 
-    private static PendingBatch BuildPending(string batchId, string source, string libraryId, string root, IReadOnlyList<Item> items, IEnumerable<string> acknowledged) =>
+    private static PendingBatch BuildPending(
+        string batchId, string source, string libraryId, string root, IReadOnlyList<Item> items,
+        IEnumerable<string> acknowledged, IEnumerable<string>? allowedSourceIds = null) =>
         new(
             batchId,
             source,
@@ -919,7 +921,8 @@ public sealed class AlbumClient : IDisposable
             items.Select(i => new PendingItem(
                 i.Id, i.Choice.Photo.Relative, i.Choice.Photo.Bytes, i.Choice.Photo.Modified,
                 [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People])).ToArray(),
-            acknowledged.Distinct(StringComparer.Ordinal).ToArray());
+            acknowledged.Distinct(StringComparer.Ordinal).ToArray(),
+            allowedSourceIds?.Distinct(StringComparer.Ordinal).ToArray());
 
     public Task<SendOutcome> SendWithState(
         Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop,
@@ -956,6 +959,30 @@ public sealed class AlbumClient : IDisposable
         var skippedFiles = new List<SkippedFile>();
         var handledInPending = new HashSet<string>(StringComparer.Ordinal);
         bool hadPending = false;
+        HashSet<string>? pendingAllowedIds = null;
+
+        void SaveRemainingScope(IReadOnlyCollection<string>? scopeIds)
+        {
+            if (scopeIds == null)
+            {
+                SaveCheckpoint(null);
+                return;
+            }
+            var remainingScope = scopeIds.Where(id => !handledInPending.Contains(id)).ToHashSet(StringComparer.Ordinal);
+            if (remainingScope.Count == 0 || review.Count == 0)
+            {
+                SaveCheckpoint(null);
+                return;
+            }
+            var nextItems = review.Reviewed()
+                .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+                .Where(i => remainingScope.Contains(i.Id))
+                .ToArray();
+            if (nextItems.Length == 0)
+                SaveCheckpoint(null);
+            else
+                SaveCheckpoint(BuildPending("", source, key, review.Library.Root, nextItems, [], remainingScope));
+        }
 
         if (saved?.Pending is { } pending
             && string.Equals(pending.Source, source, StringComparison.Ordinal)
@@ -963,74 +990,81 @@ public sealed class AlbumClient : IDisposable
             && string.Equals(pending.Root, review.Library.Root, StringComparison.OrdinalIgnoreCase))
         {
             hadPending = true;
-            var endpoint = new Uri(url, $"api/uploads/batches/{pending.BatchId}");
-            State? remote = null;
-            try
-            {
-                remote = await WithRetry(() => Request<State>(endpoint, null, HttpStatusCode.OK, stop), progress, stop);
-            }
-            catch (StatusProblem problem) when (problem.Code == HttpStatusCode.NotFound)
-            {
-                SaveCheckpoint(null);
-            }
-            catch (StatusProblem problem)
-            {
-                throw new ImportProblem(problem.Message);
-            }
+            if (pending.AllowedSourceIds != null)
+                pendingAllowedIds = pending.AllowedSourceIds.ToHashSet(StringComparer.Ordinal);
 
-            if (remote != null)
+            if (!string.IsNullOrEmpty(pending.BatchId))
             {
-                if (remote.Published)
+                var endpoint = new Uri(url, $"api/uploads/batches/{pending.BatchId}");
+                State? remote = null;
+                try
                 {
-                    SaveCheckpoint(null);
+                    remote = await WithRetry(() => Request<State>(endpoint, null, HttpStatusCode.OK, stop), progress, stop);
                 }
-                else
+                catch (StatusProblem problem) when (problem.Code == HttpStatusCode.NotFound)
                 {
-                    var received = remote.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
-                    var (keepItems, report) = ReconcilePending(pending, review, received);
-                    resumeReport = report;
-                    var keepIds = keepItems.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-                    bool foreignReceived = received.Except(keepIds).Any();
-                    if (keepItems.Count == 0 || foreignReceived)
+                    SaveRemainingScope(pendingAllowedIds);
+                }
+                catch (StatusProblem problem)
+                {
+                    throw new ImportProblem(problem.Message);
+                }
+
+                if (remote != null)
+                {
+                    if (remote.Published)
                     {
-                        // Finishing closes the whole batch on the server; if the album already received any file
-                        // that no longer fits, leave the old batch unfinished and send all current choices in a new batch.
-                        SaveCheckpoint(null);
+                        SaveRemainingScope(pendingAllowedIds);
                     }
                     else
                     {
-                        var readyToFinish = new List<Item>();
-                        int sent = 0;
-                        foreach (var item in keepItems)
+                        var received = remote.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+                        var (keepItems, report) = ReconcilePending(pending, review, received);
+                        resumeReport = report;
+                        var keepIds = keepItems.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+                        bool foreignReceived = received.Except(keepIds).Any();
+                        if (keepItems.Count == 0 || foreignReceived)
                         {
-                            stop.ThrowIfCancellationRequested();
-                            progress?.Report($"Resuming batch · photo {++sent:N0} of {keepItems.Count:N0}…");
-                            if (received.Contains(item.Id))
+                            // Finishing closes the whole batch on the server; if the album already received any file
+                            // that no longer fits, leave the old batch unfinished and send all current choices in a new batch.
+                            SaveRemainingScope(pendingAllowedIds);
+                        }
+                        else
+                        {
+                            var readyToFinish = new List<Item>();
+                            int sent = 0;
+                            foreach (var item in keepItems)
                             {
+                                stop.ThrowIfCancellationRequested();
+                                progress?.Report($"Resuming batch · photo {++sent:N0} of {keepItems.Count:N0}…");
+                                if (received.Contains(item.Id))
+                                {
+                                    readyToFinish.Add(item);
+                                    continue;
+                                }
+                                var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
+                                if (skip is { } reason)
+                                {
+                                    skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
+                                    handledInPending.Add(item.Id);
+                                    continue;
+                                }
+                                onBytesUploaded?.Invoke(item.Choice.Photo.Bytes);
                                 readyToFinish.Add(item);
-                                continue;
                             }
-                            var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
-                            if (skip is { } reason)
-                            {
-                                skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
-                                handledInPending.Add(item.Id);
-                                continue;
-                            }
-                            readyToFinish.Add(item);
-                        }
 
-                        if (readyToFinish.Count > 0)
-                        {
-                            progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
-                            var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
-                                allowExtraFiles: false, stop, progress, retry: true);
-                            var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true, review: review);
-                            total = total.Plus(result);
-                            RecordReceipts(receipts, readyToFinish, settled);
-                            foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                            if (readyToFinish.Count > 0)
+                            {
+                                progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
+                                var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
+                                    allowExtraFiles: false, stop, progress, retry: true);
+                                var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true, review: review);
+                                total = total.Plus(result);
+                                RecordReceipts(receipts, readyToFinish, settled);
+                                foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                            }
+                            SaveRemainingScope(pendingAllowedIds);
                         }
-                        SaveCheckpoint(null);
                     }
                 }
             }
@@ -1038,7 +1072,11 @@ public sealed class AlbumClient : IDisposable
 
         if (review.Count == 0)
         {
-            if (hadPending) return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+            if (hadPending)
+            {
+                if (saved?.Pending != null) SaveCheckpoint(null);
+                return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+            }
             review.Reviewed(); // preserves standard error when nothing was ever selected
         }
 
@@ -1047,38 +1085,75 @@ public sealed class AlbumClient : IDisposable
             .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
             .Where(f => !handledInPending.Contains(f.Id))
             .ToArray();
+        bool freshExact = preMatchedIds != null || disputedIds != null;
         int preMatchedCount = preMatchedIds == null ? 0 : allSelectedItems.Count(f => preMatchedIds.Contains(f.Id));
-        var toAsk = allSelectedItems
-            .Where(f => (preMatchedIds == null || !preMatchedIds.Contains(f.Id))
-                     && (disputedIds == null || !disputedIds.Contains(f.Id)))
-            .ToArray();
-        var remaining = new List<Item>();
-        if (toAsk.Length > 0)
+        HashSet<string>? allowedIds;
+        Item[] toAsk;
+        if (freshExact)
         {
-            progress?.Report("Checking for earlier imports…");
-            foreach (var files in toAsk.Chunk(2000))
-            {
-                var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
-                var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
-                    Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
-                var known = prior.Known.ToHashSet();
-                if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
-                remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
-            }
+            toAsk = allSelectedItems
+                .Where(f => (preMatchedIds == null || !preMatchedIds.Contains(f.Id))
+                         && (disputedIds == null || !disputedIds.Contains(f.Id)))
+                .ToArray();
+            // Narrowed send scope (exact matches and/or disputed photos excluded) is checkpointed before any batch
+            // is created so restarting and resuming after declined links never widens the send to skipped photos.
+            allowedIds = toAsk.Length < allSelectedItems.Length
+                ? toAsk.Select(f => f.Id).ToHashSet(StringComparer.Ordinal)
+                : null;
+        }
+        else
+        {
+            allowedIds = pendingAllowedIds;
+            toAsk = allowedIds == null
+                ? allSelectedItems
+                : allSelectedItems.Where(f => allowedIds.Contains(f.Id)).ToArray();
         }
 
-        int count = allSelectedItems.Length;
+        if (toAsk.Length == 0)
+        {
+            if (saved?.Pending != null) SaveCheckpoint(null);
+            total = total.Plus(new Summary(0, preMatchedCount, 0, 0));
+            return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+        }
+
+        if (allowedIds != null && (saved?.Pending == null || !string.IsNullOrEmpty(saved.Pending.BatchId) || freshExact))
+            SaveCheckpoint(BuildPending("", source, key, review.Library.Root, toAsk, [], allowedIds));
+
+        var remaining = new List<Item>();
+        progress?.Report("Checking for earlier imports…");
+        foreach (var files in toAsk.Chunk(2000))
+        {
+            var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
+            var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
+                Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
+            var known = prior.Known.ToHashSet();
+            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
+            remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
+        }
+
+        int count = allowedIds != null && !freshExact ? toAsk.Length : allSelectedItems.Length;
         int done = preMatchedCount + (toAsk.Length - remaining.Count);
         total = total.Plus(new Summary(0, done, 0, 0));
 
-        foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
+        if (remaining.Count == 0)
         {
+            if (saved?.Pending != null) SaveCheckpoint(null);
+            return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+        }
+
+        var batches = remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)).ToArray();
+        var remainingAllowed = allowedIds != null
+            ? remaining.Select(f => f.Id).ToHashSet(StringComparer.Ordinal)
+            : null;
+        for (int b = 0; b < batches.Length; b++)
+        {
+            var items = batches[b];
             stop.ThrowIfCancellationRequested();
             var created = await WithRetry(() => Request<Batch>(new(url, "api/import/batches"),
                 BatchCreateBody(source, key, review), HttpStatusCode.Created, stop), progress, stop);
             if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
             string batch = created.Id;
-            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, []));
+            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, [], remainingAllowed));
 
             var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
             var readyToFinish = new List<Item>();
@@ -1105,7 +1180,23 @@ public sealed class AlbumClient : IDisposable
                 total = total.Plus(result);
                 RecordReceipts(receipts, readyToFinish, settled);
             }
-            SaveCheckpoint(null);
+            if (remainingAllowed != null)
+            {
+                foreach (var item in items) remainingAllowed.Remove(item.Id);
+                if (b + 1 < batches.Length && remainingAllowed.Count > 0)
+                {
+                    var upcoming = batches[(b + 1)..].SelectMany(x => x).ToArray();
+                    SaveCheckpoint(BuildPending("", source, key, review.Library.Root, upcoming, [], remainingAllowed));
+                }
+                else
+                {
+                    SaveCheckpoint(null);
+                }
+            }
+            else
+            {
+                SaveCheckpoint(null);
+            }
         }
 
         return new SendOutcome(total, resumeReport, [.. skippedFiles]);

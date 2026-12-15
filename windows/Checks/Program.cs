@@ -2008,6 +2008,205 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
             Check(partialCompare.Summary.AlreadyInAlbum == 4,
                 $"remaining 4 readable photos should still match during SHA compare, got {partialCompare.Summary.AlreadyInAlbum}");
         }
+        // 2c. Restart + Resume after declined Apply NEVER widens the send back to the 30 known files!
+        // Covers all three interruption points: (i) during pending batch upload, (ii) before a batch exists,
+        // and (iii) between two batches (MaxBatch=1).
+        {
+            var decDirA = Path.Combine(parentRoot, "w3-decline-resume-a");
+            var decDirB = Path.Combine(parentRoot, "w3-decline-resume-b");
+            Directory.CreateDirectory(decDirA);
+            Directory.CreateDirectory(decDirB);
+            for (int i = 1; i <= 30; i++)
+            {
+                string bytes = $"declined-known-{i:D2}-payload";
+                File.WriteAllText(Path.Combine(decDirA, $"k-{i:D2}.jpg"), bytes);
+                File.WriteAllText(Path.Combine(decDirB, $"copy-{i:D2}.jpg"), bytes);
+            }
+            string newFile1 = "brand-new-unverified-photo-1";
+            File.WriteAllText(Path.Combine(decDirB, "new-1.jpg"), newFile1);
+
+            var decServer = new ExactUpdateSimulated { PageSize = 12 };
+            using var seedClient = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5));
+            var decAlbum = await seedClient.Connect("https://g4-dec.home.test/");
+            var seedLib = Library.Scan(decDirA, takeout: false);
+            var seedSel = new Selection(seedLib, decAlbum);
+            foreach (var p in seedLib.Photos) seedSel.Assign(p, [decAlbum.Info.Members[0]]);
+            await seedClient.SendWithState(seedSel, "dec-seed-key",
+                new StateStore(Path.Combine(parentRoot, "w3-dec-seed-state")), null, default);
+            Check(decServer.TotalUploads == 30, "declined-resume seed uploaded 30 photos");
+
+            // Case (i): Decline Apply, start Send (1 new photo out of 31), cut connection during batch upload,
+            // restart with fresh AlbumClient + StateStore + Selection.RestoreFrom, and resume -> ONLY new-1.jpg sent!
+            var stateDir1 = Path.Combine(parentRoot, "w3-dec-state-1");
+            var store1 = new StateStore(stateDir1);
+            using (var c1 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5)))
+            {
+                var a1 = await c1.Connect("https://g4-dec.home.test/");
+                var lib1 = Library.Scan(decDirB, takeout: false);
+                var sel1 = new Selection(lib1, a1);
+                foreach (var p in lib1.Photos) sel1.Assign(p, [a1.Info.Members[0]]);
+                store1.Save(sel1.ExportState());
+
+                string ck1 = await c1.SignInAdmin(a1.Address, "admin", "pass");
+                var cmp1 = await c1.CompareExactBySha(sel1, "dec-pc2-key-1", ck1);
+                await c1.SignOutAdmin(a1.Address, ck1);
+                Check(cmp1.Summary.AlreadyInAlbum == 30 && cmp1.Summary.NeedUpload == 1 && cmp1.Pages.Count == 3,
+                    "declined-resume (i): 30 matched across 3 pages, 1 new");
+
+                // Person declines Apply (no ApplyExactUpdates call, so server has zero source_id links for pc2).
+                // Cut connection during upload of new-1.jpg after the batch is created.
+                using var cts1 = new CancellationTokenSource();
+                decServer.OnBeforeFileUpload = () => cts1.Cancel();
+                bool cut1 = false;
+                try
+                {
+                    await c1.SendWithState(sel1, "dec-pc2-key-1", store1, null, cts1.Token,
+                        preMatchedIds: cmp1.MatchedIds, disputedIds: cmp1.DisputedIds);
+                }
+                catch (OperationCanceledException) { cut1 = true; }
+                decServer.OnBeforeFileUpload = null;
+                Check(cut1, "declined-resume (i): upload was interrupted mid-batch");
+            }
+
+            // Simulate full app restart: brand-new StateStore, AlbumClient, Library.Scan, Selection.RestoreFrom;
+            // exactMatchedIds is gone from memory (preMatchedIds: null, disputedIds: null).
+            {
+                var storeRestart = new StateStore(stateDir1);
+                var pending = storeRestart.LoadLatestPending()?.Pending;
+                Check(pending != null && !string.IsNullOrEmpty(pending.BatchId) && pending.Items.Length == 1
+                    && pending.AllowedSourceIds is { Length: 1 },
+                    "declined-resume (i): pending batch persisted with only the 1 allowed source ID");
+                int uploadsBefore = decServer.TotalUploads;
+                long bytesBefore = decServer.UploadedImageBytes;
+                using var c2 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5));
+                var a2 = await c2.Connect("https://g4-dec.home.test/");
+                var lib2 = Library.Scan(decDirB, takeout: false);
+                var sel2 = new Selection(lib2, a2);
+                sel2.RestoreFrom(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!);
+                Check(sel2.Count == 31, "declined-resume (i): reopened export still has all 31 photos selected");
+                long resumedBytes = 0;
+                var resumed = await c2.SendWithState(sel2, "dec-pc2-key-1", storeRestart, null, default,
+                    onBytesUploaded: b => resumedBytes += b);
+                Check(resumed.Summary.Added == 1, $"declined-resume (i): expected 1 added, got {resumed.Summary.Added}");
+                Check(decServer.TotalUploads - uploadsBefore == 1,
+                    $"declined-resume (i): resume must upload only 1 file, got {decServer.TotalUploads - uploadsBefore}");
+                Check(decServer.UploadedImageBytes - bytesBefore == newFile1.Length && resumedBytes == newFile1.Length,
+                    $"declined-resume (i): resume must send exact new file bytes ({newFile1.Length}), got {decServer.UploadedImageBytes - bytesBefore}");
+                Check(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!.Pending == null,
+                    "declined-resume (i): pending cleared after completion");
+            }
+
+            // Case (ii): Decline Apply, cut connection BEFORE any batch exists -> restart & resume sends ONLY new-2.jpg!
+            string newFile2 = "brand-new-unverified-photo-2-before-batch";
+            File.WriteAllText(Path.Combine(decDirB, "new-2.jpg"), newFile2);
+            var stateDir2 = Path.Combine(parentRoot, "w3-dec-state-2");
+            var store2 = new StateStore(stateDir2);
+            using (var c1 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5)))
+            {
+                var a1 = await c1.Connect("https://g4-dec.home.test/");
+                var lib1 = Library.Scan(decDirB, takeout: false);
+                var sel1 = new Selection(lib1, a1);
+                foreach (var p in lib1.Photos) sel1.Assign(p, [a1.Info.Members[0]]);
+                store2.Save(sel1.ExportState());
+
+                string ck1 = await c1.SignInAdmin(a1.Address, "admin", "pass");
+                var cmp1 = await c1.CompareExactBySha(sel1, "dec-pc2-key-2", ck1);
+                await c1.SignOutAdmin(a1.Address, ck1);
+                Check(cmp1.Summary.AlreadyInAlbum == 31 && cmp1.Summary.NeedUpload == 1,
+                    "declined-resume (ii): 31 matched, 1 new");
+
+                using var cts2 = new CancellationTokenSource();
+                decServer.OnBeforeBatchCreate = () => cts2.Cancel();
+                bool cut2 = false;
+                try
+                {
+                    await c1.SendWithState(sel1, "dec-pc2-key-2", store2, null, cts2.Token,
+                        preMatchedIds: cmp1.MatchedIds, disputedIds: cmp1.DisputedIds);
+                }
+                catch (OperationCanceledException) { cut2 = true; }
+                decServer.OnBeforeBatchCreate = null;
+                Check(cut2, "declined-resume (ii): interrupted before batch creation");
+            }
+            {
+                var storeRestart = new StateStore(stateDir2);
+                var pending = storeRestart.LoadLatestPending()?.Pending;
+                Check(pending != null && pending.BatchId == "" && pending.Items.Length == 1
+                    && pending.AllowedSourceIds is { Length: 1 },
+                    "declined-resume (ii): pre-batch checkpoint persisted with only the 1 allowed source ID");
+                int uploadsBefore = decServer.TotalUploads;
+                long bytesBefore = decServer.UploadedImageBytes;
+                using var c2 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5));
+                var a2 = await c2.Connect("https://g4-dec.home.test/");
+                var lib2 = Library.Scan(decDirB, takeout: false);
+                var sel2 = new Selection(lib2, a2);
+                sel2.RestoreFrom(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!);
+                var resumed = await c2.SendWithState(sel2, "dec-pc2-key-2", storeRestart, null, default);
+                Check(resumed.Summary.Added == 1 && decServer.TotalUploads - uploadsBefore == 1
+                    && decServer.UploadedImageBytes - bytesBefore == newFile2.Length,
+                    $"declined-resume (ii): pre-batch resume must send only new-2.jpg ({newFile2.Length} bytes), got {decServer.TotalUploads - uploadsBefore} uploads");
+                Check(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!.Pending == null,
+                    "declined-resume (ii): pending cleared after pre-batch resume");
+            }
+
+            // Case (iii): Decline Apply with 2 new files and MaxBatch=1 -> batch 1 finishes, cut connection BETWEEN
+            // batch 1 and batch 2 -> restart & resume sends ONLY the 2nd new file (0 known files, 0 re-upload of 1st).
+            string newFile3 = "brand-new-batch-1-photo";
+            string newFile4 = "brand-new-batch-2-photo-between";
+            File.WriteAllText(Path.Combine(decDirB, "new-3.jpg"), newFile3);
+            File.WriteAllText(Path.Combine(decDirB, "new-4.jpg"), newFile4);
+            decServer.MaxBatch = 1;
+            var stateDir3 = Path.Combine(parentRoot, "w3-dec-state-3");
+            var store3 = new StateStore(stateDir3);
+            using (var c1 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5)))
+            {
+                var a1 = await c1.Connect("https://g4-dec.home.test/");
+                var lib1 = Library.Scan(decDirB, takeout: false);
+                var sel1 = new Selection(lib1, a1);
+                foreach (var p in lib1.Photos) sel1.Assign(p, [a1.Info.Members[0]]);
+                store3.Save(sel1.ExportState());
+
+                string ck1 = await c1.SignInAdmin(a1.Address, "admin", "pass");
+                var cmp1 = await c1.CompareExactBySha(sel1, "dec-pc2-key-3", ck1);
+                await c1.SignOutAdmin(a1.Address, ck1);
+                Check(cmp1.Summary.AlreadyInAlbum == 32 && cmp1.Summary.NeedUpload == 2,
+                    "declined-resume (iii): 32 matched, 2 new");
+
+                using var cts3 = new CancellationTokenSource();
+                int batchCreates = 0;
+                decServer.OnBeforeBatchCreate = () => { if (++batchCreates == 2) cts3.Cancel(); };
+                bool cut3 = false;
+                try
+                {
+                    await c1.SendWithState(sel1, "dec-pc2-key-3", store3, null, cts3.Token,
+                        preMatchedIds: cmp1.MatchedIds, disputedIds: cmp1.DisputedIds);
+                }
+                catch (OperationCanceledException) { cut3 = true; }
+                decServer.OnBeforeBatchCreate = null;
+                Check(cut3, "declined-resume (iii): interrupted between batch 1 and batch 2");
+            }
+            {
+                var storeRestart = new StateStore(stateDir3);
+                var pending = storeRestart.LoadLatestPending()?.Pending;
+                Check(pending != null && pending.BatchId == "" && pending.Items.Length == 1
+                    && pending.AllowedSourceIds is { Length: 1 },
+                    "declined-resume (iii): between-batch checkpoint keeps only the remaining 2nd new photo");
+                int uploadsBefore = decServer.TotalUploads;
+                long bytesBefore = decServer.UploadedImageBytes;
+                using var c2 = new AlbumClient(decServer, retryDelay: TimeSpan.FromMilliseconds(5));
+                var a2 = await c2.Connect("https://g4-dec.home.test/");
+                var lib2 = Library.Scan(decDirB, takeout: false);
+                var sel2 = new Selection(lib2, a2);
+                sel2.RestoreFrom(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!);
+                var resumed = await c2.SendWithState(sel2, "dec-pc2-key-3", storeRestart, null, default);
+                Check(resumed.Summary.Added == 1 && decServer.TotalUploads - uploadsBefore == 1
+                    && (decServer.UploadedImageBytes - bytesBefore == newFile4.Length
+                        || decServer.UploadedImageBytes - bytesBefore == newFile3.Length),
+                    $"declined-resume (iii): between-batch resume must upload only 1 remaining new file, got {decServer.TotalUploads - uploadsBefore}");
+                Check(storeRestart.Load(a2.Address, a2.Info.AlbumId, a2.Info.Generation)!.Pending == null,
+                    "declined-resume (iii): pending cleared after between-batch resume");
+            }
+        }
+
         await mpClient.SignOutAdmin(mpUrl, mpCookie);
     }
 
@@ -2093,6 +2292,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
     public bool AdvertiseScans { get; set; }
     public bool AdvertiseRecordsSenders { get; set; }
     public int PageSize { get; set; } = 2000;
+    public int MaxBatch { get; set; } = 100;
     public bool ForceBadIndex { get; set; }
     public int TransientDisconnects { get; set; }
     public int TotalUploads { get; private set; }
@@ -2104,6 +2304,8 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
     public void EvictAllPreviewTokens() { previewTokens.Clear(); tokenOrder.Clear(); }
     public Action? OnAfterPreview { get; set; }
     public Action? OnAfterApply { get; set; }
+    public Action? OnBeforeBatchCreate { get; set; }
+    public Action? OnBeforeFileUpload { get; set; }
     public void MutateFirstTargetMembers(string memberToRemove)
     {
         foreach (var s in bySha.Values) s.Members.Remove(memberToRemove);
@@ -2151,7 +2353,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
             });
         }
         if (path == "/api/uploads/status")
-            return JsonOk(new { enabled = true, indexReady = true, keepsOriginals = true, maxFileBytes = 5_000_000L, maxBatch = 100, formats = new[] { "JPEG", "PNG" } });
+            return JsonOk(new { enabled = true, indexReady = true, keepsOriginals = true, maxFileBytes = 5_000_000L, maxBatch = MaxBatch, formats = new[] { "JPEG", "PNG" } });
         if (path == "/api/admin/login")
         {
             var resp = JsonOk(new { ok = true });
@@ -2276,12 +2478,16 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
         }
         if (path == "/api/import/batches")
         {
+            OnBeforeBatchCreate?.Invoke();
+            stop.ThrowIfCancellationRequested();
             string batchId = Guid.NewGuid().ToString("N");
             batches[batchId] = ([], false);
             return JsonOk(new { id = batchId }, HttpStatusCode.Created);
         }
         if (path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal) && path.EndsWith("/files", StringComparison.Ordinal))
         {
+            OnBeforeFileUpload?.Invoke();
+            stop.ThrowIfCancellationRequested();
             string batchId = path.Split('/')[4];
             string uploadId = request.Content!.Headers.GetValues("X-Upload-Id").Single();
             byte[] bytes = await request.Content!.ReadAsByteArrayAsync(stop);
