@@ -1829,16 +1829,21 @@ function drawTrainingSummary(data){
  const box=$('#training-summary');
  if(!box)return;
  const jobs=data&&data.jobs;
- if(!jobs||!['ready','waiting','background','failed'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)){
+ const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
+ if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length)){
   box.hidden=true;return;
  }
- const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0;
+ const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  $('#training-summary-lead').textContent=`Готово до перегляду: ${photoWord(ready)}. ${waiting?`${waiting} чекають вашого рішення.`:'Нічого не чекає на перевірку.'}${bg?` Решту перевіряємо у фоні (${bg}).`:''}`;
  const parts=[];
  if(waiting)parts.push(`Затримані файли: ${waiting}`);
  const optionalPending=(data.modules||[]).reduce((n,m)=>n+(m.pending||0),0);
  if(optionalPending)parts.push(`Необов’язкові покращення: ${optionalPending}`);
  if(failed)parts.push(`Технічні збої: ${failed}`);
+ if(blocked||blockedMods.length){
+  const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
+  parts.push(names?`Заблоковані етапи (${blocked||blockedMods.length}): ${names}`:`Заблоковані етапи: ${blocked}`);
+ }
  $('#training-summary-detail').textContent=parts.join(' · ');
  const btn=$('#training-summary-review');
  if(btn){

@@ -1829,16 +1829,21 @@ function drawTrainingSummary(data){
  const box=$('#training-summary');
  if(!box)return;
  const jobs=data&&data.jobs;
- if(!jobs||!['ready','waiting','background','failed'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)){
+ const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
+ if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length)){
   box.hidden=true;return;
  }
- const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0;
+ const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  $('#training-summary-lead').textContent=`Ready to view: ${photoWord(ready)}. ${waiting?`${waiting} waiting for your decision.`:'Nothing waiting for review.'}${bg?` Checking the rest in the background (${bg}).`:''}`;
  const parts=[];
  if(waiting)parts.push(`Held files: ${waiting}`);
  const optionalPending=(data.modules||[]).reduce((n,m)=>n+(m.pending||0),0);
  if(optionalPending)parts.push(`Optional improvements: ${optionalPending}`);
  if(failed)parts.push(`Technical failures: ${failed}`);
+ if(blocked||blockedMods.length){
+  const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
+  parts.push(names?`Blocked stages (${blocked||blockedMods.length}): ${names}`:`Blocked stages: ${blocked}`);
+ }
  $('#training-summary-detail').textContent=parts.join(' · ');
  const btn=$('#training-summary-review');
  if(btn){

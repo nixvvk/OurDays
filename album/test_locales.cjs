@@ -1664,5 +1664,16 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].method,'POST');
   assert.equal(calls[0].url,'/api/admin/training/nudity/back');
   assert.equal(calls[0].body.question,101);
+
+  // Processing summary shows failed count and blocked stages by module name (A3).
+  nodes['#training-summary']=el();
+  nodes['#training-summary-lead']=el();
+  nodes['#training-summary-detail']=el();
+  nodes['#training-summary-review']=el();
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:5,waiting:0,background:0,failed:2,blocked:1,blockedModules:['documents','series']}});
+  assert.equal(nodes['#training-summary'].hidden,false);
+  assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Технічні збої: 2':'Technical failures: 2'));
+  assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Заблоковані етапи':'Blocked stages'));
+  assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Схожі фото':'Similar photos'));
  });
 }
