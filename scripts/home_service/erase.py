@@ -56,16 +56,29 @@ def settings(folder):
         raise RuntimeError(UNSAFE) from exc
 
 
-def screening_cache(path):
+def screening_cache(path, table='photo_score', columns=None):
     # The disposable score file is optional. Never accept another database or directory by name.
     require(stat.S_ISREG(checked(path)[2]))
     try:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
             require(db.execute("SELECT type,name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").fetchall()
-                    == [("table", "photo_score")])
-            require([row[1] for row in db.execute("PRAGMA table_info(photo_score)")] ==
-                    ["photo", "module", "model", "stamp", "scores"])
+                    == [("table", table)])
+            require([row[1] for row in db.execute(f"PRAGMA table_info({table})")] ==
+                    (columns or ["photo", "module", "model", "stamp", "scores"]))
+    except sqlite3.Error as exc:
+        raise RuntimeError(UNSAFE) from exc
+
+
+def face_plan(path, token):
+    require(stat.S_ISREG(checked(path)[2]))
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            require(set(db.execute("SELECT type,name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")) ==
+                    {("table", n) for n in ("meta","image","face","edge","hint","proposal","summary","snapshot")}
+                    | {("index","by_picture")})
+            require(db.execute("SELECT * FROM meta").fetchall() == [("review-interface-2",token)])
     except sqlite3.Error as exc:
         raise RuntimeError(UNSAFE) from exc
 
@@ -88,6 +101,12 @@ def inventory(service, backup):
         else:
             if path.name == "album.sqlite3.screening.sqlite3":
                 screening_cache(path)
+            elif path.name == "album.sqlite3.readings-v2.sqlite3":
+                screening_cache(path,"readings",["photo","stamp","model","faces","width","height"])
+            elif path.name == "album.sqlite3.readings-v2.links.sqlite3":
+                screening_cache(path,"ranking",["member","query","revision","score","examples"])
+            elif match := re.fullmatch(r"album[.]sqlite3[.]people-v2-([0-9a-f]{32})[.]sqlite3", path.name):
+                face_plan(path, match[1])
             else:
                 require(path.name in DATA)
             items[path] = tuple(tree(path))

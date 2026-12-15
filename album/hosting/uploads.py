@@ -892,6 +892,8 @@ class UploadStore:
      # The editing service uses tuples for optimistic version comparisons.
      connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
      with closing(connect()) as db:
+      poll=getattr(self.processing_handlers.get('faces'),'poll',None)
+      if poll:poll(db)
       if processing.work(db,self.processing_handlers,self.processing_commit):continue
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()

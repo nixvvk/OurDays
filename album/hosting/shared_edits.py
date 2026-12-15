@@ -1370,6 +1370,9 @@ class PeopleReview:
   db.execute('PRAGMA people.secure_delete=ON')
 
  def erase(self,db,photo):
+  try:from . import people_live
+  except ImportError:import people_live
+  people_live.erase(self,db,photo)
   if self.available():
    self.attach(db)
    db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
@@ -4031,6 +4034,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    server.uploads.processing_handlers['nudity']=privacy_rounds.Privacy(server.admin)
    try:from . import series_rounds
    except ImportError:import series_rounds
+   try:from . import people_live
+   except ImportError:import people_live
+   server.uploads.processing_handlers['faces']=people_live.configured(server.admin)
    server.uploads.processing_handlers['series']=series_rounds.Series(server.admin)
   server.name_checks=Checks(server.admin)
  return server

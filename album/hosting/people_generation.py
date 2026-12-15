@@ -99,8 +99,10 @@ def build(db, database, readings, source, output, token):
         CREATE TABLE hint(query,ref,score,gap);
         CREATE TABLE proposal(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,strength);
         CREATE TABLE summary(data);
+        CREATE TABLE snapshot(version);
     """)
     db.execute('INSERT INTO meta VALUES(?,?)',(VERSION,token))
+    db.execute('INSERT INTO snapshot VALUES(?)',(source.version,))
     db.execute('INSERT INTO summary VALUES(?)',(json.dumps(output['people']),))
     groups, candidates = {}, {}
     for number, group in enumerate(output['cards']+output['unknown'],1):

@@ -1,5 +1,5 @@
 """Disposable, private readings. The worker sees neither album database nor live index."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 from pathlib import Path
 import sqlite3
@@ -13,7 +13,12 @@ except ImportError:
     import processing
     from people_input import stamp
 
-from recognition.pins import VERSION
+if __package__:
+    from recognition.pins import VERSION
+else:
+    # Direct invocation of the hosting script has only hosting/ on sys.path.
+    from runpy import run_path
+    VERSION = run_path(str(Path(__file__).resolve().parents[1]/'recognition'/'pins.py'))['VERSION']
 
 
 class Reader:
@@ -69,16 +74,18 @@ class Reader:
                     raise FileExistsError
                 if type(json.loads(faces)) is not list or min(w, h) <= 0:
                     raise ValueError
-            if guard:
-                guard(missing)
-            self.check()
-            if not self.path.exists():
-                self.path.touch(mode=0o600, exist_ok=False)
-            with closing(sqlite3.connect(self.path)) as db, db:
-                db.execute('PRAGMA secure_delete=ON')
-                db.execute('''CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,
-                              faces TEXT,width INTEGER,height INTEGER)''')
-                db.executemany('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)', rows)
+            with guard(missing) if guard else nullcontext():
+                self.save(rows)
+
+    def save(self, rows):
+        self.check()
+        if not self.path.exists():
+            self.path.touch(mode=0o600, exist_ok=False)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('PRAGMA secure_delete=ON')
+            db.execute('''CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,
+                          faces TEXT,width INTEGER,height INTEGER)''')
+            db.executemany('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)', rows)
 
     @property
     def links(self):
