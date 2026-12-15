@@ -52,6 +52,14 @@ struct WizardView: View {
                             .foregroundStyle(muted)
                     }
                 }
+                if !model.busy && !model.exporting && model.history.pending != nil {
+                    HStack {
+                        Text(previewText("An import is unfinished.", "Є незавершений імпорт."))
+                        Button(previewText("Set aside this import…", "Відкласти цей імпорт…")) {
+                            model.confirmSetAside()
+                        }.disabled(model.connecting || model.comparing)
+                    }.foregroundStyle(ink)
+                }
                 if model.busy {
                     Spacer()
                     if model.scanningPets {
@@ -76,7 +84,7 @@ struct WizardView: View {
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
                     case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
                     case .result:
-                        if let progress = model.sending { AlbumResult(model: model, progress: progress) }
+                        if let progress = model.sending { ScrollView { AlbumResult(model: model, progress: progress) } }
                         else { result }
                     }
                     if model.stage != .people { Spacer(minLength: 0) }

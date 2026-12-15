@@ -138,8 +138,9 @@ The app also saves, only when the person presses "Save numbers…", a JSON file 
 
 - "Stop" on the result screen cancels the work. The checkpoint is already on disk. The app shows "Import stopped" and the button "Resume". The same applies after a connection error: the message appears and "Resume" is offered.
 - Quitting the app mid-send has the same effect. The next run shows "Resume import" instead of "Send to album" on the Preview step when a pending batch exists.
-- Resume uses the same batch and the same upload IDs. It rechecks the album (same name and members), the limits and the People index. If the selection, the member list, the rules or the address differ from the saved batch, it stops with "The album, member list or pending selection changed. Reconnect and review your choices."
-- Files already received stay received. A lost acknowledgement is safe because the album keeps the first copy of an upload ID.
+- Resume checks the destination, limits, People index and current Preview. If Photos changes after Preview, refresh and review the selection again. Unchanged items use the saved upload IDs even if the order changes. Removed, edited or newly excluded items stay out of the old batch. A selected edit goes through the normal check in a new batch.
+- If the selection changed, the app checks server receipts, including any lost acknowledgements. If the server already received a dropped item, the app reports the count and leaves that entire batch unfinished. It checks the current selection again in a fresh batch. An eligible file may be transferred again. A new exclusion cannot recall files already sent.
+- “Set aside this import…” is available even when no photo qualifies. Confirm to clear only the unfinished checkpoint on this Mac. The library key, earlier receipts, address and settings stay. No files are sent or removed. Ask the administrator to check any earlier server copies.
 - Completed batches stay in the album and may be visible to the family at once. Stop cannot undo them.
 - A batch whose checks run longer than 10 minutes ends with "The album is still processing this batch. Resume to check again."
 

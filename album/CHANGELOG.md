@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — An interrupted Mac import continues with today's choices
+
+If a photo was deleted, edited or kept out after an import had stopped, the app could not continue and had to be reset by hand. It now compares the unfinished batch with the current choices, sends only what still fits, and leaves the whole old batch unfinished when the album had already received something that no longer does. "Set aside this import…" forgets the unfinished batch after a question and keeps the earlier history. Checked: deleted, edited, deselected and kept-out photos, a lost acknowledgement, and a stopped program against a made-up album. Not checked: a real interrupted import. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Pets come in only when the family asks for them
 
 "Include dogs and cats" was on for everybody and added photos of any animal, also other people's, even without a chosen person. It is now off for a new library, stands on the pages People and Rules, and says what switching it on adds. A choice saved earlier stays as it is, and "Keep out" still wins. Checked: new, saved-on and saved-off choices, a pet in a photo with a person who is kept out, both languages. Not checked: the detection on real pictures. No deployment.

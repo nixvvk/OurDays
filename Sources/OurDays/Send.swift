@@ -2,6 +2,30 @@ import AlbumCore
 import SwiftUI
 
 extension Wizard {
+    func confirmSetAside() {
+        guard !exporting, !comparing, !connecting, !busy, history.pending != nil, let store else { return }
+        let expected = history
+        let question = NSAlert()
+        question.messageText = previewText("Set aside this unfinished import?", "Відкласти незавершений імпорт?")
+        question.informativeText = previewText(
+            "This Mac will forget the unfinished batch and keep earlier import history. Files already received stay on the album server. Nothing will be sent or deleted. You can review your selection and start again.",
+            "Цей Mac забуде незавершену партію та збереже історію імпорту. Уже отримані файли залишаться на сервері альбому. Нічого не надсилатиметься й не видалятиметься. Ви зможете переглянути вибір і почати знову.")
+        question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
+        question.addButton(withTitle: previewText("Set aside", "Відкласти"))
+        guard question.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            history = try store.setAside(expected)
+            clearComparison()
+            if stage == .result {
+                sending = nil
+                sendStopped = false
+                needsNaming = nil
+                library = history.applying(to: library)
+                stage = .people
+            }
+        } catch { message = error.localizedDescription }
+    }
+
     func send() {
         guard !busy, !exporting, allowed, mapped, needsNaming == false, let source, let store,
               let album, !plan.ready.isEmpty, history.address == address else { return }
@@ -23,7 +47,7 @@ extension Wizard {
             let client = try AlbumClient(reviewed.address)
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address,
-                  saved.policy == settings else { throw TransferError.changed }
+                  saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()
             var session = Transfer(client: client, store: store, history: saved, read: { shot in
@@ -33,7 +57,12 @@ extension Wizard {
         }
         sender = work
         Task {
-            defer { exporting = false; sender = nil }
+            defer {
+                exporting = false
+                sender = nil
+                if let latest = try? store.load(), latest.library == reviewed.library,
+                   latest.address == reviewed.address { history = latest }
+            }
             do { sending = try await work.value }
             catch {
                 sendStopped = true
@@ -65,6 +94,16 @@ struct AlbumResult: View {
             row("Waiting for a parent’s look", progress.waiting)
             row("Not on this Mac", progress.unavailable)
             row("Failed", progress.failed)
+            if progress.leftOutOfBatch > 0 {
+                row(previewText("Left out of the old batch", "Пропущено в попередній партії"), progress.leftOutOfBatch)
+                if progress.alreadyReceivedOutsideSelection > 0 {
+                    row(previewText("Already received by the server", "Уже отримано сервером"), progress.alreadyReceivedOutsideSelection)
+                    Text(previewText(
+                        "The server already received files outside your current selection. The app left that batch unfinished. Ask the album administrator to check those files.",
+                        "Сервер уже отримав файли поза поточним вибором. Програма не завершила ту партію. Попросіть адміністратора альбому перевірити ці файли."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
             if model.sendStopped { Text("Completed batches stay in the album. Resume rechecks your choices.") }
             if !model.exporting, let destination = try? AlbumAddress(model.history.address) {

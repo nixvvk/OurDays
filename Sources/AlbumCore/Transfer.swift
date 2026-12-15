@@ -39,7 +39,7 @@ public struct ImportItem: Codable, Equatable, Sendable {
     }
 }
 
-public struct PendingBatch: Codable, Sendable {
+public struct PendingBatch: Codable, Equatable, Sendable {
     public let id: String
     let items: [ImportItem]
     var received = Set<String>()
@@ -49,6 +49,7 @@ public struct PendingBatch: Codable, Sendable {
 
 public struct TransferProgress: Sendable {
     public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
+    public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
     public var phase = "Checking the album…"
     public var issue: String?
     public init() {}
@@ -141,12 +142,11 @@ public struct Transfer {
         }
         try Task.checkCancellation()
         if let pending = history.pending {
-            let ids = Set(pending.items.map(\.sourceID))
-            guard !ids.isEmpty, pending.items.count <= limits.maxBatch,
-                  pending.id.count == 32, pending.id.allSatisfy(\.isHexDigit),
-                  work.filter({ ids.contains($0.sourceID) }) == pending.items else { throw TransferError.changed }
-            work.removeAll { ids.contains($0.sourceID) }
-            try await upload(pending, lookup, limits)
+            if let safe = try await reconcile(pending, work, limits) {
+                let ids = Set(safe.items.map(\.sourceID))
+                work.removeAll { ids.contains($0.sourceID) }
+                try await upload(safe, lookup, limits)
+            }
         }
         // Resume an interrupted batch first. It passed preflight when it was
         // created and may still need finish even if some files are now known.
@@ -171,6 +171,49 @@ public struct Transfer {
             work.removeFirst(items.count)
         }
         return progress
+    }
+
+    // Compare the entire decision (including revision and members), in the old
+    // batch order. Never infer eligibility from a saved item or album receipt.
+    private mutating func reconcile(_ batch: PendingBatch, _ work: [ImportItem],
+                                    _ limits: UploadLimits) async throws -> PendingBatch? {
+        let ids = Set(batch.items.map(\.id))
+        guard !ids.isEmpty, ids.count == batch.items.count, ids.count <= limits.maxBatch,
+              Set(batch.items.map(\.sourceID)).count == ids.count,
+              batch.id.count == 32, batch.id.allSatisfy(\.isHexDigit),
+              batch.received.isSubset(of: ids), batch.skipped.isSubset(of: ids),
+              batch.received.isDisjoint(with: batch.skipped),
+              (0...batch.skipped.count).contains(batch.unavailable) else { throw TransferError.changed }
+        let current = Dictionary(uniqueKeysWithValues: work.map { ($0.id, $0) })
+        let kept = batch.items.filter { current[$0.id] == $0 }
+        guard kept.count < batch.items.count else { return batch }
+
+        // A cancelled request may have arrived after the last local checkpoint.
+        let remote = try await receivedIDs(batch.id)
+        try Task.checkCancellation()
+        guard remote.isSubset(of: ids), batch.received.isSubset(of: remote),
+              batch.skipped.isDisjoint(with: remote) else { throw TransferError.contract }
+        let eligible = Set(kept.map(\.id))
+        progress.leftOutOfBatch = ids.count - eligible.count
+        progress.alreadyReceivedOutsideSelection = remote.subtracting(eligible).count
+        update(progress)
+
+        // Finishing marks a whole batch published. If any obsolete item reached
+        // the album, leave that batch unfinished and preflight active choices anew.
+        var next: PendingBatch?
+        if !kept.isEmpty && remote.isSubset(of: eligible) {
+            let skipped = batch.skipped.intersection(eligible)
+            let unavailable = kept.filter { item in
+                guard skipped.contains(item.id) else { return false }
+                let receipt = history.receipts[item.sourceID]
+                return receipt?.revision != item.revision || receipt?.result != .failed
+            }.count
+            next = PendingBatch(id: batch.id, items: kept, received: remote,
+                                skipped: skipped, unavailable: unavailable)
+        }
+        history.pending = next
+        try store.save(history)
+        return next
     }
 
     mutating func upload(_ batch: PendingBatch, _ lookup: [String: Shot], _ limits: UploadLimits) async throws {

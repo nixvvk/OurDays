@@ -74,6 +74,18 @@ public struct HistoryFile: Sendable {
         catch CocoaError.fileReadNoSuchFile { return History() }
     }
 
+    // A second window or a completed transfer may have replaced this checkpoint.
+    public func setAside(_ expected: History) throws -> History {
+        var current = try load()
+        guard expected.pending != nil, current.library == expected.library,
+              current.address == expected.address, current.pending == expected.pending else {
+            throw TransferError.changed
+        }
+        current.pending = nil
+        try save(current)
+        return current
+    }
+
     public func save(_ history: History) throws {
         try JSONEncoder().encode(history).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
