@@ -40,6 +40,66 @@ func verifyDemo(_ wizard: Wizard) async {
     wizard.chosenLibrary = nil
     wizard.sample()
     wizard.selectExamples()
+    let catalog = wizard.library, excluded = catalog.people[5]
+    wizard.role(excluded).wrappedValue = .exclude
+    let old = catalog.people[0], new = catalog.people[6]
+    var partial = catalog
+    partial.people.removeAll { $0 == old || $0 == excluded }
+    wizard.acceptScan(partial)
+    precondition(!wizard.allowed && wizard.issues.count == 2 && wizard.message == nil)
+    wizard.resolve(wizard.issues.first { $0.rule == .exclude }!, using: nil)
+    precondition(!wizard.allowed && wizard.issues.count == 2)
+    wizard.resolve(wizard.issues.first { $0.rule == .include }!, using: new)
+    precondition(!wizard.allowed && wizard.policy.included.contains(new.id))
+    wizard.acceptScan(catalog)
+    precondition(wizard.issues.isEmpty && wizard.policy.blocked == [excluded.id])
+    let question = exclusionQuestion()
+    precondition(question.buttons.first?.keyEquivalent == "\r" && question.buttons.last?.keyEquivalent == "")
+    precondition(question.buttons.first?.title == cardText("Go back", "Назад"))
+    wizard.role(old).wrappedValue = .exclude
+    wizard.policy.minimum = 2
+    wizard.policy.aliases[new.id] = "sample-alias"
+    var saved = Shot(id: "kept", cards: [new.id])
+    saved.revision = Date()
+    wizard.history.record(saved, as: .confirmed)
+    wizard.acceptScan(partial)
+    let candidate = wizard.issues.first { $0.id == excluded.id }!
+    wizard.resolve(candidate, using: nil)
+    precondition(wizard.policy.blocked == [old.id, excluded.id])
+    wizard.needsNaming = false
+    wizard.resolve(candidate, using: nil, confirmedRemoval: true)
+    precondition(wizard.policy.blocked == [old.id] && wizard.issues.count == 1 && !wizard.allowed)
+    precondition(wizard.policy.minimum == 2 && wizard.policy.aliases[new.id] == "sample-alias")
+    precondition(wizard.history.receipts["kept"]?.result == .confirmed && wizard.needsNaming == nil)
+    wizard.resolve(wizard.issues[0], using: nil, confirmedRemoval: true)
+    precondition(wizard.allowed && wizard.needsNaming == nil)
+    wizard.startExport()
+    precondition(!wizard.exporting)
+    // Dropping a missing inclusion must not relax the threshold later, even
+    // when the user edits another card or pet matching is switched on.
+    wizard.reset()
+    wizard.sample()
+    wizard.role(old).wrappedValue = .include
+    wizard.role(new).wrappedValue = .include
+    wizard.policy.minimum = 2
+    wizard.acceptScan(partial)
+    wizard.resolve(wizard.issues[0], using: nil)
+    wizard.role(catalog.people[2]).wrappedValue = .exclude
+    guard wizard.policy.minimum == 2, wizard.canAdvance, !wizard.allowed else {
+        print("Repair changed the two-person rule after editing an exclusion")
+        exit(4)
+    }
+    wizard.source = SourceLibrary(package: package) // no scan or Photos permission
+    wizard.policy.includePets = true
+    guard wizard.policy.includePets, !wizard.allowed else {
+        print("Pet matching bypassed the unresolved minimum")
+        exit(5)
+    }
+    wizard.policy.minimum = 1
+    precondition(wizard.allowed)
+    wizard.reset()
+    wizard.sample()
+    wizard.selectExamples()
     let count = wizard.plan.ready.count
     wizard.role(wizard.library.people[4]).wrappedValue = .exclude
     precondition(wizard.plan.ready.count < count && wizard.allowed)

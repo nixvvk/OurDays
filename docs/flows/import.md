@@ -181,7 +181,7 @@ When to use which:
 | The certificate is not trusted | "The Mac could not verify the album certificate. Check the address and certificate trust." |
 | The album is not v2 | "The album returned an unexpected response. Check that it supports import version 2." |
 | Uploads are off or still indexing | "This album is not accepting uploads yet. Check the admin page and try again." (Windows: "Uploads are unavailable. Check album indexing, original storage and upload settings.") |
-| A card with a rule vanished from the library | "A saved card could not be verified. Refresh or start over before continuing." and the import pauses |
+| A card with a rule vanished from the library | The Mac pauses at **Review saved choices**. Refresh after restoring the card in Photos or replace it. Only an included choice can be removed |
 | The member list or the selection changed since the preview | "The album, member list or pending selection changed. Reconnect and review your choices." |
 | Photo only in iCloud, downloads off | Counted "Not on this Mac". Offered again next time |
 | A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |

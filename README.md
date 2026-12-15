@@ -83,7 +83,7 @@ The app reads the index again before writing or sending. A changed selection sto
 - Only visible still images returned by PhotoKit are considered. A Live Photo contributes its still image. Some assets may be unavailable locally. An unavailable or failed item is counted separately.
 - This Mac does not check for documents, text or sensitive content. Review your selection before sharing.
 - The app preserves the current file exactly as supplied by PhotoKit, including any embedded EXIF, GPS or other metadata. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
-- Preview saves card rules, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
+- Connecting or previewing saves card rules, included card labels for local repairs, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
 
 For help, [prepare a report without family details](PRIVACY.md#reporting-a-problem) or [report a security concern privately](SECURITY.md).
 

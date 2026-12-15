@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — A missing person card can be repaired before an import
+
+When Photos renamed, merged or regrouped a person, the Mac app stopped with a general message, and the only way on was to start over. It now names each missing card and offers to replace it, or to remove the choice. A person who is kept out is never dropped silently: the app stays paused until the card is replaced, or until the owner answers the question "Stop keeping this person out?". After that the privacy question has to be answered again. All other choices stay. Checked: 20,000 random made-up libraries and 32,087 repairs lost no "Keep out" rule; the new question, two missing cards at once and going back, in both languages. Not checked: a real library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — The Mac app suggests the Photos library
 
 Every import started with a file dialog in which the person had to find the System Photo Library. The app now shows the library at its usual place and one button, "Use this library"; "Browse…" and dragging from Finder stay. Only a real attempt to read the library decides: if it fails for the suggested one, the app asks once to select it by hand. If nothing is at the usual place, the card says "Choose your library". The library check uses the same choice. Checked: a readable file that is no database, a cancelled dialog, a wrong choice by hand and a file that is missing, with made-up libraries, in English and Ukrainian. Not checked: the permission question of macOS with a real library. No deployment.

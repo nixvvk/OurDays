@@ -15,7 +15,7 @@ extension Wizard {
     }
 
     func connectAlbum() async {
-        guard !demo, !connecting, !busy else { return }
+        guard !demo, !connecting, !busy, issues.isEmpty, !plan.paused else { return }
         connecting = true
         album = nil
         defer { connecting = false }
@@ -24,6 +24,7 @@ extension Wizard {
             let info = try await client.info()
             var next = history
             next.policy = policy
+            next.rememberIncluded(in: library)
             if next.pending != nil && next.address != client.address.url.absoluteString {
                 throw TransferError.changed
             }

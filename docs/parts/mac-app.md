@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: f4e97d8
 ---
 
@@ -39,7 +39,7 @@ The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic
 A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
 
 1. Library. The first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…**. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
-2. People. The person sets a rule on each card.
+2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches and answer the privacy question again.
 3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members.
 5. Preview. The app runs the optional pet check, shows counts, and offers "Send to album" or "Local copies…".
@@ -63,7 +63,7 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 
 Details:
 
-- "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. It falls back to one when fewer than two are included.
+- "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
 - "Include dogs and cats" is on by default. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and no members. See the note under Limits.
 - Photos taken before the start date are skipped. Photos without any capture date are skipped when a start date is set.
@@ -127,7 +127,7 @@ One JSON file per library at `~/Library/Application Support/OurDays/<hash>.json`
 - `pending`: the batch in progress (batch ID, items with local ID, edit time, member IDs and pet flag, which were received, skipped, unavailable);
 - `receipts`: for each photo's local ID, the edit time and a result of `confirmed`, `waiting` or `failed`.
 
-It holds no names of people. It is written when connecting to an album, when pressing "Preview", before bytes are sent and during sending (after the first file, every 16th file and after each skipped file). The sidebar says "Rules and import history stay on this Mac."
+The optional `includedCards` field remembers local display labels of included cards to help repair a later change. Excluded names and face crops are never written to that field. Older histories with IDs alone still load. The file is written when connecting to an album, when pressing "Preview", before bytes are sent and during sending (after the first file, every 16th file and after each skipped file). The sidebar says "Rules and import history stay on this Mac."
 
 "Start over" clears the window but does not delete this file. Choosing the same library again reloads it. Changing to a different album address clears the member matches, the receipts and the pending batch, keeps the library UUID, and is refused while a batch is pending for the old address.
 
@@ -158,7 +158,7 @@ Exact labels are in quotes.
 | "Library check…" | Library step, or launch with `--library-check` | Uses the same library selection and access checks; shows counts as JSON text |
 | "Check which photos need iCloud" | Library check sheet | Tests each visible still locally without network and discards the data. "Stop" cancels |
 | "Save numbers…" | Library check sheet | Saves `OurDays-Check.json` |
-| "Find a person", "Refresh" | People | Filters the list; rereads the library. A refresh fails if a card that has a rule disappeared |
+| "Find a person", "Refresh" | People | Filters the list or rereads Photos. A missing card with a rule opens **Review saved choices** |
 | "Include" / "No rule" / "Keep out" | People, per card | Sets the rule. For unnamed groups the middle option reads "Nobody we need" |
 | "Review largest unnamed groups", "Show 20 more", "Hide unnamed groups" | People | Lists unnamed groups with face crops, largest first, 20 at a time |
 | Count line | People | "N included", "N kept out", "N matching photos" |
@@ -231,6 +231,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |
 | `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
 | `Sources/AlbumCore/Selection.swift` | `Person`, `Rule`, `Shot`, `Catalog`, `Policy`, `Plan`, `Outcome` |
+| `Sources/AlbumCore/CardRepair.swift`, `Sources/OurDays/CardRepairView.swift` | Identify missing or changed choices and request explicit repairs |
 | `Sources/AlbumCore/PeopleIndex.swift` | `PeopleIndex.read`, `memberPositions`, `ImportProblem` |
 | `Sources/AlbumCore/Transfer.swift` | `Transfer`, `ImportItem`, `PendingBatch`, `TransferProgress`, `AlbumClient.limits/create/send` |
 | `Sources/AlbumCore/Finish.swift` | `Transfer.complete`, `poll` |
