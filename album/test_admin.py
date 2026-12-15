@@ -2684,6 +2684,8 @@ class HeldInboxTests(AdminBase):
   docs=store.processing_handlers['documents']
   with patch.object(uploads,'capture_marker',return_value=True),patch.object(uploads,'ocr') as reader:
    _,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  with store.connect() as db:
+   self.assertIsNone(db.execute("SELECT 1 FROM processing_item WHERE photo=?",('upload-'+ident,)).fetchone())
   reader.assert_not_called()
   self.assertEqual(self.state(ident)[0],'document')
   self.assertNotIn('upload-'+ident,docs.cached())

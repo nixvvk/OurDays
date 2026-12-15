@@ -1285,7 +1285,8 @@ class UploadStore:
    with self.connect() as con:
     con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
     if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
-    if (status=='document' and 'documents' in self.processing_handlers and
+    # A capture marker is decisive without OCR. Do not retry it as an uncertain document.
+    if (status=='document' and not screen and 'documents' in self.processing_handlers and
         data.get('privacy','unavailable' if self.screening else 'clear')=='clear'):
      try:from . import processing
      except ImportError:import processing
