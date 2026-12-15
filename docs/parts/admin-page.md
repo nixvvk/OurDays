@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/config/README.md]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
 verified: f4e97d8
 ---
 
@@ -294,3 +294,4 @@ A table of the last 200 recorded actions: time, administrator, what happened, ev
 - `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, backup, accounts, and the generated admin pages.
 - `album/test_uploads.py`: held uploads, removal records and later uploads.
 - `album/test_locales.cjs`: the Ukrainian admin page matches its source.
+- `album/test_admin_tokens.cjs`: no hardcoded colours outside the `.admin-page` token block in `admin.css` or inline SVG colours in `admin.html`, every colour variable defined, and default Light text/background pairs meet 4.5:1 contrast.
