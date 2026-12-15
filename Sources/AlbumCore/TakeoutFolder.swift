@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum TakeoutIssue: LocalizedError {
-    case layout, offline, tooLarge, zone, skippedFolder, uncheckedCopy
+    case layout, offline, tooLarge, zone, skippedFolder, uncheckedCopy, excludedCopy, skippedLabel
     public var errorDescription: String? {
         let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
         switch self {
@@ -10,8 +10,14 @@ public enum TakeoutIssue: LocalizedError {
             return uk ? "Надсилання призупинено. Відновіть доступ до пропущених папок і повторіть пошук, щоб перевірити всі копії."
                       : "Sending paused. Restore access to the skipped folders and scan again to check all copies."
         case .uncheckedCopy:
-            return uk ? "Не вдалося перевірити виключення для всіх копій. Збережіть пропущені фото та їхні файли JSON на цьому Mac і повторіть пошук."
-                      : "Some copies could have exclusions. Make the skipped photos and their JSON files readable on this Mac, then scan again."
+            return uk ? "Не вдалося перевірити всі копії. Перевірте доступ і файли JSON. Для порожніх або завеликих файлів виберіть інший повний експорт і повторіть пошук."
+                      : "Some copies couldn’t be checked. Check access and the JSON files. For empty or oversized files, choose another complete export and scan again."
+        case .excludedCopy:
+            return uk ? "Пропущене фото має позначку «Виключити». Виберіть повний експорт і повторіть пошук, щоб виключити всі його копії."
+                      : "A skipped photo has a Keep out label. Choose a complete export and scan again so all its copies can be excluded."
+        case .skippedLabel:
+            return uk ? "На кроці «Люди» виберіть «Людина» або «Тварина» для позначок пропущених фото або вимкніть імпорт тварин."
+                      : "In People, choose Person or Pet for labels on skipped photos, or turn off pet import."
         case .layout:
             return uk ? "Виберіть розпаковану папку Google Фото з файлами JSON поруч із фотографіями."
                       : "Choose the extracted Google Photos folder with the JSON files beside the photos."
@@ -71,14 +77,36 @@ enum TakeoutFolder {
         return String(cString:buffer)
     }
 
+    static func zipStamp(_ url: URL) throws -> Stamp {
+        let path = try resolved(url)
+        guard !path.split(separator:"/").contains(where: { $0.lowercased().hasSuffix(".photoslibrary") }) else {
+            throw TakeoutIssue.layout
+        }
+        let value = try check(url, url.resourceValues(forKeys: keys))
+        guard value.st_mode & S_IFMT == S_IFREG else { throw ImportProblem.changed }
+        return Stamp(value)
+    }
+
+    // A product is a direct child of Takeout. ZIPs can omit the outer
+    // Takeout directory, but never start a second export inside a product.
+    static func inPhotos(_ path: String, archive: Bool = false) -> Bool {
+        let dirs = path.split(separator: "/").dropLast()
+        if let first = dirs.first, folders.contains(first.lowercased()) { return true }
+        guard let marker = dirs.firstIndex(where: { $0.lowercased() == "takeout" }),
+              !archive || marker == 0, let product = dirs.dropFirst(marker + 1).first else { return false }
+        return folders.contains(product.lowercased())
+    }
+
     static func entries(_ url: URL, skipping: inout Set<String>) throws -> [TakeoutSource.Entry] {
         let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
         guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })
         else { throw TakeoutIssue.layout }
         let fm = FileManager.default
         var entries = [TakeoutSource.Entry]()
-        var dirs = [root]
-        while let dir = dirs.popLast() {
+        var dirs = [(root, 0, false, true)]
+        var scoped = [TakeoutSource.Entry]()
+        var foundProduct = false
+        while let (dir, depth, inside, looking) = dirs.popLast() {
             try Task.checkCancellation()
             guard try resolved(dir) == dir.path else { throw ImportProblem.changed }
             let children: [URL]
@@ -92,6 +120,18 @@ enum TakeoutFolder {
                 skipping.insert(dir.path)
                 continue
             }
+            // Finder appends a number to later parts. A parent can also have
+            // been renamed. Never start a new export inside another product.
+            let folder = dir.lastPathComponent.lowercased()
+            let takeout = folder.range(of: #"^takeout( [0-9]+)?$"#, options: .regularExpression) != nil
+            let mixed = depth == 0 && children.contains {
+                $0.lastPathComponent.lowercased() == "drive" && $0.hasDirectoryPath
+            }
+            let rootCandidate = looking && (depth > 0 || takeout || mixed) && depth < 4
+            let hasPhotos = rootCandidate && children.contains {
+                folders.contains($0.lastPathComponent.lowercased()) && $0.hasDirectoryPath
+            }
+            let searchChildren = looking && !takeout && !hasPhotos && depth < 3
             for entry in children {
                 try Task.checkCancellation()
                 let file = dir.appendingPathComponent(entry.lastPathComponent)
@@ -100,17 +140,22 @@ enum TakeoutFolder {
                    file.pathExtension.lowercased() == "photoslibrary" { continue }
                 let value = try check(file, meta, listing: true)
                 let local = available(value, meta)
-                if value.st_mode & S_IFMT == S_IFDIR && !local {
-                    skipping.insert(file.path)
+                if value.st_mode & S_IFMT == S_IFDIR {
+                    let name = file.lastPathComponent.lowercased()
+                    let product = rootCandidate && folders.contains(name)
+                    // Match Windows even when the Photos directory is empty.
+                    if product && depth < 4 { foundProduct = true }
+                    if !local { skipping.insert(file.path); continue }
+                    dirs.append((file, depth + 1, inside || product,
+                                 searchChildren && name != "drive" && !folders.contains(name)))
                     continue
                 }
-                if value.st_mode & S_IFMT == S_IFDIR { dirs.append(file); continue }
                 let ext = file.pathExtension.lowercased()
                 guard value.st_mode & S_IFMT == S_IFREG,
                       ext == "json" || TakeoutSource.formats.contains(ext) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
                 let stamp = Stamp(value, available: local)
-                entries.append(.init(path: path, stamp: stamp) {
+                let item = TakeoutSource.Entry(path: path, stamp: stamp) {
                     // Leave cloud placeholders untouched. An empty JSON input
                     // keeps its picture pending the same way damaged data does.
                     guard stamp.available else { return Data() }
@@ -135,21 +180,25 @@ enum TakeoutFolder {
                         throw ImportProblem.changed
                     }
                     return bytes
-                })
+                }
+                entries.append(item)
+                if inside { scoped.append(item) }
             }
         }
-        func google(_ path: String) -> Bool {
-            path.split(separator: "/").dropLast().contains { folders.contains($0.lowercased()) }
+        if foundProduct {
+            guard !scoped.isEmpty else { throw TakeoutIssue.layout }
+            return scoped
         }
         if folders.contains(root.lastPathComponent.lowercased()) { return entries }
-        if entries.contains(where: { google($0.path) }) { return entries.filter { google($0.path) } }
         // An album folder may have been renamed. Require a plausible image/JSON pair
         // before opening any picture, and exclude sibling directories without sidecars.
         let directories = Set(entries.compactMap { item -> String? in
             guard item.path.lowercased().hasSuffix(".json") else { return nil }
             return (item.path as NSString).deletingLastPathComponent
         })
-        let candidates = entries.filter { directories.contains(($0.path as NSString).deletingLastPathComponent) }
+        let candidates = entries.filter {
+            inPhotos($0.path) || directories.contains(($0.path as NSString).deletingLastPathComponent)
+        }
         guard !candidates.isEmpty else { throw TakeoutIssue.layout }
         return candidates
     }

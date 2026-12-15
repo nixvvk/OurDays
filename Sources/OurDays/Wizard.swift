@@ -234,14 +234,32 @@ final class Wizard: ObservableObject {
         album = nil
     }
 
-    func chooseTakeout() async {
+    func chooseTakeout(archives: Bool = false) async {
         guard !busy, !exporting else { return }
         let picker = NSOpenPanel()
-        picker.canChooseFiles = false
-        picker.canChooseDirectories = true
-        picker.message = previewText("Choose one extracted Takeout folder containing photos and their JSON files.",
-                                     "Виберіть одну розпаковану папку Takeout із фотографіями та файлами JSON.")
-        guard picker.runModal() == .OK, let url = picker.url else { return }
+        picker.canChooseFiles = archives
+        picker.canChooseDirectories = !archives
+        picker.allowsMultipleSelection = archives
+        if archives {
+            picker.allowedContentTypes = [.zip]
+            picker.message = previewText("Choose every ZIP from one Takeout export. Check the last part is included.",
+                                         "Виберіть усі ZIP-файли одного експорту Takeout. Перевірте, чи є остання частина.")
+        } else {
+            picker.message = previewText("Choose one extracted Takeout folder containing photos and their JSON files.",
+                                         "Виберіть одну розпаковану папку Takeout із фотографіями та файлами JSON.")
+        }
+        guard picker.runModal() == .OK, let url = picker.urls.min(by: { $0.lastPathComponent < $1.lastPathComponent }) else { return }
+        if archives {
+            let count = picker.urls.count
+            let alert = NSAlert()
+            alert.messageText = previewText("Have you selected every ZIP part?", "Вибрано всі ZIP-файли?")
+            alert.informativeText = previewText(
+                "Selected: \(count). Compare this with the download list. A missing last part could leave out a Keep out label.",
+                "Вибрано файлів: \(count). Звірте зі списком завантажень. В останній частині можуть бути позначки виключених людей.")
+            alert.addButton(withTitle: previewText("Cancel", "Скасувати"))
+            alert.addButton(withTitle: previewText("All parts selected", "Вибрано всі частини"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         reset()
         do {
             let storage = try HistoryFile(package: url, takeout: true)
@@ -250,7 +268,7 @@ final class Wizard: ObservableObject {
             address = history.address
             policy = history.policy
             expected = history.includedCards ?? [:]
-            await readExport(.folder(url), at: url)
+            await readExport(archives ? .archives(picker.urls) : .folder(url), at: url)
         } catch { message = error.localizedDescription }
     }
 
@@ -286,6 +304,10 @@ final class Wizard: ObservableObject {
         } catch {
             policy.indexAvailable = false
             if !(error is CancellationError) {
+                if case .archives = input {
+                    message = ((error as? TakeoutArchiveIssue) ?? .unavailable).errorDescription
+                    return
+                }
                 message = previewText("Couldn’t read this export. Check the folder, photo sizes and JSON files, then try again.",
                                       "Не вдалося прочитати експорт. Перевірте папку, розміри фото й файли JSON та повторіть спробу.")
             }

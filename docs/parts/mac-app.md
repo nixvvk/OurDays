@@ -1,9 +1,9 @@
 ---
 title: Mac import app
-summary: What the Mac app "Our Days" reads from Apple Photos or an extracted Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+summary: What the Mac app "Our Days" reads from Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: a408428
 ---
 
@@ -52,6 +52,14 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 
 ### Import a Google Photos Takeout folder
 
+You can also read ZIPs directly. In **Library**, expand **Google Photos Takeout**, choose the capture time zone, then **Choose ZIP parts…**. Select every part from the same export at once. Confirm the selected count and last number against the download list before scanning. The app can spot a gap between numbered parts, but it cannot know whether another part follows the last file selected.
+
+The reader checks the ZIP and ZIP64 directory and opens files in memory. An image and its JSON file can be in different parts if they share the same logical folder. Repeated, identical JSON files count once. For conflicting paths, check the extracted copies and preserve all exclusion labels. Keep the original ZIPs unchanged for resume. If an archive is damaged or a part changes, obtain a complete local copy and restart the scan.
+
+If a ZIP has a Google Photos product at its root or directly under `Takeout`, only that product is read across the selected parts. For extracted parts, select the folder containing all the parts. The reader looks up to four levels down for Google Photos folders, including those in `Takeout`, `Takeout 2` and renamed parts. If an image and its JSON landed in different folders, choose the original ZIPs together or reunite the pair before scanning. A similarly named Drive folder cannot add pictures to a detected product.
+
+For an extracted folder, follow these steps.
+
 1. Request an export of Google Photos alone. Extract all the parts locally and keep each photo beside its original JSON sidecar. Make sure the files are available offline.
 2. In **Library**, expand **Google Photos Takeout**. Choose the time zone for pictures without a camera time, then **Choose Takeout folder…**. This path uses no Google sign-in or Apple Photos permission. Camera times take priority. For a Google timestamp, the preview uses the chosen calendar day and the upload retains the chosen zone’s offset.
 3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos remain eligible under the other rules.
@@ -70,7 +78,7 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 
 These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
 
-A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. An excluded or untyped label, a Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata blocks the transfer. Restore the skipped files and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
+A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. In People, a name found only on a skipped file is marked **Skipped files only**. When pets are on, choose Person or Pet for every label on a skipped photo. With pets off, an untyped Include or No rule label alone does not block the rest. Keep out, including a linked name, still stops sending. A Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata also stops it. Check access and the JSON files. For empty or oversized files, use a complete replacement export and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
 
 ### Selection rules
 
@@ -149,7 +157,7 @@ The app contacts one origin only. Rules for the address (`AlbumAddress`): `https
 
 ### What it remembers on the Mac
 
-Google exports use `~/Library/Application Support/OurDays/takeout-<hash>.json`. Each file contains a private random key for local image and label identifiers, the chosen time zone, selection rules and transfer progress. Keep it private. The key stays on the Mac. To resume an unfinished transfer, use the same export and time zone or set the unfinished batch aside.
+Google exports use `~/Library/Application Support/OurDays/takeout-<hash>.json`. For ZIPs the first part in filename order identifies the history file. Each history file contains a private random key for local image and label identifiers, the chosen time zone, selection rules and transfer progress. Keep it private. The key stays on the Mac. To resume an unfinished transfer, use the same export and time zone or set the unfinished batch aside.
 
 Apple Photos uses one JSON file per library at `~/Library/Application Support/OurDays/<hash>.json` (folder mode 0700, file mode 0600). The file name is a hash of the library package's volume, file number and creation time. It holds:
 
@@ -264,7 +272,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |
 | `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |
 | `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
-| `Sources/AlbumCore/Takeout*.swift` | Local folder boundaries, JSON matching, keyed identifiers and capture times |
+| `Sources/AlbumCore/Takeout*.swift` | ZIP and ZIP64 parts, local folder boundaries, JSON matching, keyed identifiers and capture times |
 | `Sources/AlbumCore/Selection.swift` | `Person`, `Rule`, `Shot`, `Catalog`, `Policy`, `Plan`, `Outcome` |
 | `Sources/AlbumCore/CardRepair.swift`, `Sources/OurDays/CardRepairView.swift` | Identify missing or changed choices and request explicit repairs |
 | `Sources/OurDays/ImportDates.swift`, `Sources/AlbumCore/ImportDates.swift` | Date choices, suggested start and year totals |
@@ -282,7 +290,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 | Check | How to run | Covers |
 |---|---|---|
-| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
+| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |

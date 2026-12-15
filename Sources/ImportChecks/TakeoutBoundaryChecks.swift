@@ -40,6 +40,60 @@ func checkExportBoundaries() throws {
     try Data([11]).write(to: allowed.appendingPathComponent("No label.jpg"))
     let exported = try TakeoutLibrary.read(.folder(ordinary), history: history)
     precondition(exported.catalog.shots.count == 1 && exported.totals.unreadable == 1)
+    // A folder copied from another product can have the same name and valid sidecars.
+    let split = base.appendingPathComponent("Split")
+    func writePair(_ path: String, _ byte: UInt8) throws {
+        let file = split.appendingPathComponent(path)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([byte]).write(to: file)
+        try label.write(to: file.appendingPathExtension("json"))
+    }
+    try writePair("Google Photos/synced.jpg", 18)
+    try writePair("plain.jpg", 19)
+    let ordinaryPair = try TakeoutLibrary.read(.folder(split), history: history)
+    guard ordinaryPair.catalog.shots.count == 2 else { throw Failure("an ordinary folder was narrowed") }
+    try writePair("part-002/Takeout/Google Foto/second.jpg", 23)
+    let onlyProduct = try TakeoutLibrary.read(.folder(split), history: history)
+    guard onlyProduct.catalog.shots.count == 1 else { throw Failure("a product included sibling folders") }
+    let empty = base.appendingPathComponent("Empty/Takeout")
+    try fm.createDirectory(at: empty.appendingPathComponent("Google Photos"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: empty.appendingPathComponent("Drive/Google Photos"), withIntermediateDirectories: true)
+    let unrelated = empty.appendingPathComponent("Drive/Google Photos/private.jpg")
+    try Data([20]).write(to: unrelated)
+    try label.write(to: unrelated.appendingPathExtension("json"))
+    do {
+        _ = try TakeoutLibrary.read(.folder(empty), history: history)
+        throw Failure("an empty Photos product leaked a different product")
+    } catch TakeoutIssue.layout {}
+    try writePair("part-003/export/Takeout/Google Photos/third.jpg", 24)
+    try writePair("Takeout/Drive/Google Photos/private.jpg", 21)
+    try writePair("Takeout/Google Photos/first.jpg", 22)
+    let both = try TakeoutLibrary.read(.folder(split), history: history)
+    guard both.catalog.shots.count == 3 else { throw Failure("mixed Takeout folder scope") }
+    for path in ["Takeout", "Takeout/Google Photos"] {
+        let justOne = try TakeoutLibrary.read(.folder(split.appendingPathComponent(path)), history: history)
+        guard justOne.catalog.shots.count == 1 else { throw Failure("mixed subfolder scope") }
+    }
+    // Finder disambiguates a second extracted folder. A label in either copy must win.
+    for folder in ["Takeout 2", "Renamed export"] {
+        let path = folder + "/Google Photos/duplicate.jpg"
+        try writePair(path, 22)
+        try Data(#"{"people":[{"name":"Cloud"},{"name":"Sky"}]}"#.utf8)
+            .write(to: split.appendingPathComponent(path + ".json"))
+        try writePair(folder + "/Drive/Google Photos/other.jpg", 25)
+        let selected = try TakeoutLibrary.read(.folder(split.appendingPathComponent(folder)), history: history)
+        guard selected.catalog.shots.count == 1 else { throw Failure("Drive entered a renamed export") }
+        let all = try TakeoutLibrary.read(.folder(split), history: history)
+        guard let cloud = all.catalog.people.first(where: { $0.name == "Cloud" })?.id,
+              let sky = all.catalog.people.first(where: { $0.name == "Sky" })?.id,
+              all.catalog.shots.count == 3, all.copies == 1
+        else { throw Failure("Lost an export or included Drive under " + folder) }
+        var rules = history.policy
+        rules.rules = [cloud:.include, sky:.exclude]
+        rules.takeoutKinds = [cloud:false, sky:false]
+        guard rules.plan(all.catalog)[.blocked] == 1 else { throw Failure("Keep out lost in " + folder) }
+        try fm.removeItem(at: split.appendingPathComponent(folder))
+    }
     try photo("missing.jpg",3)
     try photo("broken.jpg",4,Data("broken".utf8))
     try photo("zero.jpg",5,Data())
@@ -151,11 +205,28 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     let one = try scan()
     precondition(one.totals.skippedFiles == 1)
     try requireBlocked(one, choice)
+    precondition(one.catalog.people.contains { $0.id == sky } && one.catalog.counts[sky] == nil)
     choice.policy.rules[sky] = .neutral
     choice.policy.takeoutKinds?[sky] = nil
+    _ = try one.checkedCatalog(history: choice)
+    choice.policy.rules[sky] = .include
+    _ = try one.checkedCatalog(history: choice)
+    choice.policy.includePets = true
+    try requireBlocked(one, choice)
+    choice.policy.rules[sky] = .neutral
     try requireBlocked(one, choice)
     choice.policy.takeoutKinds?[sky] = false
     _ = try one.checkedCatalog(history: choice)
+    choice.policy.rules[sky] = .exclude
+    try requireBlocked(one, choice)
+    choice.policy.rules[sky] = .neutral
+    choice.policy.includePets = false
+    choice.policy.takeoutKinds?[sky] = nil
+    choice.policy.aliases = [cloud:"same",sky:"same"]
+    choice.policy.rules[cloud] = .exclude
+    try requireBlocked(one,choice)
+    choice.policy.aliases = [:]
+    choice.policy.rules[cloud] = .include
     let json = locked.appendingPathExtension("json")
     try Data(#"{"trashed":true}"#.utf8).write(to: json)
     try requireBlocked(scan(), choice)
@@ -163,6 +234,18 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     try requireBlocked(scan(), choice)
     try veto.write(to: json)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
+    let empty = root.appendingPathComponent("empty.jpg")
+    let info = empty.appendingPathExtension("json")
+    try Data().write(to: empty)
+    try label.write(to: info)
+    choice.policy.takeoutKinds = nil
+    let withEmpty = try scan()
+    precondition(withEmpty.totals.skippedFiles == 1)
+    _ = try withEmpty.checkedCatalog(history: choice)
+    choice.policy.rules[cloud] = .exclude
+    try requireBlocked(withEmpty,choice)
+    try fm.removeItem(at: info)
+    try fm.removeItem(at: empty)
     let companion = root.appendingPathComponent("lake.jpg.json")
     try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: companion.path)
     defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: companion.path) }

@@ -4,6 +4,7 @@ import ImageIO
 
 public enum TakeoutSource: Sendable {
     case folder(URL)
+    case archives([URL])
 
     struct Entry: Sendable {
         let path: String
@@ -22,6 +23,7 @@ public enum TakeoutSource: Sendable {
 
     func entries(skipping: inout Set<String>) throws -> [Entry] {
         switch self {
+        case .archives(let parts): return try TakeoutZip.entries(parts)
         case .folder(let url):
             return try TakeoutFolder.entries(url, skipping: &skipping)
         }
@@ -48,9 +50,11 @@ public struct TakeoutLibrary: Sendable {
     // Keep preview local, and evaluate against the final choices on every send.
     public func transferIssue(for policy: Policy) -> TakeoutIssue? {
         if !skipped.isEmpty { return .skippedFolder }
-        if unsafeCopy || skippedCards.contains(where: {
-            policy.takeoutKinds?[$0] == nil || policy.effectiveRule($0) == .exclude
-        }) { return .uncheckedCopy }
+        if unsafeCopy { return .uncheckedCopy }
+        if skippedCards.contains(where: { policy.effectiveRule($0) == .exclude }) { return .excludedCopy }
+        if policy.includePets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
+            return .skippedLabel
+        }
         return nil
     }
 
@@ -66,11 +70,23 @@ public struct TakeoutLibrary: Sendable {
         return result
     }
 
+    private static func archiveStamps(_ source: TakeoutSource) throws -> [String:TakeoutFolder.Stamp]? {
+        guard case .archives(let parts) = source else { return nil }
+        guard !parts.isEmpty, parts.count <= 1000 else { throw TakeoutArchiveIssue.parts }
+        var result = [String:TakeoutFolder.Stamp]()
+        for part in parts {
+            try Task.checkCancellation()
+            guard try result.updateValue(TakeoutFolder.zipStamp(part), forKey:part.path) == nil
+            else { throw TakeoutArchiveIssue.parts }
+        }
+        return result
+    }
+
     public func checkedCatalog(history: History) throws -> Catalog {
         var inaccessible = Set<String>()
         guard history.takeoutKey == secret, localZone == .current,
               history.takeoutZone == nil || history.takeoutZone == zone.identifier,
-              try Self.stamps(source.entries(skipping: &inaccessible)) == snapshot,
+              try (Self.archiveStamps(source) ?? Self.stamps(source.entries(skipping: &inaccessible))) == snapshot,
               inaccessible == skipped else { throw ImportProblem.changed }
         if let issue = transferIssue(for: history.policy) { throw issue }
         return catalog
@@ -92,9 +108,10 @@ public struct TakeoutLibrary: Sendable {
         guard let secret = history.takeoutKey else { throw ImportProblem.changed }
         guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
+        let before = try archiveStamps(source)
         var inaccessible = Set<String>()
         let listing = try source.entries(skipping: &inaccessible)
-        let snapshot = try stamps(listing)
+        let snapshot = try before ?? stamps(listing)
         var used = 0, skipped = 0, invalid = 0
         for item in listing.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
@@ -108,10 +125,30 @@ public struct TakeoutLibrary: Sendable {
             } else { entries.append(item) }
         }
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
-        if case .folder(let url) = source,
-           !TakeoutFolder.folders.contains(url.lastPathComponent.lowercased()),
-           !entries.contains(where: { $0.path.split(separator:"/").dropLast().contains { TakeoutFolder.folders.contains($0.lowercased()) } ||
-                index.match($0.path).match != "missing" }) { throw TakeoutIssue.layout }
+        let photosFolder: Bool
+        if case .folder(let url) = source {
+            photosFolder = TakeoutFolder.folders.contains(url.lastPathComponent.lowercased())
+        } else { photosFolder = false }
+        if before != nil {
+            // Other albums in the same archive can have unlabelled copies.
+            guard entries.contains(where: {
+                TakeoutFolder.inPhotos($0.path, archive: true) || index.match($0.path).match != "missing"
+            }) else { throw TakeoutIssue.layout }
+        } else if !photosFolder {
+            // In a renamed album only open images from directories with a
+            // plausible sidecar. A settings.json file is not a photo label.
+            var matched = Set<String>()
+            for entry in entries {
+                try Task.checkCancellation()
+                let dir = (entry.path as NSString).deletingLastPathComponent
+                if !matched.contains(dir), index.match(entry.path).match != "missing" { matched.insert(dir) }
+            }
+            entries = entries.filter {
+                TakeoutFolder.inPhotos($0.path)
+                    || matched.contains(($0.path as NSString).deletingLastPathComponent)
+            }
+            guard !entries.isEmpty else { throw TakeoutIssue.layout }
+        }
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
         var unreliable = Set<String>(), skippedCards = Set<String>()
@@ -138,8 +175,13 @@ public struct TakeoutLibrary: Sendable {
                     skipped += 1
                     if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
                         unsafeCopy = true
+                    } else {
+                        for label in meta.people {
+                            let card = cardID(label)
+                            names[card] = Person(id:card, name:label)
+                            skippedCards.insert(card)
+                        }
                     }
-                    skippedCards.formUnion(meta.people.map(cardID))
                     return
                 }
                 let id = key(data, secret)
@@ -181,13 +223,14 @@ public struct TakeoutLibrary: Sendable {
             }
         }
         progress(entries.count, entries.count)
+        guard try archiveStamps(source) == before else { throw ImportProblem.changed }
         guard !shots.isEmpty else { throw TakeoutIssue.layout }
         let sorted = shots.values.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
         }
         let visible = sorted.reduce(into: Set<String>()) { if !$1.hidden { $0.formUnion($1.cards) } }
-        let people = names.values.filter { visible.contains($0.id) }
+        let people = names.values.filter { visible.contains($0.id) || skippedCards.contains($0.id) }
             .sorted { ($0.name,$0.id) < ($1.name,$1.id) }
         let visibleShots = sorted.filter { !$0.hidden }
         let totals = Totals(trashed: sorted.count - visibleShots.count,
