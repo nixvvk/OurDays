@@ -2111,7 +2111,7 @@ function drawTrainingHidden(){
  const items=trainingHidden.items;
  const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
  for(const k of [...trainingHiddenPicked])if(!validKeys.has(k))trainingHiddenPicked.delete(k);
- if(status)status.textContent=items.length?`Hidden by filter: ${trainingHidden.total||items.length}. Returning removes only this filter’s hold and teaches the filter not to hide it again.`:'No photos are hidden by automatic filters.';
+ if(status)status.textContent=items.length?`Hidden by filter: ${trainingHidden.total||items.length}. Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this module until the next check.`:'No photos are hidden by automatic filters.';
  if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  list.innerHTML=items.map(it=>{
   const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);

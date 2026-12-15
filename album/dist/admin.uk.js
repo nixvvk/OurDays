@@ -2111,7 +2111,7 @@ function drawTrainingHidden(){
  const items=trainingHidden.items;
  const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
  for(const k of [...trainingHiddenPicked])if(!validKeys.has(k))trainingHiddenPicked.delete(k);
- if(status)status.textContent=items.length?`Приховано фільтром: ${trainingHidden.total||items.length}. Повернення знімає лише цей фільтр і вчить його більше не приховувати це фото.`:'Немає фото, прихованих автоматичними фільтрами.';
+ if(status)status.textContent=items.length?`Приховано фільтром: ${trainingHidden.total||items.length}. Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього модуля до наступної перевірки.`:'Немає фото, прихованих автоматичними фільтрами.';
  if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  list.innerHTML=items.map(it=>{
   const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);

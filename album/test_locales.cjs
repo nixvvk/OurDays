@@ -1598,6 +1598,7 @@ for(const lang of ['en','uk']){
   // Hidden by filter list keeps images closed (data-src only) and uses Design 4.10 button labels.
   await ctx.loadTrainingHidden('all');
   assert.equal(nodes['#training-hidden'].hidden,false);
+  assert.ok(nodes['#training-hidden-status'].textContent.includes(lang==='uk'?'призупиняє автоприховування':'pauses auto-hide'));
   const listHtml=nodes['#training-hidden-list'].innerHTML;
   assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-doc-9\/preview"/);
   assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-nud-9\/preview"/);
