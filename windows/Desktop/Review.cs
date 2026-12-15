@@ -64,13 +64,15 @@ public partial class MainWindow
         {
             RuleConflictNote.Text = "";
             RuleConflictNote.Visibility = Visibility.Collapsed;
+            if (step == 2) Next.IsEnabled = true;
             return;
         }
         string names = string.Join(", ", conflicts.Select(m => m.Name));
         RuleConflictNote.Text = Strings.T(
-            $"Choose one rule per person ({names}). While two labels disagree, Only with others applies.",
-            $"Виберіть одне правило для кожної людини ({names}). Поки два підписи різняться, діє «Тільки разом з іншими».");
+            $"Give every label for the same person the same rule before continuing ({names}).",
+            $"Виберіть однакове правило для всіх підписів однієї людини перед продовженням ({names}).");
         RuleConflictNote.Visibility = Visibility.Visible;
+        if (step == 2) Next.IsEnabled = false;
     }
 
     private void RenderMemberRules()

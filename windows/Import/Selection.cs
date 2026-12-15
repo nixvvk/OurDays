@@ -111,6 +111,13 @@ public sealed class Selection
         }
     }
 
+    public void SetIncludePets(bool include)
+    {
+        if (IncludePets == include) return;
+        ClearComparison();
+        IncludePets = include;
+    }
+
     public bool IsMemberWithOthers(string memberId) => memberWithOthers.GetValueOrDefault(memberId);
 
     public void SetMemberWithOthers(string memberId, bool withOthers)
@@ -498,13 +505,15 @@ public sealed class Selection
             Album.Info.Generation,
             withOthersMembers is { Length: > 0 } ? withOthersMembers : null,
             aloneChoices.Length > 0 ? aloneChoices : null,
-            IncludeArchived);
+            IncludeArchived,
+            IncludePets);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
     {
         ClearComparison();
         IncludeArchived = saved.IncludeArchived;
+        IncludePets = saved.IncludePets;
         StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
             ? savedStart : null;
@@ -630,6 +639,8 @@ public sealed class Selection
 
     internal Choice[] Reviewed()
     {
+        if (ConflictingRuleMembers().Length > 0)
+            throw new ImportProblem("Give every label for the same person the same rule before sending.");
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
         if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)

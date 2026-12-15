@@ -118,6 +118,7 @@
                             </StackPanel>
                         </Border>
                         <TextBlock Name="LabelsNote"/>
+                        <CheckBox x:Name="IncludePetsCheck" IsChecked="True" Margin="0,6,0,4" Visibility="Collapsed" Checked="PetsToggled" Unchecked="PetsToggled"/>
                         <TextBlock x:Name="RuleConflictNote" Foreground="#883913" FontSize="13" Margin="0,4,0,6" Visibility="Collapsed"/>
                         <Border x:Name="MemberRulesPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,8,0,8" Visibility="Collapsed">
                             <StackPanel>

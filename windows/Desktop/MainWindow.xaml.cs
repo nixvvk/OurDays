@@ -168,7 +168,9 @@ public partial class MainWindow : Window
                     " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
                 RenderLabels();
                 RenderMemberRules();
+                SyncPetsControl();
                 Next.Content = Strings.T("Review photos", "Переглянути фото");
+                Next.IsEnabled = selection.ConflictingRuleMembers().Length == 0;
                 break;
             case 3:
                 Heading.Text = Strings.T("Review your photos", "Перевірте вибрані фото");
@@ -242,7 +244,12 @@ public partial class MainWindow : Window
         if (finished) { Reset(); return; }
         if (step == 2)
         {
-            bool scansMode = selection!.Album.Info.Scans && ScansCheck.IsChecked == true;
+            if (selection!.ConflictingRuleMembers().Length > 0)
+            {
+                Feedback.Text = Strings.TranslateProblem("Give every label for the same person the same rule before sending.");
+                return;
+            }
+            bool scansMode = selection.Album.Info.Scans && ScansCheck.IsChecked == true;
             if (scansMode)
             {
                 int? scanYear = null;
@@ -676,6 +683,39 @@ public partial class MainWindow : Window
         SaveChoices();
     }
 
+    private bool syncingPets;
+
+    private void SyncPetsControl()
+    {
+        if (selection == null || !selection.Album.Info.Members.Any(m => m.IsPet))
+        {
+            IncludePetsCheck.Visibility = Visibility.Collapsed;
+            return;
+        }
+        syncingPets = true;
+        try
+        {
+            IncludePetsCheck.Visibility = Visibility.Visible;
+            IncludePetsCheck.Content = Strings.T(
+                "Include pets (and count them with “Only with others”)",
+                "Додавати улюбленців (і враховувати їх для «Тільки разом з іншими»)");
+            IncludePetsCheck.IsChecked = selection.IncludePets;
+        }
+        finally
+        {
+            syncingPets = false;
+        }
+    }
+
+    private void PetsToggled(object sender, RoutedEventArgs e)
+    {
+        if (syncingPets || selection == null) return;
+        selection.SetIncludePets(IncludePetsCheck.IsChecked == true);
+        rulesChanged = true;
+        if (!selection.Library.IsTakeout) selection.ReapplyWithOthersToChoices();
+        SaveChoices();
+    }
+
     private void SyncStartDateControls()
     {
         syncingStartDate = true;
@@ -712,7 +752,7 @@ public partial class MainWindow : Window
         dateLabels.Clear();
         visible = [];
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
-        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = Visibility.Collapsed;
+        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;

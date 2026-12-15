@@ -59,6 +59,8 @@ internal static class Strings
                 "Виберіть принаймні одного члена сім’ї або домашнього улюбленця.",
             "Check the selected photos and exclusions again." =>
                 "Перевірте вибрані фото й винятки ще раз.",
+            "Give every label for the same person the same rule before sending." =>
+                "Виберіть однакове правило для всіх підписів однієї людини перед надсиланням.",
             "Saved import state could not be read. Review your choices again." =>
                 "Не вдалося прочитати збережений стан імпорту. Перевірте вибір ще раз.",
             "Saved import state has an unsupported version. Review your choices again." =>

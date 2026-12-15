@@ -1179,6 +1179,10 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     Check(sel.ConflictingRuleMembers().Select(m => m.Id).SequenceEqual(["sky"]), "conflicting labels for same member reported");
 
     sel.ApplyRules();
+    // Conflicting rules for the same member must block sending (Reviewed throws), matching the Mac.
+    bool blockedByConflict = false;
+    try { _ = sel.Reviewed(); } catch (ImportProblem) { blockedByConflict = true; }
+    Check(blockedByConflict, "conflicting rules for the same member block Reviewed()");
     Check(sel.Count == 3, $"Takeout withOthers expected 3 selected (sky+fern, sky+reed, sky+pip), got {sel.Count}");
     Check(sel.Blocked == 1, $"Takeout KeepOut over two withOthers expected 1 blocked, got {sel.Blocked}");
     Check(sel.SkippedAlone == 3, $"Takeout expected 3 alone-only (alone, two aliases, stranger), got {sel.SkippedAlone}");
@@ -1200,14 +1204,20 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     var sdir = Path.Combine(parentRoot, "w1-state");
     var st = new StateStore(sdir);
     sel.Rules["SkyAlt"].WithOthers = true;
+    sel.SetIncludePets(false);
     st.Save(sel.ExportState());
     var loaded = st.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation);
     Check(loaded != null && loaded.Version == 2 && SavedAlbumState.CurrentVersion == 2, "new state writes version 2 so older v1 builds refuse it safely");
-    Check(loaded!.Rules.Any(r => r.Label == "Sky" && r.WithOthers), "SavedRule persists WithOthers");
+    Check(loaded!.Rules.Any(r => r.Label == "Sky" && r.WithOthers) && !loaded.IncludePets, "SavedRule persists WithOthers and IncludePets");
     var restored = new Selection(lib, dest);
     restored.RestoreFrom(loaded);
+    Check(!restored.IncludePets, "RestoreFrom restores IncludePets=false");
+    restored.SetIncludePets(true);
+    restored.ApplyRules();
     Check(restored.Rules["Sky"].WithOthers && restored.Count == 3 && restored.SkippedAlone == 3,
         "RestoreFrom preserves withOthers rules and selection counts");
+    sel.SetIncludePets(true);
+    sel.ApplyRules();
 
     string legacyJson = """
     {

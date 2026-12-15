@@ -46,7 +46,8 @@ public sealed record SavedAlbumState(
     long? Generation = null,
     string[]? WithOthersMembers = null,
     SavedChoice[]? AloneChoices = null,
-    bool IncludeArchived = true)
+    bool IncludeArchived = true,
+    bool IncludePets = true)
 {
     public const int CurrentVersion = 2;
 }
