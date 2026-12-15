@@ -4,7 +4,7 @@ summary: Every route the album service answers, who may call it, what it takes a
 type: reference
 audience: [developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # HTTP API of the album service
@@ -248,9 +248,9 @@ These routes serve the upload page (`/upload.html`) and the helper `agent_upload
 ### GET /api/uploads/batches/<batch>
 
 The sender keeps the random ID private. Use returned picture URLs as supplied. Completion closes preview access to the batch. The remaining file receipts carry status and identifiers. Earlier browser drafts are reserved for administrators. Other senders' batch IDs are never included.
-- While the batch is open, the sender receives `{"id", "created", "published", ...batch fields, "files": [...]}`. Each file has `id`, `upload` (the sender's file id), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`.
+- While the batch is open, the sender receives `{"id", "created", "published", ...batch fields, "files": [...]}`. In a browser or upload-helper batch, each open non-duplicate file has `id` (the album's file id), `upload` (the sender's `X-Upload-Id`), `name`, `status` (see [upload statuses](data-model.md#upload-file-statuses)) and the fields the checks found: `date`, `lat`, `lon`, `width`, `height`, `src`, `preview`, `thumb`, `document`, `similar`, `reason`, `original`, `members`. Once the batch is published — or for a `duplicate`, `dismissed`, `removed` or `deleted` file — only `id`, `upload`, `status` and (when present) `reason` remain (`name` and media/detail fields are omitted).
 - With the privacy check on, a file that is not cleared shows status `private` (or `undated` for a cleared look-alike without a date) and has its images and details removed.
-- In a batch opened by an import app, `id` is the id the app gave the file, `file` is the album's id, and the batch has an `import` object (`source`, `library`, `newEvents`).
+- In a batch opened by an import app, `id` is the app's `X-Upload-Id`, `file` is the album's file id (`upload` is omitted), and the batch has an `import` object (`source`, `library`, `newEvents`, and optional `scans`; `sender` is stripped from sender views). After finish — or for a `duplicate`, `dismissed`, `removed` or `deleted` file — only `id`, `file`, `status` and (when present) `reason` and `members` remain (`name` is omitted).
 - Codes: `404 {"error": "Batch not found"}`.
 
 ### POST /api/uploads/batches/<batch>/files
@@ -344,7 +344,7 @@ Moves a whole event (from the archive or from uploads) into an `uploaded-event-w
 
 ## Import apps
 
-[album/IMPORT.md](../../album/IMPORT.md) is the contract (version 2). The summary below says what the code does. "Contract 3" in that file is a proposal. None of its routes exist.
+[album/IMPORT.md](../../album/IMPORT.md) is the contract (version 2, plus the optional HTTPS administrator update routes below). The summary below says what the code does.
 
 An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`, `POST /api/import/known`, `POST /api/import/batches`, then `POST /api/uploads/batches/<batch>/files` for each file, `GET /api/uploads/batches/<batch>` until nothing is `queued` or `processing`, and `POST /api/import/batches/<batch>/finish`.
 

@@ -133,7 +133,7 @@ sequenceDiagram
 |---|---|---|
 | 1 | Pauses uploads and edits. Presses "Back up now" and waits for success with no held removals. | Writes a complete backup and marker. |
 | 2 | On the album computer, from `album/`, runs `restore_check.py --live-db DATABASE --port 8770` with the album running. | Opens the database read-only and reads `/api/library` on 127.0.0.1. Prints six counts as JSON. Writes nothing. Keep these numbers. |
-| 3 | On the second computer, mounts the backup read-only and runs `restore_check.py --backup PATH --scratch FOLDER`. | See steps 4 to 9. |
+| 3 | On the second computer, mounts the backup read-only and runs `restore_check.py --backup PATH --scratch FOLDER`, where `--backup` is the `album-backup` child folder (the folder holding `ALBUM-BACKUP.json`), not its parent. | See steps 4 to 9. |
 | 4 | | Refuses a scratch folder inside the backup, a linked marker and any linked file or folder. |
 | 5 | | Reads the marker and decides the archive choice (see "Older backups"). |
 | 6 | | Copies the database and the private family file into a fresh folder under the scratch folder and checks both digests against the marker. Runs the integrity check. Deletes the `backup.*` settings in the copy so the copy never schedules backups. Refuses a database with queued or processing uploads. |

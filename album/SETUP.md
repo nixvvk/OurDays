@@ -60,7 +60,7 @@ Open `config/family.json` in a text editor and replace the made-up family with y
 - **Languages:** the pages come in English and Ukrainian, and the language picker offers both. Write names and titles under `"en"`; the `"uk"` versions are optional. Keep `sourceLanguage` as `"en"`.
 - **`members`**: everyone whose photos belong in the album. `id` is a short permanent name in small latin letters, such as `"anna"`. `aliases` are the names this person has in your photo libraries (the People names in Apple Photos or Google Photos). A dog or a cat gets `"kind": "pet"`.
 - **`homes`**: the city you live in, and earlier homes. Each has a short `id` in small latin letters, a `name` (used in event titles) and a `place` label, the city's `lat` and `lon` in decimal degrees (south and west are negative), and `from` and `until` dates written like `"2019-09-01"`, or `null` for "always" and "still". The album uses homes to tell a trip from a week at home. They never reach a browser.
-- **`server`**: leave it as it is. `home_album.py` uses this computer's own address.
+- **`server`**: leave it as it is. `home_album.py` uses this computer's own address and port (default `8770`). When opening the album through another host name listed in `server.otherHosts`, include that same port.
 
 Check the file before you start:
 
@@ -131,8 +131,8 @@ After an admin edit, press **Up** from the years, go left to **Refresh** and pre
 - **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
 - **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). Managed hosts use their administrator’s procedure.
 - **Change the family file:** edit `config/family.json`, then stop and start the album. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
-- **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal. It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
-- **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Add the same options to every command, `add-admin` included.
+- **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal (add `--folder DIR` if you used a custom album folder). It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
+- **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Pass the same options when restarting the album; for `add-admin`, only `--folder DIR` applies.
 
 ## Where everything is kept
 
@@ -147,7 +147,7 @@ All of it is in the album folder (`OurDaysAlbum` in your home folder unless you 
 
 The folder is readable by your account only. A backup is the backup folder set on the admin page, or a copy of the whole folder made while the album is stopped.
 
-**Restoring from the backup folder.** Follow the full restore table and steps in [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real). For this standalone `home_album.py` setup:
+**Restoring from the backup folder.** Follow the full restore table and steps in [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real). When rehearsing with `restore_check.py --backup PATH --scratch FOLDER`, pass the `album-backup` child folder (the folder holding `ALBUM-BACKUP.json`), not its parent. For this standalone `home_album.py` setup:
 
 - Save the database named in `ALBUM-BACKUP.json` as `album.sqlite3`, copy both `uploads/images` and `uploads/originals` into `uploads/`, copy both `site/assets` and `site/media` into `web/`, and put `private/family.json` in a separate private folder. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in `files` mode `site/assets` must also be there.
 - Disconnect the backup destination, then start `home_album.py` with `--folder` and `--family` (add `--catalog PATH` from `archive.path` only in `files` mode; omit it in `database` mode). Check counts and photos before reconnecting backups.

@@ -81,7 +81,7 @@ Answer: `{"known": ["A1B2…/L0/001"]}`: the photos of **that library** the albu
 
 `{"source": "apple-photos", "library": "8E1C6A0C-…"}` → `201 {"id": "<32 hex digits>"}`. A batch holds up to `maxBatch` files. The upload page does not list these batches.
 
-An app may include `"sender":"anna"` in the create request when advertised. Use a current member ID with kind `person`. Unknown, missing, malformed and pet IDs leave the field blank without interrupting the import. Only the ID is saved. The administrator sees the current name after a rename, or a removed-member indicator if the ID has gone away. The batch reply and viewer pages omit this label.
+An app may include `"sender":"anna"` in the create request when advertised. Use a current member ID with kind `person`. Unknown, missing, malformed and pet IDs leave the field blank without interrupting the import. Only the ID is saved. The administrator sees the current name after a rename, or a removed-member indicator if the ID has gone away. The batch reply and viewer pages omit this label. Uploads from the browser upload page (`/upload.html`) or the upload helper (`agent_upload.py`) record no sender and do not appear in the admin Imports list.
 
 ### 5. `POST /api/uploads/batches/<batch>/files`
 
@@ -102,7 +102,7 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 
 ### 6. `GET /api/uploads/batches/<batch>`
 
-`{"files": [{"id": "<X-Upload-Id>", "file": "<the album's id>", "name": "…", "status": "…", …}], …}`. In a batch an import app opened, `id` is the id the app gave the file. Poll until no file is `queued` or `processing`.
+`{"files": [{"id": "<X-Upload-Id>", "file": "<the album's id>", "name": "…", "status": "…", …}], …}`. In a batch an import app opened, `id` is the app's `X-Upload-Id` and `file` is the album's file id (`upload` is omitted). `name` and check details appear while the batch is open for non-duplicate files; for `duplicate`, `dismissed`, `removed` or `deleted` files, and after finish, only `id`, `file`, `status` and (when present) `reason` and `members` remain (`name` is omitted). Poll until no file is `queued` or `processing`.
 
 | Status | Meaning |
 |---|---|

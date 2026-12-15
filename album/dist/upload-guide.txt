@@ -35,7 +35,7 @@ Download {{album}}/agent_upload.py and read it. This helper belongs to our famil
 Run from the folder where you saved agent_upload.py, replacing the example path:
 python3 agent_upload.py upload '/path/to/Album-Export/photos'
 
-You can add --server with another address of the same album from the list above when the name does not open.
+You can add --server with another address of the same album from the list above when the name does not open (if the album uses a custom port such as :8770, include that same port with any other host name).
 The helper compares JPEG content while ignoring changing metadata, combines family tags from folders, uploads at most 300 files per batch, and saves family-upload-state.json beside the photos folder. Running the same command again resumes the transfer. Keep the state file and do not run two copies simultaneously.
 Photos go directly from my device to our home server. Optimized web copies, upload records, and new events are stored separately from the website's pages and survive website updates.
 

@@ -2,11 +2,13 @@
 
 `family.json` describes the family this album belongs to. Git ignores it, together with `album.tsv` (the family's own place names and titles in Ukrainian, same format as `locales/album.tsv`). Until `family.json` exists, the code and the tests use `family.example.json`, a made-up family. Code reads it through `album_config.py`; nothing else in the project should name a family member, a home city or the server.
 
-To set up an album for another family, copy `family.example.json` to `family.json` and edit it. Check it with:
+To set up an album for another family, copy `family.example.json` to `family.json` and edit it. Check it from `album/` with the setup environment's Python and the explicit file path (`.venv\Scripts\python` on Windows):
 
 ```bash
-python3 album_config.py
+.venv/bin/python album_config.py config/family.json
 ```
+
+Passing the file path prevents `album_config.py` from falling back to `family.example.json` if `config/family.json` is missing.
 
 ## Fields
 
@@ -16,7 +18,8 @@ python3 album_config.py
 | `site.sourceLanguage` | The language titles and names are stored in. Must be one of `languages`. |
 | `site.title`, `site.caption` | Album name and the line under it, per language. The source language is required; the others fall back to it. |
 | `site.uploadNote` | Optional line shown on the upload page next to the people tags, per language. Useful when two family members share a name. |
-| `site.festive` | `true` shows the winter decoration. |
+| `site.design` | Optional: `"light"`, `"dark"`, or `"christmas"`. Also editable on the admin page under **Album settings**. |
+| `site.festive` | Older switch: `true` shows the Christmas decoration when `site.design` is omitted. |
 | `members[].id` | Short permanent id in small latin letters. Do not change it once photos are uploaded. |
 | `members[].name` | Display name per language. Photos store the source-language name, so changing that one needs a data migration. |
 | `members[].aliases` | Every name this person has in the family's photo libraries (People cards). Matching ignores case. An alias can belong to one person only. |
