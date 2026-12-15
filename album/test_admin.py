@@ -1343,6 +1343,32 @@ class ReviewListTests(AdminBase):
   # keeping a photo leaves it in the album and closes only that kind of proposal
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[1]['changed'],0);self.assertIn('photo-b',self.visible())
   r=self.request('/api/admin/review')[1]['kinds'];self.assertEqual(r['document']['total'],0);self.assertEqual(r['sensitive']['total'],1)
+ def test_archive_fingerprints_wait_only_when_committing(self):
+  from concurrent.futures import ThreadPoolExecutor
+  from contextlib import closing
+  from hosting import uploads
+  u=self.server.uploads
+  checked(u,'none')
+  with closing(u.connect()) as db,db:db.execute('DELETE FROM photo_fingerprints')
+  guard=self.server.admin.import_review_lock
+  self.assertIs(u.processing_commit,guard)
+  reached=threading.Event()
+  class Probe:
+   def __enter__(self):
+    reached.set()
+    guard.acquire()
+   def __exit__(self,*args):guard.release()
+  def rebuild():
+   try:u.rebuild_index()
+   finally:reached.set()
+  with ThreadPoolExecutor(1) as pool,patch.object(u,'processing_commit',Probe()),patch.object(uploads,'fingerprint',wraps=uploads.fingerprint) as read:
+   with guard:
+    future=pool.submit(rebuild)
+    self.assertTrue(reached.wait(5))
+    self.assertEqual(read.call_count,1)
+    with closing(u.connect()) as db:self.assertEqual(db.execute('SELECT count(*) FROM photo_fingerprints').fetchone()[0],0)
+   future.result(timeout=5)
+   self.assertEqual(read.call_count,3)
  def test_unrelated_score_writes_during_a_decision(self):
   self.login()
   self.propose(('sensitive','photo-b',.8))
@@ -2368,7 +2394,10 @@ class HeldInboxTests(AdminBase):
    a=send(first);b=send(second)
    self.assertTrue(self.state(a)[1]['retryStorage'] and self.state(b)[1]['retryStorage'])
   raw=u.root/'raw'
-  self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
+  # checked() observes the committed status. The worker finishes staging
+  # file cleanup under the upload lock after that commit, as discard expects.
+  with u.lock:
+   self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
   self.assertEqual(self.request('/api/uploads/batches/'+second+'/discard',{})[0],200)
   self.assertFalse((raw/b).exists());self.assertEqual((raw/a).read_bytes(),picture)
   self.assertNotIn('retryStorage',self.state(b)[1])

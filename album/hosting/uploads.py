@@ -834,7 +834,10 @@ class UploadStore:
     if not path.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid photo path')
     with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
-    with self.connect() as con:con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
+    # Startup indexing must not exhaust the reviewer's bounded snapshot
+    # retries. The image was opened and scored before taking this guard.
+    with self.processing_commit,self.connect() as con:
+     con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
   with self.lock:
    if key==self.base_key:
     self.match_hashes=None
