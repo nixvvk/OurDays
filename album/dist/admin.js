@@ -1797,12 +1797,12 @@ const TRAINING_CHOICE_LABELS={
 let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all';
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
-let trainingHiddenLoad=0;
+let trainingHiddenLoad=0,trainingHiddenReturning=false;
 // Logout and session expiry: forget the list, its ticks and any photo that was shown, and drop late replies.
 function resetTrainingHidden(){
  const box=$('#training-hidden');if(box)box.hidden=true;
  const list=$('#training-hidden-list');if(list)list.replaceChildren();
- trainingHidden=null;trainingHiddenPicked.clear();trainingHiddenFilter='all';trainingHiddenLoad++;
+ trainingHidden=null;trainingHiddenPicked.clear();trainingHiddenFilter='all';trainingHiddenLoad++;trainingHiddenReturning=false;
 }
 const trainingRetryKeys=new Map();
 let trainingRetrySeq=0;
@@ -1886,7 +1886,7 @@ async function retryProcessingJobs(revision){
   const res=await api('/api/admin/processing/retry',{revision,retry});
   clearTrainingRetry(slot);
   const n=Number(res&&res.retried)||0;
-  toast(n>0?`Queued ${n} failed jobs for retry.`:'No failed jobs left to retry.');
+  toast(n>0?`Failed jobs queued again: ${n}`:'No failed jobs left to retry.');
   await loadTraining();
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
@@ -1938,8 +1938,9 @@ function drawTrainingCards(){
 }
 function canStepBackTraining(r){
  if(!r)return false;
- if(typeof r.canBack==='boolean')return r.canBack;
- if(r.question){const stack=trainingLastQuestions.get(r.module);return !!(r.lastQuestion||(Array.isArray(stack)&&stack.length>0))}
+ const stack=trainingLastQuestions.get(r.module),target=!!(r.lastQuestion||(Array.isArray(stack)&&stack.length>0));
+ if(typeof r.canBack==='boolean')return r.canBack&&target;
+ if(r.question)return target;
  const lastStack=trainingLastQuestions.get(r.module);
  return !!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
 }
@@ -2192,22 +2193,22 @@ function drawTrainingHidden(){
  const items=trainingHidden.items;
  const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
  // Every redraw closes the photos again, so private content must be shown again before it can be picked.
- for(const k of [...trainingHiddenPicked])if(!validKeys.has(k)||k.startsWith('nudity '))trainingHiddenPicked.delete(k);
+ for(const k of [...trainingHiddenPicked])if(!validKeys.has(k)||!k.startsWith('documents '))trainingHiddenPicked.delete(k);
  if(status)status.textContent=items.length?`Hidden by filter: ${trainingHidden.total||items.length}. Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this filter until it is verified again.`:'No photos are hidden by automatic filters.';
  if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  list.innerHTML=items.map(it=>{
   const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);
   const url=`/api/admin/training/photo/${encodeURIComponent(it.photo)}/preview`;
   const returnLabel=it.module==='documents'?'This is an ordinary photo':'Return to the family album';
-  const blurred=it.module==='nudity'?' is-blurred':'';
+  const blurred=it.module!=='documents'?' is-blurred':'';
   return `<article class="admin-photo training-hidden-card${picked?' picked':''}${blurred}" data-hidden-photo="${esc(it.photo)}" data-hidden-module="${esc(it.module)}">
-   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''}${it.module==='nudity'?' disabled':''} aria-label="Select this photo"></label>
+   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''}${it.module!=='documents'?' disabled':''} aria-label="Select this photo"></label>
    <button type="button" class="private-reveal" data-hidden-reveal>Show photo</button>
    <img class="training-hidden-img" hidden data-src="${esc(url)}" alt="Photo for review">
    <div class="admin-photo-body">
     <small>${esc(hiddenFilterKindLabel(it))}</small>
-    <small>${esc(fmt(it.date||''))}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
-    <button type="button" class="admin-restore" data-hidden-return${it.module==='nudity'?' disabled':''}>${returnLabel}</button>
+    <small>${esc(typeof it.date==='string'?fmt(it.date):'')}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
+    <button type="button" class="admin-restore" data-hidden-return${it.module!=='documents'?' disabled':''}>${returnLabel}</button>
    </div>
   </article>`;
  }).join('');
@@ -2217,12 +2218,12 @@ function drawTrainingHidden(){
 }
 async function loadTrainingHidden(module='all',offset=0){
  const version=navigation,load=++trainingHiddenLoad;
- trainingHiddenFilter=module;
  $('#training-error').textContent='';
  try{
   const page=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
   // A reply after logout, or after a quicker tab click, is dropped.
   if(version!==navigation||load!==trainingHiddenLoad)return;
+  trainingHiddenFilter=module;
   if(offset>0&&trainingHidden&&trainingHidden.module===module&&Array.isArray(page.items))
    trainingHidden=Object.assign({},page,{module,items:trainingHidden.items.concat(page.items)});
   else trainingHidden=Object.assign({},page,{module});
@@ -2233,38 +2234,46 @@ async function loadTrainingHidden(module='all',offset=0){
   $('#training-error').textContent=err.message;
  }
 }
-function hiddenReturnToast(returned,stillHidden){
+function hiddenReturnToast(returned,stillHidden,filters=1){
  return (stillHidden>0
   ?`Returned from filter: ${returned}. Still hidden for another reason: ${stillHidden}. Use Hidden photos to restore everywhere.`
-  :`Returned from filter: ${returned}`)+' Auto-hide for this filter is paused until it is verified again.';
+  :`Returned from filter: ${returned}`)+(filters>1?' Auto-hide for these filters is paused until they are verified again.':' Auto-hide for this filter is paused until it is verified again.');
 }
-// Returns {returned, stillHidden}, or null when nothing was returned. With quiet, the caller shows one message for all.
+// Returns {returned, stillHidden}, or null when nothing was returned. With quiet, the caller asks, reloads and reports,
+// and errors are thrown to it.
 async function returnHiddenFilter(module,photos,{ask=true,quiet=false}={}){
  if(!photos.length)return null;
+ const version=navigation;
+ if(!quiet&&trainingHiddenReturning)return null;
  if(ask&&photos.length>1&&!await askAdmin('training',`Return selected photos (${photos.length})?`,'Return selected',
   'Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.'))return null;
- $('#training-error').textContent='';
+ if(version!==navigation)return null;
+ if(!quiet){trainingHiddenReturning=true;$('#training-error').textContent=''}
  const slot=`return:${module}:${photos.join(',')}`;
  const retry=trainingRetryFor(slot);
  try{
   const r=await api('/api/admin/training/hidden/return',{module,photos,revision:trainingHidden?.revision??0,retry});
   clearTrainingRetry(slot);
+  if(version!==navigation)return null;
   for(const id of photos)trainingHiddenPicked.delete(module+' '+id);
   const result={returned:r.returned??photos.length,stillHidden:r.stillHidden||0};
   if(trainingHidden&&typeof r.revision==='number')trainingHidden.revision=r.revision;
   if(!quiet){
    toast(hiddenReturnToast(result.returned,result.stillHidden));
    await loadTrainingHidden(trainingHiddenFilter);
-   await loadTraining();
+   if(version===navigation)await loadTraining();
   }
   return result;
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409){await loadTrainingHidden(trainingHiddenFilter);await loadTraining()}
-  else $('#training-error').textContent=err.message;
   if(quiet)throw err;
+  if(version!==navigation)return null;
+  if(err.status===409){
+   await loadTrainingHidden(trainingHiddenFilter);
+   if(version===navigation){await loadTraining();toast(err.message||'The album changed. Showing the latest list.')}
+  }else $('#training-error').textContent=err.message;
   return null;
- }
+ }finally{if(!quiet&&version===navigation)trainingHiddenReturning=false}
 }
 async function startTrainingAudit(module){
  if(trainingBusy)return;
@@ -2324,9 +2333,9 @@ $('#training-hidden-list')?.addEventListener('click',ev=>{
   const bulkBtn=$('#training-hidden-return-many');if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  }
 });
-let trainingHiddenReturning=false;
 async function returnHiddenSelection(){
  if(trainingHiddenReturning)return;
+ const version=navigation;
  const byMod=new Map();
  for(const key of trainingHiddenPicked){
   const sp=key.indexOf(' ');
@@ -2339,21 +2348,37 @@ async function returnHiddenSelection(){
  // One question for the whole selection, whatever filters it spans.
  if(!await askAdmin('training',`Return selected photos (${total})?`,'Return selected',
   'Removes only each filter’s own hold and teaches it not to hide them again. Photos hidden for another reason stay hidden.'))return;
+ if(version!==navigation)return;
  trainingHiddenReturning=true;
- let returned=0,stillHidden=0;
+ let returned=0,stillHidden=0,failed=0,problem='';
  try{
+  // Every filter is tried; one that fails does not stop the others.
   for(const [mod,ids] of byMod){
-   const r=await returnHiddenFilter(mod,ids,{ask:false,quiet:true});
-   if(r){returned+=r.returned;stillHidden+=r.stillHidden}
+   try{
+    const r=await returnHiddenFilter(mod,ids,{ask:false,quiet:true});
+    if(version!==navigation)return;
+    if(r){returned+=r.returned;stillHidden+=r.stillHidden}
+   }catch(err){
+    if(version!==navigation||err.status===401)return;
+    failed+=ids.length;problem=err.message||problem;
+   }
   }
- }catch{}finally{trainingHiddenReturning=false}
- if(returned)toast(hiddenReturnToast(returned,stillHidden));
+ }finally{if(version===navigation)trainingHiddenReturning=false}
+ if(returned)toast(hiddenReturnToast(returned,stillHidden,byMod.size));
  await loadTrainingHidden(trainingHiddenFilter);
+ if(version!==navigation)return;
  await loadTraining();
+ if(version!==navigation)return;
+ // Said after the reloads, which clear the error line.
+ if(failed){
+  const text=`Not returned: ${failed}. ${problem}`.trim();
+  $('#training-error').textContent=text;
+  if(!returned)toast(text);
+ }
 }
 $('#training-hidden-return-many')?.addEventListener('click',()=>returnHiddenSelection());
 $('#training-hidden-more')?.addEventListener('click',()=>{
- if(trainingHidden?.items)loadTrainingHidden(trainingHiddenFilter,trainingHidden.items.length);
+ if(trainingHidden?.items)loadTrainingHidden(trainingHidden.module||'all',trainingHidden.items.length);
 });
 $('#training-stage')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();

@@ -346,8 +346,6 @@ Technical failures:	Технічні збої:
 Blocked stages (	Заблоковані етапи (
 Blocked stages:	Заблоковані етапи:
 Retry failed jobs	Повторити невдалі завдання
-Queued 	Поставлено в чергу на повтор: 
- failed jobs for retry.	 невдалих завдань.
 No failed jobs left to retry.	Не залишилось невдалих завдань для повтору.
 The album changed. Showing the latest processing status.	Альбом змінився. Показуємо актуальний стан обробки.
 Open training	Відкрити навчання
@@ -371,17 +369,17 @@ Hidden by filter	Приховано фільтром
 Hidden by filter:	Приховано фільтром:
 Auto-hide active	Автоприховування активне
 Suggestions only	Лише підказки
-Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи знаходяться гірше.
-Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this filter until it is verified again.	Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього фільтра, доки його не перевірять знову.
+Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи розпізнаються гірше.
+Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this filter until it is verified again.	Повернення знімає лише приховування цим фільтром, доповнює правило й призупиняє автоприховування для цього фільтра, доки його не перевірять знову.
 No photos are hidden by automatic filters.	Немає фото, прихованих автоматичними фільтрами.
 Return selected photos (	Повернути вибрані фото (
-Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише приховування цим фільтром і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
 Returned from filter:	Повернуто з фільтра:
 All	Усі
 Select this photo	Вибрати це фото
 Likely ordinary photos	Імовірно звичайні фото
 Start verification	Почати перевірку
-Verification paused — suggestions only until verified again.	Перевірку призупинено — лише пропозиції до нової перевірки.
+Verification paused — suggestions only until verified again.	Перевірку призупинено — лише підказки до нової перевірки.
 Private screening is turned off on this computer.	Перевірка приватних фото вимкнена на цьому комп’ютері.
 Scoring in the background (	Оцінювання у фоні (
 Verification	Перевірка
@@ -861,3 +859,7 @@ changed since this run:	змінено після цього прогону:
 Run undone.	Прогін скасовано.
 Run undone. Restored:	Прогін скасовано. Відновлено:
 Left as they are	Залишено як є
+Failed jobs queued again:	Невдалі завдання знову в черзі:
+Auto-hide for these filters is paused until they are verified again.	Автоприховування для цих фільтрів призупинено, доки їх не перевірять знову.
+Not returned:	Не повернуто:
+The album changed. Showing the latest list.	Альбом змінився. Показано актуальний список.

@@ -1621,6 +1621,24 @@ for(const lang of ['en','uk']){
   assert.match(nodes['#toast'].textContent,/2/);
   assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),nodes['#toast'].textContent);
   assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'перевірять знову':'verified again'),nodes['#toast'].textContent);
+  // One filter failing does not stop the other, and the failure stays on screen after the reloads.
+  const okFetch=ctx.fetch;
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   if(url==='/api/admin/training/hidden/return'&&body.module==='documents'){calls.push({method:'POST',url,body});return {ok:false,status:500,json:async()=>({error:'Disk is busy'})}}
+   return okFetch(url,opts);
+  };
+  vm.runInContext(`trainingHiddenPicked.clear();trainingHiddenPicked.add('documents p-doc-1');trainingHiddenPicked.add('nudity p-nud-1')`,ctx);
+  calls.length=0;
+  await ctx.returnHiddenSelection();
+  assert.equal(calls.filter(c=>c.url==='/api/admin/training/hidden/return').length,2,'the second filter is still tried');
+  assert.match(nodes['#training-error'].textContent,/1/);
+  assert.ok(nodes['#training-error'].textContent.includes(lang==='uk'?'Не повернуто':'Not returned'),nodes['#training-error'].textContent);
+  // A tab whose list fails to load does not change which filter the list belongs to.
+  ctx.fetch=async(url,opts={})=>url.startsWith('/api/admin/training/hidden?module=nudity')?{ok:false,status:500,json:async()=>({error:'x'})}:okFetch(url,opts);
+  await ctx.loadTrainingHidden('nudity');
+  assert.equal(vm.runInContext('trainingHiddenFilter',ctx),'all');
+  ctx.fetch=okFetch;
   // Logout: the list is emptied and hidden, nothing stays shown for the next administrator.
   await ctx.loadTrainingHidden('all');
   // showLogin resets the list (checked in the source); the reset itself is checked here.
