@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Change homes and grouping with a preview and Undo
+
+Signed-in administrators can change the family's homes, how far counts as a trip and how events are grouped, see how many events would change before applying, and undo the last change. Only automatic events that nobody has edited are regrouped; edits, covers, series, stacks, notes and hidden photos stay as they are. Home names and places stay on the admin side and never become event titles. Saved rules survive a restart. Checked: service tests with limits, changed rules, a manual split and title, a stale preview, Undo and a regroup of 24,000 made-up entries that Undo restored exactly. Not checked: the admin page for it and timing on a large real library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Undoing an import hide keeps later choices
 
 If an administrator hides a photo on purpose after hiding a whole import, undoing the import no longer shows that photo again. A review decision and an import change now wait for each other instead of overlapping. Checked: service tests that fail without the change. No deployment.

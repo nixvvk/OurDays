@@ -1965,6 +1965,81 @@ class HeldInboxTests(AdminBase):
   self.assertIsNone(self.request('/api/admin/imports')[1]['imports'][0]['undo'])
   self.assertEqual(self.request(api+'undo',{'batch':batch,'undo':receipt['undo']})[0],409)
   self.assertEqual(self.server.admin.hidden_ids(),set(ids))
+ def test_private_homes_leave_a_manual_split_alone(self):
+  self.login();u=self.server.uploads
+  from hosting.uploads import save_homes
+  save_homes(u.db,{'homes':[{'id':'one','lat':10,'lon':10}]})
+  _,ids=self.finished_import([held_scene(n,date=f'2020-06-0{d}T08:00:00') for n,d in ((3,1),(9,2),(12,3))])
+  src=self.server.admin.album_index()[ids[0]][0]['id'];dst='uploaded-event-two'
+  u.move_photos(src,dst,ids[:1],title='Afternoon')
+  before=u.events()
+  rule={'homes':[],'grouping':{'weeklyHomeGroups':False,'awayKm':60,'bridgeKm':300}}
+  api='/api/admin/homes'
+  p=self.request(api+'/preview',rule)[1];self.assertEqual(p['moved'],0)
+  self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket']))[0],200)
+  self.assertEqual(before,u.events())
+ def test_apply_homes_while_a_quality_score_arrives(self):
+  from hosting import home_rules
+  self.login()
+  api='/api/admin/homes/'
+  body={'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  preview=self.request(api+'preview',body)[1]
+  original=home_rules.regroup
+  pending=[True]
+  def regroup(*args):
+   result=original(*args)
+   if pending:
+    pending.pop()
+    with opened(self.server.store.db) as db:db.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',0.5)")
+   return result
+  with patch.object(home_rules,'regroup',side_effect=regroup):
+   code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
+  self.assertFalse(pending)
+  self.assertEqual(code,200,receipt)
+ def test_private_homes_preview_apply_undo(self):
+  api='/api/admin/homes';u=self.server.uploads
+  for path in ('','/preview','/apply','/undo'):
+   self.assertEqual(self.request(api+path,{} if path else None)[0],401)
+  self.login()
+  from hosting.uploads import save_homes
+  save_homes(u.db,{'homes':[]})
+  for day,seed in [(1,3),(2,9),(3,12)]:
+   self.finished_import([held_scene(seed,date=f'2020-06-0{day}T08:00:00')])
+  events=lambda:[e for e in u.events() if e['id'].startswith('uploaded-event')]
+  original=events();self.assertEqual(len(original),3,[(e['title'],len(e['photos'])) for e in original])
+  special=original[0]['id'];self.server.store.save(special,{'revision':0,'title':'Keep this'})
+  original=events();prior=self.request(api)[1]
+  rule={'homes':[{'name':'Private nest','id':'secret','place':'Secret lane','lat':10,'lon':10}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':2000,'bridgeKm':300}}
+  for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
+   self.assertEqual(self.request(api+'/preview',bad)[0],400)
+  code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
+  self.assertEqual(set(p),{'before','after','moved','ticket'})
+  self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
+  self.assertEqual(events(),original)
+  apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))
+  self.assertEqual(self.request(api+'/apply',rule)[0],409)
+  code,receipt=apply();self.assertEqual(code,200,receipt)
+  self.assertEqual(apply()[0],409)
+  self.assertEqual(len(events()),2)
+  self.assertIn('Keep this',[e['title'] for e in events()])
+  self.assertEqual(u.trip_settings()[1],2000)
+  save_homes(u.db,{},startup=True)
+  current=self.request(api)[1];self.assertEqual(current['homes'][0]['name'],'Private nest')
+  self.assertEqual(current['undo'],receipt['undo'])
+  signed=self.cookie;self.cookie=''
+  for path in ('/api/library','/api/library/year/2020','/api/uploads/status'):
+   body=json.dumps(self.request(path)[1]).lower()
+   for value in ('private nest','secret','grouping.homes'):self.assertNotIn(value,body)
+  self.cookie=signed
+  self.assertEqual(self.request(api+'/undo',{'undo':'wrong'})[0],409)
+  self.assertEqual(self.request(api+'/undo',{'undo':receipt['undo']})[0],200)
+  self.assertEqual(events(),original);self.assertEqual(self.request(api)[1],prior)
+  p=self.request(api+'/preview',rule)[1];receipt=apply()[1]
+  changed=next(e['id'] for e in events() if e['id']!=special)
+  self.server.store.save(changed,{'revision':0,'notes':'Later note'})
+  self.assertEqual(self.request(api+'/undo',{'undo':receipt['undo']})[0],409)
+  self.assertEqual(self.server.store.all()[changed]['notes'],'Later note')
  def test_private_import_log_and_undo(self):
   api='/api/admin/imports';store=self.server.uploads
   for path in ('','/preview','/hide','/undo'):

@@ -529,6 +529,22 @@ Same body and result as the sender's discard. Administrators may also close olde
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
+#### GET /api/admin/homes
+Administrator only. Private home labels and coordinates never go to the album or TV. The latest administrator choice survives a restart. Example response
+
+```json
+{"homes":[{"id":"nest","name":"Nest","place":"","lat":10,"lon":10,"from":null,"until":null}],"grouping":{"awayKm":60,"bridgeKm":300,"weeklyHomeGroups":true},"undo":null}
+```
+
+#### POST /api/admin/homes/preview
+Send the previous example without `undo`. Use a unique short ID for each home, non-overlapping inclusive YYYY-MM-DD ranges or null for open ends, 1–2000 km away and 0–20000 km bridge. Empty homes turn off the trip rule. Example response `{"before":18,"after":16,"moved":12,"ticket":"opaque"}`. Counts cover active events and photos changing event IDs. Only untouched automatic uploads with known days are regrouped. Archive events, manual names, moves, splits, merges, edits, stacks and cover choices stay in place.
+
+#### POST /api/admin/homes/apply
+Repeat the preview body with its `ticket`. Example response `{"before":18,"after":16,"moved":12,"undo":"saved-key"}`. The current grouping changes together with the rules for future imports. A stale plan returns 409. Preview again.
+
+#### POST /api/admin/homes/undo
+Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest regroup has Undo. If a changed event has been edited since, the server refuses with 409 and keeps the later work.
+
 #### GET /api/admin/imports
 Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.
 

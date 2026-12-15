@@ -11,6 +11,7 @@ One file, `config/family.json`, replaces the names, homes and addresses that use
 """
 import datetime as dt, json, os, re, unicodedata
 from pathlib import Path
+from hosting.home_rules import MAX_AWAY_KM
 
 CONFIG_DIR = Path(__file__).resolve().parent / 'config'
 DEFAULT = CONFIG_DIR / 'family.json'
@@ -111,7 +112,7 @@ class Config:
 
         grouping = data.get('grouping', {}); _need(isinstance(grouping, dict) and set(grouping) <= set(GROUPING), 'grouping: unknown setting; allowed: ' + ', '.join(GROUPING))
         g = {**GROUPING, **grouping}
-        self.away_km = _number(g['awayKm'], 'grouping.awayKm', 1, 2000)
+        self.away_km = _number(g['awayKm'], 'grouping.awayKm', 1, MAX_AWAY_KM)
         self.bridge_km = _number(g['bridgeKm'], 'grouping.bridgeKm', 0, 20000)
         self.coast_km = _number(g['coastKm'], 'grouping.coastKm', 0, 200)
         _need(type(g['weeklyHomeGroups']) is bool, 'grouping.weeklyHomeGroups: expected true or false'); self.weekly_home_groups = g['weeklyHomeGroups']
