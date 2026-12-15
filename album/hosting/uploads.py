@@ -886,7 +886,9 @@ class UploadStore:
     if self.processing_handlers and self.index_ready:
      try:from . import processing
      except ImportError:import processing
-     with closing(self.connect()) as db:
+     # The editing service uses tuples for optimistic version comparisons.
+     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
+     with closing(connect()) as db:
       if processing.work(db,self.processing_handlers):continue
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()

@@ -45,7 +45,10 @@ class Card:
     group: str = ''
 
     def subject(self):
-        return dict(photos=self.photos, face=self.face)
+        result = dict(photos=self.photos, face=self.face)
+        if self.kind.startswith('width-'):
+            result['event'] = self.event
+        return result
 
 
 def select(cards, seen):
@@ -186,7 +189,14 @@ def open_round(db, module, version, actor, cards):
         ON a.question=q.id WHERE a.module=? AND a.undone IS NULL""", (module,)):
         s = json.loads(raw)
         seen.update((p, s['face']) for p in s['photos'])
-    chosen = list(select(cards, seen))
+    if module == 'series' and cards and all(c.kind.startswith('width-') for c in cards):
+        try:
+            from . import series_rounds
+        except ImportError:
+            import series_rounds
+        chosen = list(series_rounds.select(cards, seen))
+    else:
+        chosen = list(select(cards, seen))
     if not chosen:
         return None
     rid = db.execute('INSERT INTO training_round(module,version,created,admin) VALUES(?,?,?,?)',
@@ -214,6 +224,12 @@ def answer(db, module, revision, version, actor, payload):
         raise FileExistsError
     if payload.get('answer') not in q['choices']:
         raise ValueError('Invalid request')
+    if module == 'series':
+        cover = payload.get('cover')
+        if cover is not None and (payload['answer'] != 'compact' or cover not in q['photos']):
+            raise ValueError('Invalid series choice')
+        db.execute("UPDATE training_question SET subject=json_set(subject,'$.cover',?) WHERE id=?",
+                   (cover, q['id']))
     if module == 'nudity':
         reason = payload.get('reason')
         if reason not in (None, 'female', 'male', 'breast'):
