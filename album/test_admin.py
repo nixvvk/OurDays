@@ -2612,6 +2612,26 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_series_worker_keeps_a_scoped_plan_through_unrelated_edits(self):
+  from hosting import processing
+  self.login()
+  admin,store=self.server.admin,self.server.uploads
+  store.close()
+  handler=store.processing_handlers['series']
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'index-new','series','first','1',['frame-2014-0'])
+   def change(part):
+    apply=handler(part)
+    with db:
+     db.execute("""INSERT INTO edits VALUES('trip-2014','{"title":"Another day","notes":"Example"}',1,'now')""")
+     db.execute("""INSERT INTO edits VALUES('trip-2026','{"deleted":true}',1,'now')""")
+    return apply
+   change.admin=admin
+   self.assertTrue(processing.work(db,{'series':change}))
+   questions=db.execute("SELECT subject FROM training_question").fetchall()
+   self.assertEqual([json.loads(r[0])['event'] for r in questions],['trip-2014'])
  def test_series_lists_advertise_expandable_choices_at_the_top_level(self):
   self.login()
   for url in (self.queue,'/api/admin/event-series/trip-2014','/api/admin/event-series/trip-2014?match=wider'):

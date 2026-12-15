@@ -113,15 +113,15 @@ class Series:
             version, rule = journal.rule(db, self.module)
             rounds = json.loads(rule).get('rounds', 0)
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
-                                             (part.job,))} if part.kind == 'index-new' else None
+                                             (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
             cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
             chosen = training.choose(db, self.module, cards) if cards else ()
-            stamp = self.admin.scene_version(db)
+            stamp = self.admin.scene_version(db, part.scope)
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
-        plan = self.admin.scene_run(prepare=run) if run and (rounds >= 3 or not cards) else None
+        plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and (rounds >= 3 or not cards) else None
 
         def apply(db):
-            if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db) != stamp:
+            if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db, part.scope) != stamp:
                 raise FileExistsError
             if plan:
                 plan(db)

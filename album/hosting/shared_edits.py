@@ -2148,7 +2148,7 @@ class Admin:
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
   self.log('logout')
- def fingerprint(self,current=None):
+ def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the
   # in-memory key and folded-archive marker without opening any album files.
   if current is None or not current.in_transaction:self.store.catalog()
@@ -2157,8 +2157,12 @@ class Admin:
    if current is not None:
     folded=db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
     if folded:catalog='db:'+json.loads(folded[0])['at']
+   # For an event job the queue already compares visibility for the
+   # affected events inside this transaction. Do not reintroduce a global
+   # title/notes revision here. Manual tools keep the full cache key.
+   edits=None if scope is not None else db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone()
    key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,edits,db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -3022,9 +3026,9 @@ class Admin:
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
   return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions')),'fallback':bool(model.get('fallback'))}
 
- def scene_version(self,db):
+ def scene_version(self,db,scope=None):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
-  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
+  return (self.fingerprint(db,scope),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
@@ -3046,13 +3050,13 @@ class Admin:
   except FileExistsError:self.scene_progress={'busy':False,'stale':True}
   except Exception:self.scene_progress={'busy':False,'failed':True}
 
- def scene_run(self,apply=True,progress=None,prepare=None):
+ def scene_run(self,apply=True,progress=None,prepare=None,scope=None):
   """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
   try:from . import uploads as engine
   except ImportError:import uploads as engine
   self.store.uploads.load_base()
   with self.store.connect() as db:
-   version=self.scene_version(db)
+   version=self.scene_version(db,scope)
    reviewed,keepers=self.series_history(db,True)
    previous=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
    completed=json.loads(previous[1]).get('rounds',0) if previous else 0
@@ -3094,7 +3098,10 @@ class Admin:
     frozen.update(keys)
    else:replaceable.setdefault(event,{})[shown]=(ident,keys)
   before=[];after=[];pending=[];gain=0;settled=0;separate=0;measured={}
+  if scope is not None and previous:
+   pending=[(event,group) for event,group in json.loads(previous[0])['pending'] if event not in scope[0]]
   for pos,event in enumerate(events,1):
+   if scope is not None and event['id'] not in scope[0]:continue
    if progress:progress(pos,len(events))
    elif self.scene_progress.get('busy'):self.scene_progress={'busy':True,'events':pos,'total':len(events)}
    if event.get('deleted'):continue
@@ -3150,7 +3157,7 @@ class Admin:
   report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
   def commit(db):
-   if version!=self.scene_version(db):raise FileExistsError()
+   if version!=self.scene_version(db,scope):raise FileExistsError()
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
