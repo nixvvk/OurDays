@@ -2624,6 +2624,60 @@ class BackupTests(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_processing_snapshot_is_private_and_resumes_once_without_models(self):
+  import restore_check as rc,shutil
+  from contextlib import closing
+  from hosting import processing as q,training_journal as j
+  from hosting.shared_edits import Backup
+  self.hide(['photo-c'])
+  with closing(self.server.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    run=j.start(db,'documents',['photo-a','photo-b'])
+   first=q.take(db,{'documents'},limit=1)
+   def save(con,key):j.record(con,'documents','hold',key,'suggest',False,True,run=run)
+   self.assertTrue(q.finish(db,first,lambda con:save(con,'photo-a')))
+   old=q.take(db,{'documents'},limit=1)
+  self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json'
+  saved=json.loads(marker.read_text(encoding='utf-8'))
+  self.assertEqual((saved['version'],saved['processing']['version']),(2,1))
+  self.assertNotIn('photo-a',str(saved['processing']))
+  self.assertFalse(any(p.name.endswith(('.people.sqlite3','.screening.sqlite3')) for p in self.copy().rglob('*')))
+  self.assertEqual(rc.rehearse(self.copy(),self.folder)['totalPhotos'],2)
+  for change in ('remove','digest'):
+   bad=json.loads(json.dumps(saved))
+   if change=='remove':bad.pop('processing')
+   else:bad['processing']['decisionsSHA256']='0'*64
+   marker.write_text(json.dumps(bad),encoding='utf-8')
+   with self.assertRaises(rc.BackupFault):rc.rehearse(self.copy(),self.folder)
+  restored=self.folder/'clean.sqlite3'
+  shutil.copyfile(self.copy()/'database'/saved['database'],restored)
+  store=Store(self.root,restored)
+  with closing(store.connect()) as db:
+   self.assertEqual(set(Store.active_holds(db)),{'photo-c'})
+   self.assertIsNone(q.take(db,{'documents'}))
+   Backup(store).initialize_generation()
+   self.assertFalse(q.finish(db,old,self.fail))
+   part=q.take(db,{'documents'},limit=1)
+   self.assertEqual(part.photos,('photo-b',))
+   self.assertTrue(q.finish(db,part,lambda con:save(con,'photo-b')))
+   self.assertIsNone(q.take(db,{'documents'}))
+   self.assertEqual(db.execute('SELECT count(*) FROM training_action').fetchone()[0],2)
+
+ def test_decision_identity_changes_with_constant_totals_and_old_source_is_allowed(self):
+  import restore_check as rc
+  from hosting import processing_backup as pb
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO person_choice VALUES(1,'photo-a','confirm','member',1,'','now','{}')")
+   first=pb.proof(db)
+   db.execute("UPDATE person_choice SET photo='photo-b'")
+   self.assertNotEqual(first['decisionsSHA256'],pb.proof(db)['decisionsSHA256'])
+   with self.assertRaises(rc.BackupFault):rc.verify_processing(db,{'processing':first})
+  db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+  db.execute('PRAGMA user_version=2')
+  self.assertIsNone(rc.verify_processing(db,{}))
  def test_ready_is_private_ordered_and_does_not_probe_the_backup_drive(self):
   path='/api/admin/ready'
   self.assertEqual(self.request(path)[0],401)
