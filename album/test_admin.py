@@ -978,6 +978,10 @@ class PeopleReviewTests(AdminBase):
 
  def test_hide_purge_and_stale_tabs(self):
   self.index();self.login()
+  if HAVE_IMAGES:
+   from hosting.document_scores import Cache
+   cache=Cache(self.server.store.db)
+   cache.write('photo-a','documents','v1','mark',{'ocr':1})
   page=self.request(self.route)[1]
   if HAVE_IMAGES:
    for kind in ('crop','picture'):
@@ -990,6 +994,7 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route)[1]['total'],0)
   self.assertEqual(self.request(self.route+'?view=done')[1]['total'],0)
   self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
+  if HAVE_IMAGES:self.assertIsNone(cache.read('photo-a','documents','v1','mark'))
   with sqlite3.connect(self.people.path) as db:
    self.assertEqual(db.execute('SELECT count(*) FROM face WHERE id=1').fetchone()[0],0)
    self.assertEqual(db.execute('SELECT count(*) FROM edge').fetchone()[0],0)

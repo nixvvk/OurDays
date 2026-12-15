@@ -6,6 +6,8 @@ import json
 import math
 import os
 import sqlite3
+import stat
+import threading
 
 from PIL import Image
 
@@ -28,41 +30,86 @@ def stamp(*paths):
             h.update(b'-')
         else:
             stat = path.stat()
-            h.update(f'{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns};'.encode('ascii'))
+            h.update(f'{stat.st_dev}:{stat.st_ino}:{stat.st_ctime_ns}:{stat.st_size}:{stat.st_mtime_ns};'.encode('ascii'))
     return h.hexdigest()
 
 
 class Cache:
-    def __init__(self, database):
+    """One local scratch database. Never rebuild a busy or read-only file."""
+    lock = threading.RLock()
+
+    def __init__(self, database, current=None):
         self.path = Path(str(database)+'.screening.sqlite3')
-        if self.path.is_symlink():
-            raise ValueError('Invalid request')
-        with open(self.path, 'ab', opener=lambda path, flags: os.open(path, flags, 0o600)):
-            pass
-        self.path.chmod(0o600)
-        with closing(sqlite3.connect(self.path)) as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS photo_score(
-                photo TEXT, module TEXT, model TEXT, stamp TEXT, scores TEXT,
-                PRIMARY KEY(photo,module)) WITHOUT ROWID""")
+        self.current = current
+        self.versions = {}
+        self._use(lambda db: None, initialize=True)
+
+    def _use(self, operation, initialize=False):
+        with self.lock:
+            for attempt in range(2):
+                paths = [Path(str(self.path)+ext) for ext in ('','-shm','-wal','-journal')]
+                if any(p.is_symlink() for p in paths):
+                    raise ValueError('Unsafe cache path')
+                if initialize or not self.path.exists():
+                    flags = os.O_RDWR | os.O_CREAT | getattr(os,'O_NOFOLLOW',0) | getattr(os,'O_NONBLOCK',0)
+                    handle = os.open(self.path, flags, 0o600)
+                    try:
+                        info = os.fstat(handle)
+                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                            raise ValueError('Unsafe cache path')
+                        if hasattr(os,'fchmod'):
+                            os.fchmod(handle,0o600)
+                    finally:
+                        os.close(handle)
+                    initialize = True
+                try:
+                    with closing(sqlite3.connect(self.path,timeout=1)) as db, db:
+                        if initialize:
+                            db.execute('PRAGMA journal_mode=WAL')
+                            db.execute("""CREATE TABLE IF NOT EXISTS photo_score(
+                                photo TEXT, module TEXT, model TEXT, stamp TEXT, scores TEXT,
+                                PRIMARY KEY(photo,module)) WITHOUT ROWID""")
+                        return operation(db)
+                except sqlite3.DatabaseError as exc:
+                    code = getattr(exc,'sqlite_errorcode',0) & 255
+                    if attempt or code not in (sqlite3.SQLITE_NOTADB,sqlite3.SQLITE_CORRUPT):
+                        raise
+                    for p in paths:
+                        p.unlink(missing_ok=True)
+                    initialize = True
+                    self.versions.clear()
 
     def read(self, photo, module, model, fingerprint):
-        with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("""SELECT scores FROM photo_score WHERE photo=? AND module=?
-                AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone()
-            return json.loads(row[0]) if row else None
+        row = self._use(lambda db: db.execute("""SELECT scores FROM photo_score WHERE photo=? AND module=?
+                AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone())
+        return json.loads(row[0]) if row else None
 
-    def all(self, module, model):
-        with closing(sqlite3.connect(self.path)) as db:
-            return {k: json.loads(v) for k, v in db.execute(
-                'SELECT photo,scores FROM photo_score WHERE module=? AND model=?', (module, model))}
+    def all(self, module, model, ids=None, *, current=None):
+        current = current or self.current
+        if current is None:
+            raise ValueError('Missing source stamp check')
+        rows = self._use(lambda db: db.execute(
+            'SELECT photo,stamp,scores FROM photo_score WHERE module=? AND model=?' +
+            ('' if ids is None else ' AND photo IN (SELECT value FROM json_each(?))'),
+            (module,model) if ids is None else (module,model,json.dumps(ids))).fetchall())
+        # No SQLite cursor or cache lock during file system reads.
+        return {p:json.loads(raw) for p,mark,raw in rows if mark == current(p)}
+
+    def erase(self, photo):
+        self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))
 
     def write(self, photo, module, model, fingerprint, scores):
         if module != 'documents' or any(k not in FIELDS or type(v) not in (int, float)
                                          or not math.isfinite(v) for k, v in scores.items()):
             raise ValueError('Invalid request')
-        with closing(sqlite3.connect(self.path)) as db, db:
+        def save(db):
+            if self.versions.get(module) != model:
+                db.execute('DELETE FROM photo_score WHERE module=? AND model<>?',(module,model))
             db.execute('INSERT OR REPLACE INTO photo_score VALUES(?,?,?,?,?)',
                        (photo, module, model, fingerprint, json.dumps(scores, allow_nan=False)))
+        with self.lock:
+            self._use(save)
+            self.versions[module] = model
 
 
 def extract(path, original=None, reader=None, vision=None):
@@ -79,7 +126,11 @@ def extract(path, original=None, reader=None, vision=None):
         reader(path, scores)
     if vision:
         values = vision(path)
-        scores.update({key: values[key] for key in ('paper', 'screen') if key in values})
+        for name in ('paper','screen'):
+            if name in values:
+                if type(values[name]) not in (int,float) or not math.isfinite(values[name]):
+                    raise ValueError('Invalid score')
+                scores[name] = min(1.,max(0.,values[name]))
     return scores
 
 
@@ -93,33 +144,48 @@ def logistic(weights, x):
 
 
 def fit(answers):
-    """Fixed order and a small ridge penalty keep identical replay inputs reproducible."""
-    rows = [(features(x), y) for x, y in answers if y in ('ordinary', 'document', 'screenshot')]
-    if not rows:
-        return {}
-    model = {'count': len(rows)}
-    for label in ('document', 'screenshot'):
+    """Check each output separately on the most recent fifth of both classes."""
+    data = [(s, y) for s, y in answers if y in ('ordinary', 'document', 'screenshot')]
+    model = {}
+    for index, label in enumerate(('document', 'screenshot')):
+        groups = [[(s, value) for s, y in data if (y == label) == value] for value in (0, 1)]
+        if min(map(len, groups)) < 8:
+            continue
+        train, check = [], []
+        for group in groups:
+            n = max(1, len(group)//5)
+            train.extend((features(s), y) for s, y in group[:-n])
+            check.extend(group[-n:])
         weights = [0.] * (1+len(FIELDS))
         for _ in range(50):
             gradient = [0.02*v for v in weights]
-            for x, y in rows:
-                step = (logistic(weights, x) - int(y == label)) / len(rows)
+            for x, y in train:
+                step = (logistic(weights, x) - y) / len(train)
                 for i, v in enumerate(x):
                     gradient[i] += step*v
             weights = [a-0.4*b for a, b in zip(weights, gradient)]
-        model[label] = weights
+        # Evaluate the actual blended score, including evidence floors. Never
+        # fit the held-out rows or enable an output on one-sided answers.
+        trial = {'count': len(data), label: weights}
+        def loss(rule):
+            return sum((probabilities(s, rule)[index]-y)**2 for s, y in check)
+        if loss(trial) <= loss({}):
+            model.update(trial)
     return model
 
 
 def probabilities(s, model):
-    # Both estimates are on [0,1]. These are ranking scores, never audit results.
+    # Missing OCR leaves uncertainty even when the other checks found nothing.
     page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
+               .14 if s.get('ocr') == 0 else 0,
                .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
-    capture = max(.95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02,
-                  .32 if s.get('clock') else 0, s.get('screen', 0))
+    floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
+    capture = max(floor, .32 if s.get('clock') else 0, s.get('screen', 0))
     n = model.get('count', 0)
-    if n:
-        x = features(s)
-        page = (40*page+n*logistic(model['document'], x))/(40+n)
-        capture = (40*capture+n*logistic(model['screenshot'], x))/(40+n)
-    return (1. if s.get('mrz') or s.get('bank') else page), capture
+    def blend(label, starter):
+        starter = min(1., starter)
+        if not n or label not in model:
+            return starter
+        return (40*starter+n*logistic(model[label], features(s)))/(40+n)
+    return (1. if s.get('mrz') or s.get('bank') else blend('document',page),
+            max(floor, blend('screenshot',capture)))

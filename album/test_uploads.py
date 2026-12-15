@@ -107,6 +107,55 @@ def rgb_profile(adobe=False):
  return bytes(raw)
 
 class DocumentScoreTests(unittest.TestCase):
+ def test_repeated_ordinary_answers_never_erase_strong_evidence(self):
+  from hosting import document_scores as d
+  model=d.fit([({'ocr':1},'ordinary')]*400)
+  for flag in ('marker','screenshot','bar'):
+   self.assertGreaterEqual(d.probabilities({flag:1},model)[1],.95)
+  legacy={'count':400,'screenshot':[-12.]*len(d.features({}))}
+  for flag in ('marker','screenshot','bar'):
+   self.assertGreaterEqual(d.probabilities({flag:1},legacy)[1],.95)
+  self.assertFalse(model)
+  self.assertFalse(d.fit([({},'document')]*40))
+  self.assertFalse(d.fit([({},'document')]*7+[({},'ordinary')]*300))
+  self.assertNotEqual(d.probabilities({'ocr':0},{}),d.probabilities({'ocr':1},{}))
+  self.assertEqual(d.probabilities({'screen':4,'paper':2},{}),(1.,1.))
+ def test_only_the_validated_output_is_used(self):
+  from hosting import document_scores as d
+  yes={'ocr':1,'lines':12,'words':60}
+  no={'ocr':1}
+  # The most recent fifth contradicts the training set for both classes.
+  bad=[(no,'document'),(yes,'ordinary')]*16+[(yes,'document'),(no,'ordinary')]*4
+  self.assertEqual(d.fit(bad),{})
+  reliable=[(yes,'document'),(no,'ordinary')]*20
+  learned=d.fit(reliable)
+  self.assertIn('document',learned)
+  self.assertNotIn('screenshot',learned)
+  self.assertEqual(d.probabilities(no,learned)[1],d.probabilities(no,{})[1])
+  self.assertEqual(learned,d.fit(iter(reliable)))
+ def test_cache_expiry_versions_erasure_and_recovery(self):
+  from hosting import document_scores as d
+  with tempfile.TemporaryDirectory() as folder:
+   database=Path(folder)/'album.db'
+   cache=d.Cache(database)
+   cache.write('one','documents','v1','old',{'ocr':1})
+   self.assertEqual(cache.all('documents','v1',current=lambda p:'new'),{})
+   cache.write('two','documents','v2','now',{'ocr':0})
+   self.assertIsNone(cache.read('one','documents','v1','old'))
+   cache.erase('two')
+   self.assertIsNone(cache.read('two','documents','v2','now'))
+   cache.path.write_bytes(b'broken cache')
+   self.assertIsNone(cache.read('two','documents','v2','now'))
+   cache.write('three','documents','v2','now',{'ocr':1})
+   self.assertEqual(cache.read('three','documents','v2','now'),{'ocr':1})
+   if __import__('os').name!='nt':
+    target=Path(folder)/'unchanged'
+    target.write_bytes(b'leave alone')
+    cache.path.unlink()
+    cache.path.symlink_to(target)
+    with self.assertRaises(ValueError):cache.write('x','documents','v2','t',{})
+    self.assertEqual(target.read_bytes(),b'leave alone')
+
  def test_save_numbers_only_and_distinguish_missing_checks(self):
   from hosting import document_scores as d
   from hosting.uploads import read_document
@@ -123,6 +172,8 @@ class DocumentScoreTests(unittest.TestCase):
    self.assertTrue(all(type(v) in (float,int) for v in scores.values()))
    no_ocr=d.extract(panel)
    self.assertEqual(no_ocr['ocr'],0);self.assertNotIn('mrz',no_ocr)
+   clipped=d.extract(panel,vision=lambda path:dict(paper=-1,screen=2))
+   self.assertEqual((clipped['paper'],clipped['screen']),(0.,1.))
    self.assertNotIn('fictional',str(scores))
    cache=d.Cache(Path(folder)/'state.db')
    stamp=d.stamp(panel,None)

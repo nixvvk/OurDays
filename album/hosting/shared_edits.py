@@ -2364,6 +2364,10 @@ class Admin:
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
   # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
   if uploads:uploads.remove_photo(photo)
+  if Path(str(self.store.db)+'.screening.sqlite3').exists():
+   try:from . import document_scores
+   except ImportError:import document_scores
+   document_scores.Cache(self.store.db).erase(photo)
   self.set_hidden(photo,{ev['id'] for ev in self.store.events() if any(q['id']==photo for q in ev['photos'])})
   self.log('delete',photo,e['id'],kind);self.cache_key=None
   return {'ok':True,'photo':photo,'event':e['id'],'kind':kind,'filesKept':kind=='album'}
