@@ -37,6 +37,21 @@ class ServiceTests(unittest.TestCase):
         self.config = dict(folder=str(self.folder), port=self.port, https=False,
                            address=None, this_computer_only=True)
 
+    @unittest.skipIf(sys.platform == "win32", "Native rehearsal uses POSIX pipes")
+    def test_native_rehearsal_accounts_for_piped_passwords(self):
+        from home_service.rehearse_native import answer_setup
+        database = self.base / "blank.sqlite3"
+        database.touch()
+        # The parent consumes one line, then a different process reads the password twice.
+        child = """import subprocess,sys
+name = input("Choose an administrator name: ")
+sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, "--db", sys.argv[2]]))
+"""
+        command = [sys.executable, "-B", "-c", child, str(ROOT / "album/hosting/shared_edits.py"), str(database)]
+        answer_setup(command, timeout=10)
+        with closing(sqlite3.connect(database)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM admins").fetchone()[0], 1)
+
     def test_windows_job_read_retries_during_replacement(self):
         from home_service import host
         job = Mock()
