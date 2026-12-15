@@ -550,5 +550,73 @@ class NameUpdateTests(unittest.TestCase):
   for library in ('sample','replacement'):
    query={**self.page,'library':library,'photos':[dict(self.photo,sha=self.sha)]}
    self.assertEqual(self.call('preview',query)[1]['results'],[{'index':0,'status':'unverified'}])
+ def approve(self,**kwargs):
+  code,reply=self.call('preview',dict(self.page,**kwargs))
+  self.assertEqual(code,200,reply)
+  return dict(self.scope,token=reply['token'],refs=[r['ref'] for r in reply['results'] if 'ref' in r],operation='first')
+ def test_apply_retry_exact_and_undo(self):
+  self.assertEqual(self.info['update'],1)
+  pet={'ref':'new-1','kind':'pet','name':'Scout'}
+  row=dict(self.photo,sha=self.sha,members=[self.person,'new-1'])
+  request=self.approve(library='second',photos=[row],newMembers=[pet,dict(pet,ref='unused',name='Rover')])
+  known={'source':'apple-photos','library':'second','photos':[{'id':row['id'],'rev':row['rev']}]}
+  before=self.call('/api/library/year/2016')
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
+  self.assertEqual(self.call('apply',dict(request,refs=request['refs']*2))[0],400)
+  code,receipt=self.call('apply',request)
+  self.assertEqual(code,200,receipt)
+  self.assertEqual((receipt['names'],receipt['links'],receipt['photos']),(2,1,1))
+  created,=receipt['created']
+  self.assertEqual(created,dict(pet,id=created['id']))
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[row['id']])
+  self.assertIn('Scout',json.dumps(self.call('/api/library/year/2016')))
+  self.server.name_checks.pages.clear()
+  self.assertEqual(self.call('apply',request),(200,receipt))
+  self.assertEqual(self.call('apply',dict(request,refs=['different']))[0],409)
+  self.assertEqual(self.call('apply',dict(request,generation=77))[0],409)
+  self.assertEqual(self.call('history',self.scope)[1]['operations'],[dict(receipt,undone=False)])
+  self.refresh()
+  self.assertNotIn('Rover',json.dumps(self.info))
+  self.assertEqual(self.call('preview',dict(self.page,library='second',photos=[dict(self.photo,members=[self.person,created['id']])]))[1]['results'][0]['status'],'unchanged')
+  undo=dict(self.scope,operation='first')
+  self.assertEqual(self.call('undo',undo),(200,{'names':2,'links':1,'undone':True}))
+  self.assertEqual(self.call('undo',undo),(200,{'names':0,'links':0,'undone':True}))
+  self.assertTrue(self.call('apply',request)[1]['undone'])
+  self.assertEqual(self.call('/api/library/year/2016'),before)
+  self.assertIn('Scout',json.dumps(self.call('/api/import/info')))
+  self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
+  self.assertEqual(self.call('/api/import/known',dict(known,library='sample'))[1]['known'],[row['id']])
+ def test_session_and_ownership(self):
+  request=self.approve()
+  cookie=self.cookie
+  other=self.server.admin.login(self.password,'Demo')
+  self.cookie=cookie.split('=')[0]+'='+other
+  self.assertEqual(self.call('apply',request)[0],409)
+  second=dict(self.approve(),operation='second')
+  self.cookie=cookie
+  self.assertEqual(self.call('apply',request)[0],200)
+  self.cookie=cookie.split('=')[0]+'='+other
+  self.assertEqual(self.call('apply',second)[0],409)
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO admins SELECT 'other','Other',hash,'','' FROM admins WHERE key='demo'")
+  self.assertEqual(self.call('/api/admin/login',{'name':'Other','password':self.password})[0],200)
+  self.assertEqual(self.call('history',self.scope)[1]['operations'],[])
+  self.assertEqual(self.call('apply',request)[0],409)
+  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],409)
+  self.cookie=cookie
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO person_choice VALUES(1,?,'confirm',?,1,'','','')",(self.target,self.person))
+  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],200)
+  self.refresh()
+  self.assertEqual(self.call('preview',self.page)[1]['results'][0]['status'],'unchanged')
+ def test_conflict_rolls_back_whole_page(self):
+  request=self.approve()
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(1,?,?,1)',(self.target,self.person))
+  self.assertEqual(self.call('apply',request)[0],409)
+  self.assertEqual(self.call('history',self.scope)[1]['operations'],[])
+  self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],409)
+  for route in ('history','undo','apply'):
+   self.assertEqual(self.call(route,request,origin='http://example.invalid')[0],403)
 
 if __name__=='__main__':unittest.main()

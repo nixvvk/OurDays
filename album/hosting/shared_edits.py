@@ -14,7 +14,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
@@ -230,17 +230,23 @@ class Store:
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
   return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
+ @staticmethod
+ def approved_names(db):
+  if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
+  return {tuple(pair) for raw, in db.execute("SELECT names FROM import_operations WHERE undone=0") for pair in json.loads(raw)}
  def confirmed_names(self,events):
   # Overlay only explicit decisions at read time. Never modify import metadata.
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
-  if not rows:return events
+   approved=self.approved_names(db)
+  if not rows and not approved:return events
   cfg=self.site_settings()
   source=cfg['site']['sourceLanguage']
   members={m['id']:m for m in cfg['members'] if m.get('kind')!='pet'}
   additions={}
-  for k,m in rows:
-   if m in members:additions.setdefault(k,[]).append(members[m])
+  people={m['id']:m for m in cfg['members']}
+  for k,m in sorted(approved | {(k,m) for k,m in rows if m in members}):
+   if m in people:additions.setdefault(k,[]).append(people[m])
   for event in events:
    for photo in event.get('photos',[]):
     if photo['id'] not in additions:continue
@@ -1938,6 +1944,7 @@ class Admin:
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
+   if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   return live,old,prior,birthdays,members
  def _save_members(self,wanted):
@@ -3393,7 +3400,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
   token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
-   if path=='/api/admin/import/update/preview':
+   if path.startswith('/api/admin/import/update/'):
     if not isinstance(self.connection,ssl.SSLSocket) or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
@@ -3411,8 +3418,12 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
-   if method=='POST' and path=='/api/admin/import/update/preview' and hasattr(self.server,'name_checks'):
-    try:answer=self.server.name_checks.preview(token,payload)
+   if method=='POST' and path in ('/api/admin/import/update/preview','/api/admin/import/update/apply','/api/admin/import/update/undo','/api/admin/import/update/history') and hasattr(self.server,'name_checks'):
+    verb=path.rsplit('/',1)[1]
+    try:
+     checks=self.server.name_checks
+     answer=checks.preview(token,payload) if verb=='preview' else checks.change(token,verb,payload)
+    except PermissionError:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
     except (ValueError,TypeError):return self.reply(400,{'error':'Invalid request'},robots)
     return self.reply(200,answer,robots)
    if method=='GET' and path=='/api/admin/uploads/batches' and getattr(self.server,'uploads',None):
