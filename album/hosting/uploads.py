@@ -720,7 +720,19 @@ class UploadStore:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
   if start_worker:
+   self.clear_old_transfers()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
+ def clear_old_transfers(self):
+  # Only the temporary name used while receiving a file. Accepted files and
+  # retryable originals have no suffix and must survive a restart.
+  raw=self.root/'raw'
+  before=time.time()-24*60*60
+  with suppress(OSError):
+   if self.root.is_symlink() or raw.is_symlink() or raw.resolve().parent!=self.root.resolve():return
+   for path in raw.glob('*.part'):
+    if not re.fullmatch(r'[0-9a-f]{32}\.part',path.name):continue
+    with suppress(OSError):
+     if not path.is_symlink() and path.is_file() and path.stat().st_mtime<before:path.unlink()
  def connect(self):
   con=sqlite3.connect(self.db,timeout=30);con.row_factory=sqlite3.Row;return con
  def close(self):

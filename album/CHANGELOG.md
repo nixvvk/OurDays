@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Old unfinished transfers are cleared at start
+
+A transfer that was cut off while receiving a file could leave a temporary file behind for good. When the album starts, it now removes such temporary files that are older than a day. Recent transfers, accepted files and originals waiting for another try stay. Checked: a stale and a recent temporary file, a complete retry, an unrelated file and a folder, with a made-up album. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — One visibility rule for uploaded pictures and their print copies
 
 An uploaded picture could be reached at another size, or as a print copy, under rules slightly different from those of the album. Every size and the print copy now follow one rule. Viewers get a published photo only while it is shown in a live event. A sender sees only the unfinished files of their own upload. A private hold always wins, and the administrator sees the rest on the admin page. A removed event reaches viewers without photos or title. An unfinished upload in the browser can be set aside; its pictures stay private and recoverable. Checked: the sender, another viewer and an administrator, through upload, review, publication, hiding, removal and return, with a made-up album. Not checked: the buttons for setting an upload aside (separate work), two real browsers at once. Uploads that were unfinished before this change can only be finished by an administrator. No deployment.
