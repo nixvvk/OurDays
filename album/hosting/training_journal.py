@@ -1,4 +1,5 @@
 """Versioned rules and conditional inverses. Call inside the same write as the real object."""
+from contextlib import contextmanager
 import json
 import time
 try:
@@ -16,6 +17,7 @@ def migrate(db):
         action,before,after,version_before,version_after,actor,undo_of UNIQUE,
         UNIQUE(module,object_type,object_id,version_after))""")
     db.execute('CREATE UNIQUE INDEX training_by_run ON training_action(run,object_type,object_id)')
+    db.execute('CREATE TABLE training_applying(module TEXT PRIMARY KEY) WITHOUT ROWID')
     observe(db)
     db.execute('CREATE UNIQUE INDEX training_signal ON training_answer(module,admin,retry) WHERE signal IS NOT NULL')
     db.execute("""CREATE TRIGGER training_exhausted AFTER UPDATE OF state ON processing_job
@@ -25,6 +27,19 @@ def migrate(db):
         END""")
 
 
+@contextmanager
+def applying(db, module):
+    """Mark this transaction's writes only. Other writers cannot enter until it commits."""
+    if not db.in_transaction:
+        raise RuntimeError('A journal write requires a transaction')
+    owned = db.execute('INSERT OR IGNORE INTO training_applying VALUES(?)', (module,)).rowcount
+    try:
+        yield
+    finally:
+        if owned:
+            db.execute('DELETE FROM training_applying WHERE module=?', (module,))
+
+
 def observe(db):
     """Keep a version marker even for deletes and same-value replacements.
     Raw object writes carry no inverse or private value in the journal.
@@ -32,6 +47,7 @@ def observe(db):
     sources = (
         ('photo_hold', 'documents', 'hold', 'photo', 'source'),
         ('photo_hold', 'nudity', 'hold', 'photo', 'source'),
+        ('photo_hold', 'series', 'hold', 'photo', 'source'),
         ('photo_stacks', 'series', 'stack', 'id', None),
         ('event_series_choices', 'series', 'event', 'event', 'admin'),
         ('event_cover_vote', 'covers', 'event', 'event', 'actor'),
@@ -46,12 +62,17 @@ def observe(db):
             row = 'OLD' if op == 'DELETE' else 'NEW'
             ident = f'CAST({row}.{key} AS TEXT)'
             actor = f"'{table}:'||{row}.{author}" if author else f"'{table}'"
-            when = f"WHEN {row}.reason IN ('manual','{module}')" if table == 'photo_hold' else ''
+            when = f"WHEN NOT EXISTS(SELECT 1 FROM training_applying WHERE module='{module}')"
+            if table == 'photo_hold':
+                when += f" AND {row}.reason IN ('manual','{module}')"
             db.execute(f"""CREATE TRIGGER mark_{table}_{module}_{op} AFTER {op} ON {table} {when} BEGIN
                 INSERT INTO training_action(module,object_type,object_id,action,version_before,version_after,actor)
                 SELECT '{module}','{kind}',{ident},'edit',v,v+1,{actor} FROM
                     (SELECT coalesce(max(version_after),0) AS v FROM training_action
                      WHERE module='{module}' AND object_type='{kind}' AND object_id={ident});
+                DELETE FROM training_action WHERE module='{module}' AND object_type='{kind}'
+                    AND object_id={ident} AND action='edit' AND run IS NULL AND undo_of IS NULL
+                    AND id<last_insert_rowid();
             END""")
 
 

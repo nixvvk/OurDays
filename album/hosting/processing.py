@@ -203,8 +203,22 @@ class Portion:
     last: bool
 
 
+def routes(handlers):
+    """Snapshot exact job kinds before claiming. Bare handlers can only index new photos."""
+    pairs = handlers.items() if isinstance(handlers, dict) else ((key, None) for key in handlers)
+    result = {}
+    for key, handler in pairs:
+        if isinstance(key, tuple):
+            result[key] = handler
+        else:
+            for kind in getattr(handler, 'job_kinds', ('index-new',)):
+                result[kind, key] = handler
+    return result
+
+
 def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
-    if not handlers or not 1 <= limit <= LIMIT:
+    registered = routes(handlers)
+    if not registered or not 1 <= limit <= LIMIT:
         return None
     if not db.execute("SELECT 1 FROM processing_job WHERE state IN ('working','queued') LIMIT 1").fetchone():
         return None
@@ -221,11 +235,12 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
             return None
         db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
                       token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
-        placeholders = ','.join('?' for _ in handlers)
+        placeholders = ','.join('(?,?)' for _ in registered)
+        values = tuple(value for pair in registered for value in pair)
         row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
-                    AND j.module IN ({placeholders}) ORDER BY j.id LIMIT 1""", tuple(handlers)).fetchone()
+                    AND (j.kind,j.module) IN (VALUES {placeholders}) ORDER BY j.id LIMIT 1""", values).fetchone()
         if not row:
             return None
         job, module, version, cursor, kind, retry, total = row
@@ -312,14 +327,18 @@ def finish(db, part, apply, *, clock=None):
             db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
                          WHERE id=?""", (part.job,))
             return False
-        apply_result(db, apply)
         cursor = part.cursor + len(part.photos)
-        if cursor == row[0] and part.kind == 'run':
+        if part.kind == 'run' and part.retry.startswith('run:'):
             try:
                 from . import training_journal
             except ImportError:
                 import training_journal
-            training_journal.finish_job(db, part.module, part.retry, part.version)
+            with training_journal.applying(db, part.module):
+                apply_result(db, apply)
+            if cursor == row[0]:
+                training_journal.finish_job(db, part.module, part.retry, part.version)
+        else:
+            apply_result(db, apply)
         db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state=?,cursor=? WHERE id=?""",
                    ('done' if cursor == row[0] else 'queued', cursor, part.job))
         return True
@@ -327,12 +346,13 @@ def finish(db, part, apply, *, clock=None):
 
 def work(db, handlers, *, admission=True):
     """Each handler computes outside the lock and returns a small database callback."""
-    part = take(db, handlers, admission=admission)
+    registered = routes(handlers)
+    part = take(db, registered, admission=admission)
     if not part:
         return False
     try:
         with heartbeat(db, part):
-            apply = handlers[part.module](part)
+            apply = registered[part.kind, part.module](part)
         return finish(db, part, apply)
     except Exception:
         # Never persist paths, model output or exception details in the album.

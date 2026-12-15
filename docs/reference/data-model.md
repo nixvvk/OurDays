@@ -95,7 +95,8 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 | `training_round`, `training_question` | One open round per module. Questions hold identifiers and numeric evidence only. | `id`, `round`, `position`, `subject` | Training | Never |
 | `training_answer` | Decisions | `question`, `admin`, `retry` | Training | Never |
 | `training_receipt` | Idempotent administrator responses | `admin`, `retry`, `created` | Training | After 30 days on a subsequent write |
-| `training_action` | Per-object versions for decisions, inverses and raw edit markers on holds, stacks, series, face choices, exclusions and cover votes | `run`, `object_type`, `object_id`, `actor`, `version_after`, `undo_of` | Training and manual actions | Never |
+| `training_applying` | Transaction-local marker for automatic writes. Empty at rest | `module` | Training | Cleared in the same transaction |
+| `training_action` | Per-object versions for decisions, inverses and the latest edit marker per object for holds, stacks, series, face choices, exclusions and cover votes | `run`, `object_type`, `object_id`, `actor`, `version_after`, `undo_of` | Training and manual actions | Never |
 | `training_run` | Reports for each application of a rule | `id`, `module`, `version`, `state` | Training | Never |
 | `processing_epoch` | Identifies this restore. The next start after restore changes the value. | `id`, `value` | Backup initialization | Yes, on restore. |
 | `processing_job` | Post-publication tasks. | Retry key, version, digest, predecessor, lease, attempts and next position. | Processing worker | Resume at the last committed portion. |

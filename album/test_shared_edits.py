@@ -21,10 +21,10 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertEqual(self.submit(),job)
   with self.assertRaises(ValueError):self.submit(ids=('p4',))
   q=self.queue
-  first=q.take(self.db,{'documents'},limit=2,clock=1)
+  first=q.take(self.db,{('run','documents')},limit=2,clock=1)
   self.assertEqual(first.photos,('p1','p2'))
-  self.assertIsNone(q.take(self.db,{'documents'},clock=2))
-  replacement=q.take(self.db,{'documents'},limit=2,clock=400)
+  self.assertIsNone(q.take(self.db,{('run','documents')},clock=2))
+  replacement=q.take(self.db,{('run','documents')},limit=2,clock=400)
   self.assertFalse(q.finish(self.db,first,self.fail,clock=401))
   def apply(db):
    self.assertTrue(db.in_transaction)
@@ -33,24 +33,24 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertFalse(q.finish(self.db,replacement,self.fail,clock=402))
   from contextlib import closing
   with closing(Store(self.store.webroot,self.store.db).connect()) as db:
-   last=q.take(db,{'documents'},clock=403)
+   last=q.take(db,{('run','documents')},clock=403)
    self.assertEqual(last.photos,('p3',))
    self.assertTrue(q.finish(db,last,lambda db:None,clock=404))
-   self.assertIsNone(q.take(db,{'documents'},clock=405))
+   self.assertIsNone(q.take(db,{('run','documents')},clock=405))
    self.assertEqual(q.progress(db),{'done':1})
   self.assertEqual(self.submit(),job)
 
  def test_restore_fences_snapshot_and_expired_worker(self):
   q=self.queue
   self.submit()
-  task=q.take(self.db,{'documents'},clock=1)
+  task=q.take(self.db,{('run','documents')},clock=1)
   with self.db:self.db.execute("INSERT INTO settings VALUES('restore.pending','true','now')")
   self.assertFalse(q.finish(self.db,task,self.fail,clock=2))
-  self.assertIsNone(q.take(self.db,{'documents'},clock=3))
+  self.assertIsNone(q.take(self.db,{('run','documents')},clock=3))
   from hosting.shared_edits import Backup
   Backup(self.store).initialize_generation()
   self.assertFalse(q.finish(self.db,task,self.fail,clock=4))
-  fresh=q.take(self.db,{'documents'},clock=4)
+  fresh=q.take(self.db,{('run','documents')},clock=4)
   self.assertNotEqual(fresh.epoch,task.epoch)
   self.assertEqual(fresh.photos,task.photos)
 
@@ -60,14 +60,14 @@ class ProcessingQueueTests(unittest.TestCase):
   with self.db:
    self.db.execute("CREATE TABLE upload_files(status TEXT)")
    self.db.execute("INSERT INTO upload_files VALUES('queued')")
-  self.assertIsNone(q.take(self.db,{'documents'}))
+  self.assertIsNone(q.take(self.db,{('run','documents')}))
   with self.db:self.db.execute("UPDATE upload_files SET status='published'")
-  task=q.take(self.db,{'documents'})
+  task=q.take(self.db,{('run','documents')})
   with self.db:q.invalidate(self.db,('other',))
   with self.db:q.invalidate(self.db,('p2',))
   self.assertFalse(q.finish(self.db,task,self.fail))
   self.assertEqual(q.progress(self.db),{'stale':1})
-  self.assertIsNone(q.take(self.db,{'documents'}))
+  self.assertIsNone(q.take(self.db,{('run','documents')}))
 
  def test_removed_photo_fences_its_lease_but_other_photos_finish_in_order(self):
   q,db=self.queue,self.db
@@ -110,7 +110,7 @@ class ProcessingQueueTests(unittest.TestCase):
     db.execute('INSERT INTO upload_events VALUES(?,?)',(name,json.dumps({'photos':[{'id':'p1' if name=='one' else 'p3'}]})))
   self.submit(ids=['p1'])
   def race(operation):
-   old=q.take(db,{'documents'})
+   old=q.take(db,{('run','documents')})
    self.assertIsNotNone(old)
    with db:operation()
    self.assertFalse(q.finish(db,old,self.fail))
@@ -121,7 +121,7 @@ class ProcessingQueueTests(unittest.TestCase):
   race(lambda:db.execute("UPDATE upload_events SET payload=json_remove(payload,'$.photos[0]') WHERE id='one'"))
   race(lambda:db.execute("INSERT OR REPLACE INTO upload_events VALUES('two',?)",(json.dumps({'photos':[{'id':'p1'}]}),)))
   race(lambda:db.execute("DELETE FROM upload_events WHERE id='two'"))
-  last=q.take(db,{'documents'})
+  last=q.take(db,{('run','documents')})
   with db:
    self.store.hold(db,{'p3'},'manual','admin')
    db.execute("INSERT INTO edits VALUES('one','{}',1,'now')")
@@ -150,11 +150,11 @@ class ProcessingQueueTests(unittest.TestCase):
   with db:
    db.execute("CREATE TABLE upload_files(status TEXT)")
    db.execute("INSERT INTO upload_files VALUES('queued')")
-  lease=q.take(db,{'documents'},clock=0,admission=False)
+  lease=q.take(db,{('run','documents')},clock=0,admission=False)
   self.assertTrue(q.renew(db,lease,clock=110))
-  self.assertIsNone(q.take(db,{'documents'},clock=125,admission=False))
+  self.assertIsNone(q.take(db,{('run','documents')},clock=125,admission=False))
   self.assertFalse(q.renew(db,lease,clock=231))
-  other=q.take(db,{'documents'},clock=232,admission=False)
+  other=q.take(db,{('run','documents')},clock=232,admission=False)
   self.assertFalse(q.renew(db,lease,clock=233))
   def commit(db):
    db.execute("INSERT INTO settings VALUES('early','1','now')")
@@ -178,7 +178,7 @@ class ProcessingQueueTests(unittest.TestCase):
     db.execute("INSERT INTO settings VALUES('mistake','1','now')")
     raise RuntimeError('private detail')
    return bad
-  for _ in range(3):self.queue.work(self.db,{'documents':compute})
+  for _ in range(3):self.queue.work(self.db,{('run','documents'):compute})
   self.assertEqual(self.queue.progress(self.db),{'failed':1,'blocked':0,'blockedModules':[]})
   self.assertIsNone(self.db.execute("SELECT value FROM settings WHERE key='mistake'").fetchone())
 

@@ -129,22 +129,91 @@ class TrainingTests(AdminBase):
    with db:
     db.execute('BEGIN IMMEDIATE')
     j.start(db,'documents',['photo-a','photo-b'])
-   lease=q.take(db,{'documents'})
+   lease=q.take(db,{('run','documents')})
    with db:q.invalidate(db,['photo-a'])
    self.assertFalse(q.finish(db,lease,self.fail))
    self.assertEqual(list(db.execute('SELECT state FROM training_run ORDER BY id')),[('stale',),('running',)])
-   part=q.take(db,{'documents'})
+   part=q.take(db,{('run','documents')})
    self.assertEqual(part.photos,('photo-b',))
    self.assertNotEqual(part.job,lease.job)
    with db:q.invalidate(db,['photo-b'])
-   self.assertIsNone(q.take(db,{'documents'}))
+   self.assertIsNone(q.take(db,{('run','documents')}))
    self.assertFalse(training.dashboard(db)['modules'][0]['running'])
    with db:
     db.execute('BEGIN IMMEDIATE')
     j.start(db,'documents',['photo-c'])
-   for _ in range(3):q.finish(db,q.take(db,{'documents'}),None)
+   for _ in range(3):q.finish(db,q.take(db,{('run','documents')}),None)
    self.assertEqual(q.progress(db)['failed'],1)
    self.assertFalse(training.dashboard(db)['modules'][0]['running'])
+
+ def test_real_hold_write_can_be_undone_but_a_later_rehide_wins(self):
+  from hosting import processing as q,training_journal as j
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    run=j.start(db,'series',['photo-a','photo-b'])
+   part=q.take(db,{('run','series')})
+   def publish(con):
+    Store.hold(con,{'photo-a','photo-b'},'series','automatic')
+    for photo in part.photos:
+     j.record(con,'series','hold',photo,'hide',False,True,run=run,expected=0)
+   self.assertTrue(q.finish(db,part,publish))
+   self.assertEqual(j.latest(db,'series','hold','photo-b')[1],1)
+   with db:
+    Store.release(db,{'photo-b'},'series')
+    Store.hold(db,{'photo-b'},'series','manual')
+   def restore(con,kind,key,current,previous):
+    return key in Store.release(con,{key},'series')
+   admin.training_restore={'series':restore}
+   with db:result=j.undo(admin,db,'series',run,'Sky')
+   self.assertEqual(result,dict(restored=1,skipped=[dict(type='hold',id='photo-b',reason='laterEdit')]))
+   self.assertEqual(Store.active_holds(db),{'photo-b'})
+
+ def test_run_owns_the_object_write_and_rollback_restores_manual_tracking(self):
+  from hosting import processing as q,training_journal as j
+  with opened(self.server.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    run=j.start(db,'documents',['photo-a'])
+   part=q.take(db,{('run','documents')})
+   def publish(con):
+    Store.hold(con,{'photo-a'},'documents','automatic')
+    j.record(con,'documents','hold','photo-a','hide',False,True,run=run,expected=0)
+   def fail(con):
+    publish(con)
+    raise RuntimeError()
+   with self.assertRaises(RuntimeError):q.finish(db,part,fail)
+   self.assertFalse(Store.active_holds(db))
+   self.assertTrue(q.finish(db,part,publish))
+   self.assertEqual(j.latest(db,'documents','hold','photo-a')[1:],(1,'run:'+str(run)))
+  self.login()
+  self.hide(['photo-c'])
+  self.assertEqual(self.request('/api/admin/restore',dict(photo='photo-c'))[0],200)
+  with opened(self.server.store.db) as db:
+   for module in ('documents','nudity','series'):
+    self.assertEqual(j.latest(db,module,'hold','photo-c')[1],2)
+    self.assertEqual(db.execute("""SELECT count(*) FROM training_action
+                    WHERE module=? AND object_id='photo-c' AND action='edit'""",(module,)).fetchone()[0],1)
+
+ def test_index_only_worker_cannot_claim_a_training_job(self):
+  from hosting import processing as q,training_journal as j
+  with opened(self.server.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    run=j.start(db,'documents',['photo-a'])
+    q.published(db,['other'])
+   seen=[]
+   def visit(part):
+    seen.append(part.kind)
+    return lambda con:None
+   self.assertTrue(q.work(db,{'documents':visit}))
+   self.assertEqual(seen,['index-new'])
+   self.assertFalse(q.work(db,{'documents':visit}))
+   self.assertEqual(db.execute("SELECT state FROM training_run WHERE id=?",(run,)).fetchone()[0],'running')
+   self.assertTrue(q.work(db,{('run','documents'):visit}))
+   self.assertEqual(seen,['index-new','run'])
 
  def test_stack_cover_returns_to_the_same_value_and_still_blocks_undo(self):
   from hosting import training_journal as j
@@ -179,11 +248,11 @@ class TrainingTests(AdminBase):
     run=j.start(db,'documents',['one','two'])
     q.published(db,['sample'])
    def state():return db.execute('SELECT state FROM training_run WHERE id=?',(run,)).fetchone()[0]
-   first=q.take(db,{'documents'},limit=1)
+   first=q.take(db,{('run','documents')},limit=1)
    self.assertEqual((first.kind,first.last),('run',False))
    self.assertTrue(q.finish(db,first,lambda con:None))
    self.assertEqual(state(),'running')
-   last=q.take(db,{'documents'})
+   last=q.take(db,{('run','documents')})
    self.assertTrue(last.last)
    with self.assertRaises(RuntimeError):
     q.finish(db,last,lambda con:(_ for _ in ()).throw(RuntimeError()))
@@ -783,6 +852,9 @@ class PeopleReviewTests(AdminBase):
   restored=self.step(rejected,'undo')
   self.assertEqual(restored['card'],later['card'])
   rejected=self.step(restored,'reject',ids,'anna')
+  from hosting import training_journal as j
+  with opened(self.server.store.db) as db:
+   self.assertGreaterEqual(j.latest(db,'faces','face','1')[1],3)
   self.step(rejected,'reopen',ids)
   self.people.base_key=None
   new=self.request(self.route)[1]
@@ -1554,6 +1626,9 @@ class EventCoverTests(AdminBase):
   back=self.request(self.path,{'action':'undo','revision':saved['revision'],'undo':saved['undo']})[1]
   self.assertEqual(back['answered'],0)
   self.assertEqual(current(),'photo-a')
+  from hosting import training_journal as j
+  with opened(self.server.store.db) as db:
+   self.assertEqual(j.latest(db,'covers','event','event')[1],2)
   self.hide(['photo-b'])
   req['revision']=back['revision']
   self.assertEqual(self.request(self.path,req)[0],409)
