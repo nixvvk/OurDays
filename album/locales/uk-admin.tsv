@@ -435,6 +435,18 @@ Turn off automatic naming	Вимкнути автоназивання
 Turn on automatic naming for 	Увімкнути автоназивання для 
 Set by the system	Поставила система
 Remove name	Зняти ім’я
+Choose the photo that introduces each event. Your choices train the cover rule for events without a manual cover, and every automatic run can be undone. Earlier choices are kept.	Виберіть фото, яке представляє кожну подію. Ваш вибір навчає правило обкладинок для подій без ручної обкладинки, і кожен автоматичний прогін можна скасувати. Попередні вибори зберігаються.
+Saved choices:	Збережених виборів:
+saved choices	збережених виборів
+Use cover	Вибрати обкладинку
+Use cover 1	Вибрати обкладинку 1
+Use cover 2	Вибрати обкладинку 2
+Use cover 3	Вибрати обкладинку 3
+Covers changed:	Змінено обкладинок:
+Collapsed:	Згорнуто:
+Hidden:	Приховано:
+Named:	Названо:
+Unchanged:	Без змін:
 Automatic naming turned on	Автоназивання увімкнено
 Automatic naming turned off	Автоназивання вимкнено
 Name removed	Ім’я знято

@@ -1969,4 +1969,108 @@ for(const lang of ['en','uk']){
   assert.doesNotMatch(missHtml,/data-autoname-recover="reapply"/);
   assert.doesNotMatch(missHtml,/data-autoname-toggle="anna"[^>]*disabled/);
  });
+
+ test(lang+' admin training N8 runs cover rounds on Training preserving votes, shows Covers changed, and falls back on 404',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="cover-runs"/);
+  assert.match(html,/id="cover-runs-btn"/);
+  const makeNode=()=>({
+   hidden:true,inert:false,innerHTML:'',textContent:'',disabled:false,dataset:{},children:[],
+   classList:{add(){},remove(){}},
+   replaceChildren(...kids){this.children=[...kids];this.innerHTML='';this.textContent=''},
+   append(...kids){this.children.push(...kids)},
+   querySelector(){return null}
+  });
+  const nodes={
+   '#admin-covers':makeNode(),'#cover-lead':makeNode(),'#cover-progress':makeNode(),
+   '#cover-conflict':makeNode(),'#cover-candidates':makeNode(),'#cover-runs':makeNode(),
+   '#cover-next':makeNode(),'#cover-undo':makeNode(),'#cover-runs-btn':makeNode(),
+   '#cover-training-link':makeNode(),'#training-cards':makeNode(),'#training-round':makeNode(),
+   '#training-stage':makeNode(),'#training-choices':makeNode(),'#training-conflict':makeNode(),
+   '#training-round-title':makeNode(),'#training-round-progress':makeNode(),'#training-round-back':makeNode(),
+   '#training-error':makeNode(),'#toast':makeNode()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.document.createElement=tag=>{
+   const el={tagName:tag.toUpperCase(),className:'',type:'',textContent:'',innerHTML:'',href:'',target:'',rel:'',alt:'',src:'',disabled:false,dataset:{},children:[],append(...k){this.children.push(...k)},onclick:null};
+   return el;
+  };
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  vm.runInContext(`workspace.hidden=false`,ctx);
+
+  const calls=[];
+  let mode='training';
+  let conflictNext=false;
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(mode==='legacy'){
+    if(url.startsWith('/api/admin/training'))return res(404,{error:'Not found'});
+    if(url.startsWith('/api/admin/event-covers')){
+     return res(200,{offset:0,answered:1,more:false,undo:null,revision:3,card:{event:'e1',title:'Picnic',date:'2025-06-01',photos:[{id:'p1',url:'/p1.jpg'},{id:'p2',url:'/p2.jpg'}]}});
+    }
+   }
+   if(url==='/api/admin/training'){
+    return res(200,{modules:[{module:'covers',revision:5,version:2,rounds:2,answers:14,pending:3,state:'ready',running:false,audit:{state:'none'}}],jobs:{}});
+   }
+   if(url==='/api/admin/training/covers/round'){
+    return res(200,{module:'covers',round:2,revision:5,answered:1,total:5,question:{id:'cq-1',position:2,eventTitle:'Lake Day',date:'2025-07-04',photos:['p1','p2','p3'],choices:['keep_current','p2','p3','unsure']}});
+   }
+   if(url==='/api/admin/training/covers/answer'){
+    if(conflictNext){conflictNext=false;return res(409,{error:'Already answered',answeredBy:'Sam',answer:'p2'})}
+    return res(200,{ok:true,revision:6});
+   }
+   if(url==='/api/admin/training/covers/back'){
+    return res(200,{ok:true,revision:6});
+   }
+   if(url==='/api/admin/training/covers/runs'){
+    return res(200,{revision:6,versions:[1,2],runs:[{id:'run-7',version:2,state:'done',report:{changed:12,unchanged:40}}]});
+   }
+   return res(404,{error:'Not found'});
+  };
+
+  // 1. Load #admin-covers via Training API: preserves earlier votes count (14) and renders side-by-side candidates.
+  await ctx.loadCovers();
+  assert.ok(nodes['#cover-progress'].textContent.includes('14'));
+  assert.equal(nodes['#cover-runs-btn'].hidden,false);
+  assert.equal(nodes['#cover-next'].hidden,true);
+  assert.ok(calls.every(c=>c.method==='GET'),'loadCovers must only perform read-only GETs');
+
+  // 2. Answering sends idempotent retry key; 409 shows readable cover choice label.
+  calls.length=0;
+  await ctx.answerCoversTraining('p2');
+  assert.equal(calls[0].url,'/api/admin/training/covers/answer');
+  assert.equal(calls[0].body.answer,'p2');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+
+  conflictNext=true;
+  await ctx.answerCoversTraining('p3');
+  assert.equal(nodes['#cover-conflict'].hidden,false);
+  assert.match(nodes['#cover-conflict'].textContent,/Sam/);
+  assert.ok(nodes['#cover-conflict'].textContent.includes(lang==='uk'?'Вибрати обкладинку 2':'Use cover 2'));
+
+  // 3. Back calls POST /back with retry key.
+  calls.length=0;
+  await ctx.backCoversTraining();
+  assert.equal(calls[0].url,'/api/admin/training/covers/back');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+
+  // 4. Run history renders Covers changed: 12 + Undo button.
+  await ctx.openTrainingRuns('covers','#cover-runs');
+  assert.equal(nodes['#cover-runs'].hidden,false);
+  assert.ok(nodes['#cover-runs'].innerHTML.includes(lang==='uk'?'Змінено обкладинок: 12':'Covers changed: 12'));
+  assert.match(nodes['#cover-runs'].innerHTML,/data-training-undo="run-7"/);
+
+  // 5. Training cards also show preserved cover vote count (14).
+  ctx.drawTrainingCards();
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'14 збережених виборів':'14 saved choices'));
+
+  // 6. Legacy 404 fallback loads /api/admin/event-covers cleanly.
+  mode='legacy';calls.length=0;
+  await ctx.loadCovers();
+  assert.ok(calls.some(c=>c.url.startsWith('/api/admin/event-covers')));
+  assert.equal(nodes['#cover-runs-btn'].hidden,true);
+ });
 }

@@ -216,10 +216,12 @@
 <div id="admin-years"></div></section>
 <section class="admin-review" id="admin-covers">
  <h2>Event covers</h2>
- <p class="muted">Choose the photo that introduces each event. We show close calls and possible improvements. Your choices guide future suggestions. Only the event you choose changes.</p>
+ <p class="muted" id="cover-lead">Choose the photo that introduces each event. We show close calls and possible improvements. Your choices guide future suggestions. Only the event you choose changes.</p>
  <div id="cover-progress" role="status"></div>
+ <p id="cover-conflict" class="training-conflict" role="status" hidden></p>
  <div id="cover-candidates"></div>
- <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Skip this event</button><button class="text-button" type="button" id="cover-undo" hidden>Undo last choice</button><a href="#admin-overview">Back to overview</a></div>
+ <div id="cover-runs" class="training-runs" hidden></div>
+ <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Skip this event</button><button class="text-button" type="button" id="cover-undo" hidden>Undo last choice</button><button class="text-button" type="button" id="cover-runs-btn" hidden>Run history</button><a href="#admin-training" id="cover-training-link" hidden>Open training</a><a href="#admin-overview">Back to overview</a></div>
 </section>
 <section class="admin-review" id="admin-dates" hidden><h2>Fix dates</h2><p class="muted">Set an exact date, a year alone, or unknown date for one photo, several photos, or an entire event. Original photo files stay unchanged.</p>
 <form id="dates-form">

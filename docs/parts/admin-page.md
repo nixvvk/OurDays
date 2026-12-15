@@ -173,11 +173,13 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 
 #### Event covers (`#admin-covers`)
 
-Shows close calls: an event with its current cover and up to two other candidates. The suggestion rule learns from your choices (people count, landscape framing, favourites, sharpness). Five events make a round; three rounds, then optional rounds. Only the event shown changes.
+Runs cover rounds through the shared Training `covers` mechanism when `/api/admin/training/covers/round` is available, preserving earlier choices. Choices train the cover rule for events without a manual cover, automatic runs report how many covers changed (`Covers changed: N`), and every run can be undone. Falls back to `/api/admin/event-covers` on older servers.
 
 | Control | What it does | Undo |
 |---|---|---|
-| "Keep current cover", "Use this cover" | Records the choice as the event's cover for everyone. Asks first. | "Undo last choice" |
+| "Keep current cover", "Use this cover", "Not sure" (`1–4` hotkeys) | Records the choice in the active cover round (`POST /api/admin/training/covers/answer`, or legacy `/api/admin/event-covers` on older servers). | "Back" inside the round / "Undo last choice" |
+| "Start next round" / "Another round" | Opens a new cover round (`POST /api/admin/training/covers/more`). | "Back" inside the round |
+| "Run history" | Lists cover runs with `Covers changed: N`, `"Undo this run"`, and `"Restore previous rule"`. | "Undo this run" |
 | "Skip this event" | Shows the next close call. Records nothing. | n/a |
 | "Undo last choice" | Takes back your last choice. | None |
 | "Start next round", "Review five more" | Continue. | n/a |
