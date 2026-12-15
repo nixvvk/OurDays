@@ -44,6 +44,37 @@ def eligible_age(photo, born, verified):
     return age >= 16 or (age >= 0 and any(abs(day.year-y) <= 2 for y in verified))
 
 
+def visible_assignments(db, events, confirmations):
+    """Use current dates even between an edit and the next background pass."""
+    assigned = db.execute("""SELECT photo,member FROM person_system s WHERE NOT EXISTS(
+        SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
+        AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)""").fetchall()
+    if not assigned:
+        return []
+    births = dict(db.execute('SELECT member,born FROM person_birthday'))
+    required = {photo for photo, _ in assigned} | {photo for photo, _ in confirmations}
+    photos = {}
+    for event in events:
+        if not event.get('deleted'):
+            hidden = set(event.get('hiddenPhotos', ()))
+            for photo in event.get('photos', ()):
+                if photo['id'] in required and photo['id'] not in hidden:
+                    photos[photo['id']] = photo
+    verified = {}
+    for key, member in confirmations:
+        photo = photos.get(key)
+        if not photo or photo.get('dateFrom') in ('estimated', 'unknown', 'event'):
+            continue
+        try:
+            day = datetime.fromisoformat(photo['date']).date()
+        except (ValueError, KeyError, TypeError):
+            continue
+        if day.isoformat() >= births.get(member, ''):
+            verified.setdefault(member, set()).add(day.year)
+    return [(key, m) for key, m in assigned if key in photos and
+            eligible_age(photos[key], births.get(m), verified.get(m, ()))]
+
+
 def required(total):
     n = 100
     while n <= total and bound(total,n,0) > TARGET:
@@ -104,17 +135,25 @@ def status(db, member, rule, available=None):
                 bound=bound(total,n,errors) if complete else None,target=TARGET)
 
 
-def page(db, member, rule):
+def page(db, member, rule, *, visible=None):
     s = status(db,member,rule)
     if s['state'] == 'running':
         return db.execute("""SELECT face,photo FROM person_sample WHERE member=? AND rule=?
                 AND answer IS NULL AND number<? ORDER BY number LIMIT 10""",(member,rule,s['planned'])).fetchall()
-    return db.execute("""SELECT face,photo FROM person_system WHERE member=? AND control=1
-                       ORDER BY created,face LIMIT 5""",(member,)).fetchall()
+    # Only the later spot checks may skip unavailable entries. Hidden rows
+    # keep their pending state and can reappear when restored.
+    rows = []
+    for i,p in db.execute("""SELECT face,photo FROM person_system WHERE member=? AND control=1
+                              ORDER BY created,face""",(member,)):
+        if visible is None or visible(i,p):
+            rows.append((i,p))
+            if len(rows) == 5:
+                break
+    return rows
 
 
-def check(db, member, rule, answers):
-    items = page(db,member,rule)
+def check(db, member, rule, answers, *, visible=None):
+    items = page(db,member,rule,visible=visible)
     if (not items or [i for i,p in items] != [i for i,a in answers]
             or any(a not in ('yes','no','unsure') for i,a in answers)):
         raise ValueError('Check the whole page')

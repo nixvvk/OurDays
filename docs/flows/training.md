@@ -70,9 +70,12 @@ Administrators can review automatic holds in Hidden by filter. Returning a photo
 
 Review [recurring faces](people.md#review-other-faces) that appear at several events. A name applies only to the examples you select. Leave a group for later or bring it back if you change your mind.
 
+### Automatic names
+
+A blind check for [one person](people.md#turn-on-names-for-one-person) needs at least 100 independent answers and no mistakes. The administrator still chooses whether to turn it on. Removing a mistaken system name pauses that person. Library tags stay in place.
+
 ## Coming later
 
-- **People.** Planned: a per-person automatic naming switch that is off until that person's check passes, **Set by the system** names with **Remove name**, and **Forget** for people who are not relatives.
 - **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
 - **Older backups and Forget.** Forget requests will be kept outside the files a restore replaces. Restoring an older backup will then pause recognition until an administrator applies the later Forget requests again or clears recognition data.
 

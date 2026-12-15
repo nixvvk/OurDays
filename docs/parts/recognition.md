@@ -9,7 +9,7 @@ verified: f4e97d8
 
 # People recognition worker
 
-The recognition worker is optional. It can run as a separate background process for the service or as a standalone tool. It finds faces in the album's visible photos and builds a private index that lets the admin page suggest "this face looks like Anna". It never names anyone by itself: a name reaches a photo only when a signed-in administrator confirms it.
+The recognition worker is optional. It can run as a separate background process for the service or as a standalone tool. It finds faces in the album's visible photos and builds a private index that lets the admin page suggest "this face looks like Anna". A suggestion needs an administrator’s confirmation. An administrator can separately [enable automatic names](../flows/people.md#turn-on-names-for-one-person) for a person who passes a blind check.
 
 The worker is off by default. A fresh album has no index, and the People tools stay hidden until a populated index exists.
 
@@ -22,7 +22,7 @@ The worker is off by default. A fresh album has no index, and the People tools s
 
 ## What it does not do
 
-- It does not assign a name. The planner always writes `names=[]`, `automatic='off'` and `record=None` (`recognition.plan.plan`). The service applies only explicit administrator decisions.
+- It does not assign a name. The planner always writes `names=[]`, `automatic='off'` and `record=None` (`recognition.plan.plan`). The service checks the administrator’s permission and the verified face and photo pairs before applying a system name.
 - It does not treat an unanswered suggestion as evidence. Only a confirmed answer or a photo tag teaches the next suggestion.
 - It does not change which photos are visible, and it does not hide or delete a photo.
 - It does not download anything while it runs. The only network code in the package is `recognition.models --fetch`, which runs only when asked.

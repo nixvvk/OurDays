@@ -25,7 +25,7 @@ def migrate(db):
 
 def observe(db):
     for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
-                  'import_operations','settings','admin_log'):
+                  'import_operations','settings','admin_log','person_rejected'):
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             continue
         for op in ('INSERT','UPDATE','DELETE'):

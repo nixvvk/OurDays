@@ -142,4 +142,9 @@ class Live:
         if not source.files or self.reader.dirty(source):
             return lambda db: None  # poll enqueues any readings missing after a restore.
         result = self.reader.plan(source)
-        return generations.prepare(self.admin.store.db,self.reader.path,source,result,revision)
+        if __package__:
+            from . import auto_name
+        else:
+            import auto_name
+        generation = generations.prepare(self.admin.store.db,self.reader.path,source,result,revision)
+        return auto_name.prepare(self.admin.store,generation)
