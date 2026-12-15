@@ -13,7 +13,7 @@ The Windows app is a window with five steps. It scans a folder on the PC — eit
 
 ## What it does
 
-- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (off by default with an explicit opt-in switch), and `favorited` (kept as ordinary photos; album favourites stay separate).
+- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (included by default; one switch leaves them out), and `favorited` (kept as ordinary photos; album favourites stay separate).
 - Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
 - Connects to the album, reads its name, members and limits.
 - For Takeout: maps Google people labels to album members, or marks a label "Keep out".
@@ -79,7 +79,7 @@ For Takeout (both ZIP parts and extracted folders), the engine pairs each photo 
 - `people[].name`, trimmed, unique ignoring case;
 - `photoTakenTime.timestamp`, as an instant;
 - `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range;
-- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (excluded by default unless "Include archived photos" is turned on), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
+- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (included by default; turn off "Include archived Google Photos" to leave them out), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
 
 A Takeout export can also hold other Google products, such as `Takeout/Drive/` or `Takeout/Fit/`. When the ZIP parts contain a Google Photos folder (`Google Photos`, or a localized name such as `Google Фото`, under `Takeout/` or at the archive root), or an extracted folder holds one inside a folder named `Takeout` (up to four levels below the chosen folder, so parts extracted to separate folders all count), the app reads only those folders, never opens the other products' files, and reports their photos and JSON files as "Other Google products not read".
 

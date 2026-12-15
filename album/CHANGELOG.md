@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Windows guide: archived photos are included
+
+The Windows import guide now says correctly that photos you archived in Google Photos are offered by default, with one switch to leave them out. Only the documentation changed. No deployment.
+
+Requested by the maintainer. Written by the reviewer.
 ## 2026-12-15 — Admin choices are not refused because of background work
 
 While the album works in the background, choosing which photos to import or regrouping homes no longer fails with "The event has just been changed" when nothing was actually changed by a person. Real conflicts between two people are still caught. Checked: the service tests, including the race repeated twenty times. No deployment.
