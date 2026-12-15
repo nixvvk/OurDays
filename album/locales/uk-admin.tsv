@@ -76,7 +76,7 @@ Hide the selected photos (	Приховати вибрані фото (
 In the album now	Зараз в альбомі
 Keep 	Залишити 
 Keep all frames	Залишити всі кадри
-Keep in the album	Залишити в альбомі
+Keep for this check	Залишити за цією перевіркою
 Keep it hidden	Залишити прихованим
 Keep selected	Залишити вибрані
 List of these photo IDs	Список номерів цих фото
@@ -113,11 +113,12 @@ Photo ID	Фото
 Photo returned to the album	Фото повернуто до альбому
 Photos deleted:	Видалено фото:
 Photos hidden:	Приховано фото:
-Photos kept in the album:	Залишено в альбомі фото:
+Kept for this check:	Залишено за цією перевіркою:
+Still hidden for another reason:	Досі приховано з іншої причини:
+Use Hidden photos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото».
 Photos returned:	Повернуто фото:
 Possible documents	Можливі документи
 Possibly intimate photos	Можливо інтимні фото
-Put back in the album	Повернути в альбом
 Remove administrator	Прибрати
 Remove from the family	Прибрати з родини
 Remove the administrator “	Прибрати адміністратора «
@@ -602,8 +603,8 @@ Add selected photos (	Додати вибрані фото (
 Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots ·	Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана ·
 \nConfirm you checked every photo for documents and screenshots.	\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.
 Add this photo to the album?	Додати це фото до альбому?
-Show hidden photos (	Показати приховані фото (
-Everyone who opens the album will see these photos again.	Усі, хто відкриє альбом, знову побачать ці фото.
+Keep for this check (	Залишити за цією перевіркою (
+Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos to restore them everywhere.	Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото».
 You can restore them later from Hidden photos.	Ви зможете повернути їх із розділу «Приховані фото».
 Add “	Додати «
 ” to the family?	» до родини?
