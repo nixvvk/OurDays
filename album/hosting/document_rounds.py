@@ -3,9 +3,9 @@ from contextlib import closing
 import json
 
 try:
-    from . import document_scores as scores, processing, training, training_journal as journal, uploads
+    from . import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
 except ImportError:
-    import document_scores as scores, processing, training, training_journal as journal, uploads
+    import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
 
 
 class Documents:
@@ -24,7 +24,8 @@ class Documents:
         self.job = None
         self.cache = scores.Cache(self.store.db)
         for group, method in [('sources', self.request), ('learners', self.learn),
-                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool)]:
+                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool),
+                              ('restore', self.restore)]:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     @property
@@ -120,8 +121,8 @@ class Documents:
             self.cache.write(photo, self.module, model, mark, values)
 
     def learn(self, db, prior):
-        rows = db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
-            FROM training_answer a JOIN training_question q ON a.question=q.id
+        rows = db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),a.answer
+            FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
         labels = list(rows)
         values = self.cache.all(self.module, self.model, [p for p, _ in labels])
@@ -154,6 +155,9 @@ class Documents:
 
     def ask_waiting(self, kind):
         return kind == 'border'
+
+    def restore(self, db, kind, key, current, previous):
+        return filter_holds.restore(self, db, kind, key, current, previous)
 
     def auto_kind(self, values, rule):
         decision = scores.verdict(values, rule)
@@ -227,8 +231,9 @@ class Documents:
                     self.score(p, None)
                 except LookupError:
                     pass  # The upload was already decided in Sort imports.
+        change = filter_holds.prepare(self, part)
         if not part.last:
-            return lambda db: None
+            return change or (lambda db: None)
         self.job = None
         with closing(self.store.connect()) as db:
             version, cards = None, ()
@@ -243,6 +248,8 @@ class Documents:
         self.index = None
 
         def apply(db):
+            if change:
+                change(db)
             if part.kind == 'run':
                 journal.complete(db, int(part.retry.removeprefix('run:')))
             if version and version == journal.rule(db, self.module)[0] and not training.pending(db, self.module):

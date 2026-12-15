@@ -3813,6 +3813,8 @@ class Handler(BaseHTTPRequestHandler):
     with admin.store.connect() as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
      if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
+     if route=='hidden' and method=='GET':
+      return self.reply(200,training.filter_holds.page(admin,db,parse_qs(urlsplit(self.path).query)),robots)
      status,result=training.request(admin,db,route,method=='POST',payload)
     return self.reply(status,result,robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)

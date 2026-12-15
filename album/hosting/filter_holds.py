@@ -1,0 +1,145 @@
+"""Automatic filter actions and the administrator-only list of their active holds."""
+import hashlib
+import json
+import re
+import time
+
+try:
+    from . import filter_audit, training_journal as journal
+except ImportError:
+    import filter_audit, training_journal as journal
+
+
+def active(db):
+    return {(module, photo): (int(source.split(':')[1]), kind)
+            for module, photo, source in db.execute("""SELECT reason,photo,source FROM photo_hold
+                WHERE released IS NULL AND reason IN ('documents','nudity') ORDER BY rowid DESC""")
+            if re.fullmatch('filter-'+module+r':[1-9][0-9]*:(document|screenshot|sensitive)', source)
+            for kind in (source.split(':')[2],)}
+
+
+def revision(items):
+    return int.from_bytes(hashlib.sha256(repr(items).encode()).digest()[:6], 'big')
+
+
+def page(admin, db, params):
+    def value(key, default):
+        values = params.get(key, [default])
+        if len(values) != 1:
+            raise ValueError('Invalid request')
+        return values[0]
+    module = value('module', 'all')
+    offset, limit = value('offset', '0'), value('limit', '48')
+    if (module not in ('all', *filter_audit.FILTERS) or not re.fullmatch('[0-9]{1,9}', offset)
+            or not re.fullmatch('[0-9]{1,2}', limit) or not 1 <= int(limit) <= 96):
+        raise ValueError('Invalid request')
+    offset, limit = int(offset), int(limit)
+    items = active(db)
+    index = admin.review_index() if items else {}
+    keys = [(m, p) for m, p in items if module in ('all', m) and p in index]
+    rows = []
+    for m, p in keys[offset:offset+limit]:
+        event, photo, _ = index[p]
+        run, kind = items[m, p]
+        rows.append(dict(module=m, photo=p, source='filter-'+m, kind=kind, run=run, private=True,
+                         date=photo.get('date', ''), eventTitle=event.get('title', '')))
+    return dict(revision=revision(items), total=len(keys), offset=offset, limit=limit, items=rows)
+
+
+def pause(db, module):
+    db.execute("""UPDATE training_audit SET state='paused' WHERE module=? AND state IN ('passed','running')""",
+               (module,))
+
+
+def release(admin, db, module, photos, actor, undo=False):
+    items = active(db)
+    if any((module, p) not in items for p in photos):
+        raise FileExistsError
+    events = admin.store.events()
+    # An undo can restore several photos from one event in a single transaction.
+    for event in events:
+        row = db.execute("SELECT payload FROM edits WHERE id=?", (event['id'],)).fetchone()
+        if row:
+            event['hiddenPhotos'] = json.loads(row[0]).get('hiddenPhotos', event.get('hiddenPhotos', []))
+    _, _, still = admin.decide_holds(db, events, module, set(), set(photos), actor)
+    db.executemany("UPDATE review_items SET state='kept',admin=? WHERE source=? AND photo=? AND state='hidden'",
+                   ((actor, 'filter-'+module, p) for p in photos))
+    if not undo:
+        pause(db, module)
+        for p in photos:
+            journal.record(db, module, 'hold', p, 'return', True, False, admin=actor)
+            journal.signal(admin, db, module, p, 'ordinary' if module == 'documents' else 'keep',
+                           actor, 'return:'+str(items[module, p][0])+':'+p)
+    return dict(returned=len(photos), stillHidden=still, revision=revision(active(db)))
+
+
+def restore(worker, db, kind, key, current, previous):
+    if (kind != 'hold' or not current or previous or (worker.module, key) not in active(db)):
+        return False
+    release(worker.admin, db, worker.module, [key], worker.admin.actor.name, True)
+    return True
+
+
+def allowed(db, module, version):
+    return db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
+        WHERE module=? AND version=? AND state='passed'""", (module, version)).fetchone()
+
+
+def hide(worker, db, run, photo, event, kind):
+    module, source = worker.module, 'filter-'+worker.module
+    if db.execute("SELECT 1 FROM photo_hold WHERE reason=? AND photo=?", (module, photo)).fetchone():
+        return
+    if db.execute("SELECT 1 FROM review_items WHERE kind=? AND photo=? AND state!='open'",
+                  (worker.review_kind, photo)).fetchone():
+        return
+    if db.execute("""SELECT 1 FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
+           WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit'
+           AND coalesce(a.signal,json_extract(q.subject,'$.photos[0]'))=?""", (module, photo)).fetchone():
+        return
+    row = db.execute("SELECT payload FROM edits WHERE id=?", (event['id'],)).fetchone()
+    if row:
+        edit = json.loads(row[0])
+        if edit.get('deleted'):
+            return
+        event = dict(event, hiddenPhotos=edit.get('hiddenPhotos', event.get('hiddenPhotos', [])))
+    worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
+    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run)
+    db.execute("""INSERT INTO review_items(kind,photo,score,source,state,created_at)
+        VALUES(?,?,0,?,'hidden',?) ON CONFLICT(kind,photo) DO UPDATE SET
+        source=excluded.source,state='hidden',score=0""", (worker.review_kind, photo, source, str(time.time())))
+
+
+def prepare(worker, part):
+    if part.kind not in ('run', 'index-new'):
+        return None
+    module = worker.module
+    from contextlib import closing
+    with closing(worker.store.connect()) as db:
+        version, raw = journal.rule(db, module)
+        if not allowed(db, module, version):
+            return None
+        if part.kind == 'run' and part.version != str(version):
+            return None
+    saved = worker.cache.all(module, worker.model, list(part.photos))
+    actions = []
+    for photo, values in saved.items():
+        item = worker.index.get(photo)
+        kind = worker.auto_kind(values, json.loads(raw))
+        if item and kind and not item[0].get('deleted'):
+            actions.append((photo, item[0], kind))
+    if not actions:
+        return None
+
+    def apply(db):
+        if not allowed(db, module, version):
+            return
+        if part.kind == 'run':
+            rid = int(part.retry.removeprefix('run:'))
+        else:
+            rid = db.execute("""INSERT INTO training_run(module,version,started,state,report)
+                VALUES(?,?,?,'running','{}')""", (module, version, time.time())).lastrowid
+        for action in actions:
+            hide(worker, db, rid, *action)
+        if part.kind == 'index-new':
+            journal.complete(db, rid)
+    return apply
