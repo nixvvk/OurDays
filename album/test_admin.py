@@ -364,6 +364,10 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def _stamp(self,n):
+  from hosting.people_input import stamp
+  return stamp(self.root/f'media/{n}.jpg')
+
  def test_face_input(self):
   from hosting.people_input import snapshot
   self.index()
@@ -371,7 +375,8 @@ class PeopleReviewTests(AdminBase):
   self.birthday('2020-05-02')
   with self.people.store.connect() as db:
    for i,n in enumerate('abc',1):
-    db.execute("INSERT INTO person_face VALUES(?,?,.45,.50,.40,300,200,'old','upright-center-long-v1','now')",('saved'+n,'photo-'+n))
+    db.execute("INSERT INTO person_face VALUES(?,?,.45,.50,.40,300,200,?,'upright-center-long-v1','now')",
+               ('saved'+n,'photo-'+n,self._stamp(n)))
     db.execute("INSERT INTO person_face_link VALUES(?,?,?,NULL)",(i,'photo-'+n,'saved'+n))
    db.execute("INSERT INTO person_choice VALUES(2,'photo-b','confirm','anna',1,'admin','','{}')")
    db.execute("INSERT INTO person_choice VALUES(3,'photo-c','dismiss','',2,'admin','','{}')")
@@ -399,6 +404,7 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(blocked.unplaced,1)
   (self.root/'media/b.jpg').write_bytes(b'changed')
   self.assertNotEqual(blocked.version,snapshot(self.people.admin).version)
+  self.assertNotIn('photo-b',snapshot(self.people.admin).files)
 
  def test_birth_date_uses_shared_precision_and_local_capture_day(self):
   def blocked(date,born,**extra):return 'a' in before_birth(dict(date=date,**extra),{'a':born})

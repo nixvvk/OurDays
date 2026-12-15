@@ -17,20 +17,20 @@ def stamp(path):
     return f'{stat.st_size}-{stat.st_mtime_ns}'
 
 
-def answers(db, photos, members):
+def answers(db, photos, members, files):
     positions = {}
     blocked = set()
     rows = db.execute("""WITH decisions AS (
         SELECT face,photo,action,member FROM person_choice
         UNION ALL SELECT face,photo,'exclude',member FROM person_exclusion)
-        SELECT d.photo,d.action,d.member,s.id,s.x,s.y,s.size,s.width,s.height
+        SELECT d.photo,d.action,d.member,s.id,s.x,s.y,s.size,s.width,s.height,s.revision
         FROM decisions d LEFT JOIN person_face_link l ON d.face=l.face AND d.photo=l.photo
         LEFT JOIN person_face s ON s.id=l.saved AND s.photo=l.photo AND s.convention='upright-center-long-v1'
         ORDER BY d.photo,s.id,d.action,d.member""")
-    for p, action, member, saved, x, y, size, w, h in rows:
+    for p, action, member, saved, x, y, size, w, h, revision in rows:
         if p not in photos or (action == 'exclude' and member not in members):
             continue
-        if not saved:
+        if not saved or revision != files[p][1]:
             # Until the old decision can be placed, protect the whole picture.
             blocked.add(p)
             continue
@@ -80,7 +80,7 @@ def snapshot(admin, rule=None):
         photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
                            year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
     with admin.store.connect() as db:
-        saved, missing = answers(db, photos, members)
+        saved, missing = answers(db, photos, members, files)
     for p in missing:
         del photos[p], files[p]
     data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
