@@ -355,7 +355,7 @@ def ocr_terms(*expressions):
  """Alternatives within one document field count as a single piece of evidence."""
  return '|'.join(expressions)
 
-def document_signals(text,*,dense=None):
+def document_signals(text,*,dense=None,features=None):
  # Words in overlapping phrases (e.g. "tax invoice") count as one signal.
  text=unicodedata.normalize('NFKC',text).casefold()
  groups=(
@@ -373,13 +373,17 @@ def document_signals(text,*,dense=None):
   (ocr_terms('patient','пациент','пацієнт','utente'),
    ocr_terms('diagnosis','діагноз','диагноз','diagnóstico'),r'prescription|receita médica',ocr_terms('laboratorio','laboratório','лабораторія')))
  words=' '.join(text.split())
- hits=max(sum(bool(re.search(r'(?<!\w)(?:'+pattern+r')(?!\w)',words)) for pattern in group) for group in groups)
+ counts=[sum(bool(re.search(r'(?<!\w)(?:'+pattern+r')(?!\w)',words)) for pattern in group) for group in groups]
+ hits=max(counts)
  # Keep the machine-readable identity line even at low OCR confidence.
  mrz=bool(re.search(r'[a-z0-9<]{8}<{2,}[a-z0-9<]{5}',text))
  bank=bool(re.search(r'\biban\b[\s:]*[a-z]{2}\d{2}(?:\s?[a-z0-9]){10,30}\b',words))
  if dense is None:
   lines=[re.findall(r'\w{2,}',line) for line in text.splitlines()]
   dense=sum(len(line)>=3 for line in lines)>=15 and len(set(words.split()))>=30
+ if features is not None:
+  features.update(mrz=int(mrz),bank=int(bank),fields=hits,dense=int(dense))
+  features.update(zip(('identity','billing','travel','medical'),(int(n>=2) for n in counts)))
  suspected=mrz or bank or hits>=2 or dense
  return {'suspected':suspected,'reason':'Looks like a document or a photo of text' if suspected else ''}
 
@@ -418,7 +422,7 @@ def bottom_bar(path):
   else:run=0
  return False
 
-def read_document(tsv,path):
+def read_document(tsv,path,*,features=None):
  # Tesseract sparse mode reports many low-confidence fragments in foliage, signs and crowds.
  # Require readable, spatially organised text for the generic page rule.
  lines={};width=height=0;top_clock=False;all_words=[]
@@ -441,25 +445,36 @@ def read_document(tsv,path):
  if not width or not height:raise ValueError('Document check returned no page')
  text='\n'.join(' '.join(d[0] for d in line) for line in lines.values())
  ratio=max(height,width)/min(height,width)
+ screenshot=False
  if 1.72<=ratio<=2.26:
   ui=bool(re.search(r'\b(?:notifications?|notification centre|swipe up|do not disturb|charging|unlock|'+ocr_terms('сповіщення','уведомления')+r'|notificações|desbloquear)\b',text,re.I))
   day=bool(re.search(r'\b(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|'+ocr_terms('понеділок','вівторок','середа','четвер','п’ятниця','субота','неділя')+r')\b',text,re.I))
   if (top_clock and (ui or day or 2.13<=ratio<=2.20)) or (height>width and 2.13<=ratio<=2.20 and bottom_bar(path)):
-   return screenshot_hold()
+   screenshot=True
+   if features is None:return screenshot_hold()
  good=[line for line in lines.values() if len(line)>=3 and sum(w[5] for w in line)/len(line)>=72]
  words=[w for line in good for w in line]
  dense=(len(good)>=12 and len(words)>=60 and len({w[0].casefold() for w in words})>=25
         and max(w[2] for w in words)-min(w[2] for w in words)>.33*height)
  # High-risk document fields are independent of generic page density.
- return document_signals(' '.join(all_words),dense=dense)
+ if features is not None:
+  features.update(lines=len(good),words=len(words),unique=len({w[0].casefold() for w in words}),
+                  height=(max(w[2] for w in words)-min(w[2] for w in words))/height if words else 0.,
+                  clock=int(top_clock),screenshot=int(screenshot))
+ result=document_signals(' '.join(all_words),dense=dense,features=features)
+ return screenshot_hold() if screenshot else result
 
 def screenshot_hold():
  return {'suspected':True,'reason':'Looks like a screenshot','screenshot':True}
 
-def ocr(path,languages):
- result=subprocess.run(['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11','tsv'],
-  capture_output=True,timeout=60,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
- return read_document(result.stdout.decode('utf-8',errors='replace'),path)
+def ocr(path,languages,*,features=None):
+ args=['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11','tsv'];options={}
+ if features is not None:
+  try:from . import processing
+  except ImportError:import processing
+  args,options=processing.worker_command(args)
+ result=subprocess.run(args,**options,capture_output=True,timeout=60,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
+ return read_document(result.stdout.decode('utf-8',errors='replace'),path,features=features)
 
 def capture_date(value):
  if not value:return ''
