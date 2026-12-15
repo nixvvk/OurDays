@@ -508,7 +508,7 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'Усі на перевірці',...(held.totals?.sensitive!=null?{sensitive:'Приватна перевірка',unmatched:'Потрібні дані'}:{}),document:'Документи й знімки екрана'};
+ const categories={all:'Усі на перевірці',...(held.totals?.sensitive!=null?{sensitive:'Приватна перевірка',unmatched:'Потрібні дані'}:{}),document:'Документи й знімки екрана',...(held.totals?.ordinary>0?{ordinary:'Імовірно звичайні фото'}:{})};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -1805,11 +1805,22 @@ function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Ще не перевірено — лише підказки.';
- if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${audit.candidates||0} — даних ще недостатньо.`;
+ const total=audit.planned??audit.candidates??0;
+ if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`;
  if(audit.state==='paused')return `Призупинено після підтвердженої помилки (${audit.errors||1}) — лише підказки.`;
- const pct=v=>Number.isFinite(v)?`${Number(v).toFixed(1)}%`:'—';
+ const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'без помилок':`помилок: ${audit.errors}`;
- return `Перевірено ${audit.checked||0} з ${audit.candidates||0}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`;
+ return `Перевірено ${audit.checked||0} з ${total}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`;
+}
+function nuditySensitivityLine(m){
+ const s=m&&m.sensitivity;
+ if(!s||typeof s!=='object')return '';
+ const level=v=>v==='high'?'Висока чутливість':v==='low'?'Низька чутливість':'Середня чутливість';
+ const parts=[];
+ if(s.female)parts.push(`Жіноча зона: ${level(s.female)}`);
+ if(s.male)parts.push(`Чоловіча зона: ${level(s.male)}`);
+ if(s.breast)parts.push(`Зона грудей: ${level(s.breast)}`);
+ return parts.length?parts.join(' · '):'';
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
@@ -1863,16 +1874,21 @@ function drawTrainingCards(){
   const isFilterMod=id==='documents'||id==='nudity';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'?'Автоприховування активне':'Лише підказки'}</span>`:'';
   const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Розпізнавання тексту не встановлено — документи знаходяться гірше.</p>':'';
+  const sensText=id==='nudity'?nuditySensitivityLine(m):'';
+  const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
+  const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
+  const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
+  const auditBtn=isFilterMod&&!m.running&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}
+   ${ocrNote}${sensNote}${missNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
-    ${hiddenBtn}
+    ${auditBtn}${hiddenBtn}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
    </div>
   </article>`;
@@ -1905,7 +1921,8 @@ function drawTrainingRound(conflictNote=''){
  }
  const q=r.question,isPrivate=q.private===true||r.module==='documents'||r.module==='nudity';
  box.hidden=false;
- $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
+ const modLabel=TRAINING_LABELS[r.module]||r.module;
+ $('#training-round-title').textContent=q.kind==='audit'?`${modLabel} · Перевірка`:modLabel;
  $('#training-round-progress').textContent=`Запитання ${q.position||((r.answered||0)+1)} з ${r.total||10}`;
  const backBtn=$('#training-round-back');
  if(backBtn)backBtn.hidden=!(r.answered>0);
@@ -1932,7 +1949,10 @@ function drawTrainingRound(conflictNote=''){
   }).join('');
  }
  const choices=Array.isArray(q.choices)?q.choices:[];
- choicesBox.innerHTML=choices.map((code,i)=>{
+ const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
+  ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини (приховати лише це фото)</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
+  :'';
+ choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';
   return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
  }).join('');
@@ -2039,8 +2059,13 @@ async function submitTrainingAnswer(answer){
  trainingBusy=true;$('#training-error').textContent='';
  const slot=`answer:${mod}:${q.id}:${answer}`;
  const retry=trainingRetryFor(slot);
+ const payload={revision:trainingRound.revision,retry,question:q.id,answer};
+ if(mod==='nudity'&&answer==='hide'){
+  const reason=$('#nudity-hide-reason')?.value;
+  if(reason==='female'||reason==='male'||reason==='breast')payload.reason=reason;
+ }
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,payload);
   clearTrainingRetry(slot);
   trainingLastQuestions.set(mod,q.id);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
@@ -2165,12 +2190,32 @@ async function returnHiddenFilter(module,photos){
   else $('#training-error').textContent=err.message;
  }
 }
+async function startTrainingAudit(module){
+ if(trainingBusy)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`audit:${module}`;
+ try{
+  const mod=trainingState?.modules?.find(m=>m.module===module);
+  const retry=trainingRetryFor(slot);
+  await api(`/api/admin/training/${encodeURIComponent(module)}/audit`,{revision:mod?.revision??0,retry});
+  clearTrainingRetry(slot);
+  trainingBusy=false;
+  await loadTraining();
+  await openTrainingRound(module,false);
+  return;
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadTraining();toast(err.message||'Альбом змінився. Показуємо актуальний раунд.')}
+  else $('#training-error').textContent=err.message;
+ }finally{trainingBusy=false}
+}
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
  const act=b.dataset.trainingAct,mod=b.dataset.module;
  if(act==='round')openTrainingRound(mod,false);
  else if(act==='more')openTrainingRound(mod,true);
+ else if(act==='audit')startTrainingAudit(mod);
  else if(act==='hidden')loadTrainingHidden(mod);
  else if(act==='runs')openTrainingRuns(mod);
 });
