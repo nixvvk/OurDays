@@ -168,7 +168,7 @@ def undo(admin, db, module, run, actor):
     return dict(restored=restored, skipped=skipped)
 
 
-def recalculate(admin, db, module, restore=None):
+def recalculate(admin, db, module, restore=None, *, view=None):
     version, previous = rule(db, module)
     if restore is not None:
         if type(restore) is not int or not 1 <= restore < version:
@@ -182,14 +182,14 @@ def recalculate(admin, db, module, restore=None):
             AND undone IS NULL AND answer!='unsure'""", (module,)).fetchone()[0]
         if not count:
             return None
-        learn = getattr(admin, 'training_learners', {}).get(module)
+        learn = view.learn if view else getattr(admin, 'training_learners', {}).get(module)
         if not learn:
             return None
         encoded = json.dumps(learn(db, json.loads(previous)), allow_nan=False)
     db.execute('INSERT INTO training_rule VALUES(?,?,?,?,?,?)',
                (module, version+1, encoded, time.time(), 'restore' if restore else 'answers', count))
     db.execute('UPDATE training_module SET version=version+1 WHERE module=?', (module,))
-    targets = getattr(admin, 'training_targets', {}).get(module)
+    targets = view.targets if view else getattr(admin, 'training_targets', {}).get(module)
     return start(db, module, list(targets(db)) if targets else [])
 
 

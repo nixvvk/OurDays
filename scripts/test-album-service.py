@@ -241,6 +241,10 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             inventory(service, None)
         cache.rmdir()
         copy.rename(cache)
+        for suffix in ("-wal", "-shm", "-journal"):
+            companion = cache.with_name(cache.name + suffix)
+            companion.touch()
+            self.assertIn(companion, inventory(service, None)[0])
         self.assertNotIn(target, inventory(service, None)[0])
         with self.assertRaises(RuntimeError):
             inventory(service, self.base)

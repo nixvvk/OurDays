@@ -86,8 +86,11 @@ def inventory(service, backup):
             require(stat.S_ISDIR(checked(path)[2]))
             keep.append(path)
         else:
-            if path.name == "album.sqlite3.screening.sqlite3":
+            cache = folder / "album.sqlite3.screening.sqlite3"
+            if path == cache:
                 screening_cache(path)
+            elif path.name in {cache.name + ext for ext in ("-wal", "-shm", "-journal")}:
+                require(cache in items and stat.S_ISREG(checked(path)[2]))
             else:
                 require(path.name in DATA)
             items[path] = tuple(tree(path))

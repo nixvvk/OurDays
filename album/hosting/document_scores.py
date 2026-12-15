@@ -42,7 +42,6 @@ class Cache:
         self.path = Path(str(database)+'.screening.sqlite3')
         self.database = Path(database).resolve().as_uri() + '?mode=ro'
         self.current = current
-        self.versions = {}
         self._use(lambda db: None, initialize=True)
 
     def _use(self, operation, initialize=False):
@@ -78,7 +77,6 @@ class Cache:
                     for p in paths:
                         p.unlink(missing_ok=True)
                     initialize = True
-                    self.versions.clear()
 
     def _purged(self, photo=None):
         # Even an old catalogue and a cache surviving a failed erase cannot
@@ -113,13 +111,11 @@ class Cache:
                                          or not math.isfinite(v) for k, v in scores.items()):
             raise ValueError('Invalid request')
         def save(db):
-            if self.versions.get(module) != model:
-                db.execute('DELETE FROM photo_score WHERE module=? AND model<>?',(module,model))
+            # Replace only this photo. Another worker may be finishing
+            # an older pass. Reads always require the requested model.
             db.execute('INSERT OR REPLACE INTO photo_score VALUES(?,?,?,?,?)',
                        (photo, module, model, fingerprint, json.dumps(scores, allow_nan=False)))
-        with self.lock:
-            self._use(save)
-            self.versions[module] = model
+        self._use(save)
 
 
 def extract(path, original=None, reader=None, vision=None):

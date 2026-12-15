@@ -106,6 +106,9 @@ def dashboard(db, admin=None):
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m == 'documents':
+            owner = getattr(admin, 'training_snapshots', {}).get(m)
+            if owner:
+                modules[-1]['unreadable'] = len(owner.failures)
             modules[-1]['ocr'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
                                                'checking_documents', False))
     counts = {}
@@ -244,6 +247,23 @@ def replay(db, actor, retry, digest):
         return json.loads(receipt[1])
 
 
+def lock_decision(admin, db, module, action, actor, retry, digest):
+    provider = getattr(admin, 'training_snapshots', {}).get(module)
+    if provider and action in ('answer', 'restore'):
+        # The catalogue takes the upload mutex. Order all such reads before
+        # the album writer and retry if a publisher committed in between.
+        for _ in range(4):
+            marker = db.execute('PRAGMA data_version').fetchone()
+            closing = action == 'restore' or len(pending(db, module)) == 1
+            view = provider.snapshot(db) if closing and replay(db, actor, retry, digest) is None else None
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('PRAGMA data_version').fetchone() == marker:
+                return view
+            db.rollback()
+        raise FileExistsError
+    db.execute('BEGIN IMMEDIATE')
+
+
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
@@ -272,7 +292,7 @@ def request(admin, db, route, post, data):
             prepared = prepare_more(admin, db, module)
         else:
             stamp = None
-    db.execute('BEGIN IMMEDIATE')
+    view = lock_decision(admin, db, module, action, actor, retry, digest)
     previous = replay(db, actor, retry, digest)
     if previous is not None:
         return 200, previous
@@ -302,16 +322,16 @@ def request(admin, db, route, post, data):
         rid = current(db, module, rev)['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed']:
-            decision = getattr(admin, 'training_decisions', {}).get(module)
+            decision = view.decide if view else getattr(admin, 'training_decisions', {}).get(module)
             if decision:
                 decision(db, rid, actor)
-            result['run'] = journal.recalculate(admin, db, module)
+            result['run'] = journal.recalculate(admin, db, module, view=view)
     elif action == 'restore':
         if pending(db, module):
             raise FileExistsError
         if type(data.get('version')) is not int:
             raise ValueError('Invalid request')
-        result['run'] = journal.recalculate(admin, db, module, data['version'])
+        result['run'] = journal.recalculate(admin, db, module, data['version'], view=view)
     elif re.fullmatch(r'runs/[1-9][0-9]{0,17}/undo', action):
         result.update(journal.undo(admin, db, module, int(action.split('/')[1]), actor))
     elif action == 'back':

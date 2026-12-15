@@ -710,8 +710,11 @@ class UploadStore:
  screening=None
  upload_room=MAX_FILE+512*1024**2
  @property
+ def document_reader(self):
+  return bool(self.available and self.document_check and self.ocr_function is None)
+ @property
  def checking_documents(self):
-  return bool(self.available and self.document_check and self.ocr_function is None and not self.document_failed)
+  return self.document_reader and not self.document_failed and not self.reader_failures
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
@@ -720,11 +723,14 @@ class UploadStore:
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self.match_hashes=None
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
+  self.reader_version='';self.reader_failures=set()
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
    try:
     out=subprocess.check_output(['tesseract','--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
     langs=[l for l in ['eng','rus','por'] if l in out.split()]
+    version=subprocess.check_output(['tesseract','--version'],stderr=subprocess.STDOUT,timeout=5)
+    self.reader_version=hashlib.sha256(version).hexdigest()[:16]
     self.available=bool(langs);self.languages='+'.join(langs)
    except (OSError,subprocess.SubprocessError):pass
   # The standalone launcher can allow uploads without OCR. Its no-op
