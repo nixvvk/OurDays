@@ -30,6 +30,7 @@ function showLogin(message=''){
  const trainingJobsRetry=$('#training-jobs-retry');if(trainingJobsRetry)trainingJobsRetry.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
+ resetTrainingHidden();
  trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
@@ -1796,6 +1797,13 @@ const TRAINING_CHOICE_LABELS={
 let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all';
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
+let trainingHiddenLoad=0;
+// Logout and session expiry: forget the list, its ticks and any photo that was shown, and drop late replies.
+function resetTrainingHidden(){
+ const box=$('#training-hidden');if(box)box.hidden=true;
+ const list=$('#training-hidden-list');if(list)list.replaceChildren();
+ trainingHidden=null;trainingHiddenPicked.clear();trainingHiddenFilter='all';trainingHiddenLoad++;
+}
 const trainingRetryKeys=new Map();
 let trainingRetrySeq=0;
 function trainingRetryFor(slot){
@@ -1905,7 +1913,7 @@ function drawTrainingCards(){
   const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
-  const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'?'Автоприховування активне':'Лише підказки'}</span>`:'';
+  const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'&&m.enabled!==false?'Автоприховування активне':'Лише підказки'}</span>`:'';
   const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Розпізнавання тексту не встановлено — документи знаходяться гірше.</p>':'';
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
@@ -1931,7 +1939,7 @@ function drawTrainingCards(){
 function canStepBackTraining(r){
  if(!r)return false;
  if(typeof r.canBack==='boolean')return r.canBack;
- if(r.question)return !!(r.lastQuestion||r.answered>0);
+ if(r.question){const stack=trainingLastQuestions.get(r.module);return !!(r.lastQuestion||(Array.isArray(stack)&&stack.length>0))}
  const lastStack=trainingLastQuestions.get(r.module);
  return !!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
 }
@@ -2028,6 +2036,7 @@ async function loadTraining(fromOpenTool=false){
   $('#admin-training').hidden=false;
   // Redraw any open card closed when returning to the Training tab.
   if(fromOpenTool&&trainingRound)drawTrainingRound();
+  if(fromOpenTool&&trainingHidden)drawTrainingHidden();
   scheduleTrainingPoll(version);
   if(pendingTrainingModule){
    const mod=pendingTrainingModule;pendingTrainingModule='';
@@ -2132,7 +2141,7 @@ async function undoTrainingBack(){
  if(trainingBusy||!trainingRound||!canStepBackTraining(trainingRound))return;
  const mod=trainingRound.module;
  const stack=trainingLastQuestions.get(mod)||[];
- const qid=trainingRound.lastQuestion||(stack.length?stack[stack.length-1]:null)||trainingRound.question?.id||null;
+ const qid=trainingRound.lastQuestion||(stack.length?stack[stack.length-1]:null)||null;
  if(!qid)return;
  trainingBusy=true;$('#training-error').textContent='';
  const slot=`back:${mod}:${qid}`;
@@ -2182,8 +2191,9 @@ function drawTrainingHidden(){
  }
  const items=trainingHidden.items;
  const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
- for(const k of [...trainingHiddenPicked])if(!validKeys.has(k))trainingHiddenPicked.delete(k);
- if(status)status.textContent=items.length?`Приховано фільтром: ${trainingHidden.total||items.length}. Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього модуля до наступної перевірки.`:'Немає фото, прихованих автоматичними фільтрами.';
+ // Every redraw closes the photos again, so private content must be shown again before it can be picked.
+ for(const k of [...trainingHiddenPicked])if(!validKeys.has(k)||k.startsWith('nudity '))trainingHiddenPicked.delete(k);
+ if(status)status.textContent=items.length?`Приховано фільтром: ${trainingHidden.total||items.length}. Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього фільтра, доки його не перевірять знову.`:'Немає фото, прихованих автоматичними фільтрами.';
  if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  list.innerHTML=items.map(it=>{
   const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);
@@ -2197,27 +2207,42 @@ function drawTrainingHidden(){
    <div class="admin-photo-body">
     <small>${esc(hiddenFilterKindLabel(it))}</small>
     <small>${esc(fmt(it.date||''))}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
-    <button type="button" class="admin-restore" data-hidden-return>${returnLabel}</button>
+    <button type="button" class="admin-restore" data-hidden-return${it.module==='nudity'?' disabled':''}>${returnLabel}</button>
    </div>
   </article>`;
  }).join('');
+ const more=$('#training-hidden-more');
+ if(more)more.hidden=!(items.length<(trainingHidden.total||0));
  box.hidden=false;
 }
 async function loadTrainingHidden(module='all',offset=0){
+ const version=navigation,load=++trainingHiddenLoad;
  trainingHiddenFilter=module;
  $('#training-error').textContent='';
  try{
-  trainingHidden=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
+  const page=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
+  // A reply after logout, or after a quicker tab click, is dropped.
+  if(version!==navigation||load!==trainingHiddenLoad)return;
+  if(offset>0&&trainingHidden&&trainingHidden.module===module&&Array.isArray(page.items))
+   trainingHidden=Object.assign({},page,{module,items:trainingHidden.items.concat(page.items)});
+  else trainingHidden=Object.assign({},page,{module});
   drawTrainingHidden();
  }catch(err){
+  if(version!==navigation||load!==trainingHiddenLoad)return;
   if(err.status===404){trainingHidden=null;$('#training-hidden').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
 }
-async function returnHiddenFilter(module,photos){
- if(!photos.length)return;
- if(photos.length>1&&!await askAdmin('training',`Повернути вибрані фото (${photos.length})?`,'Повернути вибрані',
-  'Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.'))return;
+function hiddenReturnToast(returned,stillHidden){
+ return (stillHidden>0
+  ?`Повернуто з фільтра: ${returned}. Досі приховано з іншої причини: ${stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`
+  :`Повернуто з фільтра: ${returned}`)+' Автоприховування для цього фільтра призупинено, доки його не перевірять знову.';
+}
+// Returns {returned, stillHidden}, or null when nothing was returned. With quiet, the caller shows one message for all.
+async function returnHiddenFilter(module,photos,{ask=true,quiet=false}={}){
+ if(!photos.length)return null;
+ if(ask&&photos.length>1&&!await askAdmin('training',`Повернути вибрані фото (${photos.length})?`,'Повернути вибрані',
+  'Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.'))return null;
  $('#training-error').textContent='';
  const slot=`return:${module}:${photos.join(',')}`;
  const retry=trainingRetryFor(slot);
@@ -2225,16 +2250,20 @@ async function returnHiddenFilter(module,photos){
   const r=await api('/api/admin/training/hidden/return',{module,photos,revision:trainingHidden?.revision??0,retry});
   clearTrainingRetry(slot);
   for(const id of photos)trainingHiddenPicked.delete(module+' '+id);
-  const done=r.returned??photos.length;
-  toast(r.stillHidden>0
-   ?`Повернуто з фільтра: ${done}. Досі приховано з іншої причини: ${r.stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`
-   :`Повернуто з фільтра: ${done}`);
-  await loadTrainingHidden(trainingHiddenFilter);
-  await loadTraining();
+  const result={returned:r.returned??photos.length,stillHidden:r.stillHidden||0};
+  if(trainingHidden&&typeof r.revision==='number')trainingHidden.revision=r.revision;
+  if(!quiet){
+   toast(hiddenReturnToast(result.returned,result.stillHidden));
+   await loadTrainingHidden(trainingHiddenFilter);
+   await loadTraining();
+  }
+  return result;
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(err.status===409){await loadTrainingHidden(trainingHiddenFilter);await loadTraining()}
   else $('#training-error').textContent=err.message;
+  if(quiet)throw err;
+  return null;
  }
 }
 async function startTrainingAudit(module){
@@ -2278,9 +2307,12 @@ $('#training-hidden-list')?.addEventListener('click',ev=>{
   card.querySelector('[data-hidden-reveal]')?.remove();
   card.classList.remove('is-blurred');
   const cb=card.querySelector('[data-hidden-pick]');if(cb)cb.disabled=false;
+  const back=card.querySelector('[data-hidden-return]');if(back)back.disabled=false;
   return;
  }
- if(ev.target.closest('[data-hidden-return]')){
+ const returnBtn=ev.target.closest('[data-hidden-return]');
+ if(returnBtn){
+  if(returnBtn.disabled)return;
   returnHiddenFilter(card.dataset.hiddenModule,[card.dataset.hiddenPhoto]);
   return;
  }
@@ -2292,7 +2324,9 @@ $('#training-hidden-list')?.addEventListener('click',ev=>{
   const bulkBtn=$('#training-hidden-return-many');if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
  }
 });
-$('#training-hidden-return-many')?.addEventListener('click',async()=>{
+let trainingHiddenReturning=false;
+async function returnHiddenSelection(){
+ if(trainingHiddenReturning)return;
  const byMod=new Map();
  for(const key of trainingHiddenPicked){
   const sp=key.indexOf(' ');
@@ -2300,7 +2334,26 @@ $('#training-hidden-return-many')?.addEventListener('click',async()=>{
   if(!byMod.has(mod))byMod.set(mod,[]);
   byMod.get(mod).push(id);
  }
- for(const [mod,ids] of byMod)await returnHiddenFilter(mod,ids);
+ const total=[...byMod.values()].reduce((n,ids)=>n+ids.length,0);
+ if(!total)return;
+ // One question for the whole selection, whatever filters it spans.
+ if(!await askAdmin('training',`Повернути вибрані фото (${total})?`,'Повернути вибрані',
+  'Знімає лише власне приховування кожного фільтра й учить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.'))return;
+ trainingHiddenReturning=true;
+ let returned=0,stillHidden=0;
+ try{
+  for(const [mod,ids] of byMod){
+   const r=await returnHiddenFilter(mod,ids,{ask:false,quiet:true});
+   if(r){returned+=r.returned;stillHidden+=r.stillHidden}
+  }
+ }catch{}finally{trainingHiddenReturning=false}
+ if(returned)toast(hiddenReturnToast(returned,stillHidden));
+ await loadTrainingHidden(trainingHiddenFilter);
+ await loadTraining();
+}
+$('#training-hidden-return-many')?.addEventListener('click',()=>returnHiddenSelection());
+$('#training-hidden-more')?.addEventListener('click',()=>{
+ if(trainingHidden?.items)loadTrainingHidden(trainingHiddenFilter,trainingHidden.items.length);
 });
 $('#training-stage')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
@@ -2314,6 +2367,18 @@ $('#training-choices')?.addEventListener('click',ev=>{
 $('#training-round-back')?.addEventListener('click',undoTrainingBack);
 $('#training-round-later')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound()});
 $('#training-round-done')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound();toast('Збережено. Можна продовжити будь-коли.')});
+// What an undo restored, and why anything was left as it is.
+function trainingUndoText(r){
+ const skipped=Array.isArray(r?.skipped)?r.skipped:[];
+ const count=reason=>skipped.filter(x=>x&&x.reason===reason).length;
+ const parts=[];
+ const later=count('laterEdit'),undone=count('laterUndo'),changed=skipped.length-later-undone;
+ if(later)parts.push(`пізніше змінила людина: ${later}`);
+ if(undone)parts.push(`вже повернуто під час скасування новішого прогону: ${undone}`);
+ if(changed)parts.push(`змінено після цього прогону: ${changed}`);
+ const restored=Number.isInteger(r?.restored)?r.restored:null;
+ return (restored==null?'Прогін скасовано.':`Прогін скасовано. Відновлено: ${restored}.`)+(parts.length?` Залишено як є · ${parts.join(' · ')}.`:'');
+}
 async function handleTrainingRunsClick(ev){
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
@@ -2323,9 +2388,9 @@ async function handleTrainingRunsClick(ev){
   const mod=undo.dataset.module,runId=undo.dataset.trainingUndo,slot=`undo:${mod}:${runId}`;
   try{
    const retry=trainingRetryFor(slot);
-   await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
+   const r=await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
    clearTrainingRetry(slot);
-   toast('Прогін скасовано');
+   toast(trainingUndoText(r));
    await openTrainingRuns(mod);
    await loadTraining();
   }catch(err){

@@ -334,7 +334,6 @@ Show photo	Показати фото
 Back	Назад
 No open questions in this round right now.	Зараз у цьому раунді немає відкритих запитань.
 Saved for now. You can continue any time.	Збережено. Можна продовжити будь-коли.
-Run undone	Прогін скасовано
 Previous rule restored	Минуле правило повернуто
 Training is unavailable on this server version.	Навчання недоступне в цій версії сервісу.
 Ready to view:	Готово до перегляду:
@@ -373,13 +372,11 @@ Hidden by filter:	Приховано фільтром:
 Auto-hide active	Автоприховування активне
 Suggestions only	Лише підказки
 Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи знаходяться гірше.
-Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this module until the next check.	Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього модуля до наступної перевірки.
+Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this filter until it is verified again.	Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього фільтра, доки його не перевірять знову.
 No photos are hidden by automatic filters.	Немає фото, прихованих автоматичними фільтрами.
 Return selected photos (	Повернути вибрані фото (
 Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
 Returned from filter:	Повернуто з фільтра:
-Still hidden for another reason:	Досі приховано з іншої причини:
-Use Hidden photos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото».
 All	Усі
 Select this photo	Вибрати це фото
 Likely ordinary photos	Імовірно звичайні фото
@@ -855,3 +852,12 @@ Optional privacy check	Додаткова перевірка приватнос�
 Checks new uploads for private content.	Перевіряє нові завантаження на приватний вміст.
 Privacy check failed or needs attention.	Перевірка приватності завершилася помилкою або потребує уваги.
 Off. Optional — check uploads yourself.	Вимкнено. Необов’язково — перевіряйте завантаження самостійно.
+Auto-hide for this filter is paused until it is verified again.	Автоприховування для цього фільтра призупинено, доки його не перевірять знову.
+Removes only each filter’s own hold and teaches it not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише власне приховування кожного фільтра й учить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Show more	Показати ще
+changed later by a person:	пізніше змінила людина:
+already changed back when a newer run was undone:	вже повернуто під час скасування новішого прогону:
+changed since this run:	змінено після цього прогону:
+Run undone.	Прогін скасовано.
+Run undone. Restored:	Прогін скасовано. Відновлено:
+Left as they are	Залишено як є

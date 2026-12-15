@@ -1348,11 +1348,16 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].method,'POST');
   assert.equal(calls[0].url,'/api/admin/training/nudity/more');
 
+  // A fresh round with no answer of ours yet: Back never sends the unanswered card.
   calls.length=0;
+  await ctx.undoTrainingBack();
+  assert.equal(calls.length,0,'no Back without lastQuestion or an own answer');
+  // With the server's lastQuestion, Back sends exactly that question.
+  vm.runInContext(`trainingRound=Object.assign({},trainingRound,{canBack:true,lastQuestion:'q1'})`,ctx);
   await ctx.undoTrainingBack();
   assert.equal(calls[0].method,'POST');
   assert.equal(calls[0].url,'/api/admin/training/nudity/back');
-  assert.equal(calls[0].body.question,'q2');
+  assert.equal(calls[0].body.question,'q1');
 
   // Run history lists runs with Undo + Restore previous rule.
   await ctx.openTrainingRuns('nudity');
@@ -1560,6 +1565,81 @@ for(const lang of ['en','uk']){
   await ctx.decideReview('document',['p2'],'keep');
   assert.match(toastEl.textContent,/1/);
   assert.ok(!toastEl.textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),toastEl.textContent);
+ });
+
+ test(lang+' admin Hidden by filter closes on logout, needs Show before returning private content, asks once for a mixed selection and pages',async()=>{
+  const {ctx}=adminPage(lang);
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',value:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''},
+   querySelector(){return null},querySelectorAll(){return []}
+  });
+  const nodes={
+   '#admin-training':el(),'#training-cards':el(),'#training-round':el(),'#training-stage':el(),
+   '#training-choices':el(),'#training-conflict':el(),'#training-round-title':el(),
+   '#training-round-progress':el(),'#training-round-back':el(),'#training-error':el(),
+   '#training-hidden':el(),'#training-hidden-list':el(),'#training-hidden-status':el(),
+   '#training-hidden-return-many':el(),'#training-hidden-more':el(),'#toast':el()
+  };
+  const prevQuery=ctx.document.querySelector,prevQueryAll=ctx.document.querySelectorAll;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.document.querySelectorAll=sel=>sel==='[data-hidden-tab]'?[]:prevQueryAll(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  const calls=[];let asked=0;
+  ctx.askAdmin=async()=>{asked++;return true};
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url.startsWith('/api/admin/training/hidden?')){
+    const offset=+new URL('http://x'+url).searchParams.get('offset');
+    return res(200,offset?{total:3,offset,limit:48,revision:9,items:[{photo:'p-doc-3',module:'documents',kind:'document'}]}
+     :{total:3,offset:0,limit:48,revision:9,items:[{photo:'p-doc-1',module:'documents',kind:'document'},{photo:'p-nud-1',module:'nudity',kind:'nudity'}]});
+   }
+   if(url==='/api/admin/training/hidden/return')return res(200,{ok:true,returned:body.photos.length,stillHidden:body.module==='documents'?1:0,revision:10});
+   if(url==='/api/admin/training')return res(200,{modules:[],jobs:{}});
+   return res(404,{error:'Not found'});
+  };
+  await ctx.loadTrainingHidden('all');
+  let list=nodes['#training-hidden-list'].innerHTML;
+  assert.doesNotMatch(list,/\ssrc="/);
+  // Private content: Return stays disabled until Show; documents can be returned unseen.
+  assert.match(list,/data-hidden-module="nudity"[\s\S]*data-hidden-return disabled/);
+  assert.doesNotMatch(list,/data-hidden-module="documents"[\s\S]*?data-hidden-return disabled[\s\S]*data-hidden-module="nudity"/);
+  // Paging: 2 of 3 shown, so Show more appears and appends the next page.
+  assert.equal(nodes['#training-hidden-more'].hidden,false);
+  await ctx.loadTrainingHidden('all',2);
+  assert.match(nodes['#training-hidden-list'].innerHTML,/p-doc-3/);
+  assert.match(nodes['#training-hidden-list'].innerHTML,/p-doc-1/);
+  assert.equal(nodes['#training-hidden-more'].hidden,true);
+  // A mixed selection across two filters: one question, one combined message.
+  vm.runInContext(`trainingHiddenPicked.add('documents p-doc-1');trainingHiddenPicked.add('nudity p-nud-1')`,ctx);
+  calls.length=0;
+  await ctx.returnHiddenSelection();
+  assert.equal(asked,1,'one confirmation for the whole selection');
+  assert.equal(calls.filter(c=>c.url==='/api/admin/training/hidden/return').length,2);
+  assert.match(nodes['#toast'].textContent,/2/);
+  assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),nodes['#toast'].textContent);
+  assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'перевірять знову':'verified again'),nodes['#toast'].textContent);
+  // Logout: the list is emptied and hidden, nothing stays shown for the next administrator.
+  await ctx.loadTrainingHidden('all');
+  // showLogin resets the list (checked in the source); the reset itself is checked here.
+  assert.match(String(ctx.showLogin),/resetTrainingHidden\(\)/);
+  const logout=()=>ctx.resetTrainingHidden();
+  logout();
+  assert.equal(nodes['#training-hidden'].hidden,true);
+  assert.equal(nodes['#training-hidden-list'].innerHTML,'');
+  assert.equal(vm.runInContext('trainingHidden',ctx),null);
+  assert.equal(vm.runInContext('trainingHiddenPicked.size',ctx),0);
+  // Undo of a run says what it restored and why anything was left as it is.
+  const undoText=ctx.trainingUndoText({restored:3,skipped:[{type:'stack',id:'s1',reason:'laterEdit'},{type:'stack',id:'s2',reason:'laterUndo'}]});
+  assert.match(undoText,/3/);
+  assert.ok(undoText.includes(lang==='uk'?'пізніше змінила людина':'changed later by a person'),undoText);
+  assert.ok(undoText.includes(lang==='uk'?'скасування новішого прогону':'newer run was undone'),undoText);
+  // A reply that arrives after logout is dropped.
+  let release;ctx.fetch=async()=>new Promise(r=>{release=()=>r({ok:true,status:200,json:async()=>({total:1,items:[{photo:'late',module:'documents'}]})})});
+  const late=ctx.loadTrainingHidden('all');logout();release();await late;
+  assert.equal(vm.runInContext('trainingHidden',ctx),null);
  });
 
  test(lang+' admin training N5 shows OCR notice, keeps document/nudity rounds and Hidden by filter closed, and returns with stillHidden',async()=>{
