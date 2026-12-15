@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app recognises a restored album
+
+The Windows app now remembers each album by its id, not its address. When an album has been restored from a backup, the app keeps the family's choices but forgets what it thought was already sent and any unfinished import, so it checks again. Older saved choices carry over without their history. Checked: on GitHub's Windows computers, with a moved address, a restore, a second album and an old save. Not checked: a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Old photos without a day are kept
 
 A photo sent from an import app without a capture day is no longer dropped. If screening finds nothing to hold, it goes into a folder event at the end of its year, or into a final "Old photos" section when even the year is unknown. Its original is kept, and no day is invented. Folder events never mix with dated events, and hiding, undo and backups cover them. The section title can be changed in English and Ukrainian. Checked: service tests with partial dates, restart, grouping across imports, originals, visibility, restore and an upgrade. Not checked: the album and TV views, which follow separately. No deployment.

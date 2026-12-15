@@ -247,6 +247,10 @@ try
     await CheckSender(root.FullName);
     Console.WriteLine("Windows optional sender picker (recordsSenders, persistence, pet rejection, Rather not say) passed.");
 
+    // H5: Album identity & restore generation (4 cases: same album, new album at old address, restored backup, moved address).
+    await CheckAlbumIdentity(root.FullName);
+    Console.WriteLine("Windows album identity and restore generation (all 4 H5 cases) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -812,6 +816,84 @@ static async Task CheckSender(string parentRoot)
     }
 }
 
+static async Task CheckAlbumIdentity(string parentRoot)
+{
+    var folder = Path.Combine(parentRoot, "h5-photos");
+    var sdir = Path.Combine(parentRoot, "h5-state");
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "p1.jpg"), "img-1");
+    File.WriteAllText(Path.Combine(folder, "p2.jpg"), "img-2");
+    var st = new StateStore(sdir);
+
+    // Case 1: Same album (albumId = alb-1, generation = 1).
+    var server1 = new ResumeSimulated { AlbumId = "alb-1", Generation = 1, RecordsSenders = true };
+    using (var c1 = new AlbumClient(server1))
+    {
+        var dest1 = await c1.Connect("https://old.home.test");
+        var lib1 = Library.Scan(folder, false);
+        var sel1 = new Selection(lib1, dest1);
+        sel1.SetSender("ivy");
+        foreach (var p in lib1.Photos) sel1.Assign(p, [dest1.Info.Members[0]]);
+        var out1 = await c1.SendWithState(sel1, "win-key", st, null, default);
+        Check(out1.Summary == new Summary(2, 0, 0, 0), "H5 case 1 initial send");
+
+        var loaded1 = st.Load(dest1.Address, dest1.Info.AlbumId, dest1.Info.Generation);
+        Check(loaded1 != null && loaded1.Receipts.Count == 2 && loaded1.SenderId == "ivy", "H5 case 1 state persisted by albumId");
+        var sel1b = new Selection(lib1, dest1);
+        sel1b.RestoreFrom(loaded1!);
+        var out1b = await c1.SendWithState(sel1b, "win-key", st, null, default);
+        Check(out1b.Summary == new Summary(0, 2, 0, 0), "H5 case 1 repeat skips confirmed photos");
+    }
+
+    // Case 2: New album at the old address (different albumId = alb-2, empty album).
+    var server2 = new ResumeSimulated { AlbumId = "alb-2", Generation = 1 };
+    using (var c2 = new AlbumClient(server2))
+    {
+        var dest2 = await c2.Connect("https://old.home.test");
+        Check(st.Load(dest2.Address, dest2.Info.AlbumId, dest2.Info.Generation) == null,
+            "H5 case 2: new album at old address does not reuse old album state");
+        var lib2 = Library.Scan(folder, false);
+        var sel2 = new Selection(lib2, dest2);
+        foreach (var p in lib2.Photos) sel2.Assign(p, [dest2.Info.Members[0]]);
+        var out2 = await c2.SendWithState(sel2, "win-key", st, null, default);
+        Check(out2.Summary == new Summary(2, 0, 0, 0), "H5 case 2: new album receives both photos fresh");
+    }
+
+    // Case 3: Older backup restored at old address (same albumId = alb-1, generation bumped to 2, missing p2).
+    var server3 = new ResumeSimulated { AlbumId = "alb-1", Generation = 2 };
+    // Simulate older backup that only kept p1.
+    var libScan = Library.Scan(folder, false);
+    string p1Id = Library.Digest(libScan.LibraryId("win-key") + "\np1.jpg");
+    string p1Rev = libScan.Photos.Single(p => p.Relative == "p1.jpg").Revision;
+    server3.SeedKnown(p1Id, p1Rev);
+    using (var c3 = new AlbumClient(server3))
+    {
+        var dest3 = await c3.Connect("https://old.home.test");
+        var loaded3 = st.Load(dest3.Address, dest3.Info.AlbumId, dest3.Info.Generation);
+        Check(loaded3 != null && loaded3.Receipts.Count == 0 && loaded3.Pending == null && loaded3.SenderId == "ivy",
+            "H5 case 3: generation bump clears stale receipts and pending while preserving album choices");
+        var sel3 = new Selection(libScan, dest3);
+        sel3.RestoreFrom(loaded3!);
+        var out3 = await c3.SendWithState(sel3, "win-key", st, null, default);
+        Check(out3.Summary == new Summary(1, 1, 0, 0), "H5 case 3: restored album re-receives missing p2 and confirms p1");
+    }
+
+    // Case 4: Same album at a new address (same albumId = alb-1, generation = 2, new URL).
+    using (var c4 = new AlbumClient(server3))
+    {
+        var dest4 = await c4.Connect("https://new-home.test");
+        var loaded4 = st.Load(dest4.Address, dest4.Info.AlbumId, dest4.Info.Generation);
+        Check(loaded4 != null && loaded4.Receipts.Count == 1 && loaded4.SenderId == "ivy"
+            && loaded4.Address == "https://new-home.test/",
+            "H5 case 4: same album at new address finds saved state by albumId");
+        var sel4 = new Selection(libScan, dest4);
+        sel4.RestoreFrom(loaded4!);
+        Check(sel4.Count == 2, "H5 case 4: saved choices carried across address change");
+        var out4 = await c4.SendWithState(sel4, "win-key", st, null, default);
+        Check(out4.Summary == new Summary(0, 2, 0, 0), "H5 case 4: same album at new address confirms all photos without re-uploading");
+    }
+}
+
 sealed class ResumeSimulated : HttpMessageHandler
 {
     private sealed class BatchData
@@ -825,12 +907,15 @@ sealed class ResumeSimulated : HttpMessageHandler
     public int BatchesCreated, TotalUploads, FinishCalls;
     public int AfterUploads;
     public bool RecordsSenders;
+    public string? AlbumId;
+    public int? Generation;
     public string? RejectBody;
     public string RejectError = "The server is running low on free space";
     public int InterruptedUploads;
     public int TransientDisconnects, Transient503s;
     public Action? OnHitUpload;
     public readonly List<string?> BatchSenders = [];
+    public void SeedKnown(string id, string rev) => known[id] = rev;
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FinishedBatches = new(StringComparer.Ordinal);
@@ -856,7 +941,7 @@ sealed class ResumeSimulated : HttpMessageHandler
                     new Member("ivy", "Ivy", [], "person"),
                     new Member("kit", "Kit", [], "person"),
                     new Member("pip", "Pip", [], "pet")
-                ], RecordsSenders: RecordsSenders));
+                ], RecordsSenders: RecordsSenders, AlbumId: AlbumId, Generation: Generation));
             case "/api/uploads/status":
                 return Reply(new Limits(true, true, true, 5000, 3, ["JPEG", "PNG"]));
             case "/api/import/known":

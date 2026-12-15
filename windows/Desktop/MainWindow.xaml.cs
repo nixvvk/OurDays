@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         if (selection == null) return;
         try
         {
-            var existing = store.Load(selection.Album.Address);
+            var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
             store.Save(selection.ExportState(existing));
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
@@ -204,7 +204,7 @@ public partial class MainWindow : Window
                             "Надсилання перевіряє вибрані ідентифікатори й версії, а потім передає нові оригінали, вбудовані метадані, дати, координати й позначки людей. Кожна завершена партія одразу з’являється в сімейному альбомі. Зупинка не скасовує вже завершені завантаження.");
                 }
                 bool hasPending = false;
-                try { hasPending = !finished && store.Load(s.Album.Address)?.Pending != null; }
+                try { hasPending = !finished && store.Load(s.Album.Address, s.Album.Info.AlbumId, s.Album.Info.Generation)?.Pending != null; }
                 catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
                 Next.Content = finished ? Strings.T("New import", "Новий імпорт")
                     : hasPending ? TextForPreview("Resume import", "Продовжити імпорт")
@@ -276,7 +276,7 @@ public partial class MainWindow : Window
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
-                var prior = store.Load(target.Address);
+                var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
                 bool hasHistory = prior != null && prior.Receipts.Count > 0;
                 if (prior != null)
                 {
@@ -405,12 +405,20 @@ public partial class MainWindow : Window
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
             var target = await client.Connect(saved.Address, stop);
             selection = new Selection(library, target);
-            selection.RestoreFrom(saved);
-            rulesChanged = false;
+            var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
+            if (matched != null)
+            {
+                selection.RestoreFrom(matched);
+                rulesChanged = false;
+            }
+            else
+            {
+                rulesChanged = true;
+            }
             SyncStartDateControls();
             SyncSenderControls();
             BuildTags();
-            ShowStep(4);
+            ShowStep(matched?.Pending != null ? 4 : 2);
         }
         catch (Exception ex)
         {
@@ -439,7 +447,7 @@ public partial class MainWindow : Window
     private void DiscardSavedClick(object sender, RoutedEventArgs args)
     {
         if (pendingResume == null) return;
-        try { store.ClearPending(new Uri(pendingResume.Address)); }
+        try { store.ClearPending(new Uri(pendingResume.Address), pendingResume.AlbumId); }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
         RefreshResumeBanner();
     }

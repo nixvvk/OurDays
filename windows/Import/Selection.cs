@@ -6,7 +6,15 @@ public sealed record Member(string Id, string Name, string[] Aliases, string Kin
     public override string ToString() => Kind == "pet" ? Name + " (pet)" : Name;
 }
 
-public sealed record AlbumInfo(int Contract, string Album, Member[] Members, int? Photos = null, string? Newest = null, bool RecordsSenders = false)
+public sealed record AlbumInfo(
+    int Contract,
+    string Album,
+    Member[] Members,
+    int? Photos = null,
+    string? Newest = null,
+    bool RecordsSenders = false,
+    string? AlbumId = null,
+    int? Generation = null)
 {
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
@@ -196,7 +204,9 @@ public sealed class Selection
             knownFiles,
             StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             SenderId,
-            SenderChosen);
+            SenderChosen,
+            Album.Info.AlbumId,
+            Album.Info.Generation);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
