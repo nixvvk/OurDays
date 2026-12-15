@@ -454,6 +454,9 @@ This removes the restored face prints, examples, confirmations, and automatic na
 This clears all face prints, examples, confirmations, and automatic names restored from this backup before recognition can resume. The photos themselves stay untouched.	Це очистить усі відбитки облич, приклади, підтвердження та автоматичні імена, відновлені з цієї резервної копії, перед відновленням розпізнавання. Самі фото залишаються недоторканими.
 Later Forgets applied again.	Пізніші забування застосовано знову.
 Recognition data cleared.	Дані розпізнавання очищено.
+Requests to forget a person made after 	Запити забути людину, зроблені після 
+ are not in this backup. Check People.	, не входять до цієї резервної копії. Перевірте розділ «Люди».
+Requests to forget a person made after this backup are not in this backup. Check People.	Запити забути людину, зроблені після цієї резервної копії, не входять до неї. Перевірте розділ «Люди».
 Forget this person	Забути цю людину
 Yes, this person	Так, це ця людина
 Not this person	Не ця людина

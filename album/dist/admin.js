@@ -1513,6 +1513,8 @@ function renderBackup(){
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
  if(!b.running&&drillFailed(b))text+=' '+'Keep the original album. Check the backup before restoring.';
+ const recNote=forgetRecoveryNote(b.recovery);
+ if(recNote)text+=' '+recNote;
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Save the backup folder again to check which disk it uses.':b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
@@ -2342,6 +2344,11 @@ async function decideOtherFace(card,action){
   else $('#training-error').textContent=err.message;
  }
 }
+function forgetRecoveryNote(rec){
+ if(!rec||!rec.missing)return '';
+ const when=rec.at?fmt(rec.at):'';
+ return when?`Requests to forget a person made after ${when} are not in this backup. Check People.`:'Requests to forget a person made after this backup are not in this backup. Check People.';
+}
 function autoNameAuditText(person){
  const name=person.name||person.member,a=person.audit;
  if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`;
@@ -2357,6 +2364,7 @@ function drawAutoName(){
  if(!autoNameState||!Array.isArray(autoNameState.people)){box.hidden=true;list.replaceChildren();return}
  const people=autoNameState.people;
  const recCount=autoNameState.recovery&&Number.isInteger(autoNameState.recovery.count)&&autoNameState.recovery.count>0?autoNameState.recovery.count:0;
+ const missingNote=autoNameState.recovery&&autoNameState.recovery.missing===true&&!recCount?forgetRecoveryNote(autoNameState.recovery):'';
  const recovering=recCount>0;
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
@@ -2364,7 +2372,7 @@ function drawAutoName(){
   :(people.length?'Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.':'No people ready for automatic naming yet.');
  const recoveryBanner=recovering
   ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`After this backup was taken, ${recCount} people were forgotten. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
-  :'';
+  :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
  list.innerHTML=recoveryBanner+people.map(p=>{
   const canEnable=p.audit?.state==='passed'&&!p.paused;
   const recent=Array.isArray(p.recent)?p.recent:[];

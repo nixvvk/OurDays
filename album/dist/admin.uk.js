@@ -1513,6 +1513,8 @@ function renderBackup(){
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
  if(!b.running&&drillFailed(b))text+=' '+'Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.';
+ const recNote=forgetRecoveryNote(b.recovery);
+ if(recNote)text+=' '+recNote;
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown?'Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.':b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
@@ -2342,6 +2344,11 @@ async function decideOtherFace(card,action){
   else $('#training-error').textContent=err.message;
  }
 }
+function forgetRecoveryNote(rec){
+ if(!rec||!rec.missing)return '';
+ const when=rec.at?fmt(rec.at):'';
+ return when?`Запити забути людину, зроблені після ${when}, не входять до цієї резервної копії. Перевірте розділ «Люди».`:'Запити забути людину, зроблені після цієї резервної копії, не входять до неї. Перевірте розділ «Люди».';
+}
 function autoNameAuditText(person){
  const name=person.name||person.member,a=person.audit;
  if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`;
@@ -2357,6 +2364,7 @@ function drawAutoName(){
  if(!autoNameState||!Array.isArray(autoNameState.people)){box.hidden=true;list.replaceChildren();return}
  const people=autoNameState.people;
  const recCount=autoNameState.recovery&&Number.isInteger(autoNameState.recovery.count)&&autoNameState.recovery.count>0?autoNameState.recovery.count:0;
+ const missingNote=autoNameState.recovery&&autoNameState.recovery.missing===true&&!recCount?forgetRecoveryNote(autoNameState.recovery):'';
  const recovering=recCount>0;
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
@@ -2364,7 +2372,7 @@ function drawAutoName(){
   :(people.length?'Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.':'Поки ніхто не готовий до автоназивання.');
  const recoveryBanner=recovering
   ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`Після створення цієї резервної копії ${recCount} людей було забуто. Розпізнавання призупинено, доки ви не застосуєте пізніші забування знову (видаливши відновлені відбитки, приклади, підтвердження та автоматичні імена для цих людей) або не очистите всі дані розпізнавання з цієї резервної копії. Самі фото залишаються недоторканими.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Застосувати пізніші забування знову</button><button type="button" class="text-button" data-autoname-recover="clear">Очистити дані розпізнавання</button></div></div>`
-  :'';
+  :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
  list.innerHTML=recoveryBanner+people.map(p=>{
   const canEnable=p.audit?.state==='passed'&&!p.paused;
   const recent=Array.isArray(p.recent)?p.recent:[];

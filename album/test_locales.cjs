@@ -1957,5 +1957,16 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.action,'reapply');
   assert.equal(calls[0].body.confirm,true);
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+
+  // 8. recovery.missing=true shows plain-language backup note without Reapply and keeps recognition controls enabled.
+  const missNote=ctx.forgetRecoveryNote({missing:true,at:'2026-08-15'});
+  assert.ok(missNote.includes(lang==='uk'?'Запити забути людину':'Requests to forget a person'));
+  assert.ok(missNote.includes('2026'));
+  vm.runInContext(`autoNameState={revision:14,recovery:{missing:true,at:'2026-08-15'},people:[{member:'anna',name:'Anna',enabled:false,paused:false,controls:0,audit:{state:'passed',checked:100,candidates:500,errors:0,bound:0.028,target:0.03},recent:[]}]}`,ctx);
+  ctx.drawAutoName();
+  const missHtml=nodes['#autoname-list'].innerHTML;
+  assert.ok(missHtml.includes(lang==='uk'?'Запити забути людину':'Requests to forget a person'));
+  assert.doesNotMatch(missHtml,/data-autoname-recover="reapply"/);
+  assert.doesNotMatch(missHtml,/data-autoname-toggle="anna"[^>]*disabled/);
  });
 }
