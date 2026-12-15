@@ -1763,7 +1763,9 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
     dedupSel.Rules["Sky"].Include = dedupAlbum.Info.Members.Single(m => m.Id == "sky");
     dedupSel.Rules["Pine"].KeepOut = true;
     dedupSel.ApplyRules();
-    Check(dedupSel.Blocked == 1, "excluded person on year copy blocks album duplicate");
+    Check(dedupSel.Blocked == 2, $"expected 2 blocked (1 KeepOut + 1 trashed), got {dedupSel.Blocked}");
+    Check(dedupSel.IsBlocked(dedupLib.Photos.Single(p => p.Relative.EndsWith("blocked-dup.jpg", StringComparison.OrdinalIgnoreCase))),
+        "excluded person on year copy blocks album duplicate");
     Check(dedupSel.TrashedCount == 1, "trashed year copy wins over non-trashed album duplicate");
     Check(dedupSel.Count == 2, "only original sunset and edited sunset remain selected (never merged by name)");
 
