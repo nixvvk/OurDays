@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — A stack stays together when its cover is hidden
+
+When the chosen cover of a stack of similar photos was hidden, the other photos fell apart into single pictures. The album and the TV now keep them together, with the next photo in the saved order as a temporary cover. A single remaining photo stands alone, and the chosen cover returns when the hidden photo comes back. Hidden photos are still never shown. Checked: stacks of three and twelve photos, several hides, and an administrator bringing a hand-picked cover back, with a made-up album. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Old unfinished transfers are cleared at start
 
 A transfer that was cut off while receiving a file could leave a temporary file behind for good. When the album starts, it now removes such temporary files that are older than a day. Recent transfers, accepted files and originals waiting for another try stay. Checked: a stale and a recent temporary file, a complete retry, an unrelated file and a folder, with a made-up album. No deployment.

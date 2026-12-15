@@ -1420,6 +1420,71 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(self.request(self.queue+'/decide',{'event':group['event'],'series':group['id'],'keep':[]})[0],409)
   self.assertEqual(len(self.request(self.queue)[1]['series'][0]['photos']),2)
 
+class HiddenCoverTests(AdminBase):
+ """The same photo represents a three-frame stack and its event."""
+ uploads=True
+ extra_events=AllYearsSeriesTests.extra_events
+ def setUp(self):
+  super().setUp()
+  self.server.uploads.rebuild_index()
+  self.login()
+  status,result=self.request('/api/admin/stacks/run',{})
+  self.assertEqual(status,200,result)
+  self.cookie=''  # Read and hide as an ordinary album visitor.
+  def event():
+   status,year=self.request('/api/library/year/2014')
+   self.assertEqual(status,200,year)
+   return next(e for e in year['events'] if e['id']=='trip-2014')
+  before=event()
+  stack,=before['stacks']
+  self.assertEqual(stack['cover'],before['cover'])
+  self.assertCountEqual(stack['photos'],[p['id'] for p in before['photos']])
+  self.remaining=set(stack['photos'])-{stack['cover']}
+  self.assertEqual(len(self.remaining),2)
+  status,result=self.request('/api/events/trip-2014',{'revision':0,'hiddenPhotos':[stack['cover']]})
+  self.assertEqual(status,200,result)
+  self.after=event()
+ def test_event_immediately_uses_a_visible_cover(self):
+  self.assertCountEqual([p['id'] for p in self.after['photos']],self.remaining)
+  self.assertIn(self.after['cover'],self.remaining)
+  for stack in self.after.get('stacks',[]):
+   self.assertCountEqual(stack['photos'],self.remaining)
+   self.assertEqual({stack['cover'],stack['alternate']},self.remaining)
+ def test_two_visible_frames_stay_stacked_with_a_new_cover(self):
+  self.assertEqual(len(self.after.get('stacks',[])),1)
+
+class LargeStackTests(AdminBase):
+ uploads=True
+ def extra_events(self,photos):
+  frames=[{**photos[0],'id':f'frame-{n}','date':f'2014-08-01T10:00:{n:02d}'} for n in range(12)]
+  return [{'id':'trip','title':'Park','start':'2014-08-01','end':'2014-08-01','photos':frames,'cover':frames[0]['id']}]
+ def test_saved_choice_returns_and_hidden_members_never_show(self):
+  self.server.uploads.rebuild_index()
+  order=[f'frame-{n}' for n in reversed(range(12))]
+  with sqlite3.connect(self.root/'edits.sqlite3') as db:
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,members,batch) VALUES('stack','trip',?,?,?,'example')",(order[0],order[1],json.dumps(order)))
+  self.login()
+  self.assertEqual(self.request('/api/admin/stacks/cover',{'stack':'stack','photo':order[4]})[0],200)
+  self.cookie=''
+  def current():
+   year=self.request('/api/library/year/2014')[1]
+   return next(e for e in year['events'] if e['id']=='trip')
+  saved,=current()['stacks']
+  self.assertEqual(saved['cover'],order[4])
+  for rev,n in enumerate((1,3,11)):
+   remaining=saved['photos'][n:]
+   code,res=self.request('/api/events/trip',{'revision':rev,'hiddenPhotos':saved['photos'][:n]})
+   self.assertEqual(code,200,res)
+   now=current()
+   self.assertCountEqual([p['id'] for p in now['photos']],remaining)
+   if len(remaining)==1:self.assertFalse(now.get('stacks'))
+   else:
+    self.assertEqual(now['stacks'],[{**saved,'cover':remaining[0],'alternate':remaining[1],'photos':remaining}])
+  self.login()
+  self.assertEqual(self.request('/api/admin/restore-many',{'photos':saved['photos'][:11]})[0],200)
+  self.cookie=''
+  self.assertEqual(current()['stacks'],[saved])
+
 class AdminUploadTests(AdminBase):
  uploads=True
  def test_upload_checks_use_members_changed_on_the_admin_page(self):

@@ -2013,8 +2013,8 @@ class Admin:
     visible={p['id'] for p in e['photos']}
     e['stacks']=[]
     for ident,(shown,others) in stacks[e['id']].items():
-     others=[i for i in others if i in visible]
-     if shown in visible and others:e['stacks'].append({'id':ident,'cover':shown,'alternate':others[0],'photos':[shown,*others]})
+     frames=[i for i in (shown,*others) if i in visible]
+     if len(frames)>1:e['stacks'].append({'id':ident,'cover':frames[0],'alternate':frames[1],'photos':frames})
    if e['id'] in selected:e['cover']=selected[e['id']]
    if e['photos'] and e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
    out.append(e)
