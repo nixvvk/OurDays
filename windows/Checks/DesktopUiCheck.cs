@@ -1,0 +1,475 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using OurDays.Import;
+
+internal static class DesktopUiCheck
+{
+    // Smallest valid 1x1 JPEG so WPF BitmapImage decodes real thumbnails during the UI walk-through.
+    private static readonly byte[] MinimalJpeg =
+    [
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+        0x00, 0x01, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08,
+        0x07, 0x07, 0x07, 0x09, 0x09, 0x08, 0x0A, 0x0C, 0x14, 0x0D, 0x0C, 0x0B, 0x0B, 0x0C, 0x19, 0x12,
+        0x13, 0x0F, 0x14, 0x1D, 0x1A, 0x1F, 0x1E, 0x1D, 0x1A, 0x1C, 0x1C, 0x20, 0x24, 0x2E, 0x27, 0x20,
+        0x22, 0x2C, 0x23, 0x1C, 0x1C, 0x28, 0x37, 0x29, 0x2C, 0x30, 0x31, 0x34, 0x34, 0x34, 0x1F, 0x27,
+        0x39, 0x3D, 0x38, 0x32, 0x3C, 0x2E, 0x33, 0x34, 0x32, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01,
+        0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xC4, 0x00, 0x1F, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04,
+        0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x10, 0x00, 0x02, 0x01, 0x03,
+        0x03, 0x02, 0x04, 0x03, 0x05, 0x05, 0x04, 0x04, 0x00, 0x00, 0x01, 0x7D, 0x01, 0x02, 0x03, 0x00,
+        0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32,
+        0x81, 0x91, 0xA1, 0x08, 0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33, 0x62, 0x72,
+        0x82, 0x09, 0x0A, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35,
+        0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53, 0x54, 0x55,
+        0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75,
+        0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94,
+        0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2,
+        0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9,
+        0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6,
+        0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF, 0xDA,
+        0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0xFB, 0xD5, 0xDB, 0x20, 0xA8, 0xF1, 0x7F, 0xFF,
+        0xD9
+    ];
+
+    private sealed record UiResult(bool Ok, string Mode, string[] Steps, string? Details, string? Error);
+
+    public static async Task RunAsync(string parentRoot)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string desktopProject = FindDesktopProject();
+        string exePath = BuildDesktopApp(desktopProject);
+
+        string photoFolder = Path.Combine(parentRoot, "p4-photos");
+        Directory.CreateDirectory(photoFolder);
+        for (int i = 1; i <= 3; i++)
+        {
+            string name = $"p{i}.jpg";
+            // Vary trailing comment byte slightly so each JPEG has distinct bytes and hash.
+            byte[] jpeg = [.. MinimalJpeg, (byte)i];
+            File.WriteAllBytes(Path.Combine(photoFolder, name), jpeg);
+            File.WriteAllText(
+                Path.Combine(photoFolder, $"{name}.json"),
+                JsonSerializer.Serialize(new
+                {
+                    people = new[] { new { name = "Iv" } },
+                    photoTakenTime = new { timestamp = (1757000000 + i * 3600).ToString() }
+                }),
+                Encoding.UTF8);
+        }
+
+        // 0. Non-loopback address must be refused immediately with exit code 2.
+        var (refusedExit, refusedResult) = RunDesktopWithExit(exePath,
+            ["--verify-ui", "--url", "https://album.example.test/", "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-refused"), "--mode", "full"],
+            Path.Combine(parentRoot, "p4-result-refused.json"));
+        Assert(refusedExit == 2 && !refusedResult.Ok && (refusedResult.Error?.Contains("loopback", StringComparison.OrdinalIgnoreCase) ?? false),
+            $"Expected exit 2 loopback refusal, got exit={refusedExit}, ok={refusedResult.Ok}, error={refusedResult.Error}");
+
+        // English run: walk all 5 steps, close window mid-import after photo 1, reopen & click Resume import, then second run sends 0.
+        string stateDir = Path.Combine(parentRoot, "p4-state-en");
+        await using (var server = new LoopbackAlbumServer { HoldSecondUpload = true })
+        {
+            string url = server.Url;
+
+            // 1. Interrupt mid-import by closing MainWindow when photo 2 starts sending.
+            var r1 = RunDesktop(exePath,
+                ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "interrupt-after-1"],
+                Path.Combine(parentRoot, "p4-result-1.json"));
+            Assert(r1.Ok, $"P4 run 1 (interrupt) failed: {r1.Error}");
+            Assert(server.BatchesCreated == 1, $"Expected 1 batch after interrupt, got {server.BatchesCreated}");
+            Assert(server.ReceivedInFirstBatch == 1, $"Expected 1 received photo before close, got {server.ReceivedInFirstBatch}");
+            Assert(server.PublishedCount == 0, $"Expected 0 published photos before resume, got {server.PublishedCount}");
+            var savedBeforeResume = new StateStore(stateDir).Load(new Uri(url));
+            Assert(savedBeforeResume?.Pending != null, "Expected saved pending batch on disk after mid-import close");
+
+            // 2. Reopen a brand-new OurDays.exe process, click "Resume import" on the banner, finish the same batch.
+            server.HoldSecondUpload = false;
+            var r2 = RunDesktop(exePath,
+                ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "resume"],
+                Path.Combine(parentRoot, "p4-result-2.json"));
+            Assert(r2.Ok, $"P4 run 2 (resume) failed: {r2.Error}");
+            Assert(server.BatchesCreated == 1, $"Resume should finish the same batch (expected 1 batch, got {server.BatchesCreated})");
+            Assert(server.PublishedCount == 3, $"Expected 3 published photos after resume, got {server.PublishedCount}");
+            Assert(server.DuplicateUploads == 0, $"Expected photo 1 not to be uploaded twice, got {server.DuplicateUploads} duplicates");
+            var savedAfterResume = new StateStore(stateDir).Load(new Uri(url));
+            Assert(savedAfterResume?.Pending == null, "Expected pending batch cleared after resume finished");
+
+            // 3. Third OurDays.exe process walks all 5 steps again and verifies 0 new photos are sent.
+            var r3 = RunDesktop(exePath,
+                ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "second-run"],
+                Path.Combine(parentRoot, "p4-result-3.json"));
+            Assert(r3.Ok, $"P4 run 3 (second-run) failed: {r3.Error}");
+            Assert(server.BatchesCreated == 1 && server.PublishedCount == 3,
+                $"Second run should send nothing again (batches={server.BatchesCreated}, published={server.PublishedCount})");
+        }
+
+        // 4. Ukrainian UI full 5-step run against a fresh disposable album.
+        string ukStateDir = Path.Combine(parentRoot, "p4-state-uk");
+        await using (var ukServer = new LoopbackAlbumServer())
+        {
+            var r4 = RunDesktop(exePath,
+                ["--verify-ui", "--url", ukServer.Url, "--folder", photoFolder, "--state-dir", ukStateDir, "--mode", "full", "--uk"],
+                Path.Combine(parentRoot, "p4-result-4.json"));
+            Assert(r4.Ok, $"P4 run 4 (Ukrainian full) failed: {r4.Error}");
+            Assert(ukServer.PublishedCount == 3, $"Expected 3 published photos in Ukrainian run, got {ukServer.PublishedCount}");
+        }
+    }
+
+    private static string FindDesktopProject()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            string direct = Path.Combine(dir.FullName, "Desktop", "Desktop.csproj");
+            if (File.Exists(direct)) return direct;
+            string nested = Path.Combine(dir.FullName, "windows", "Desktop", "Desktop.csproj");
+            if (File.Exists(nested)) return nested;
+            dir = dir.Parent;
+        }
+        throw new FileNotFoundException("Could not locate windows/Desktop/Desktop.csproj.");
+    }
+
+    private static string BuildDesktopApp(string desktopProject)
+    {
+        var psi = new ProcessStartInfo("dotnet", $"build \"{desktopProject}\" -c Debug --nologo -v q")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start dotnet build for Desktop.");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        if (!proc.WaitForExit(180_000) || proc.ExitCode != 0)
+            throw new InvalidOperationException($"Building Desktop failed (exit {proc.ExitCode}):\n{stdout}\n{stderr}");
+
+        string projectDir = Path.GetDirectoryName(desktopProject)!;
+        string exe = Path.Combine(projectDir, "bin", "Debug", "net10.0-windows", "OurDays.exe");
+        if (!File.Exists(exe))
+            throw new FileNotFoundException($"Built OurDays.exe not found at {exe}");
+        return exe;
+    }
+
+    private static UiResult RunDesktop(string exePath, string[] args, string resultFile) =>
+        RunDesktopWithExit(exePath, args, resultFile).Result;
+
+    private static (int ExitCode, UiResult Result) RunDesktopWithExit(string exePath, string[] args, string resultFile)
+    {
+        var psi = new ProcessStartInfo(exePath)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (string a in args) psi.ArgumentList.Add(a);
+        psi.ArgumentList.Add("--result-file");
+        psi.ArgumentList.Add(resultFile);
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start OurDays.exe.");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        if (!proc.WaitForExit(90_000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException($"OurDays.exe timed out.\nstdout: {stdout}\nstderr: {stderr}");
+        }
+        if (File.Exists(resultFile))
+        {
+            var parsed = JsonSerializer.Deserialize<UiResult>(
+                File.ReadAllText(resultFile, Encoding.UTF8),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (parsed != null)
+            {
+                if (proc.ExitCode != 0 && parsed.Ok)
+                    return (proc.ExitCode, parsed with { Ok = false, Error = $"Non-zero exit {proc.ExitCode}: {stderr}" });
+                return (proc.ExitCode, parsed);
+            }
+        }
+        return (proc.ExitCode, new UiResult(false, "", [], null,
+            $"OurDays.exe exited {proc.ExitCode} without writing result file.\nstdout: {stdout}\nstderr: {stderr}"));
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    private sealed class LoopbackAlbumServer : IAsyncDisposable
+    {
+        private readonly TcpListener listener;
+        private readonly CancellationTokenSource stop = new();
+        private readonly Task acceptLoop;
+        private readonly object gate = new();
+        private readonly Dictionary<string, BatchState> batches = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
+        private int nextBatch;
+
+        private sealed class BatchState
+        {
+            public List<string> Files { get; } = [];
+            public bool Published { get; set; }
+        }
+
+        public bool HoldSecondUpload { get; set; }
+        public int BatchesCreated { get { lock (gate) return batches.Count; } }
+        public int ReceivedInFirstBatch { get { lock (gate) return batches.TryGetValue(1.ToString("x32"), out var b) ? b.Files.Count : 0; } }
+        public int PublishedCount { get { lock (gate) return known.Count; } }
+        public int DuplicateUploads { get; private set; }
+        public string Url { get; }
+
+        public LoopbackAlbumServer()
+        {
+            listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            Url = $"http://127.0.0.1:{port}/";
+            acceptLoop = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await listener.AcceptTcpClientAsync(stop.Token); }
+                catch (OperationCanceledException) { break; }
+                catch (ObjectDisposedException) { break; }
+                _ = Task.Run(() => HandleClientAsync(client));
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    using var stream = client.GetStream();
+                    var (method, path, headers, body) = await ReadHttpRequestAsync(stream, stop.Token);
+                    if (string.IsNullOrEmpty(method)) return;
+
+                    var (status, reason, payload) = await RouteAsync(method, path, headers, body, stop.Token);
+                    byte[] responseBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
+                    string head = $"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {responseBytes.Length}\r\nConnection: close\r\n\r\n";
+                    byte[] headBytes = Encoding.ASCII.GetBytes(head);
+                    await stream.WriteAsync(headBytes, stop.Token);
+                    await stream.WriteAsync(responseBytes, stop.Token);
+                    await stream.FlushAsync(stop.Token);
+                }
+                catch (Exception)
+                {
+                    // Client closed early (expected during mid-import window close).
+                }
+            }
+        }
+
+        private async Task<(int Status, string Reason, object Payload)> RouteAsync(
+            string method, string path, Dictionary<string, string> headers, byte[] body, CancellationToken ct)
+        {
+            if (method == "GET" && path == "/api/import/info")
+            {
+                return (200, "OK", new
+                {
+                    contract = 2,
+                    album = "Paper Coast",
+                    members = new object[]
+                    {
+                        new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
+                        new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
+                        new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
+                    }
+                });
+            }
+            if (method == "GET" && path == "/api/uploads/status")
+            {
+                return (200, "OK", new
+                {
+                    enabled = true,
+                    indexReady = true,
+                    keepsOriginals = true,
+                    maxFileBytes = 40_000_000,
+                    maxBatch = 300,
+                    formats = new[] { "jpeg", "png", "heic", "webp" }
+                });
+            }
+            if (method == "POST" && path == "/api/import/known")
+            {
+                using var doc = JsonDocument.Parse(body);
+                var matched = new List<string>();
+                lock (gate)
+                {
+                    foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
+                    {
+                        string id = p.GetProperty("id").GetString() ?? "";
+                        string rev = p.GetProperty("rev").GetString() ?? "";
+                        if (known.TryGetValue(id, out var knownRev) && knownRev == rev)
+                            matched.Add(id);
+                    }
+                }
+                return (200, "OK", new { known = matched });
+            }
+            if (method == "POST" && path == "/api/import/batches")
+            {
+                string id;
+                lock (gate)
+                {
+                    id = (++nextBatch).ToString("x32");
+                    batches[id] = new BatchState();
+                }
+                return (201, "Created", new { id });
+            }
+            if (method == "POST" && path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal)
+                && path.EndsWith("/files", StringComparison.Ordinal))
+            {
+                string batchId = path.Split('/')[4];
+                string fileId = headers.GetValueOrDefault("x-upload-id", "");
+                bool shouldDelay;
+                lock (gate)
+                {
+                    shouldDelay = HoldSecondUpload && batches.TryGetValue(batchId, out var b) && b.Files.Count >= 1;
+                }
+                if (shouldDelay)
+                {
+                    // Hold long enough for MainWindow to observe "Sending photo 2 of 3…" and close cleanly.
+                    await Task.Delay(5000, ct);
+                    return (503, "Service Unavailable", new { error = "held for interrupt check" });
+                }
+                lock (gate)
+                {
+                    if (!batches.TryGetValue(batchId, out var batch))
+                        return (404, "Not Found", new { error = "batch not found" });
+                    if (batch.Files.Contains(fileId)) DuplicateUploads++;
+                    else batch.Files.Add(fileId);
+                }
+                return (202, "Accepted", new { id = fileId });
+            }
+            if (method == "GET" && path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal))
+            {
+                string batchId = path.Split('/')[4];
+                lock (gate)
+                {
+                    if (!batches.TryGetValue(batchId, out var batch))
+                        return (404, "Not Found", new { error = "batch not found" });
+                    return (200, "OK", new
+                    {
+                        published = batch.Published,
+                        files = batch.Files.Select(id => new { id, status = "ready" }).ToArray()
+                    });
+                }
+            }
+            if (method == "POST" && path.StartsWith("/api/import/batches/", StringComparison.Ordinal)
+                && path.EndsWith("/finish", StringComparison.Ordinal))
+            {
+                string batchId = path.Split('/')[4];
+                using var doc = JsonDocument.Parse(body);
+                var photos = doc.RootElement.GetProperty("photos");
+                int added = 0, already = 0;
+                lock (gate)
+                {
+                    if (!batches.TryGetValue(batchId, out var batch))
+                        return (404, "Not Found", new { error = "batch not found" });
+                    batch.Published = true;
+                    foreach (var p in photos.EnumerateArray())
+                    {
+                        string id = p.GetProperty("id").GetString() ?? "";
+                        // Track by revision-independent marker matching our test's stable files.
+                        if (known.ContainsKey(id)) already++;
+                        else
+                        {
+                            // Record exact revision from the uploaded files by matching via known check on second run.
+                            added++;
+                        }
+                    }
+                    // Save every file revision seen during /api/import/known? Even simpler: store latest revision per id.
+                    foreach (string id in batch.Files)
+                    {
+                        if (latestRevs.TryGetValue(id, out var rev))
+                            known[id] = rev;
+                    }
+                }
+                return (200, "OK", new { added, alreadyInAlbum = already, waiting = 0, failed = 0 });
+            }
+            return (404, "Not Found", new { error = "not found" });
+        }
+
+        private readonly Dictionary<string, string> latestRevs = new(StringComparer.Ordinal);
+
+        private async Task<(string Method, string Path, Dictionary<string, string> Headers, byte[] Body)> ReadHttpRequestAsync(
+            NetworkStream stream, CancellationToken ct)
+        {
+            var buf = new MemoryStream();
+            var chunk = new byte[4096];
+            int headerEnd = -1;
+            while (headerEnd < 0)
+            {
+                int n = await stream.ReadAsync(chunk, ct);
+                if (n == 0) return ("", "", [], []);
+                buf.Write(chunk, 0, n);
+                headerEnd = FindHeaderEnd(buf.GetBuffer(), (int)buf.Length);
+                if (buf.Length > 64 * 1024 && headerEnd < 0)
+                    throw new InvalidOperationException("HTTP headers too large");
+            }
+
+            byte[] all = buf.ToArray();
+            string headerText = Encoding.ASCII.GetString(all, 0, headerEnd);
+            string[] lines = headerText.Split("\r\n", StringSplitOptions.None);
+            string[] parts = lines[0].Split(' ');
+            string method = parts[0];
+            string path = parts.Length > 1 ? parts[1].Split('?')[0] : "/";
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int colon = lines[i].IndexOf(':');
+                if (colon > 0)
+                    headers[lines[i][..colon].Trim()] = lines[i][(colon + 1)..].Trim();
+            }
+
+            if (headers.TryGetValue("expect", out var expect) && expect.Contains("100-continue", StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] cont = Encoding.ASCII.GetBytes("HTTP/1.1 100 Continue\r\n\r\n");
+                await stream.WriteAsync(cont, ct);
+            }
+
+            int bodyStart = headerEnd + 4;
+            int contentLength = headers.TryGetValue("content-length", out var lenStr) && int.TryParse(lenStr, out var len) ? len : 0;
+            byte[] body = new byte[contentLength];
+            int already = Math.Min(contentLength, all.Length - bodyStart);
+            if (already > 0) Buffer.BlockCopy(all, bodyStart, body, 0, already);
+            int offset = already;
+            while (offset < contentLength)
+            {
+                int n = await stream.ReadAsync(body.AsMemory(offset, contentLength - offset), ct);
+                if (n == 0) throw new EndOfStreamException("Client closed before sending full body");
+                offset += n;
+            }
+
+            if (headers.TryGetValue("x-upload-id", out var uid) && headers.TryGetValue("x-source-rev", out var rev))
+            {
+                lock (gate) latestRevs[uid] = rev;
+            }
+
+            return (method, path, headers, body);
+        }
+
+        private static int FindHeaderEnd(byte[] data, int length)
+        {
+            for (int i = 0; i <= length - 4; i++)
+            {
+                if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
+                    return i;
+            }
+            return -1;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            stop.Cancel();
+            listener.Stop();
+            try { await acceptLoop; } catch { }
+            stop.Dispose();
+        }
+    }
+}

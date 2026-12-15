@@ -15,7 +15,9 @@ namespace OurDays.Desktop;
 public partial class MainWindow : Window
 {
     private readonly AlbumClient client = new();
-    private readonly StateStore store = new(protectFile: ProtectUserOnly);
+    private readonly StateStore store;
+    private readonly string? stateDirectory;
+    private readonly Func<string?>? pickFolder;
     private CancellationTokenSource? active;
     private Library? library;
     private Selection? selection;
@@ -23,8 +25,13 @@ public partial class MainWindow : Window
     private int step;
     private bool finished, rulesChanged, syncingStartDate;
 
-    public MainWindow()
+    public MainWindow() : this(null, null) { }
+
+    internal MainWindow(string? stateDirectory, Func<string?>? pickFolder)
     {
+        this.stateDirectory = stateDirectory;
+        this.pickFolder = pickFolder;
+        store = new StateStore(stateDirectory, ProtectUserOnly);
         InitializeComponent();
         Strings.ApplyStaticText(this);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -33,6 +40,13 @@ public partial class MainWindow : Window
         Filter.SelectionChanged += (_, _) => RefreshPhotos();
         ShowStep(0);
     }
+
+    internal int CurrentStep => step;
+    internal bool IsFinished => finished;
+    internal bool IsBusy => active != null;
+    internal Selection? CurrentSelection => selection;
+    internal Library? CurrentLibrary => library;
+    internal IReadOnlyDictionary<Photo, CheckBox> MarkedPhotos => marked;
 
     private static bool IsUkrainian => Strings.Uk;
 
@@ -225,8 +239,21 @@ public partial class MainWindow : Window
             if (selection!.Count > 0) ShowStep(4);
             return;
         }
-        var picker = new OpenFolderDialog { Title = Strings.T("Choose a local photo folder", "Виберіть локальну папку з фото") };
-        if (step == 0 && picker.ShowDialog(this) != true) return;
+        string? chosenFolder = null;
+        if (step == 0)
+        {
+            if (pickFolder != null)
+            {
+                chosenFolder = pickFolder();
+                if (string.IsNullOrEmpty(chosenFolder)) return;
+            }
+            else
+            {
+                var picker = new OpenFolderDialog { Title = Strings.T("Choose a local photo folder", "Виберіть локальну папку з фото") };
+                if (picker.ShowDialog(this) != true) return;
+                chosenFolder = picker.FolderName;
+            }
+        }
         using var operation = new CancellationTokenSource();
         active = operation;
         Pages.IsEnabled = false;
@@ -238,7 +265,7 @@ public partial class MainWindow : Window
             if (step == 0)
             {
                 Feedback.Text = Strings.T("Reading this folder…", "Читаємо цю папку…");
-                var path = picker.FolderName;
+                var path = chosenFolder!;
                 bool takeout = Google.IsChecked == true;
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
                 library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
@@ -441,9 +468,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private static string ProfileKey()
+    private string ProfileKey()
     {
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
+        string dir = stateDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
         Directory.CreateDirectory(dir);
         ProtectUserOnly(dir);
         string file = Path.Combine(dir, "import.key");

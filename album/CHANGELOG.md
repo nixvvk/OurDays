@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The real Windows window is tested on every change
+
+GitHub's Windows computers now build the Windows app and click through its real window against a made-up album on the same computer. The run covers all five steps, closing the window during an import, opening it again to resume without sending a photo twice, a repeat that adds nothing, and the window in Ukrainian. The test mode inside the app only connects to the same computer and keeps its own settings folder. Checked: on GitHub's Windows computers. Not checked: the system folder dialog, sleep and wake, display scaling and a real Google Takeout export. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Administrators choose the album's design from three cards
 
 Album settings shows Light, Dark and Christmas as preview cards instead of the Christmas tick box. Clicking one shows it at once on the admin page, and Save keeps it for the whole album. Pages set the design before they first appear, so there is no flash of another design, and printing always uses Light. The full Dark and Christmas looks follow in their own changes. In English and Ukrainian. Checked: page tests in both languages and the colour checks. Not checked: real phones and TVs. No deployment.

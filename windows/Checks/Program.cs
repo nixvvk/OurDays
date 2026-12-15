@@ -242,6 +242,13 @@ try
     // P3: EXIF capture date reading before send, 30-day start-date suggestion and filtering.
     CheckStartDate(root.FullName);
     Console.WriteLine("Windows start-date EXIF reader, 30-day overlap suggestion and filter passed.");
+
+    // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
+    if (OperatingSystem.IsWindows())
+    {
+        await DesktopUiCheck.RunAsync(root.FullName);
+        Console.WriteLine("Windows desktop UI walk-through (all 5 steps, mid-import close, resume, repeat, Ukrainian) passed.");
+    }
 }
 finally { root.Delete(true); }
 
