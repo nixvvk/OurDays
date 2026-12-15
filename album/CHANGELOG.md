@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — A test proves scans land in their chosen year
+
+A new end-to-end test makes a temporary album with made-up scans, imports one folder as 1994 and the rest as an unknown year, and checks that every scan lands where it was sent and none in the year it was scanned. Checked: the test on its own and in the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Documentation matches what was built
 
 The guides and reference pages now describe the album as built tonight: designs, homes and trips, fixing dates, who sent each import, scans of old photos, the Windows app's languages and the TV build guide. Seven unclear or wrong places found by a rehearsal install with a made-up family are fixed, among them the config check, `add-admin` options, the restore check's backup folder and the import batch fields. Checked: the documentation check, links and spot checks against the code. No deployment.
