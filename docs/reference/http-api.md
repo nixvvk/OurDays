@@ -353,7 +353,9 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 - Who: anyone. Needs uploads.
 - Response: `{"contract": 2, "recordsSenders": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
-On direct HTTPS, discovery also returns `updateModes` (names and exact), `albumId`, `generation`, `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
+Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
+
+On direct HTTPS, discovery also returns `updateModes` (names and exact), `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
 
 ### POST /api/admin/import/update/preview
 

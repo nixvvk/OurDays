@@ -22,6 +22,8 @@ Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the reques
 
 Only when `recordsSenders` is true may an app ask who is sending. Offer people and an option to leave it blank. A choice is a private label for the administrator. It grants no permissions and has no bearing on the people in the photo or on duplicate checks.
 
+On either transport, `albumId` identifies this album independently of its address. `generation` is an integer that changes when starting a recovered database. Scope local history to the album. If either value differs or is missing, check all eligible records again. Even with unchanged values, skip an image only upon confirmation from the album during this run. An address or a local receipt is insufficient.
+
 Two optional top-level fields help a returning importer offer a date range. For example, `"photos": 42, "newest": "2025-03-01"`. `photos` counts distinct visible photos, including expandable frames. `newest` is the latest visible capture day in the album, in YYYY-MM-DD format without a time or location. Neither field includes held, hidden or removed photos. An empty album sends `"photos": 0` and omits `newest`. A nonempty album with no usable dates also omits `newest`. Older services may omit both. Omission means unknown. A client must never use these fields as proof that any particular file was imported.
 
 The album's name and its members, in the album's main language. `aliases` are the names the family's photo libraries use for that member, so the app can match its own people to members. `kind` is `person` or `pet`.

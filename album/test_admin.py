@@ -2287,6 +2287,38 @@ class BackupTests(AdminBase):
   for key in ('waiting','originals'):self.assertEqual(rows[key],{'id':key,'state':'needs','count':1})
   self.assertNotIn('file.jpg',json.dumps(rows))
 
+ def test_import_identity_across_real_backup_restart_and_new_album(self):
+  import shutil,restore_check
+  def scope(info):return info['albumId'],info['generation']
+  info=self.request('/api/import/info')[1]
+  first=scope(info)
+  self.assertNotIn('update',info)  # plain HTTP
+  self.assertEqual(scope(self.server.name_checks.info()),first)
+  self.assertLess(first[1],2**53)
+  self.keeper.set_folder(str(self.folder))
+  import os
+  with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):
+   self.assertTrue(self.keeper.run()['ok'])
+  scratch=self.folder/'scratch';scratch.mkdir()
+  record=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  original=self.copy()/'database'/record['database']
+  restore_check.rehearse(self.copy(),scratch,verify_media=True)
+  self.assertEqual(scope(self.request('/api/import/info')[1]),first)
+  self.assertEqual(record['albumId'],first[0])
+  def start(db):
+   server=serve(self.root,db,0,uploads=True,bind='127.0.0.1')
+   try:return scope(server.name_checks.info())
+   finally:server.uploads.close();server.server_close()
+  db=scratch/'recovered.sqlite3'
+  shutil.copyfile(original,db)
+  second=start(db)
+  self.assertEqual(second[0],first[0]);self.assertGreater(second[1],first[1])
+  self.assertEqual(start(db),second) # restart at a different address
+  replacement=start(scratch/'new.sqlite3')
+  self.assertNotEqual(second[0],replacement[0])
+  third=scratch/'earlier.sqlite3'
+  shutil.copyfile(original,third)
+  self.assertGreater(start(third)[1],second[1])
  def test_backup_during_checks_allows_resend_without_duplicate_receipts(self):
   import shutil,restore_check
   from hosting.uploads import UploadStore,clean_hints
