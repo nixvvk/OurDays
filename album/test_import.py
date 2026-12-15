@@ -622,6 +622,11 @@ class NameUpdateTests(unittest.TestCase):
   self.scope={k:self.info[k] for k in ('albumId','generation')}
   self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
  def test_check_new_and_known_without_writing(self):
+  # Finish unrelated background writes before comparing complete snapshots.
+  self.server.uploads.stop.set()
+  self.server.uploads.wake.set()
+  self.server.uploads.thread.join(timeout=10)
+  self.assertFalse(self.server.uploads.thread.is_alive())
   self.assertEqual(self.info['updateModes'],['names','exact'])
   with self.server.store.connect() as db:
    before=list(db.iterdump())
