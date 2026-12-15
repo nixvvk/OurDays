@@ -17,7 +17,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 - Filters to trips only, and to one or more family members, with "Any selected" or "Only together".
 - Plays a slideshow of an event and the events after it, with a title card at the start of each event.
 - Offers "Surprise me", which picks an event and plays it.
-- Reloads the album when the person presses "Refresh" or when the TV wakes.
+- Reloads the album when the person presses "Refresh" or when the TV wakes, applying the family's chosen design template (`Light` calm light menus, `Dark` dark menus, or `Christmas` dark menus with gold accents, a fir branch and a still row of warm lights; slideshows always stay black with no decoration and zero running animations).
 - Keeps the screen awake during a slideshow on a Samsung TV (it asks the TV to turn the screen saver off, and on again at the end).
 
 ## What it does not do
