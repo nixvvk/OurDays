@@ -134,12 +134,12 @@ def invalidate(db, photos):
         return
     db.executemany("""INSERT INTO processing_input VALUES(?,1)
                         ON CONFLICT(photo) DO UPDATE SET rev=rev+1""", ((p,) for p in removed))
-    jobs = db.execute("""SELECT id,kind,module,cursor,predecessor FROM processing_job
+    jobs = db.execute("""SELECT id,kind,module,cursor,predecessor,retry FROM processing_job
         WHERE state IN ('working','queued') AND id IN (
           SELECT job FROM processing_item WHERE photo IN (SELECT value FROM json_each(?)))
         ORDER BY id""", (json.dumps(sorted(removed)),)).fetchall()
     replacement = {}
-    for job, kind, module, cursor, predecessor in jobs:
+    for job, kind, module, cursor, predecessor, retry in jobs:
         db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
         if kind == 'run':
             live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
@@ -156,9 +156,7 @@ def invalidate(db, photos):
                 # snapshot gets a fresh token and never includes the withdrawn file.
                 training_journal.start(db, module, remaining)
             continue
-        if kind != 'index-new':
-            continue
-        # Retain original request receipts. Continue only unfinished publication work,
+        # Retain original receipts. Continue unfinished indexing and rescoring work,
         # in the same order, including earlier frames still needed by later stages.
         items = [row for row in db.execute(
             "SELECT position,photo FROM processing_item WHERE job=? ORDER BY position", (job,))
@@ -170,7 +168,8 @@ def invalidate(db, photos):
             continue
         ids = [photo for _, photo in items]
         version = hashlib.sha256(json.dumps([job, ids]).encode()).hexdigest()
-        new = enqueue(db, kind, module, 'continue:' + str(job), version, ids, prior)
+        prefix = next((p for p in ('restore:', 'round:') if kind == 'rescore-all' and retry.startswith(p)), '')
+        new = enqueue(db, kind, module, prefix + 'continue:' + str(job), version, ids, prior)
         db.execute("UPDATE processing_job SET cursor=? WHERE id=?", (done, new))
         replacement[job] = new
 
@@ -240,7 +239,11 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
         row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
-                    AND (j.kind,j.module) IN (VALUES {placeholders}) ORDER BY (j.kind='rescore-all') DESC,j.id LIMIT 1""", values).fetchone()
+                    AND (j.kind,j.module) IN (VALUES {placeholders})
+                    AND (j.kind!='run' OR NOT EXISTS (
+                        SELECT 1 FROM processing_job r WHERE r.module=j.module AND r.kind='rescore-all'
+                        AND r.retry LIKE 'restore:%' AND r.state IN ('working','queued','failed')))
+                    ORDER BY (j.kind='rescore-all' AND j.retry LIKE 'restore:%'),j.id LIMIT 1""", values).fetchone()
         if not row:
             return None
         job, module, version, cursor, kind, retry, total = row

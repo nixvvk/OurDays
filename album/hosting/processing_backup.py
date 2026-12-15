@@ -1,12 +1,39 @@
 """Versioned checks for durable processing data. Excludes rebuildable caches and worker leases."""
 import hashlib
 import json
+import re
 
 FIRST_SCHEMA = 7
-DECISIONS = ('edits', 'admin_purged', 'person_birthday', 'person_check', 'series',
-             'person_choice', 'person_exclusion', 'event_cover_vote', 'event_series_choices',
-             'photo_stacks', 'training_module', 'training_rule', 'training_round', 'training_question',
-             'training_answer', 'training_action', 'training_run', 'training_receipt')
+# Proof v1 is defined by source schema, explicit fields and logical keys.
+# Physical row order and columns added by a later migration are irrelevant.
+DECISIONS = {
+    'edits': ('id,payload,revision,updated_at', 'id'),
+    'admin_purged': ('photo,event,kind,at', 'photo'),
+    'person_birthday': ('member,born', 'member'),
+    'person_check': ('position,face,photo,member,verify,stamp,batch,result', 'position'),
+    'series': ('id,event,photos,state,created_at,decided_at,admin,proposed,kept', 'id'),
+    'person_choice': ('face,photo,action,member,batch,actor,at,prior', 'face'),
+    'person_exclusion': ('face,photo,member,batch', 'face,member'),
+    'event_cover_vote': ('id,event,photo,delta,actor', 'id'),
+    'event_series_choices': ('id,event,photos,kept,action,admin,revision,at,source', 'id'),
+    'photo_stacks': ('id,event,cover,alternate,batch,members,score,at,picked', 'id'),
+    'training_module': ('module,revision,version', 'module'),
+    'training_rule': ('module,version,rule,created,source,answers', 'module,version'),
+    'training_round': ('id,module,version,created,closed,admin', 'id'),
+    'training_question': ('id,round,position,kind,subject,score', 'id'),
+    'training_answer': ('id,module,question,signal,answer,admin,at,undone,shown_version,sample_role,rule_version,retry','id'),
+    'training_action': ('id,run,module,object_type,object_id,action,before,after,version_before,version_after,actor,undo_of','id'),
+    'training_run': ('id,module,version,started,finished,state,report', 'id'),
+    'training_receipt': ('admin,retry,digest,response,created', 'admin,retry'),
+    'favourites': ('photo,at', 'photo'),
+    'scene_review': ('batch,choice','batch'),
+}
+UPLOADS = {
+    'removed_photos': ('id,sha,fingerprint,at', 'id'),
+    'photo_dates': ('source,photo,target,day','source,photo'),
+    'import_hidden': ('batch,photo,token','photo'),
+    'privacy_gate': ('enabled','enabled'),
+}
 
 
 def checksum(db, queries):
@@ -19,11 +46,20 @@ def checksum(db, queries):
     return value.hexdigest()
 
 
-def proof(db):
-    holds = [('holds', 'SELECT photo,reason,source,at FROM photo_hold WHERE released IS NULL ORDER BY photo,reason')]
-    decisions = [(name, 'SELECT * FROM ' + name + ' ORDER BY rowid') for name in DECISIONS]
+def proof(db, source_schema=None):
+    installed = db.execute('PRAGMA user_version').fetchone()[0]
+    schema = installed if source_schema is None else source_schema
+    if not FIRST_SCHEMA <= schema <= installed:
+        raise ValueError('Incompatible processing schema')
+    holds = [('holds', 'SELECT photo,reason,source,at,released FROM photo_hold ORDER BY photo,reason,source,at,released')]
+    decisions = [(name, f'SELECT {cols} FROM {name} ORDER BY {key}') for name,(cols,key) in DECISIONS.items()]
+    tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    # An editing-only album may not have upload tables. An empty table
+    # created on first start must have the same digest as an absent one.
+    for name,(cols,key) in UPLOADS.items():
+        decisions.append((name, f'SELECT {cols} FROM {name} ORDER BY {key}' if name in tables else 'SELECT 1 WHERE 0'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
-                  ('reviews', "SELECT photo,kind,state FROM review_items WHERE state!='open' ORDER BY photo,kind")]
+                  ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
                 checkpointsSHA256=checksum(db, [
                     ('jobs', 'SELECT id,kind,module,retry,version,digest,cursor,total,predecessor FROM processing_job ORDER BY id'),
@@ -41,10 +77,15 @@ def rebuild(admin):
         if not row:
             return
         admin.hidden_ids()
-        photos = sorted(admin.live_photos)
+        photos = {p for p in admin.live_photos if re.fullmatch(r'[A-Za-z0-9_-]{1,160}', p)}
         db.execute('BEGIN IMMEDIATE')
         if not db.execute('DELETE FROM processing_rebuild WHERE epoch=?', (row[0],)).rowcount:
             return
+        # Another restore needs a full rebuild on the new disk. Preserve
+        # explicit review requests and the checkpoints of unfinished runs.
+        db.execute("""UPDATE processing_job SET state='stale',token=NULL,expiry=NULL
+                      WHERE kind='rescore-all' AND retry LIKE 'restore:%'
+                        AND state IN ('working','queued','failed')""")
         if photos:
             for module in ('documents', 'nudity', 'faces'):
                 processing.enqueue(db, 'rescore-all', module, 'restore:'+row[0]+':'+module, row[0], photos)

@@ -2887,6 +2887,101 @@ class BackupTests(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_rebuild_keeps_the_rest_and_yields_to_new_work(self):
+  from hosting import processing as q,processing_backup as pb
+  from contextlib import closing
+  admin=self.server.admin
+  self.server.uploads.processing_handlers.clear()
+  with closing(admin.store.connect()) as db:
+   def restore(epoch):
+    with db:db.execute('INSERT INTO processing_rebuild VALUES(1,?)',(epoch,))
+    pb.rebuild(admin)
+   restore('one')
+   routes={('rescore-all',m) for m in ['documents','nudity','faces']}
+   first=q.take(db,routes,limit=1)
+   self.assertEqual(first.photos,('photo-a',))
+   self.assertTrue(q.finish(db,first,lambda db:None))
+   pending=q.take(db,routes,limit=1)
+   with db:q.invalidate(db,['photo-b'])
+   self.assertFalse(q.finish(db,pending,self.fail))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.enqueue(db,'run','covers','train','1',['photo-a'])
+    q.enqueue(db,'index-new','documents','fresh','1',['photo-c'])
+   kinds=routes|{('run','covers'),('index-new','documents')}
+   for _ in range(2):
+    item=q.take(db,kinds)
+    self.assertIn(item.kind,('index-new','run'))
+    self.assertTrue(q.finish(db,item,lambda db:None))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.enqueue(db,'run','documents','score-dependent','1',['photo-a'])
+   self.assertIsNone(q.take(db,{('run','documents')}))
+   left={}
+   while item:=q.take(db,routes):
+    left[item.module]=item.photos
+    self.assertTrue(q.finish(db,item,lambda db:None))
+    if item.module=='documents':
+     next_run=q.take(db,{('run','documents')})
+     self.assertEqual(next_run.retry,'score-dependent')
+     self.assertTrue(q.finish(db,next_run,lambda db:None))
+   self.assertEqual(left,dict(documents=('photo-c',),nudity=('photo-a','photo-c'),faces=('photo-a','photo-c')))
+   restore('two')
+   restore('three')
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all' AND state='queued'").fetchone()[0],3)
+
+ def test_rebuild_skips_an_unsupported_archive_key(self):
+  from hosting import processing_backup as pb
+  admin=self.server.admin
+  with admin.store.connect() as db:db.execute("INSERT INTO processing_rebuild VALUES(1,'first')")
+  with patch.object(admin,'hidden_ids'):
+   admin.live_photos={'photo-a','legacy/key'}
+   pb.rebuild(admin)
+  with admin.store.connect() as db:
+   self.assertEqual(db.execute('SELECT DISTINCT photo FROM processing_item').fetchall(),[('photo-a',)])
+
+ def test_restore_proof_survives_reordering_and_new_columns(self):
+  import restore_check as rc
+  from hosting import processing_backup as pb
+  from hosting.shared_edits import SCHEMA_VERSION
+  with self.server.store.connect() as db:
+   db.executemany("INSERT INTO person_birthday VALUES(?, '2001')",[('sky',),('cloud',)])
+   first=pb.proof(db)
+   db.execute("DELETE FROM person_birthday WHERE member='sky'")
+   db.execute("INSERT INTO person_birthday VALUES('sky','2001')")
+   db.execute("ALTER TABLE person_birthday ADD COLUMN extra TEXT DEFAULT 'later'")
+   self.assertEqual(first,pb.proof(db))
+   with self.assertRaisesRegex(rc.BackupFault,'newer.*2'):
+    rc.verify_processing(db,{'processing':dict(first,version=2)})
+   db.execute(f'PRAGMA user_version={SCHEMA_VERSION+1}')
+   with self.assertRaisesRegex(rc.BackupFault,'newer.*'+str(SCHEMA_VERSION+1)):
+    rc.verify_processing(db,{'processing':first})
+
+ def test_restore_checks_recorded_choices_including_the_safety_switch(self):
+  from hosting import processing_backup as pb
+  import restore_check as rc
+  cases=[
+   ("INSERT INTO removed_photos VALUES('p','x','{}','now')","UPDATE removed_photos SET sha='y'"),
+   ("INSERT INTO photo_dates VALUES('e','p','e','2000-01-01')","UPDATE photo_dates SET day='2000-01-02'"),
+   ("INSERT INTO favourites VALUES('p','now')","UPDATE favourites SET photo='q'"),
+   ("INSERT INTO import_hidden VALUES('b','p','t')","UPDATE import_hidden SET photo='q'"),
+   ("INSERT OR IGNORE INTO privacy_gate VALUES(1)","DELETE FROM privacy_gate"),
+   ("INSERT INTO scene_review(batch,choice) VALUES('b',1)","UPDATE scene_review SET choice=2"),
+   ("INSERT INTO review_items(kind,photo,score,source,state,created_at) VALUES('document','p',1,'x','kept','now')",
+    "UPDATE review_items SET decided_at='then',admin='editor'"),
+   ("INSERT INTO photo_hold VALUES('p','manual','test','now','then')","UPDATE photo_hold SET released='later'")]
+  with self.server.store.connect() as db:
+   for setup,change in cases:
+    with self.subTest(change=change):
+     db.execute(setup)
+     before=pb.proof(db)
+     db.execute(change)
+     with self.assertRaisesRegex(rc.Mismatch,'holds' if 'photo_hold' in change else 'decisions'):
+      rc.verify_processing(db,{'processing':before})
+   for name in ('privacy_gate','removed_photos','photo_dates','import_hidden'):
+    db.execute('DROP TABLE '+name)
+   self.assertTrue(pb.proof(db)['decisionsSHA256'])
+
  def test_processing_snapshot_is_private_and_resumes_once_without_models(self):
   import restore_check as rc,shutil
   from contextlib import closing

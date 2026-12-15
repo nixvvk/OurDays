@@ -75,9 +75,9 @@ The counts and digests come from the database copy, not from the running service
 
 Version 2 of the marker includes a `processing` block at version 1 for databases from schema 7 onward. The checker reads the source schema before any upgrade. A missing block on an older snapshot is allowed. A required block that is absent or invalid stops the drill.
 
-The checker compares digests of the active holds, decisions and work checkpoints before and after the scratch album opens. Replacing a decision with another can leave the totals unchanged and still fail the check. The drill never starts background processing. The existing hidden and visible photo digests independently check what the family sees.
+The checker compares digests of current and released holds, decisions and work checkpoints before and after the scratch album opens. Replacing a decision with another can leave the totals unchanged and still fail the check. It uses the original version’s fields and logical keys even if a migration adds columns or reorders rows. The drill exercises recovery on its temporary copy with all processing workers stopped. The existing hidden and visible photo digests independently check what the family sees.
 
-On a real restore, prior workers lose their leases. Committed work stays committed and the first unfinished portion can resume. New cache work for visible photos is queued once, ahead of ordinary work. Until a module is available, the album keeps its holds. Do not copy caches from another installation.
+On a real restore, prior workers lose their leases. Committed work stays committed and the first unfinished portion can resume. The queue schedules one rebuild per supported cache for visible photos. Removing a photo lets the remaining work continue. New imports can proceed immediately. A training run waits for its own cache to recover. Until a module is available, the album keeps its holds. Do not copy caches from another installation.
 
 ## How files are compared and copied
 
