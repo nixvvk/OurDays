@@ -56,10 +56,22 @@ class HomeHTTPSConnection(http.client.HTTPSConnection):
 class HomeHTTPSHandler(urllib.request.HTTPSHandler):
  def https_open(self,request):return self.do_open(HomeHTTPSConnection,request,context=self._context)
 
+def hint(english):
+ language=next((os.environ[k] for k in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)),'en')
+ if UPLOAD_TEXT and language.lower().startswith('uk'):return UPLOAD_TEXT.get(english,english)
+ return english
+
+class UploadChoiceError(ValueError):
+ pass
+
 class Client:
  def __init__(self,url,ca_file=None):
-  parsed=urllib.parse.urlsplit(url)
-  if parsed.scheme not in {'http','https'} or parsed.hostname not in HOSTS|{'127.0.0.1','localhost'} or parsed.path not in ('','/') or parsed.username or parsed.query or parsed.fragment:raise ValueError('Give the address of the home album')
+  invalid=hint('Give the address of the home album. Check --server against the upload guide.')
+  try:
+   parsed=urllib.parse.urlsplit(url)
+   port=parsed.port
+  except ValueError:raise UploadChoiceError(invalid) from None
+  if parsed.scheme not in {'http','https'} or parsed.hostname not in HOSTS|{'127.0.0.1','localhost'} or parsed.path not in ('','/') or parsed.username or parsed.query or parsed.fragment or port==0:raise UploadChoiceError(invalid)
   self.url=url.rstrip('/');self.ca_file=str(Path(ca_file).resolve()) if ca_file else None
   context=ssl.create_default_context(cafile=self.ca_file)
   self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),HomeHTTPHandler(),HomeHTTPSHandler(context=context))
@@ -80,10 +92,7 @@ class Client:
    raise RuntimeError(message) from None
   except (OSError,http.client.HTTPException):
    if __name__!='__main__':raise  # callers can still inspect the original TLS or connection error
-   language=next((os.environ[k] for k in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)),'en')
-   lang='uk' if language.lower().startswith('uk') else 'en'
-   hint=UPLOAD_TEXT[lang] if UPLOAD_TEXT else 'Cannot connect to {}. Check the address and port for upload --server.'
-   raise SystemExit(hint.format(self.url)) from None
+   raise SystemExit(hint('Cannot connect to {}. Check the address and port for upload --server.').format(self.url)) from None
 
 def save(path,data):
  tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');tmp.replace(path)
@@ -91,7 +100,7 @@ def save(path,data):
 def upload(client,root,state_path):
  root=root.resolve();state_path=state_path or root.parent/'family-upload-state.json'
  state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {'server':client.url,'root':str(root),'jobs':[]}
- if state['server']!=client.url or state['root']!=str(root):raise ValueError('This log belongs to another archive or server')
+ if state['server']!=client.url or state['root']!=str(root):raise UploadChoiceError(hint('This log belongs to a different folder or album. Check --server and choose the matching --state file.'))
  state['caFile']=client.ca_file
  status=client.request('/api/uploads/status')
  if not status['enabled']:raise RuntimeError('Document checks are not enabled')
@@ -152,5 +161,7 @@ if __name__=='__main__':
  up=sub.add_parser('upload');up.add_argument('folder',type=Path);up.add_argument('--server',default=SERVER);up.add_argument('--state',type=Path);up.add_argument('--ca-file',type=Path,help='Trusted home CA certificate for HTTPS (verification stays enabled)')
  pub=sub.add_parser('publish');pub.add_argument('plan',type=Path)
  args=parser.parse_args()
- if args.command=='upload':upload(Client(args.server,args.ca_file),args.folder,args.state)
- else:publish(args.plan)
+ try:
+  if args.command=='upload':upload(Client(args.server,args.ca_file),args.folder,args.state)
+  else:publish(args.plan)
+ except UploadChoiceError as error:raise SystemExit(str(error)) from None

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Plain messages from the upload helper
+
+The upload helper printed a Python traceback when given an address that is not the album, or a progress file from another folder or album. It now prints one plain line in English or Ukrainian. The upload guide also includes the album's port in its HTTPS and other addresses. Found by a second rehearsal install with a made-up family. Checked: focused tests and the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Adding an administrator from a script says what it reads
 
 Adding an administrator without a terminal printed a Python warning about the password being shown. It now prints one plain line and reads the password twice from input. Found by a rehearsal install with a made-up family. Checked: a test through the real command and the full run. No deployment.

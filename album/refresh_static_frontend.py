@@ -22,11 +22,15 @@ def guide_for(family,text):
  """The guides assistants and family members read on the site are written once for any family; the build writes in
  this album's address and its members. A mark left unfilled stops the build."""
  scheme=family.server_url.split('//')[0];name=family.server_host;names=family.member_names();ids=family.member_ids()
- others=[h for h in family.server_hosts if h!=name.split(':')[0]]
+ host,_,port=name.partition(':')
+ port=port or family.server_url.split('//')[1].partition(':')[2]
+ suffix=':'+port if port else ''
+ name=host+suffix
+ others=[h for h in family.server_hosts if h!=host]
  members='\n'.join(f"{m['id']} = "+' / '.join(dict.fromkeys([names[m['id']],*m['aliases']]))+'.' for m in family.members)
- values={'album':scheme+'//'+name,'album_https':family.server_url if scheme=='https:' else 'https://'+name.split(':')[0],'members':members,'member_ids':', '.join(ids),
+ values={'album':scheme+'//'+name,'album_https':family.server_url if scheme=='https:' else 'https://'+name,'members':members,'member_ids':', '.join(ids),
   'first_id':ids[0],'second_id':ids[min(1,len(ids)-1)],'member_names':', '.join(names[i] for i in ids),
-  'other_addresses':''.join(f'Other address of the same album: http://{h}/\n' for h in others)}
+  'other_addresses':''.join(f'Other address of the same album: {scheme}//{h}{suffix}/\n' for h in others)}
  text=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],text)
  return text
 
