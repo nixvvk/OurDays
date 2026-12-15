@@ -3356,6 +3356,21 @@ class BackupTests(AdminBase):
    for name in ('privacy_gate','removed_photos','photo_dates','import_hidden'):
     db.execute('DROP TABLE '+name)
    self.assertTrue(pb.proof(db)['decisionsSHA256'])
+ def test_bulk_scores_never_list_the_originals_directory(self):
+  from hosting import document_rounds
+  worker=document_rounds.Documents(self.server.admin)
+  original=self.server.uploads.root/'originals'
+  ident='c'*32
+  entry={'src':'/media/a.jpg'}
+  with patch.object(Path,'glob',side_effect=AssertionError('unexpected full directory scan')):
+   for ext in ('jpg','png','heic','webp'):
+    p=original/(ident+'.'+ext)
+    p.write_bytes(b'example')
+    self.assertEqual(worker.paths('upload-'+ident,entry)[1],p)
+    p.unlink()
+   self.assertIsNone(worker.paths('upload-'+ident,entry)[1])
+   self.assertIsNone(worker.paths('upload-../invalid',entry)[1])
+
  def test_document_features_follow_the_file_and_detector(self):
   from hosting import document_rounds
   admin=self.server.admin

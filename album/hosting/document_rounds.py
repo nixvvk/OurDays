@@ -53,9 +53,7 @@ class Documents:
         path = self.admin.file_of(entry, 'full')
         original = None
         if self.uploads and photo.startswith('upload-'):
-            original = self.uploads.original(photo[7:])
-            if original and (original.is_symlink() or not original.is_file()):
-                original = None
+            original = self.uploads.scoring_original(photo[7:])
         return path, original
 
     def cached(self, ids=None, index=None):
