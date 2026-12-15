@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived;
 
     public MainWindow() : this(null, null) { }
 
@@ -351,6 +351,7 @@ public partial class MainWindow : Window
                     StartDateHint.Visibility = Visibility.Collapsed;
                 }
                 SyncStartDateControls();
+                SyncArchivedControls();
                 SyncSenderControls();
                 SyncScansControls();
                 SaveChoices();
@@ -466,6 +467,7 @@ public partial class MainWindow : Window
                 rulesChanged = true;
             }
             SyncStartDateControls();
+            SyncArchivedControls();
             SyncSenderControls();
             SyncScansControls();
             BuildTags();
@@ -627,6 +629,53 @@ public partial class MainWindow : Window
         SaveChoices();
     }
 
+    private void SyncArchivedControls()
+    {
+        syncingArchived = true;
+        try
+        {
+            if (selection == null || (selection.ArchivedCount == 0 && selection.TrashedCount == 0))
+            {
+                ArchivedPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            ArchivedPanel.Visibility = Visibility.Visible;
+            if (selection.ArchivedCount > 0)
+            {
+                IncludeArchivedCheck.Visibility = Visibility.Visible;
+                IncludeArchivedCheck.Content = Strings.T(
+                    $"Include archived Google Photos ({selection.ArchivedCount:N0})",
+                    $"Додавати фото з архіву Google Photos ({selection.ArchivedCount:N0})");
+                IncludeArchivedCheck.IsChecked = selection.IncludeArchived;
+            }
+            else
+            {
+                IncludeArchivedCheck.Visibility = Visibility.Collapsed;
+            }
+            if (selection.TrashedCount > 0)
+            {
+                TrashedHint.Text = Strings.T(
+                    $"{selection.TrashedCount:N0} photos in Google Photos trash are skipped automatically.",
+                    $"Фото в кошику Google Photos ({selection.TrashedCount:N0}) пропускаються автоматично.");
+                TrashedHint.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TrashedHint.Text = "";
+                TrashedHint.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally { syncingArchived = false; }
+    }
+
+    private void ArchivedToggled(object sender, RoutedEventArgs e)
+    {
+        if (syncingArchived || selection == null) return;
+        selection.SetIncludeArchived(IncludeArchivedCheck.IsChecked == true);
+        rulesChanged = true;
+        SaveChoices();
+    }
+
     private void SyncStartDateControls()
     {
         syncingStartDate = true;
@@ -663,7 +712,7 @@ public partial class MainWindow : Window
         dateLabels.Clear();
         visible = [];
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
-        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = Visibility.Collapsed;
+        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = Visibility.Collapsed;
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;

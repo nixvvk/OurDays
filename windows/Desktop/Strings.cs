@@ -71,6 +71,12 @@ internal static class Strings
                 "Введіть чотиризначний рік або виберіть «Рік невідомий».",
             "This album does not support importing scans of old photos yet. Update the album service first." =>
                 "Цей альбом ще не підтримує імпорт сканів старих фото. Спочатку оновіть сервіс альбому.",
+            "Choose at least one Google Takeout ZIP archive." =>
+                "Виберіть принаймні один архів ZIP із Google Takeout.",
+            "The archived photo exceeds the safety size limit." =>
+                "Фото в архіві перевищує безпечне обмеження розміру.",
+            "Could not read this photo from the archive. Check the ZIP file and try again." =>
+                "Не вдалося прочитати це фото з архіву. Перевірте файл ZIP і спробуйте ще раз.",
             _ => message
         };
     }
@@ -105,7 +111,7 @@ internal static class Strings
         w.Back.Content = "Назад";
         w.Stop.Content = "Зупинити";
         w.Google.Content = "Google Photos Takeout";
-        w.GoogleDesc.Text = "Спочатку розпакуйте всі частини архіву ZIP в одну папку. Залиште файли JSON поруч із фото, щоб визначити дати, місця й людей.";
+        w.GoogleDesc.Text = "Залиште всі частини архіву ZIP в одній папці (або розпакуйте їх разом). Програма читає частини ZIP напряму й поєднує дати, місця, позначки та людей між частинами.";
         w.FolderRadio.Content = "Папка з фото на цьому ПК";
         w.FolderDesc.Text = "Перегляньте фото в папці та підпапках. Виберіть знімки й позначте членів сім’ї чи улюбленців вручну.";
         w.SourceTryHeading.Text = "Спочатку спробуйте невелику папку";

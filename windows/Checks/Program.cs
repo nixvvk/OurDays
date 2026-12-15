@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -258,6 +259,10 @@ try
     // W1: Only together with others (shared 20-case table, Takeout + manual folders, persistence, groups).
     await CheckOnlyTogetherAndGroups(root.FullName);
     Console.WriteLine("Windows Only-together rule (shared 20-case table, Takeout, manual folders, legacy state, groups) passed.");
+
+    // W2: Google Takeout ZIP parts (G2 edge cases) and JSON flags (G3 trashed/archived/favorited).
+    await CheckTakeoutZipAndFlags(root.FullName);
+    Console.WriteLine("Windows Takeout ZIP parts and JSON flags (G2 + G3 edge cases) passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
@@ -1279,6 +1284,166 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     manual.ReapplyWithOthersToChoices();
     Check(manual.Count == 2 && manual.SkippedAlone == 0, "unticking Reed restores p2 back to chosen");
     await Task.CompletedTask;
+}
+
+static async Task CheckTakeoutZipAndFlags(string parentRoot)
+{
+    static void AddZipEntry(ZipArchive zip, string entryName, string content, DateTimeOffset? mod = null)
+    {
+        var entry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
+        if (mod is { } m) entry.LastWriteTime = m;
+        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+        writer.Write(content);
+    }
+
+    var dir = Path.Combine(parentRoot, "w2-takeout-zips");
+    Directory.CreateDirectory(dir);
+    string part1 = Path.Combine(dir, "takeout-20260101-001.zip");
+    string part2 = Path.Combine(dir, "takeout-20260101-002.zip");
+    string part4 = Path.Combine(dir, "takeout-20260101-004.zip"); // deliberate gap: 003 missing!
+    string corruptZip = Path.Combine(dir, "corrupt-extra.zip");
+
+    string longName = "IMG_2024_vacation_very_long_unicode_name_їжак_012345.jpg";
+    string truncatedJson = longName[..46] + ".json";
+    var fixedTime = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.Zero);
+
+    // Part 1: photo whose JSON lives in Part 2; duplicate filename in Album A; trashed photo; Unicode + truncated photo; midnight photo.
+    using (var z1 = ZipFile.Open(part1, ZipArchiveMode.Create))
+    {
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/cross-part.jpg", "cross-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Album A/shared.jpg", "album-a-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Album A/shared.jpg.json",
+            """{"title":"shared.jpg","people":[{"name":"Sky"}],"archived":true,"favorited":true,"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/trashed-one.jpg", "trash-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/trashed-one.jpg.json",
+            """{"title":"trashed-one.jpg","people":[{"name":"Sky"}],"trashed":true,"archived":false,"favorited":false,"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/" + longName, "long-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg", "mid-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg.json",
+            """{"title":"midnight.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718494200"}}"""); // 2024-06-15T23:30:00Z
+        // Traversal entry must be safely ignored.
+        AddZipEntry(z1, "../escape.jpg", "bad-bytes", fixedTime);
+    }
+
+    // Part 2: JSON for Part 1's cross-part.jpg & truncated Unicode JSON; Album B's shared.jpg with DIFFERENT person; corrupt JSON entry.
+    using (var z2 = ZipFile.Open(part2, ZipArchiveMode.Create))
+    {
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/cross-part.jpg.supplemental-metadata.json",
+            """{"title":"cross-part.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/" + truncatedJson,
+            $$"""{"title":"{{longName}}","people":[{"name":"Sky"}],"favorited":false,"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg", "album-b-bytes", fixedTime);
+        AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg.json",
+            """{"title":"shared.jpg","people":[{"name":"Reed"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/bad-meta.jpg", "bad-meta-bytes", fixedTime);
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/bad-meta.jpg.json", "{not valid json");
+    }
+
+    // Part 4 (with 003 missing): single photo whose JSON is absent.
+    using (var z4 = ZipFile.Open(part4, ZipArchiveMode.Create))
+    {
+        AddZipEntry(z4, "Takeout/Google Photos/Photos from 2024/part4-only.jpg", "p4-bytes", fixedTime);
+    }
+
+    // Corrupt archive alongside valid parts: scan must skip it without throwing.
+    File.WriteAllText(corruptZip, "not-a-valid-zip-header");
+
+    // 1. Scan directory containing ZIP parts directly (no extraction required).
+    var lib = Library.Scan(dir, takeout: true);
+    Check(lib.MissingParts != null && lib.MissingParts.SequenceEqual(["takeout-20260101-003.zip"]),
+        "missing numbered ZIP part 003 detected");
+    Check(lib.CorruptEntries >= 1, "corrupt ZIP archive recorded without crashing");
+    Check(lib.Photos.Count == 8, $"expected 8 ZIP photos (traversal skipped), got {lib.Photos.Count}");
+
+    Photo ByEnd(string suffix) => lib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+
+    // Cross-part pairing in the same logical directory.
+    var cross = ByEnd("Photos from 2024/cross-part.jpg");
+    Check(cross.Data.Status == Match.Matched && cross.Data.People.SequenceEqual(["Fern"]),
+        "cross-part photo paired with JSON in another ZIP part");
+    Check(cross.Data.Trashed == null && cross.Data.Archived == null && cross.Data.Favorited == null,
+        "absent JSON flags stay null (distinct from false)");
+
+    // Same filename in two different folders never cross-matches.
+    var sharedA = ByEnd("Album A/shared.jpg");
+    var sharedB = ByEnd("Album B/shared.jpg");
+    Check(sharedA.Data.People.SequenceEqual(["Sky"]) && sharedA.Data.Archived == true && sharedA.Data.Favorited == true,
+        "Album A shared.jpg keeps its own metadata and archived/favorited flags");
+    Check(sharedB.Data.People.SequenceEqual(["Reed"]) && sharedB.Data.Archived == null,
+        "Album B shared.jpg keeps its own distinct metadata");
+
+    // Unicode + 46-char truncated JSON + explicit false vs null.
+    var uni = ByEnd(longName);
+    Check(uni.Data.Status == Match.Matched && uni.Data.People.SequenceEqual(["Sky"]) && uni.Data.Favorited == false && uni.Data.Archived == null,
+        "Unicode truncated filename matched and explicit false distinguished from null");
+
+    // Corrupt JSON entry yields Match.Invalid without crashing.
+    var badMeta = ByEnd("bad-meta.jpg");
+    Check(badMeta.Data.Status == Match.Invalid, "corrupt JSON sidecar yields Match.Invalid");
+
+    // 2. G3 flags in Selection: trashed never selected or assignable; archived included by default and toggleable.
+    var members = new[]
+    {
+        new Member("sky", "Sky", ["Sky"], "person", "family"),
+        new Member("fern", "Fern", ["Fern"], "person", "family"),
+        new Member("reed", "Reed", ["Reed"], "person", "relatives")
+    };
+    var server = new ResumeSimulated();
+    using var client = new AlbumClient(server);
+    var dest = new Destination(
+        new Uri("https://w2.home.test/"),
+        new AlbumInfo(2, "Zip Demo", members, AlbumId: "alb-w2", Generation: 1L),
+        new Limits(true, true, true, 5000, 100, ["JPEG", "PNG"]));
+    var sel = new Selection(lib, dest);
+    Check(sel.TrashedCount == 1 && sel.ArchivedCount == 1 && sel.FavoritedCount == 1,
+        $"flag counts expected 1/1/1, got {sel.TrashedCount}/{sel.ArchivedCount}/{sel.FavoritedCount}");
+    var trashedPhoto = ByEnd("trashed-one.jpg");
+    Check(trashedPhoto.Data.Trashed == true && trashedPhoto.Data.Archived == false && trashedPhoto.Data.Favorited == false,
+        "trashed photo flags parsed accurately");
+    Check(!sel.CanChoose(trashedPhoto), "trashed photo cannot be chosen");
+    await Refused(() => { sel.Assign(trashedPhoto, [members[0]]); return Task.CompletedTask; }, "manual Assign refuses trashed photo");
+
+    sel.Rules["Sky"].Include = members[0];
+    sel.Rules["Fern"].Include = members[1];
+    sel.Rules["Reed"].Include = members[2];
+    sel.ApplyRules();
+    Check(sel.Get(trashedPhoto) == null && sel.IsBlocked(trashedPhoto), "trashed photo excluded by ApplyRules");
+    Check(sel.Get(sharedA) != null, "archived photo included by default");
+    Check(sel.Count == 5, $"expected 5 selected with archived on, got {sel.Count}");
+
+    sel.SetIncludeArchived(false);
+    Check(sel.Get(sharedA) == null && sel.Count == 4, "disabling IncludeArchived removes archived photo");
+    sel.SetIncludeArchived(true);
+    sel.ApplyRules();
+    Check(sel.Get(sharedA) != null && sel.Count == 5, "re-enabling IncludeArchived restores archived photo");
+
+    // Midnight capture timestamp shifts date cleanly across time zones.
+    var midnight = ByEnd("midnight.jpg");
+    sel.SetTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2"));
+    Check(sel.EffectiveDate(midnight) == new DateOnly(2024, 6, 16), "midnight UTC photo rolls to next day in UTC+2");
+    sel.SetTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC-2", TimeSpan.FromHours(-2), "UTC-2", "UTC-2"));
+    Check(sel.EffectiveDate(midnight) == new DateOnly(2024, 6, 15), "midnight UTC photo stays previous day in UTC-2");
+
+    // 3. Streaming ZIP entry via Open() + SendWithState without leaving unpacked files, and detecting modified ZIP on resume.
+    string tempPathUsed;
+    using (var stream = cross.Open())
+    {
+        tempPathUsed = stream.Name;
+        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+        Check(reader.ReadToEnd() == "cross-bytes", "ZIP Photo.Open reads exact entry bytes");
+    }
+    Check(!File.Exists(tempPathUsed), "DeleteOnClose leaves zero unpacked files on disk");
+
+    // Upload ZIP-backed photos through SendWithState (verifying AlbumClient handles Archive-backed photos).
+    var sdir = Path.Combine(parentRoot, "w2-state");
+    var sendSel = new Selection(lib, await client.Connect("https://w2.home.test/"));
+    sendSel.Assign(cross, [sendSel.Album.Info.Members[0]]);
+    var outcome = await client.SendWithState(sendSel, "w2-key", new StateStore(sdir), null, default);
+    Check(outcome.Summary == new Summary(1, 0, 0, 0) && outcome.Skipped.Length == 0, "ZIP-backed photo uploads cleanly via SendWithState");
+
+    // Modifying the ZIP file on disk before Open()/Recheck() triggers Library.Changed().
+    File.AppendAllText(part1, "tamper");
+    await Refused(() => { using var _ = cross.Open(); return Task.CompletedTask; }, "modified ZIP archive detected on Open");
 }
 
 sealed class ResumeSimulated : HttpMessageHandler

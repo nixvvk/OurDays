@@ -47,7 +47,7 @@
                             <StackPanel>
                                 <RadioButton x:Name="Google" IsChecked="True" GroupName="Source" FontSize="19"
                                              VerticalContentAlignment="Center" FontWeight="SemiBold" Content="Google Photos Takeout"/>
-                                <TextBlock x:Name="GoogleDesc" Margin="20,7,0,0">Extract all the ZIP parts into one folder first. Keep the JSON files beside the photos so we can match dates, places and people.</TextBlock>
+                                <TextBlock x:Name="GoogleDesc" Margin="20,7,0,0">Keep all ZIP parts in one folder (or extract them together). We read ZIP parts directly and match JSON dates, places, flags and people across parts.</TextBlock>
                             </StackPanel>
                         </Border>
                         <Border Background="#EEF4ED" Padding="22" CornerRadius="12">
@@ -109,6 +109,12 @@
                                     <DatePicker x:Name="StartDatePicker" Width="150" Margin="10,2,0,2" VerticalAlignment="Center" IsEnabled="False" SelectedDateChanged="StartDatePicked" AutomationProperties.Name="Start date"/>
                                 </WrapPanel>
                                 <TextBlock x:Name="StartDateHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="ArchivedPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <CheckBox x:Name="IncludeArchivedCheck" IsChecked="True" Checked="ArchivedToggled" Unchecked="ArchivedToggled"/>
+                                <TextBlock x:Name="TrashedHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
                         <TextBlock Name="LabelsNote"/>
