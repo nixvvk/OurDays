@@ -508,7 +508,7 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots'};
+ const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots',...(held.totals?.ordinary>0?{ordinary:'Likely ordinary photos'}:{})};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -1805,11 +1805,22 @@ function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
- if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${audit.candidates||0} — not enough data yet.`;
+ const total=audit.planned??audit.candidates??0;
+ if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`;
  if(audit.state==='paused')return `Paused after a confirmed error (${audit.errors||1}) — suggestions only.`;
- const pct=v=>Number.isFinite(v)?`${Number(v).toFixed(1)}%`:'—';
+ const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
- return `Checked ${audit.checked||0} of ${audit.candidates||0}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
+ return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
+}
+function nuditySensitivityLine(m){
+ const s=m&&m.sensitivity;
+ if(!s||typeof s!=='object')return '';
+ const level=v=>v==='high'?'High sensitivity':v==='low'?'Low sensitivity':'Medium sensitivity';
+ const parts=[];
+ if(s.female)parts.push(`Female zone: ${level(s.female)}`);
+ if(s.male)parts.push(`Male zone: ${level(s.male)}`);
+ if(s.breast)parts.push(`Breast zone: ${level(s.breast)}`);
+ return parts.length?parts.join(' · '):'';
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
@@ -1863,16 +1874,21 @@ function drawTrainingCards(){
   const isFilterMod=id==='documents'||id==='nudity';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'?'Auto-hide active':'Suggestions only'}</span>`:'';
   const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>':'';
+  const sensText=id==='nudity'?nuditySensitivityLine(m):'';
+  const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
+  const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
+  const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
+  const auditBtn=isFilterMod&&!m.running&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}
+   ${ocrNote}${sensNote}${missNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
-    ${hiddenBtn}
+    ${auditBtn}${hiddenBtn}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Run history</button>
    </div>
   </article>`;
@@ -1905,7 +1921,8 @@ function drawTrainingRound(conflictNote=''){
  }
  const q=r.question,isPrivate=q.private===true||r.module==='documents'||r.module==='nudity';
  box.hidden=false;
- $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
+ const modLabel=TRAINING_LABELS[r.module]||r.module;
+ $('#training-round-title').textContent=q.kind==='audit'?`${modLabel} · Verification`:modLabel;
  $('#training-round-progress').textContent=`Question ${q.position||((r.answered||0)+1)} of ${r.total||10}`;
  const backBtn=$('#training-round-back');
  if(backBtn)backBtn.hidden=!(r.answered>0);
@@ -1932,7 +1949,10 @@ function drawTrainingRound(conflictNote=''){
   }).join('');
  }
  const choices=Array.isArray(q.choices)?q.choices:[];
- choicesBox.innerHTML=choices.map((code,i)=>{
+ const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
+  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason (hide this photo only)</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
+  :'';
+ choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';
   return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
  }).join('');
@@ -2039,8 +2059,13 @@ async function submitTrainingAnswer(answer){
  trainingBusy=true;$('#training-error').textContent='';
  const slot=`answer:${mod}:${q.id}:${answer}`;
  const retry=trainingRetryFor(slot);
+ const payload={revision:trainingRound.revision,retry,question:q.id,answer};
+ if(mod==='nudity'&&answer==='hide'){
+  const reason=$('#nudity-hide-reason')?.value;
+  if(reason==='female'||reason==='male'||reason==='breast')payload.reason=reason;
+ }
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,payload);
   clearTrainingRetry(slot);
   trainingLastQuestions.set(mod,q.id);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
@@ -2165,12 +2190,32 @@ async function returnHiddenFilter(module,photos){
   else $('#training-error').textContent=err.message;
  }
 }
+async function startTrainingAudit(module){
+ if(trainingBusy)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`audit:${module}`;
+ try{
+  const mod=trainingState?.modules?.find(m=>m.module===module);
+  const retry=trainingRetryFor(slot);
+  await api(`/api/admin/training/${encodeURIComponent(module)}/audit`,{revision:mod?.revision??0,retry});
+  clearTrainingRetry(slot);
+  trainingBusy=false;
+  await loadTraining();
+  await openTrainingRound(module,false);
+  return;
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadTraining();toast(err.message||'The album changed. Showing the latest round.')}
+  else $('#training-error').textContent=err.message;
+ }finally{trainingBusy=false}
+}
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
  const act=b.dataset.trainingAct,mod=b.dataset.module;
  if(act==='round')openTrainingRound(mod,false);
  else if(act==='more')openTrainingRound(mod,true);
+ else if(act==='audit')startTrainingAudit(mod);
  else if(act==='hidden')loadTrainingHidden(mod);
  else if(act==='runs')openTrainingRuns(mod);
 });

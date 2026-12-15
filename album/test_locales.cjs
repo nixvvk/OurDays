@@ -1562,7 +1562,7 @@ for(const lang of ['en','uk']){
     return res(200,{
      modules:[
       {module:'documents',revision:3,version:1,rounds:1,answers:10,pending:1,state:'ready',ocr:false,hiddenCount:2,audit:{state:'passed',checked:60,candidates:200,errors:0,bound:4.8,target:5.0},running:false},
-      {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:1,state:'ready',hiddenCount:1,audit:{state:'none'},running:false}
+      {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:1,state:'ready',hiddenCount:1,audit:{state:'none',candidates:80},running:false}
      ],
      jobs:{}
     });
@@ -1614,5 +1614,37 @@ for(const lang of ['en','uk']){
   assert.deepEqual(calls[0].body.photos,['p-doc-9']);
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
   assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),nodes['#toast'].textContent);
+
+  // A10 audit fraction bound (0.047 -> 4.7%) + Start verification shown only when candidates > 0 and not already passed/running.
+  assert.match(ctx.trainingAuditLine({state:'passed',planned:60,checked:60,errors:0,bound:0.047,target:0.05}),/60.*60.*4\.7%.*5\.0%/);
+  assert.match(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="nudity"/);
+  assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="documents"/);
+  calls.length=0;
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/training/documents/audit')return res(200,{ok:true,revision:4});
+   if(url==='/api/admin/training')return res(200,{modules:[{module:'documents',revision:4,version:1,rounds:1,answers:10,pending:10,state:'ready',ocr:true,hiddenCount:0,audit:{state:'running',planned:60,checked:0,errors:0,bound:null,target:0.05},running:false},{module:'nudity',revision:5,version:1,rounds:1,answers:8,pending:1,state:'ready',sensitivity:{female:'medium',male:'low',breast:'high'},modelMisses:2,hiddenCount:0,audit:{state:'none'},running:false}],jobs:{}});
+   if(url==='/api/admin/training/documents/round')return res(200,{module:'documents',revision:4,round:'audit-1',total:10,answered:0,question:{id:'aq-1',position:1,kind:'audit',photos:['p-a1'],choices:['document','ordinary','unsure'],private:true}});
+   if(url==='/api/admin/training/nudity/round')return res(200,{module:'nudity',revision:5,round:'n-1',total:10,answered:0,question:{id:'nq-1',position:1,kind:'nudity',photos:['p-n1'],choices:['hide','keep','unsure'],private:true}});
+   if(url==='/api/admin/training/nudity/answer')return res(200,{ok:true,revision:6});
+   return res(404,{error:'Not found'});
+  };
+  await ctx.startTrainingAudit('documents');
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/documents/audit');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+  assert.ok(nodes['#training-round-title'].textContent.includes(lang==='uk'?'Перевірка':'Verification'));
+
+  // A9 nudity card shows plain-language sensitivity (no numeric scores) and optional hide reason.
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Висока чутливість':'High sensitivity'));
+  await ctx.openTrainingRound('nudity',false);
+  assert.match(nodes['#training-choices'].innerHTML,/id="nudity-hide-reason"/);
+  nodes['#training-stage'].querySelector=()=>null;
+  nodes['#nudity-hide-reason']={value:'breast'};
+  calls.length=0;
+  await ctx.submitTrainingAnswer('hide');
+  assert.equal(calls[0].body.reason,'breast');
  });
 }
