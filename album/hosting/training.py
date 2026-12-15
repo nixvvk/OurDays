@@ -118,13 +118,26 @@ def dashboard(db, admin=None):
     return dict(modules=modules, jobs=jobs)
 
 
+@dataclass(frozen=True)
+class Rescore:
+    photos: tuple
+
+
 def open_round(db, module, version, actor, cards):
+    return save_round(db, module, version, actor, choose(db, module, cards))
+
+
+def choose(db, module, cards):
     seen = set()
     for raw, in db.execute("""SELECT q.subject FROM training_question q JOIN training_answer a
         ON a.question=q.id WHERE a.module=? AND a.undone IS NULL""", (module,)):
         s = json.loads(raw)
         seen.update((p, s['face']) for p in s['photos'])
     chosen = list(select(cards, seen))
+    return chosen
+
+
+def save_round(db, module, version, actor, chosen):
     if not chosen:
         return None
     rid = db.execute('INSERT INTO training_round(module,version,created,admin) VALUES(?,?,?,?)',
@@ -180,6 +193,41 @@ def back(db, module, actor, question):
     db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), last[0]))
 
 
+def prepare_more(admin, db, module):
+    provider = getattr(admin, 'training_sources', {}).get(module)
+    if not provider:
+        return ()
+    offered = provider(db)
+    if isinstance(offered, Rescore):
+        return offered
+    # Force even a lazy source and the whole sample before claiming a writer.
+    return choose(db, module, list(offered))
+
+
+def commit_more(db, module, version, actor, rev, prepared):
+    if not isinstance(prepared, Rescore):
+        photos = {p for card, _ in prepared for p in card.photos}
+        if any(db.execute("SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone() for p in photos):
+            raise FileExistsError
+        return save_round(db, module, version, actor, prepared)
+    if db.execute("""SELECT 1 FROM processing_job WHERE module=? AND state IN ('working','queued')
+                      AND (kind='run' OR retry LIKE 'round:%')""", (module,)).fetchone():
+        raise FileExistsError
+    removed = {p for p, in db.execute('SELECT photo FROM admin_purged')}
+    photos = [p for p in prepared.photos if p not in removed]
+    if photos:
+        processing.enqueue(db, 'rescore-all', module, f'round:{module}:{rev}', str(version), photos)
+    return None
+
+
+def replay(db, actor, retry, digest):
+    receipt = db.execute('SELECT digest,response FROM training_receipt WHERE admin=? AND retry=?', (actor, retry)).fetchone()
+    if receipt:
+        if receipt[0] != digest:
+            raise FileExistsError
+        return json.loads(receipt[1])
+
+
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
@@ -187,19 +235,33 @@ def request(admin, db, route, post, data):
         return 200, dashboard(db, admin)
     if module not in CHOICES:
         raise LookupError('Not found')
-    db.execute('BEGIN IMMEDIATE' if post else 'BEGIN')
-    rev, version = db.execute('SELECT revision,version FROM training_module WHERE module=?', (module,)).fetchone()
+    state = 'SELECT revision,version FROM training_module WHERE module=?'
     if not post:
+        db.execute('BEGIN')
+        rev, _ = db.execute(state, (module,)).fetchone()
         return 200, read(db, module, action, rev, admin.actor.name)
     actor, retry = admin.actor.name, data.get('retry')
     if not isinstance(retry, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', retry) or type(data.get('revision')) is not int:
         raise ValueError('Invalid request')
     digest = hashlib.sha256(json.dumps([route, data], sort_keys=True).encode()).hexdigest()
-    receipt = db.execute('SELECT digest,response FROM training_receipt WHERE admin=? AND retry=?', (actor, retry)).fetchone()
-    if receipt:
-        if receipt[0] != digest:
-            raise FileExistsError
-        return 200, json.loads(receipt[1])
+    preparing = action == 'more'
+    if preparing:
+        # A concurrent duplicate can win while preparing. Recheck its receipt
+        # first under the lock, even if the module revision has advanced.
+        stamp = processing.epoch(db)
+        before = db.execute(state, (module,)).fetchone()
+        if (stamp and before[0] == data['revision'] and not pending(db, module)
+                and replay(db, actor, retry, digest) is None):
+            prepared = prepare_more(admin, db, module)
+        else:
+            stamp = None
+    db.execute('BEGIN IMMEDIATE')
+    previous = replay(db, actor, retry, digest)
+    if previous is not None:
+        return 200, previous
+    rev, version = db.execute(state, (module,)).fetchone()
+    if preparing and (not stamp or stamp != processing.epoch(db) or before != (rev, version)):
+        raise FileExistsError
     question = data.get('question')
     if action in ('answer', 'back') and (type(question) is not int or not 0 < question < 2**63):
         raise ValueError('Invalid request')
@@ -214,8 +276,7 @@ def request(admin, db, route, post, data):
     if action == 'more':
         if pending(db, module):
             raise FileExistsError
-        provider = getattr(admin, 'training_sources', {}).get(module)
-        result['round'] = open_round(db, module, version, actor, provider(db) if provider else ())
+        result['round'] = commit_more(db, module, version, actor, rev, prepared)
     elif action == 'answer':
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed']:
