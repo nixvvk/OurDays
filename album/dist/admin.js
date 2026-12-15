@@ -2547,10 +2547,10 @@ function autoNameAuditText(person){
   ?`checked ${a.checked||0} of ${a.planned} needed (candidates: ${a.candidates||0})`
   :`checked ${a.checked||0} of ${a.candidates||0}`;
  const result=finished?`${progress}, ${(a.errors||0)===0?'no errors':`errors: ${a.errors}`}, upper bound ${pct(a.bound)} (target ${pct(a.target)})`:'';
- if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'');
+ const fresh=a&&Number.isInteger(a.remaining)?` Faces not used in any check yet: ${a.remaining}.`:'';
+ if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>0?' A new check can turn it on again.':'');
  if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`;
- if(!finished)return `${name}: ${progress} — not enough data yet.`;
- const fresh=Number.isInteger(a.remaining)?` Faces not used in any check yet: ${a.remaining}.`:'';
+ if(!finished)return `${name}: ${progress} — not enough data yet.`+(a.state==='insufficient'?' Automatic naming stays off.':'')+fresh;
  if(a.state==='passed')return `${name}: ${result}. The check passed.`+fresh;
  return `${name}: ${result}. This check did not pass; automatic naming stays off.`+fresh;
 }
@@ -2601,17 +2601,25 @@ function drawAutoName(){
 }
 // The next page of one person's system names (GET …?member=&offset=, until nextOffset is null). A newer list read
 // or a sign-out drops the reply; after a removal the list starts again from the first page.
-let autoNameMoreBusy=false;
+let autoNameMoreBusy=0;
 async function loadMoreAutoNames(member,offset){
- if(autoNameMoreBusy||!autoNameState)return;
+ if(!autoNameState||autoNameState.recovery?.count>0)return;
  const version=navigation,load=autoNameLoad;
- autoNameMoreBusy=true;
+ // One page at a time per list read; a newer list read frees the button at once.
+ if(autoNameMoreBusy===load)return;
+ autoNameMoreBusy=load;
+ $('#training-error').textContent='';
  try{
   const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`);
   if(version!==navigation||load!==autoNameLoad||!autoNameState)return;
   const fresh=(Array.isArray(page?.people)?page.people:[]).find(x=>x&&x.member===member);
   const person=autoNameState.people.find(x=>x&&x.member===member);
-  if(!fresh||!person)return;
+  // The list changed since its first page (a removal, a new automatic name, a forgotten person): start again.
+  if(!fresh||!person||page.revision!==autoNameState.revision){
+   await loadAutoName();
+   if(version===navigation)toast('The album changed. Showing the latest list.');
+   return;
+  }
   const seen=new Set((person.recent||[]).map(r=>r.face));
   person.recent=[...(person.recent||[]),...(Array.isArray(fresh.recent)?fresh.recent:[]).filter(r=>r&&!seen.has(r.face))];
   person.nextOffset=fresh.nextOffset??null;
@@ -2621,7 +2629,7 @@ async function loadMoreAutoNames(member,offset){
   if(version!==navigation||load!==autoNameLoad)return;
   if(err.status===409){await loadAutoName();if(version===navigation)toast(err.message||'The album changed. Showing the latest list.')}
   else $('#training-error').textContent=err.message;
- }finally{autoNameMoreBusy=false}
+ }finally{if(autoNameMoreBusy===load)autoNameMoreBusy=0}
 }
 async function loadAutoName(){
  const version=navigation,load=++autoNameLoad;

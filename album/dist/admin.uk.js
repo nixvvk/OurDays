@@ -2547,10 +2547,10 @@ function autoNameAuditText(person){
   ?`перевірено ${a.checked||0} з ${a.planned} потрібних (кандидатів: ${a.candidates||0})`
   :`перевірено ${a.checked||0} з ${a.candidates||0}`;
  const result=finished?`${progress}, ${(a.errors||0)===0?'без помилок':`помилок: ${a.errors}`}, верхня межа ${pct(a.bound)} (ціль ${pct(a.target)})`:'';
- if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'');
+ const fresh=a&&Number.isInteger(a.remaining)?` Облич, ще не використаних у жодній перевірці: ${a.remaining}.`:'';
+ if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>0?' Нова перевірка може знову його увімкнути.':'');
  if(!a||a.state==='none')return `${name}: ще не перевірено — лише підказки.`;
- if(!finished)return `${name}: ${progress} — даних ще недостатньо.`;
- const fresh=Number.isInteger(a.remaining)?` Облич, які ще не брали в жодну перевірку: ${a.remaining}.`:'';
+ if(!finished)return `${name}: ${progress} — даних ще недостатньо.`+(a.state==='insufficient'?' Автоназивання лишається вимкненим.':'')+fresh;
  if(a.state==='passed')return `${name}: ${result}. Перевірку пройдено.`+fresh;
  return `${name}: ${result}. Ця перевірка не пройдена; автоназивання залишається вимкненим.`+fresh;
 }
@@ -2594,24 +2594,32 @@ function drawAutoName(){
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Імен, поставлених системою: ${p.total}. Показано: ${recent.length}.`)}</p>`:''}
    ${recentHTML}
-   ${p.nextOffset!=null&&Number.isInteger(p.nextOffset)?`<button type="button" class="text-button" data-autoname-more="${esc(p.member)}" data-offset="${esc(p.nextOffset)}"${disAttr}>Показати ще імена від системи</button>`:''}
+   ${p.nextOffset!=null&&Number.isInteger(p.nextOffset)?`<button type="button" class="text-button" data-autoname-more="${esc(p.member)}" data-offset="${esc(p.nextOffset)}"${disAttr}>Показати ще системні імена</button>`:''}
   </article>`;
  }).join('');
  box.hidden=false;
 }
 // The next page of one person's system names (GET …?member=&offset=, until nextOffset is null). A newer list read
 // or a sign-out drops the reply; after a removal the list starts again from the first page.
-let autoNameMoreBusy=false;
+let autoNameMoreBusy=0;
 async function loadMoreAutoNames(member,offset){
- if(autoNameMoreBusy||!autoNameState)return;
+ if(!autoNameState||autoNameState.recovery?.count>0)return;
  const version=navigation,load=autoNameLoad;
- autoNameMoreBusy=true;
+ // One page at a time per list read; a newer list read frees the button at once.
+ if(autoNameMoreBusy===load)return;
+ autoNameMoreBusy=load;
+ $('#training-error').textContent='';
  try{
   const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`);
   if(version!==navigation||load!==autoNameLoad||!autoNameState)return;
   const fresh=(Array.isArray(page?.people)?page.people:[]).find(x=>x&&x.member===member);
   const person=autoNameState.people.find(x=>x&&x.member===member);
-  if(!fresh||!person)return;
+  // The list changed since its first page (a removal, a new automatic name, a forgotten person): start again.
+  if(!fresh||!person||page.revision!==autoNameState.revision){
+   await loadAutoName();
+   if(version===navigation)toast('Альбом змінився. Показано актуальний список.');
+   return;
+  }
   const seen=new Set((person.recent||[]).map(r=>r.face));
   person.recent=[...(person.recent||[]),...(Array.isArray(fresh.recent)?fresh.recent:[]).filter(r=>r&&!seen.has(r.face))];
   person.nextOffset=fresh.nextOffset??null;
@@ -2621,7 +2629,7 @@ async function loadMoreAutoNames(member,offset){
   if(version!==navigation||load!==autoNameLoad)return;
   if(err.status===409){await loadAutoName();if(version===navigation)toast(err.message||'Альбом змінився. Показано актуальний список.')}
   else $('#training-error').textContent=err.message;
- }finally{autoNameMoreBusy=false}
+ }finally{if(autoNameMoreBusy===load)autoNameMoreBusy=0}
 }
 async function loadAutoName(){
  const version=navigation,load=++autoNameLoad;

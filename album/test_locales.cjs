@@ -2203,7 +2203,7 @@ for(const lang of ['en','uk']){
   await ctx.loadAutoName();
   let html=nodes['#autoname-list'].innerHTML;
   assert.match(html,/data-autoname-more="sky" data-offset="2"/);
-  assert.ok(html.includes(lang==='uk'?'Облич, які ще не брали в жодну перевірку: 12':'Faces not used in any check yet: 12'),html);
+  assert.ok(html.includes(lang==='uk'?'Облич, ще не використаних у жодній перевірці: 12':'Faces not used in any check yet: 12'),html);
   assert.match(html,/data-autoname-audit="sky"/,'a failed check with fresh faces offers a new check');
   assert.doesNotMatch(html,/data-autoname-toggle="sky" data-next="on"/);
   await ctx.loadMoreAutoNames('sky',2);
@@ -2211,6 +2211,15 @@ for(const lang of ['en','uk']){
   html=nodes['#autoname-list'].innerHTML;
   assert.equal((html.match(/data-auto-face=/g)||[]).length,3,'the next page is added below the first');
   assert.doesNotMatch(html,/data-autoname-more/,'no more pages after nextOffset null');
+  // A page from a newer version of the list starts again from the first page.
+  await ctx.loadAutoName();
+  const before=ctx.fetch;
+  ctx.fetch=async url=>url.includes('offset=')?res(200,{revision:'r2',people:[person([face(3)],null)]}):before(url);
+  calls.length=0;
+  await ctx.loadMoreAutoNames('sky',2);
+  assert.equal((nodes['#autoname-list'].innerHTML.match(/data-auto-face=/g)||[]).length,2,'pages of different versions are never mixed');
+  assert.ok(nodes['#toast'].textContent.length>0);
+  ctx.fetch=before;
   // A page that arrives after a newer list read is dropped.
   await ctx.loadAutoName();
   let release;const slow=new Promise(r=>{release=r});
