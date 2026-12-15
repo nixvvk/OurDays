@@ -14,10 +14,10 @@ def frames(row):
     return json.loads(row[5]) if row[5] else [row[2], row[3]]
 
 
-def linked(db, event, group):
+def linked(db, event, group, active=None):
     keys = set(group)
     return [list(row) for row in db.execute('SELECT '+COLUMNS+' FROM photo_stacks WHERE event=? ORDER BY id',
-                                            (event,)) if not keys.isdisjoint(frames(row))]
+                                            (event,)) if (active is None or row[0] in active) and not keys.isdisjoint(frames(row))]
 
 
 def replace(db, old, new):
@@ -25,9 +25,9 @@ def replace(db, old, new):
     db.executemany('INSERT INTO photo_stacks('+COLUMNS+') VALUES(?,?,?,?,?,?,?,?,?)', new)
 
 
-def collapse(db, event, group, keep, actor, choice, stamp):
+def collapse(db, event, group, keep, actor, choice, stamp, active=None):
     """Assign each alternate to the nearest selected frame in capture order."""
-    before = linked(db, event, group)
+    before = linked(db, event, group, active)
     covered = {p: [p] for p in keep}
     extra = {}
     for row in before:
@@ -53,7 +53,7 @@ def collapse(db, event, group, keep, actor, choice, stamp):
     journal.record(db, 'series', 'choice', key, 'collapse', before, sorted(after), admin=actor)
 
 
-def undo(db, event, photos, choice, actor):
+def undo_rows(db, event, photos, choice, active):
     key = 'choice-'+str(choice)
     row = db.execute("""SELECT before,after FROM training_action WHERE module='series'
         AND object_type='choice' AND object_id=? AND action='collapse'""", (key,)).fetchone()
@@ -61,7 +61,20 @@ def undo(db, event, photos, choice, actor):
         raise FileExistsError
     old, new = map(json.loads, row)
     keys = set(photos).union(*(frames(stack) for stack in old+new))
-    if linked(db, event, keys) != new:
+    if linked(db, event, keys, active) != new:
         raise FileExistsError
+    return key, new, old
+
+
+def can_undo(db, event, saved, choice, active):
+    try:
+        undo_rows(db, event, json.loads(saved), choice, active)
+    except FileExistsError:
+        return False
+    return True
+
+
+def undo(db, event, photos, choice, actor, active):
+    key, new, old = undo_rows(db, event, photos, choice, active)
     replace(db, new, old)
     journal.record(db, 'series', 'choice', key, 'undo', new, old, admin=actor)

@@ -3391,14 +3391,22 @@ class Admin:
    raise RuntimeError('Photo index is being prepared. Try again shortly.')
   return events
 
+ @staticmethod
+ def standing_covers(stacks):
+  # A group can bring along a whole standing stack, never a lone alternate.
+  return {p:cover for cover,others in stacks.values() for p in others}
+
  def event_candidates(self, db, event_id, *, wider=False):
   event = next((e for e in self.review_events() if e['id'] == event_id and not e.get('deleted')), None)
   if event is None:
    raise LookupError('Event not found. Refresh the album.')
   reviewed, keepers = self.series_history(db, wider)
   hidden=self.hidden_ids()
-  if wider:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,self.active_stacks(db,reviewed,event_id))
-  return event, self.group_event(event, hidden, reviewed, wider), keepers
+  active=self.active_stacks(db,reviewed if wider else None,event_id)
+  if wider:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,active)
+  owners=self.standing_covers(active.get(event_id,{}))
+  groups=self.group_event(event, hidden, reviewed, wider)
+  return event,{k:g for k,g in groups.items() if all(owners.get(p,p) in g for p in g)},keepers,active.get(event_id,{})
 
  def album_series_list(self, focus='', *, refresh=False):
   """A resumable all-years review over live events. Only explicit choices are persisted."""
@@ -3409,10 +3417,14 @@ class Admin:
   with self.store.connect() as db:
    reviewed, _ = self.series_history(db, True)
    stacks = self.active_stacks(db,reviewed)
-   last = db.execute("""SELECT id,event,revision FROM event_series_choices c
+   last = db.execute("""SELECT id,event,revision,action,photos FROM event_series_choices c
     WHERE id=(SELECT max(id) FROM event_series_choices WHERE source='album' AND admin=?)
     AND NOT EXISTS (SELECT 1 FROM event_series_choices newer WHERE newer.event=c.event AND newer.id>c.id)""",
     (self.actor.name,)).fetchone()
+   if last and last[3]=='series-collapse':
+    try:from . import series_choices
+    except ImportError:import series_choices
+    if not series_choices.can_undo(db,last[1],last[4],last[0],stacks.get(last[1],{})):last=None
   if refresh:
    self.wider_cache.clear()
   with self.store.connect() as db:
@@ -3424,6 +3436,8 @@ class Admin:
    if not event.get('deleted'):
     for ident, group in self.group_event(event, hidden, reviewed, True, cached=True).items():
      if ident not in stacks.get(event['id'],{}):queue.setdefault(ident, (event,group))
+  owners={eid:self.standing_covers(group) for eid,group in stacks.items()}
+  queue={k:(e,g) for k,(e,g) in queue.items() if all(owners.get(e['id'],{}).get(p,p) in g for p in g)}
   edits = self.store.all()
   undo = {'event':last[1],'choice':last[0]} if last and last[2] == edits.get(last[1],{}).get('revision',0) else None
   ids = list(queue)
@@ -3438,10 +3452,13 @@ class Admin:
 
  def event_series_list(self, event_id, focus, *, wider=False):
   with self.store.connect() as db:
-   event, groups, keepers = self.event_candidates(db, event_id, wider=wider)
-   stacks=self.active_stacks(db,event=event_id).get(event_id,{})
+   event, groups, keepers, stacks = self.event_candidates(db, event_id, wider=wider)
    groups={i:g for i,g in groups.items() if i not in stacks or i==focus}
-   last = db.execute('SELECT id,admin,revision FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
+   last = db.execute('SELECT id,admin,revision,action,photos FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
+   if last and last[3]=='series-collapse':
+    try:from . import series_choices
+    except ImportError:import series_choices
+    if not series_choices.can_undo(db,event_id,last[4],last[0],stacks):last=None
   edit = self.store.all().get(event_id, {})
   chosen = focus if focus in groups else next(iter(groups), None)
   cards = []
@@ -3469,7 +3486,8 @@ class Admin:
   # A second admin or a stale tab cannot apply the same suggestion twice.
   with opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
-   event, groups, _ = self.event_candidates(db, event_id, wider=wider)
+   # Snapshot before recording the new choice, which itself ends older stacks.
+   event, groups, _, active = self.event_candidates(db, event_id, wider=wider)
    if album and not undo:
     reviewed,_=self.series_history(db,True)
     queue,_=self.scene_pending(db,[event],self.hidden_ids(),reviewed)
@@ -3488,7 +3506,7 @@ class Admin:
     photos, kept = set(json.loads(last[3])), set(json.loads(last[4]))
     if last[5]=='series-collapse':
      if photos & self.hidden_ids():raise FileExistsError()
-     series_choices.undo(db,event_id,photos,last[0],self.actor.name)
+     series_choices.undo(db,event_id,photos,last[0],self.actor.name,active)
      changed=set()
     else:changed = photos - kept
     if not photos <= {p['id'] for p in event['photos']} or not changed <= hidden or photos & self.store.purged(db):
@@ -3507,7 +3525,8 @@ class Admin:
     db.execute('DELETE FROM event_series_choices WHERE id=?', (last[0],))
    else:
     group = groups.get(payload.get('series')) if isinstance(payload.get('series'),str) else None
-    if not group:
+    owners=self.standing_covers(active)
+    if not group or any(owners.get(p,p) not in group for p in group):
      raise FileExistsError()
     keep = payload.get('keep')
     if not isinstance(keep,list) or any(not isinstance(i,str) or i not in group for i in keep) or len(set(keep)) != len(keep):
@@ -3527,7 +3546,7 @@ class Admin:
     choice=db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
                (event_id,json.dumps(group),json.dumps(keep),action,self.actor.name,revision+bool(changed),stamp,source)).lastrowid
     if action=='series-collapse':
-     series_choices.collapse(db,event_id,group,keep,self.actor.name,choice,stamp)
+     series_choices.collapse(db,event_id,group,keep,self.actor.name,choice,stamp,active)
    if changed:
     edit['hiddenPhotos'] = sorted(hidden)
     db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)', (event_id,json.dumps(edit,ensure_ascii=False),revision+1,stamp))
