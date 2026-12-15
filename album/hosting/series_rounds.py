@@ -2,12 +2,75 @@
 from contextlib import closing
 from collections import Counter
 from copy import copy
+import hashlib
 import json
+import time
 
 try:
     from . import processing, series_choices, training, uploads, training_journal as journal
 except ImportError:
     import processing, series_choices, training, uploads, training_journal as journal
+
+
+def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=None):
+    """The stack operation itself is the signal. General photo hides never call this."""
+    if not getattr(admin.store, 'uploads', None):
+        return
+    if answer == 'cover':
+        # Replacing a favourite is one evolving preference for this stack.
+        db.execute("""UPDATE training_answer SET undone=? WHERE module='series' AND answer='cover'
+                   AND undone IS NULL AND json_valid(signal) AND json_extract(signal,'$.stack')=?""",
+                   (time.time(), stack))
+    key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover, choice=choice))
+    who = getattr(admin.actor, 'name', '') or ''
+    log = db.execute('SELECT max(id) FROM admin_log').fetchone()[0]
+    journal.signal(admin, db, 'series', key, answer, who, 'stack-'+str(log), view=view)
+
+
+def cover_examples(db):
+    # Repeated changes to one stack express one current preference.
+    examples = {}
+    for raw, in db.execute("""SELECT signal FROM training_answer WHERE module='series' AND signal IS NOT NULL
+                              AND answer='cover' AND undone IS NULL AND json_valid(signal) ORDER BY id"""):
+        example = json.loads(raw)
+        if isinstance(example, dict) and example.get('cover') in example.get('photos', []):
+            examples[example['stack']] = example
+    return list(examples.values())
+
+
+def preference(examples, quality, boxes):
+    """Use a preference only when it picks more covers on untouched events."""
+    default = (0., 0., 0.)
+    events = sorted({e['event'] for e in examples}, key=lambda k: hashlib.sha256(k.encode()).digest())
+    reserved = set(events[:len(events)//5])
+    check = [e for e in examples if e['event'] in reserved]
+    seen = {key for e in check for key in e['photos']}
+    train = [e for e in examples if e['event'] not in reserved and seen.isdisjoint(e['photos'])]
+    if len(train) < 8 or len(check) < 8:
+        return default
+
+    def features(group):
+        peak = max(1, max(quality.get(k, 0) for k in group))
+        return [(quality.get(k, 0)/peak, int(bool(boxes.get(k))), i/max(1, len(group)-1))
+                for i, k in enumerate(group)]
+
+    delta = [0., 0., 0.]
+    for example in train:
+        group, chosen = example['photos'], example['cover']
+        for i, values in enumerate(zip(*features(group))):
+            delta[i] += values[group.index(chosen)]-sum(values)/len(values)
+    weights = tuple(v/(40+len(train)) for v in delta)
+
+    def correct(example, shift):
+        group = example['photos']
+        values = features(group)
+        def merit(i):
+            f = values[i]
+            return f[0]+.12*f[1]+sum(w*x for w, x in zip(shift, f))
+        return group[max(range(len(group)), key=merit)] == example['cover']
+
+    gain = sum(correct(e, weights)-correct(e, default) for e in check)
+    return weights if gain > 0 else default
 
 
 def band(width):
@@ -127,11 +190,12 @@ class Series:
             return lambda db: None
         with closing(self.store.connect()) as db:
             version, rule = journal.rule(db, self.module)
-            rounds = json.loads(rule).get('rounds', 0)
+            previous = json.loads(rule)
+            ready = previous.get('rounds', 0) >= 3
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
                                              (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
             stamp = self.admin.scene_version(db, part.scope)
-            cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
+            cards = self.sample(db, fresh) if part.retry.startswith('round:') or not ready else []
             chosen = training.choose(db, self.module, cards) if cards else ()
             if part.kind == 'run' and (training.previous_round(db,self.module)[1] >= 5 or db.execute(
                     "SELECT 1 FROM training_rule WHERE module=? AND version=? AND source='restore'",
@@ -139,6 +203,8 @@ class Series:
                 chosen = ()  # Restore runs a pass. It never prompts for another round.
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
         plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
+        if ready and part.kind == 'index-new':
+            plan = self.admin.scene_run(prepare='incoming', affected=fresh, scope=part.scope)
 
         def apply(db):
             if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db, part.scope) != stamp:

@@ -107,6 +107,12 @@ When a People index exists, compaction also reads face boxes (never vectors) to 
 | Stack decision (`stack_decide`) | Administrator, `POST /api/admin/stacks/decide` | Only with `hide`. |
 | Legacy series (`series_scan`, `series_decide`) | API only: `POST /api/admin/series/scan`, `POST /api/admin/series/decide` | Yes: frames not kept. |
 
+### Learning from stack changes
+
+Separate records different moments. Hide on a stack records a preference for a single frame and hides the other visible frames. An unrelated photo hide supplies no preference. Changing the first frame supplies a cover example. Picking the same frame again has no effect. Only the current cover counts once per stack. Undo removes the matching decision from future training. Ten current manual signals can trigger a background pass when there is no open round. They cannot count as completed width rounds.
+
+For cover selection, each stack contributes its latest choice. The service reserves entire events and removes overlapping photos from the training set. A preference for sharpness, face presence or position applies only with at least eight training examples and eight independent checks, and only if it picks more correct covers. A tie keeps the starting rule. A new import revisits only groups containing a new photo once the series rule is ready.
+
 ### Chance of keeping several frames
 
 Both automatic runs ask a small logistic model: how likely is it that the family keeps more than one frame? Inputs (`group_features`): frame count, largest and mean hash distance, largest and mean colour difference, seconds from first to last frame, and longest pause. The shipped starting model is `SEVERAL_DEFAULT`. The first choices adjust only the overall preference for one or several frames, by at most one unit of bias. “Different moments” prevents another offer of that group. It supplies no frame-count preference.
@@ -188,6 +194,7 @@ flowchart TD
 ## How to undo
 
 - “Undo the last automatic run” (`POST /api/admin/stacks/undo`) restores the prior stacks for each unchanged group. A split or merge stays together. If someone has since edited one of its frames, that whole group is skipped. A complete undo also puts back the previous questions and undo receipt if still applicable. The last receipt from before the upgrade keeps its original all-or-nothing check.
+- Both undo routes record one activity entry. An intervening pass with no changes cannot leave stale suggestions for a reversed group. Retry still resumes failed work after a separate compaction pass, provided no newer queued run or rule superseded it.
 - An older `auto-…` run: `stack_undo` removes its stacks, and every photo shows separately again.
 - “Undo last decision” in “Review groups” restores the previous stacks after a collapse or returns frames hidden by that decision. Only your last choice can be undone. Changes to the event or the affected stacks can prevent undo, including a new choice of shown frame.
 - A stack ended with `hide`: return the photos from "Hidden photos".

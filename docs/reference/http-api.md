@@ -521,7 +521,7 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 
-The series module also returns `fallback`. True means the last completed pass kept the starter after the learned rule failed to improve on it in an independent check. The scores stay private.
+The series module also returns `fallback`. True means the last completed pass kept the starter after the learned rule failed to improve on it in an independent check. The indicator survives undo and reflects the last completed stack or scene pass. Previewing a pass leaves it alone. The scores stay private.
 
 Both filter modules also return `hiddenCount`, the number of automatic holds that can be reviewed in the album. A photo held by both filters appears in each count.
 
@@ -677,10 +677,10 @@ Same as `/api/admin/series/wider/undo`, for one event.
 Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "page": 24, "stacks": [{"id", "event", "eventTitle", "date", "chance", "changed", "photos": [{"id", "shown", "preview", "full"}]}], "last"}`.
 
 #### POST /api/admin/stacks/decide
-Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the others. Response `{"ok", "hidden"}`.
+Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the other visible members. Response `{"ok", "hidden"}`. Only these explicit stack decisions and cover changes provide manual series signals. A standalone photo hide supplies none.
 
 #### POST /api/admin/stacks/cover
-Request `{"stack", "photo"}`. Shows another photo of the stack. Response `{"ok"}`.
+Request `{"stack", "photo"}`. Shows another visible photo of an active stack. Response `{"ok"}`. Selecting the current cover again is a no-op. Both stack writes reject missing or ended stacks. A new choice updates the series revision. Only the latest cover selection on each stack remains active. Undo withdraws the corresponding stack decision. Ten active signals with no open series round queue a background run without completing any width rounds.
 
 #### POST /api/admin/stacks/run
 Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel", "fallback"}`. `more: true` asks the page to call again with the same batch.

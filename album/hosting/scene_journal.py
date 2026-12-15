@@ -79,6 +79,34 @@ def restore(db, kind, key, current, previous):
     return True
 
 
+def after_undo(db, run, skipped, actor):
+    from datetime import datetime, timezone
+    batch = db.execute("SELECT json_extract(report,'$.batch') FROM training_run WHERE id=?", (run,)).fetchone()[0]
+    if not batch:
+        return
+    row = db.execute("SELECT before FROM training_action WHERE run=? AND object_type='checkpoint'", (run,)).fetchone()
+    prior = json.loads(row[0]) if row and not skipped else {}
+    receipt = db.execute("SELECT 1 FROM scene_restore WHERE batch=?", (batch,)).fetchone()
+    for table in ('scene_review', 'scene_restore'):
+        # A later no-op manual pass replaces only the pending suggestions.
+        # Another journalled pass owns its own review, even with no new stack.
+        if table == 'scene_review' and receipt:
+            removed = db.execute("""DELETE FROM scene_review WHERE batch=? OR NOT EXISTS (
+              SELECT 1 FROM training_run WHERE module='series'
+              AND json_extract(report,'$.batch')=scene_review.batch)""", (batch,)).rowcount
+        else:
+            removed = db.execute("DELETE FROM "+table+" WHERE batch=?", (batch,)).rowcount
+        saved = prior.get(table)
+        if removed and saved and not db.execute("""SELECT 1 FROM training_run WHERE module='series'
+                AND state='undone' AND json_extract(report,'$.batch')=?""", (saved[0],)).fetchone():
+            db.execute("INSERT INTO "+table+" VALUES(?,?,?,?)", saved)
+    omitted = {entry['id'] for entry in skipped}
+    removed = sum(n for key, n in db.execute("""SELECT object_id,json_array_length(after,'$.rows')
+        FROM training_action WHERE run=? AND object_type='partition'""", (run,)) if key not in omitted)
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+               (datetime.now(timezone.utc).isoformat(), 'scene-undo', str(removed), '', 'series', actor or ''))
+
+
 def undo(admin, db, batch):
     row = db.execute("""SELECT id FROM training_run WHERE module='series'
                         AND json_extract(report,'$.batch')=?""", (batch,)).fetchone()

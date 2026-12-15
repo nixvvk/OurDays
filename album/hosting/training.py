@@ -140,7 +140,9 @@ def dashboard(db, admin=None, *, begin=False):
         if m in filter_audit.FILTERS:
             modules[-1]['hiddenCount'] = sum(key == m for key, _ in listed)
         if m == 'series':
-            last = db.execute("SELECT json_extract(report,'$.fallback') FROM scene_review").fetchone()
+            last = db.execute("SELECT value='1' FROM settings WHERE key='series.fallback'").fetchone()
+            if not last:
+                last = db.execute("SELECT json_extract(report,'$.fallback') FROM scene_review").fetchone()
             modules[-1]['fallback'] = bool(last and last[0])
         if m == 'nudity':
             try:

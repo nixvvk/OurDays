@@ -149,6 +149,14 @@ def published(db, photos):
         prior = enqueue(db, 'index-new', module, 'publish:' + module + ':' + version, version, ids, prior)
 
 
+# Manual and incoming scene checkpoints have their own journal run but
+# do not supersede a failed background job. A newer queued rule always does.
+LATEST_RULE_RUN = """SELECT max(r0.id) FROM training_run r0 WHERE r0.module={module}
+    AND (r0.module!='series' OR json_extract(r0.report,'$.batch') IS NULL OR EXISTS (
+        SELECT 1 FROM processing_job x WHERE x.module='series' AND x.kind='run'
+        AND x.retry='run:'||r0.id))"""
+
+
 def invalidate(db, photos):
     # Fence the old result even when the worker is already computing it.
     removed = set(photos)
@@ -165,10 +173,10 @@ def invalidate(db, photos):
         db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
         if kind == 'run':
             live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
-            if live and db.execute("""SELECT 1 FROM training_run r JOIN processing_job j
+            if live and db.execute(f"""SELECT 1 FROM training_run r JOIN processing_job j
                     ON j.retry='run:'||r.id AND j.module=r.module
                     WHERE j.id=? AND (r.state='running' OR
-                    (?='failed' AND r.state='stale' AND r.id=(SELECT max(id) FROM training_run WHERE module=r.module)
+                    (?='failed' AND r.state='stale' AND r.id=({LATEST_RULE_RUN.format(module='r.module')})
                      AND r.version=(SELECT version FROM training_module WHERE module=r.module)))""",
                     (job,state)).fetchone():
                 try:
@@ -238,9 +246,9 @@ def retry(db, actor, data):
     count = 0
     for job, kind, module, ref in jobs:
         # A failed run can already have been undone, or replaced by a newer rule.
-        if kind == 'run' and not db.execute("""UPDATE training_run SET state='running',finished=NULL
+        if kind == 'run' and not db.execute(f"""UPDATE training_run SET state='running',finished=NULL
                 WHERE module=? AND state='stale' AND 'run:'||id=?
-                AND id=(SELECT max(id) FROM training_run WHERE module=?)
+                AND id=({LATEST_RULE_RUN.format(module='?')})
                 AND version=(SELECT version FROM training_module WHERE module=?)""",
                 (module, ref, module, module)).rowcount:
             db.execute("UPDATE processing_job SET state='stale' WHERE id=?", (job,))

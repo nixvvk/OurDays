@@ -167,16 +167,9 @@ def undo(admin, db, module, run, actor, *, view=None):
     db.execute("""UPDATE training_run SET report=json_set(report,'$.undone',json('true'),
                   '$.restored',?,'$.skipped',?,'$.laterUndo',?) WHERE id=?""",
                (restored, len(skipped), sum(s['reason'] == 'laterUndo' for s in skipped), run))
-    if module == 'series':
-        row = db.execute("SELECT before FROM training_action WHERE run=? AND object_type='checkpoint'",(run,)).fetchone()
-        prior = json.loads(row[0]) if row and not skipped else {}
-        for table in ('scene_restore', 'scene_review'):
-            removed = db.execute("DELETE FROM "+table+" WHERE batch=(SELECT json_extract(report,'$.batch') FROM training_run WHERE id=?)",
-                                 (run,)).rowcount
-            saved = prior.get(table)
-            if removed and saved and not db.execute("""SELECT 1 FROM training_run WHERE module='series'
-                    AND state='undone' AND json_extract(report,'$.batch')=?""", (saved[0],)).fetchone():
-                db.execute("INSERT INTO "+table+" VALUES(?,?,?,?)", saved)
+    after = getattr(admin, 'training_after_undo', {}).get(module)
+    if after:
+        after(db, run, skipped, actor)
     return dict(restored=restored, skipped=skipped)
 
 

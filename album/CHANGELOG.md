@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Stack corrections teach the album, once each
+
+When you split a stack, hide a frame or pick a different cover frame, the album learns from it, and counts it only once. Undoing a correction takes the lesson back. A preferred cover style is used only after it proves better on events it did not learn from. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Teach how photo series are grouped in three short rounds
 
 The album asks about ten series at a time, from nearly identical frames to clearly different ones. After three rounds it applies what it learned to the whole album. It does so only if the learned rule does better than the default on events it did not learn from. Nothing is hidden, and the run can be undone. Checked: the service tests, including opposite answers giving opposite results. No deployment.
