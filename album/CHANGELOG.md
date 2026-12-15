@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The reconnect test covers checking and applying names
+
+The reconnect test now runs a temporary made-up album over its own HTTPS and goes through previewing names, applying them, asking again, reading the history and undoing, without sending a picture. Checked: the test on its own and in the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Christmas design
 
 Choosing Christmas in Album settings adds a row of warm lights under the top bar, a small fir branch, gold touches and slow snow in the header of the album and upload pages, never over admin lists. The snow stops in a hidden tab and for anyone who asks for less motion, and printing stays plain. Choosing Light or Dark removes it all at once. Checked: page tests for contrast, motion, printing and removal, and a look in a browser with made-up settings. Not checked: Safari, phones and a full album. No deployment.
