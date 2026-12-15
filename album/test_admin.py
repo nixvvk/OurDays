@@ -2756,6 +2756,33 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def test_ready_series_asks_only_about_doubtful_arrivals(self):
+  from hosting import processing, uploads
+  admin,store=self.server.admin,self.server.uploads
+  store.close()
+  def pair(photos,prints):
+   return [[p['id'] for p in photos[:2]]] if len(photos)>=2 else []
+  with opened(admin.store.db) as db,patch.object(uploads,'scene_candidates',pair), \
+       patch.object(uploads,'group_features',return_value=[1.]), \
+       patch.object(uploads,'several_probability',return_value=.42), \
+       patch.object(uploads,'scene_partition',side_effect=lambda group,*a:[group]), \
+       patch.object(uploads,'scene_change',return_value=.9):
+   with db:
+    db.execute("UPDATE training_rule SET rule=? WHERE module='series'",(json.dumps({'rounds':3}),))
+    processing.enqueue(db,'index-new','series','new-pair','1',['frame-2014-0'])
+   self.assertTrue(processing.work(db,store.processing_handlers))
+   subjects=[json.loads(s) for s, in db.execute('SELECT subject FROM training_question')]
+   self.assertEqual(len(subjects),1)
+   self.assertEqual(set(subjects[0]['photos']),{'frame-2014-0','frame-2014-1'})
+   self.assertEqual(subjects[0]['depth'],1)
+   self.assertFalse(admin.active_stacks(db))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'index-new','series','new-pair-again','1',['frame-2014-0'])
+   self.assertTrue(processing.work(db,store.processing_handlers))
+   self.assertEqual(db.execute('SELECT count(*) FROM training_round').fetchone()[0],1)
+   self.assertEqual(db.execute('SELECT count(*) FROM training_question').fetchone()[0],1)
+
  def test_series_worker_keeps_a_scoped_plan_through_unrelated_edits(self):
   from hosting import processing
   self.login()
@@ -2962,10 +2989,52 @@ class AllYearsSeriesTests(AdminBase):
   from hosting import series_rounds as series
   examples=[dict(event='day-'+str(i),photos=[f'a-{i}',f'b-{i}'],cover=f'b-{i}') for i in range(60)]
   self.assertFalse(any(series.preference(examples[:1],{},{})))
+  burst=[dict(e,event='day-'+str(i%5)) for i,e in enumerate(examples)]
+  self.assertFalse(any(series.preference(burst,{},{})))
   self.assertFalse(any(series.preference([dict(e,event='one') for e in examples],{},{})))
   self.assertFalse(any(series.preference([dict(e,photos=['a','b'],cover='b') for e in examples],{},{})))
   self.assertFalse(any(series.preference(examples,{e['cover']:1. for e in examples},{})))
   self.assertGreater(series.preference(examples,{}, {})[-1],0)
+
+ def test_series_restore_respects_cover_cutoff_and_empty_round(self):
+  from hosting import series_rounds as series,training
+  self.server.uploads.close()
+  admin=self.server.admin
+  admin.scene_run()
+  cards=admin.stack_list()['stacks']
+  def flip(c):
+   admin.stack_cover(c['id'],next(p['id'] for p in c['photos'] if not p['shown']))
+  flip(cards[0])
+  with opened(admin.store.db) as db:
+   first=series.cover_examples(db)
+   learned=self.server.uploads.processing_handlers['series'].learn(db,{})
+   self.assertEqual(len(first),1)
+   flip(cards[1])
+   self.assertEqual(len(series.cover_examples(db)),2)
+   with db:
+    db.execute("INSERT INTO training_rule VALUES('series',2,?,0,'restore',1)",(json.dumps(learned),))
+    db.execute("UPDATE training_module SET version=2 WHERE module='series'")
+   self.assertEqual(series.cover_examples(db),first)
+   with db:
+    db.execute("UPDATE training_rule SET rule='{}' WHERE module='series' AND version=2")
+   self.assertEqual(series.cover_examples(db),[])
+   before=list(db.execute("SELECT id FROM training_round"))
+   self.assertIsNone(training.save_round(db,'series',2,'',(),follow=True))
+   self.assertEqual(list(db.execute("SELECT id FROM training_round")),before)
+
+ def test_returning_to_the_automatic_cover_cancels_the_signal(self):
+  from hosting.series_rounds import cover_examples
+  self.server.uploads.close()
+  admin=self.server.admin
+  admin.scene_run()
+  card=admin.stack_list()['stacks'][0]
+  original=next(p['id'] for p in card['photos'] if p['shown'])
+  alternate=next(p['id'] for p in card['photos'] if not p['shown'])
+  with opened(admin.store.db) as db:
+   admin.stack_cover(card['id'],alternate)
+   admin.stack_cover(card['id'],original)
+   self.assertEqual(cover_examples(db),[])
+   self.assertEqual(db.execute('SELECT cover FROM photo_stacks WHERE id=?',(card['id'],)).fetchone()[0],original)
 
  def test_repeated_cover_changes_leave_one_current_signal(self):
   admin=self.server.admin
@@ -2974,7 +3043,7 @@ class AllYearsSeriesTests(AdminBase):
   card=admin.stack_list()['stacks'][0]
   keys=[p['id'] for p in card['photos']]
   keys.sort(key=lambda k:next(p['shown'] for p in card['photos'] if p['id']==k))
-  for i in range(10):
+  for i in range(11):
    admin.stack_cover(card['id'],keys[i%2])
   with opened(admin.store.db) as db:
    self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='series' AND undone IS NULL").fetchone()[0],1)

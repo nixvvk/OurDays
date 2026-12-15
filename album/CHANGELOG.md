@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Series learning keeps to your current choices
+
+Going back to an earlier series rule now also brings back its cover style. Picking the automatic cover again cancels your earlier change. After a new import, the album may ask one short question round about new photos it is unsure of. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Guides updated for filter checks and photo series
 
 The guides now match the album on filter checks, held and returned photos, how series are grouped and learned, and what undo does. Face recognition is marked as coming later. Checked: the documentation check. No deployment.

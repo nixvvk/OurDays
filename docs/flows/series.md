@@ -109,9 +109,9 @@ When a People index exists, compaction also reads face boxes (never vectors) to 
 
 ### Learning from stack changes
 
-Separate records different moments. Hide on a stack records a preference for a single frame and hides the other visible frames. An unrelated photo hide supplies no preference. Changing the first frame supplies a cover example. Picking the same frame again has no effect. Only the current cover counts once per stack. Undo removes the matching decision from future training. Ten current manual signals can trigger a background pass when there is no open round. They cannot count as completed width rounds.
+Separate records different moments. Hide on a stack records a preference for a single frame and hides the other visible frames. An unrelated photo hide supplies no preference. Changing the first frame supplies a cover example. Picking the same frame again has no effect. Only the current cover counts once per stack. Returning to the original automatic choice cancels the preference. Undo removes the matching decision from future training. Ten current manual signals can trigger a background pass when there is no open round. They cannot count as completed width rounds.
 
-For cover selection, each stack contributes its latest choice. The service reserves entire events and removes overlapping photos from the training set. A preference for sharpness, face presence or position applies only with at least eight training examples and eight independent checks, and only if it picks more correct covers. A tie keeps the starting rule. A new import revisits only groups containing a new photo once the series rule is ready.
+For cover selection, each stack contributes its latest choice. The service reserves entire events and removes overlapping photos from the training set. A preference for sharpness, face presence or position applies only with at least eight training examples and checks from at least eight distinct reserved events, and only if it picks more correct covers. A tie keeps the starting rule. A new import revisits only groups containing a new photo once the series rule is ready.
 
 ### Chance of keeping several frames
 
@@ -132,9 +132,9 @@ Questions (`pending`) appear under "Review groups". Compaction also leaves alone
 
 ## Short rounds
 
-For small rounds, the independent check can grow beyond the usual fifth to at most one third of whole events. This leaves enough checks after three rounds without weakening the minimum or using a training photo for validation. A restored width rule uses only surviving choices up to its original cutoff. Later choices still protect their stacks.
+For small rounds, the independent check can grow beyond the usual fifth to at most one third of whole events. This leaves enough checks after three rounds without weakening the minimum or using a training photo for validation. A restored rule uses only surviving width and cover choices up to their original cutoffs. A version saved before cover history was tracked uses the starting cover rule. Later choices still protect their stacks.
 
-A series round offers up to two bursts from each of five bands, from almost identical to visibly different. It varies the number of frames and shows at most two groups per event. Fewer than ten questions is normal when the album is small.
+A series round offers up to two bursts from each of five bands, from almost identical to visibly different. It varies the number of frames and shows at most two groups per event. Fewer than ten questions is normal when the album is small. Once the rule is ready, an import can offer one optional round about uncertain groups involving new frames. It leaves an open round in place. Groups that already include a stack stay in the full review so you can see its other frames.
 
 Pick one cover for an expandable stack, show all frames from the moment, or mark different moments. Unsure uses a question without recording a preference. A concurrent edit takes precedence when the round closes. After three rounds, or earlier if no new questions remain, the service checks the events assigned to the run. The report and undo history apply to the stacks it actually changed.
 

@@ -555,7 +555,7 @@ While running, errors and the upper bound are withheld. An unsure answer counts 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
 
-For `series`, only `compact` accepts an optional `cover` ID from this question (otherwise 400). Omitting it uses the first photo. This creates an expandable stack. `all` keeps each frame visible and `different` records different moments. `unsure` records no decision about the frames. A newer manual decision wins. On closing a round the service returns the background `run` ID. Reload after processing to find the next round, if any.
+For `series`, only `compact` accepts an optional `cover` ID from this question (otherwise 400). Omitting it uses the first photo. This creates an expandable stack. `all` keeps each frame visible and `different` records different moments. `unsure` records no decision about the frames. A newer manual decision wins. On closing a round the service returns the background `run` ID. Reload after processing to find the next round, if any. Once series training is ready, a new import can open one optional round for uncertain groups with new frames. It leaves an open round alone.
 
 #### POST /api/admin/training/<module>/back
 After a reload, GET the round again. When `canBack` is true, send the returned `lastQuestion` as `question` to retract your latest answer. Older pages may send the current open card ID instead. Either ID retracts only the last answer in that round. Other administrators receive null for the previous ID and cannot undo it. A stale revision or a closed round returns 409.
@@ -564,7 +564,7 @@ After a reload, GET the round again. When `canBack` is true, send the returned `
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
 
 #### POST /api/admin/training/<module>/restore
-Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold. Restoring a series rule runs a pass with its earlier evidence cutoff and opens no new round.
+Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id. Restoring or learning a rule creates a new version. Automatic hiding stays paused until that version passes its own audit. The worker checks this again before committing any hold. Restoring a series rule runs a pass with its earlier cutoffs for grouping decisions and cover selections and opens no new round.
 
 #### POST /api/admin/training/<module>/runs/<id>/undo
 Reverse actions that still belong to this completed or superseded run and whose current value matches. Returns `restored` and `skipped` (an array of object types, ids and reasons). A `laterEdit` or `laterUndo` supersedes this action. A `changed` object no longer matches the saved result. The run report retains its original counts and adds `undone`, `restored`, `skipped` and `laterUndo`. The current rule remains in effect.
@@ -680,7 +680,7 @@ Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "p
 Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the other visible members. Response `{"ok", "hidden"}`. Only these explicit stack decisions and cover changes provide manual series signals. A standalone photo hide supplies none.
 
 #### POST /api/admin/stacks/cover
-Request `{"stack", "photo"}`. Shows another visible photo of an active stack. Response `{"ok"}`. Selecting the current cover again is a no-op. Both stack writes reject missing or ended stacks. A new choice updates the series revision. Only the latest cover selection on each stack remains active. Undo withdraws the corresponding stack decision. Ten active signals with no open series round queue a background run without completing any width rounds.
+Request `{"stack", "photo"}`. Shows another visible photo of an active stack. Response `{"ok"}`. Selecting the current cover again is a no-op. Both stack writes reject missing or ended stacks. A new choice updates the series revision. Only the latest cover selection on each stack remains active. Selecting the original automatic cover again withdraws that preference. Undo withdraws the corresponding stack decision. Ten active signals with no open series round queue a background run without completing any width rounds.
 
 #### POST /api/admin/stacks/run
 Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel", "fallback"}`. `more: true` asks the page to call again with the same batch.
