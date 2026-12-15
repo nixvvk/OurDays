@@ -22,7 +22,7 @@ For the routes that read and write this data see [the HTTP API](http-api.md). Fo
 | Face index (sidecar) | `<database path>.people.sqlite3` | the recognition worker (see [recognition](../parts/recognition.md)). The service opens it read-only, except that "delete for good" removes the rows of that photo. |
 | The first archive | the site folder: `assets/*.json` (events) and `media/` (photos), or the table `archive_events` once folded in | a build outside the service. The service never writes these files. |
 
-The database holds `PRAGMA user_version` = `3` (`SCHEMA_VERSION`). Step 1 creates the tables of `shared_edits.py`. Step 2 adds columns. Step 3 separates reasons for hiding photos. Existing hides are manual unless an import receipt identifies the batch. A database with a higher number is refused at start and nothing is written. The tables of `uploads.py` are created with `CREATE TABLE IF NOT EXISTS` each time `UploadStore` starts.
+The database holds `PRAGMA user_version` = `3` (`SCHEMA_VERSION`). Step 1 creates the tables of `shared_edits.py`. Step 2 adds columns. Step 3 separates reasons for hiding photos. Existing hides are manual unless an import receipt, the latest event series choice or a completed series decision identifies the reason. A database with a higher number is refused at start and nothing is written. The tables of `uploads.py` are created with `CREATE TABLE IF NOT EXISTS` each time `UploadStore` starts.
 
 Dates are text. `YYYY-MM-DD` is a day, `YYYY-MM-DDTHH:MM:SS` a capture time (local time, no offset), and times written by the service (`at`, `created`, `*_at`) are ISO 8601 in UTC.
 

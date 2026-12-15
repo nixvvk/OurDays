@@ -233,7 +233,15 @@ class Store:
    if table in tables:
     for payload, in db.execute('SELECT payload FROM '+table):
      hidden.update(json.loads(payload).get('hiddenPhotos',[]))
-  Store.hold(db,hidden-receipts,'manual','migration')
+  # Only the last event decision is undoable. Earlier membership and open
+  # suggestions are not evidence that a currently hidden frame is theirs.
+  series=set()
+  for photos,kept in db.execute("""SELECT photos,kept FROM event_series_choices
+       WHERE id IN (SELECT max(id) FROM event_series_choices GROUP BY event)
+       UNION ALL SELECT photos,kept FROM series WHERE state='done' AND kept!=''"""):
+   series.update(set(json.loads(photos))-set(json.loads(kept)))
+  Store.hold(db,hidden&series,'series','migration')
+  Store.hold(db,hidden-receipts-series,'manual','migration')
   Store.hold(db,hidden&receipts,'import','migration')
  @staticmethod
  def active_holds(db):
@@ -3410,7 +3418,15 @@ class Admin:
     changed = photos - kept
     if not photos <= {p['id'] for p in event['photos']} or not changed <= hidden or photos & self.store.purged(db):
      raise FileExistsError()
-    changed = self.store.release(db,changed,'series')
+    # Do not consume the undo record if its own holds are missing. Other
+    # active reasons may legitimately leave some of the frames hidden.
+    if any(not db.execute("SELECT 1 FROM photo_hold WHERE photo=? AND reason='series' AND released IS NULL",
+                          (photo,)).fetchone() for photo in changed):
+     raise FileExistsError()
+    freed = self.store.release(db,changed,'series')
+    if changed - freed - self.store.active_holds(db):
+     raise FileExistsError()
+    changed = freed
     hidden -= changed
     action = 'series-undo'
     db.execute('DELETE FROM event_series_choices WHERE id=?', (last[0],))
