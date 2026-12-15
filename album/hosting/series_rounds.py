@@ -10,6 +10,39 @@ except ImportError:
     import processing, series_choices, training, uploads, training_journal as journal
 
 
+def signal(admin, db, stack, event, photos, answer, cover=None):
+    """The stack operation itself is the signal. General photo hides never call this."""
+    if not getattr(admin.store, 'uploads', None):
+        return
+    key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover))
+    who = getattr(admin.actor, 'name', '') or ''
+    log = db.execute('SELECT max(id) FROM admin_log').fetchone()[0]
+    journal.signal(admin, db, 'series', key, answer, who, 'stack-'+str(log))
+
+
+def cover_examples(db):
+    # Repeated changes to one stack express one current preference.
+    examples = {}
+    for raw, in db.execute("""SELECT signal FROM training_answer WHERE module='series' AND signal IS NOT NULL
+                              AND answer='cover' AND undone IS NULL AND json_valid(signal) ORDER BY id"""):
+        example = json.loads(raw)
+        if isinstance(example, dict) and example.get('cover') in example.get('photos', []):
+            examples[example['stack']] = example
+    return list(examples.values())
+
+
+def preference(examples, quality, boxes):
+    delta = [0., 0., 0.]
+    for example in examples:
+        group, chosen = example['photos'], example['cover']
+        peak = max(1, max(quality.get(k, 0) for k in group))
+        features = [(quality.get(k, 0)/peak, int(bool(boxes.get(k))), i/max(1, len(group)-1))
+                    for i, k in enumerate(group)]
+        for i, values in enumerate(zip(*features)):
+            delta[i] += values[group.index(chosen)]-sum(values)/len(values)
+    return [v/(40+len(examples)) for v in delta]
+
+
 def band(width):
     return 'width-'+str(1+sum(width >= edge for edge in (.25, .50, .80, 1.10)))
 
@@ -71,7 +104,10 @@ class Series:
 
     def learn(self, db, prior):
         # The existing event choices are the unique training rows for the width model.
-        return dict(rounds=db.execute("""SELECT count(*) FROM training_round
+        signals = db.execute("""SELECT count(*) FROM training_answer WHERE module='series'
+                  AND signal IS NOT NULL AND rule_version=(SELECT version FROM training_module WHERE module='series')
+                  AND undone IS NULL""").fetchone()[0]
+        return dict(manual=signals >= 10, rounds=db.execute("""SELECT count(*) FROM training_round
             WHERE module='series' AND closed IS NOT NULL""").fetchone()[0])
 
     def decide(self, db, rid, actor):
@@ -126,14 +162,17 @@ class Series:
             return lambda db: None
         with closing(self.store.connect()) as db:
             version, rule = journal.rule(db, self.module)
-            rounds = json.loads(rule).get('rounds', 0)
+            previous = json.loads(rule)
+            ready = previous.get('rounds', 0) >= 3 or previous.get('manual', False)
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
                                              (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
             stamp = self.admin.scene_version(db, part.scope)
-            cards = self.sample(db, fresh) if part.kind != 'run' or rounds < 3 else []
+            cards = self.sample(db, fresh) if part.retry.startswith('round:') or not ready else []
             chosen = training.choose(db, self.module, cards) if cards else ()
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
         plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
+        if ready and part.kind == 'index-new':
+            plan = self.admin.scene_run(prepare='incoming', affected=fresh, scope=part.scope)
 
         def apply(db):
             if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db, part.scope) != stamp:

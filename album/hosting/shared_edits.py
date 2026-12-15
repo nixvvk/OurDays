@@ -3050,7 +3050,7 @@ class Admin:
   except FileExistsError:self.scene_progress={'busy':False,'stale':True}
   except Exception:self.scene_progress={'busy':False,'failed':True}
 
- def scene_run(self,apply=True,progress=None,prepare=None,scope=None):
+ def scene_run(self,apply=True,progress=None,prepare=None,affected=None,scope=None):
   """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
   try:from . import uploads as engine
   except ImportError:import uploads as engine
@@ -3071,6 +3071,9 @@ class Admin:
    choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
+   try:from . import series_rounds
+   except ImportError:import series_rounds
+   examples=series_rounds.cover_examples(db)
   events=self.review_events();hidden=self.hidden_ids()
   index={p['id']:p for e in events for p in e['photos']}
   data=[]
@@ -3088,6 +3091,9 @@ class Admin:
    with opened(self.people.path) as faces:
     for key,x,y,w,h in faces.execute('SELECT photo,x,y,w,h FROM face ORDER BY w*h DESC'):
      if key in index and key not in hidden:boxes.setdefault(key,(x,y,w,h))
+  examples=[r for r in examples if all(k in index and k not in hidden for k in r['photos'])]
+  for example in examples:example['photos'].sort(key=lambda k:(index[k].get('date',''),k))
+  preference=series_rounds.preference(examples,quality,boxes)
   batch='scene-'+secrets.token_hex(12);stamp=now()
   frozen=set(reviewed);replaceable={}
   for ident,row in rows.items():
@@ -3098,7 +3104,9 @@ class Admin:
     frozen.update(keys)
    else:replaceable.setdefault(event,{})[shown]=(ident,keys)
   before=[];after=[];pending=[];gain=0;settled=0;separate=0;measured={}
-  if scope is not None and previous:
+  if affected is not None and previous:
+   pending=[(event,group) for event,group in json.loads(previous[0])['pending'] if affected.isdisjoint(group)]
+  elif scope is not None and previous:
    pending=[(event,group) for event,group in json.loads(previous[0])['pending'] if event not in scope[0]]
   for pos,event in enumerate(events,1):
    if scope is not None and event['id'] not in scope[0]:continue
@@ -3113,6 +3121,7 @@ class Admin:
    fp=self.store.uploads.event_fingerprints(candidates)
    event_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
    for group in engine.scene_candidates(candidates,fp):
+    if affected is not None and affected.isdisjoint(group):continue
     photos=[visible[k] for k in group]
     features=engine.group_features(photos,fp)
     if not features:continue
@@ -3127,7 +3136,7 @@ class Admin:
      if k in boxes:
       try:details[k]=engine.scene_detail(self.file_of(visible[k],'preview'),boxes[k])
       except (OSError,LookupError):pass
-    bins=engine.scene_partition(group,fp,details,quality,protected,chance)
+    bins=engine.scene_partition(group,fp,details,quality,protected,chance,preference)
     spread=max(engine.scene_change(group[0],k,fp,details) for k in group[1:])
     # Two strongly different frames can both stand. An intermediate pair is a
     # question, not an instruction to hide anything. Multi-cover bursts can
@@ -3161,10 +3170,10 @@ class Admin:
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
-   if after or prepare:
+   if after or (prepare and prepare!='incoming'):
     try:from . import scene_journal
     except ImportError:import scene_journal
-    scene_journal.record(db,batch,before,after,report,prepare,expected=dict(version[-1]))
+    scene_journal.record(db,batch,before,after,report,None if prepare=='incoming' else prepare,expected=dict(version[-1]))
    if after:
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
@@ -3287,9 +3296,13 @@ class Admin:
    row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
    members=(json.loads(row[3]) if row[3] else [row[1],row[2]]) if row else []
    if photo not in members:raise LookupError('This stack has changed. Refresh the page.')
+   if row[1]==photo:return {'ok':True}
    others=[i for i in members if i!=photo]
    db.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(photo,others[0],json.dumps([photo,*others]),ident))
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'stack-cover',photo,row[0],'series',getattr(self.actor,'name','') or ''))
+   try:from . import series_rounds
+   except ImportError:import series_rounds
+   series_rounds.signal(self,db,ident,row[0],members,'cover',photo)
   return {'ok':True}
 
  def stack_decide(self, ident, action):
@@ -3316,6 +3329,9 @@ class Admin:
     edit['hiddenPhotos']=sorted(hidden|changed)
     db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(row[0],json.dumps(edit,ensure_ascii=False),revision+1,stamp))
    db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',[(stamp,kind,i,row[0],'series',name) for i in sorted(changed) or ['']])
+   try:from . import series_rounds
+   except ImportError:import series_rounds
+   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different')
   return {'ok':True,'hidden':len(changed)}
 
  def stack_relink(self, apply=False):
