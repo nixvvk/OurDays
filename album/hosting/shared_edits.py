@@ -3342,8 +3342,8 @@ class Admin:
    hidden=set(edit.get('hiddenPhotos',[]))
    changed=set(members)-{row[1]} if action=='hide' else set();stamp=now();name=getattr(self.actor,'name','') or ''
    kind='series-hide' if changed else 'series-different'
-   db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
-              (row[0],json.dumps(members),json.dumps([row[1]] if changed else members),kind,name,revision+bool(changed),stamp,'stack'))
+   choice=db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
+              (row[0],json.dumps(members),json.dumps([row[1]] if changed else members),kind,name,revision+bool(changed),stamp,'stack')).lastrowid
    if changed:
     self.store.hold(db,changed,'series',name)
     edit['hiddenPhotos']=sorted(hidden|changed)
@@ -3352,7 +3352,7 @@ class Admin:
    try:from . import series_rounds
    except ImportError:import series_rounds
    if view:view.visible=view.visible-changed
-   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different',view=view)
+   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different',view=view,choice=choice)
   return {'ok':True,'hidden':len(changed)}
 
  def stack_relink(self, apply=False):
@@ -3599,6 +3599,10 @@ class Admin:
     hidden -= changed
     action = 'series-undo'
     db.execute('DELETE FROM event_series_choices WHERE id=?', (last[0],))
+    if db.execute("""UPDATE training_answer SET undone=? WHERE module='series'
+                  AND signal IS NOT NULL AND undone IS NULL AND json_valid(signal)
+                  AND json_extract(signal,'$.choice')=?""",(time.time(),last[0])).rowcount:
+     db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
    else:
     group = groups.get(payload.get('series')) if isinstance(payload.get('series'),str) else None
     owners=self.standing_covers(active)

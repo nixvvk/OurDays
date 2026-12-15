@@ -4,6 +4,7 @@ from collections import Counter
 from copy import copy
 import hashlib
 import json
+import time
 
 try:
     from . import processing, series_choices, training, uploads, training_journal as journal
@@ -11,11 +12,16 @@ except ImportError:
     import processing, series_choices, training, uploads, training_journal as journal
 
 
-def signal(admin, db, stack, event, photos, answer, cover=None, *, view):
+def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=None):
     """The stack operation itself is the signal. General photo hides never call this."""
     if not getattr(admin.store, 'uploads', None):
         return
-    key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover))
+    if answer == 'cover':
+        # Replacing a favourite is one evolving preference for this stack.
+        db.execute("""UPDATE training_answer SET undone=? WHERE module='series' AND answer='cover'
+                   AND undone IS NULL AND json_valid(signal) AND json_extract(signal,'$.stack')=?""",
+                   (time.time(), stack))
+    key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover, choice=choice))
     who = getattr(admin.actor, 'name', '') or ''
     log = db.execute('SELECT max(id) FROM admin_log').fetchone()[0]
     journal.signal(admin, db, 'series', key, answer, who, 'stack-'+str(log), view=view)
@@ -128,10 +134,7 @@ class Series:
 
     def learn(self, db, prior):
         # The existing event choices are the unique training rows for the width model.
-        signals = db.execute("""SELECT count(*) FROM training_answer WHERE module='series'
-                  AND signal IS NOT NULL AND rule_version=(SELECT version FROM training_module WHERE module='series')
-                  AND undone IS NULL""").fetchone()[0]
-        return dict(manual=signals >= 10, rounds=db.execute("""SELECT count(*) FROM training_round
+        return dict(rounds=db.execute("""SELECT count(*) FROM training_round
             WHERE module='series' AND closed IS NOT NULL""").fetchone()[0])
 
     def decide(self, db, rid, actor):
@@ -187,7 +190,7 @@ class Series:
         with closing(self.store.connect()) as db:
             version, rule = journal.rule(db, self.module)
             previous = json.loads(rule)
-            ready = previous.get('rounds', 0) >= 3 or previous.get('manual', False)
+            ready = previous.get('rounds', 0) >= 3
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
                                              (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
             stamp = self.admin.scene_version(db, part.scope)

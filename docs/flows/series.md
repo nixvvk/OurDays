@@ -109,7 +109,7 @@ When a People index exists, compaction also reads face boxes (never vectors) to 
 
 ### Learning from stack changes
 
-Separate records different moments. Hide on a stack records a preference for a single frame and hides the other visible frames. An unrelated photo hide supplies no preference. Changing the first frame supplies a cover example. Picking the same frame again has no effect. Every ten manual signals can trigger a background pass when there is no open round.
+Separate records different moments. Hide on a stack records a preference for a single frame and hides the other visible frames. An unrelated photo hide supplies no preference. Changing the first frame supplies a cover example. Picking the same frame again has no effect. Only the current cover counts once per stack. Undo removes the matching decision from future training. Ten current manual signals can trigger a background pass when there is no open round. They cannot count as completed width rounds.
 
 For cover selection, each stack contributes its latest choice. The service reserves entire events and removes overlapping photos from the training set. A preference for sharpness, face presence or position applies only with at least eight training examples and eight independent checks, and only if it picks more correct covers. A tie keeps the starting rule. A new import revisits only groups containing a new photo once the series rule is ready.
 

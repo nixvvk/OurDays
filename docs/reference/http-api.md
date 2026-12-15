@@ -680,7 +680,7 @@ Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "p
 Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the other visible members. Response `{"ok", "hidden"}`. Only these explicit stack decisions and cover changes provide manual series signals. A standalone photo hide supplies none.
 
 #### POST /api/admin/stacks/cover
-Request `{"stack", "photo"}`. Shows another visible photo of an active stack. Response `{"ok"}`. Selecting the current cover again is a no-op. Both stack writes reject missing or ended stacks. A new choice updates the series revision. After ten signals with no open series round the service queues a background run.
+Request `{"stack", "photo"}`. Shows another visible photo of an active stack. Response `{"ok"}`. Selecting the current cover again is a no-op. Both stack writes reject missing or ended stacks. A new choice updates the series revision. Only the latest cover selection on each stack remains active. Undo withdraws the corresponding stack decision. Ten active signals with no open series round queue a background run without completing any width rounds.
 
 #### POST /api/admin/stacks/run
 Request `{"batch"?: "auto-YYYYMMDDTHHMMSS"}`. Stacks near-identical groups automatically for up to 15 seconds. Response `{"ok", "batch", "stacked", "photos", "sizes", "left", "more", "ownModel", "fallback"}`. `more: true` asks the page to call again with the same batch.

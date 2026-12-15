@@ -2537,6 +2537,22 @@ class EventCoverTests(AdminBase):
 
 class SeriesRoundsJourney(AdminBase):
  uploads=True
+ def test_ten_independent_changes_queue_a_pass_but_do_not_complete_width_training(self):
+  admin=self.server.admin
+  self.server.uploads.close()
+  events=[e for e in admin.store.events() if e['id'].startswith('scene-')][:10]
+  with opened(admin.store.db) as db:
+   with db:
+    for event in events:
+     a,b=[p['id'] for p in event['photos']]
+     db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES(?,?,?,?,'demo')",(event['id'],event['id'],a,b))
+   for event in events:
+    admin.stack_cover(event['id'],event['photos'][1]['id'])
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND module='series'").fetchone()[0],1)
+   rule=json.loads(db.execute("SELECT rule FROM training_rule WHERE module='series' ORDER BY version DESC").fetchone()[0])
+   self.assertEqual(rule['rounds'],0)
+   self.assertFalse(rule.get('manual'))
+
  def test_checkpoint_avoids_catalog_lock(self):
   admin=self.server.admin
   with opened(admin.store.db) as db:
@@ -2826,7 +2842,7 @@ class AllYearsSeriesTests(AdminBase):
   self.assertFalse(any(series.preference(examples,{e['cover']:1. for e in examples},{})))
   self.assertGreater(series.preference(examples,{}, {})[-1],0)
 
- def test_tenth_stack_choice_queues_without_reopening_the_catalogue(self):
+ def test_repeated_cover_changes_leave_one_current_signal(self):
   admin=self.server.admin
   self.server.uploads.close()
   admin.scene_run()
@@ -2836,8 +2852,24 @@ class AllYearsSeriesTests(AdminBase):
   for i in range(10):
    admin.stack_cover(card['id'],keys[i%2])
   with opened(admin.store.db) as db:
-   self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='series'").fetchone()[0],10)
-   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND module='series'").fetchone()[0],1)
+   self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='series' AND undone IS NULL").fetchone()[0],1)
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND module='series'").fetchone()[0],0)
+
+ def test_undo_also_withdraws_the_signal_for_this_choice(self):
+  admin=self.server.admin
+  admin.actor.name='Sky'
+  admin.scene_run()
+  card=admin.stack_list()['stacks'][0]
+  with opened(admin.store.db) as db:
+   for action in ('hide','separate','hide'):
+    admin.stack_decide(card['id'],action)
+    choice=db.execute('SELECT max(id) FROM event_series_choices').fetchone()[0]
+    def count():
+     return db.execute("SELECT count(*) FROM training_answer WHERE module='series' AND signal IS NOT NULL AND undone IS NULL").fetchone()[0]
+    self.assertEqual(count(),1)
+    admin.event_series_change(card['event'],dict(choice=choice),undo=True)
+    self.assertEqual(count(),0)
+    self.assertEqual(admin.hidden_ids(),set())
 
  def test_stack_updates_take_snapshot_outside_the_writer(self):
   admin=self.server.admin
