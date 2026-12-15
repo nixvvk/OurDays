@@ -32,6 +32,8 @@ def proof(db):
         decisions.append(('history','SELECT * FROM forget_history ORDER BY token'))
     if db.execute('PRAGMA user_version').fetchone()[0] >= 14:
         decisions.append(('examples','SELECT * FROM cover_examples ORDER BY event'))
+    if db.execute('PRAGMA user_version').fetchone()[0] >= 15:
+        decisions.append(('covers','SELECT * FROM automatic_cover ORDER BY event'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),

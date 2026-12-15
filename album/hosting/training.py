@@ -94,6 +94,8 @@ def current(db, module, revision):
         s = json.loads(raw)
         q = dict(id=key, position=pos, kind=kind, photos=s['photos'],
                  choices=CHOICES[module]+['unsure'], private=module in ('documents', 'nudity'))
+        if module == 'covers' and 'values' in s:
+            q['choices'] = ['first','second','third'][:len(s['photos'])]+['current','unsure']
         if module == 'faces':
             q['subject'] = dict(photo=s['photos'][0], face=s['face'])
         result.update(round=rid, total=pos-1+len(rows), answered=pos-1, question=q)
@@ -134,6 +136,8 @@ def dashboard(db, admin=None):
             except ImportError:
                 import people_generation
             modules[-1]['agreement'] = people_generation.agreement(admin.people, db)
+        if m == 'covers':
+            modules[-1]['answers'] = db.execute("SELECT count(*) FROM event_cover_vote").fetchone()[0]
         if m == 'series':
             last = db.execute("SELECT json_extract(report,'$.fallback') FROM scene_review").fetchone()
             modules[-1]['fallback'] = bool(last and last[0])
@@ -201,6 +205,12 @@ def open_round(db, module, version, actor, cards):
         except ImportError:
             import series_rounds
         chosen = list(series_rounds.select(cards, seen))
+    elif module=='covers' and cards and hasattr(cards[0],'values'):
+        try:
+            from . import cover_rounds
+        except ImportError:
+            import cover_rounds
+        chosen = list(cover_rounds.select(cards,seen))
     else:
         chosen = list(select(cards, seen))
     if not chosen:
