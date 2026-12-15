@@ -17,6 +17,11 @@ except ImportError:
 class Documents:
     job_kinds = ('index-new', 'rescore-all', 'run')
     module = 'documents'
+    allow = 'ordinary'
+    review_kind = 'document'
+
+    def group(self, values, rule):
+        return ''
     portion = 1
     run_portion = processing.LIMIT  # Rule passes read cached numbers without opening images.
 
@@ -211,9 +216,9 @@ class Documents:
                 db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                            (stamp, 'review-upload', photo, '', self.module, actor))
             elif photo in index and not index[photo][0].get('deleted'):
-                (keep if answer == 'ordinary' else hide).add(photo)
+                (keep if answer == self.allow else hide).add(photo)
         _, back, _ = self.admin.decide_holds(db, events, self.module, hide, keep, actor)
-        kind = 'document'
+        kind = self.review_kind
         for photo in keep | hide:
             before = index[photo][2]
             after = photo in hide or (before and photo not in back)
@@ -256,7 +261,10 @@ class Documents:
                 event = self.index[p][0]['id']
             else:
                 continue
-            cards.append(training.Card((p,), kind, score, event, stacks.get(p, ''), held=p in waiting))
+            if self.module == 'nudity' and p in waiting:
+                kind = 'border'
+            cards.append(training.Card((p,), kind, score, event, stacks.get(p, ''),
+                                       group=self.group(values, rule), held=p in waiting))
         return version, cards
 
     def __call__(self, part):

@@ -2843,6 +2843,48 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
    self.assertEqual(self.request(path)[1]['filtered'],0)
    self.assertEqual(self.state(ids[-1])[0],'document')
+ def test_privacy_round_on_held_upload_reuses_scores_without_publishing(self):
+  from contextlib import closing
+  from hosting import screening,processing
+  from test_uploads import photo_at
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  values=dict.fromkeys(screening.FIELDS,0.)
+  values.update(paper=.9,erotic=.85)
+  class Reader:
+   calls=0
+   def check(self,path):
+    self.calls+=1
+    return screening.admission(values)
+   def close(self):pass
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  store.screening=Reader()
+  batch,ident=self.send(photo_at(52,'2020-05-04T11:00:00'))
+  store.close()
+  photo='upload-'+ident
+  with closing(admin.store.connect()) as db:
+   while processing.work(db,store.processing_handlers):pass
+   api='/api/admin/training/nudity'
+   row=self.request(api+'/round')[1]
+   self.assertEqual(row['question']['photos'],[photo])
+   self.assertTrue(row['question']['private'])
+   self.assertNotIn('0.85',json.dumps(row))
+   self.assertEqual(self.request('/api/admin/training/photo/'+photo+'/preview',raw=True)[0],200)
+   post=dict(retry='answer',revision=row['revision'],question=row['question']['id'],answer='keep')
+   self.assertEqual(self.request(api+'/answer',dict(post,reason='random'))[0],400)
+   self.assertTrue(self.request(api+'/answer',post)[1]['closed'])
+   while processing.work(db,store.processing_handlers):pass
+   self.assertEqual(store.screening.calls,1)
+   self.assertEqual(self.state(ident)[0],'document')
+   self.assertEqual(self.state(ident)[1]['privacy'],'clear')
+   self.assertEqual(self.request(f'/api/upload-media/{ident}/full',raw=True)[0],404)
+   self.assertEqual(self.request('/api/admin/held?category=ordinary')[1]['filtered'],0)
+   modules=self.request('/api/admin/training')[1]['modules']
+   row=next(i for i in modules if i['module']=='nudity')
+   self.assertTrue(row['enabled'])
+   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='high'))
+   self.assertNotIn('thresholds',row)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at
   store=self.server.uploads

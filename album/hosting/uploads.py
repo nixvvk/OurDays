@@ -1199,7 +1199,7 @@ class UploadStore:
      observed=module.observation(full)
      ratio=max(im.width,im.height)/min(im.width,im.height)
      features.update(ratio=ratio,bar=int(im.height>im.width and 2.13<=ratio<=2.20 and bottom_bar(full)))
-    visual_scores=None
+    visual_scores=private=None
     if screen:doc=screenshot_hold()
     else:
      try:doc=self.ocr_function(full) if self.ocr_function else ocr(full,self.languages,features=features)
@@ -1221,11 +1221,14 @@ class UploadStore:
     elif candidates:status='similar'
     else:status='ready'
     if self.screening and status in ('document','similar','ready'):
-     try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
+     private=self.processing_handlers.get('nudity')
+     if private:private_observed=private.observation(full)
+     try:verdict=self.screening.check(full)
      except Exception:verdict='unavailable'
      visual='clear'
      if isinstance(verdict,protocol.Admission):
       visual_scores=verdict.scores
+      if private:verdict=private.admit(visual_scores)
       features.update({k:visual_scores[k] for k in ('paper','screen')})
      if isinstance(verdict,tuple):verdict,visual=verdict
      elif verdict in ('document','screenshot'):visual,verdict=verdict,'clear'
@@ -1266,6 +1269,8 @@ class UploadStore:
     if module and complete:
      # Cache availability never grants admission or loses a saved original.
      with suppress(sqlite3.Error,OSError,ValueError):module.remember(ident,features,observed)
+    if visual_scores is not None and private:
+     with suppress(sqlite3.Error,OSError,ValueError):private.remember(ident,visual_scores,private_observed)
    except OSError:
     retry=True;status='error'
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
@@ -1291,6 +1296,10 @@ class UploadStore:
      try:from . import processing
      except ImportError:import processing
      processing.enqueue(con,'index-new','documents','document-held:'+ident,'1',['upload-'+ident])
+    if data.get('privacy')=='hold' and 'nudity' in self.processing_handlers:
+     try:from . import processing
+     except ImportError:import processing
+     processing.enqueue(con,'index-new','nudity','held:'+ident,'1',['upload-'+ident])
     if verified or data.get('original') or status=='removed':
      prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND id!=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],ident))]
      if not retry:

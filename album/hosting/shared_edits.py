@@ -3980,9 +3980,10 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    except ImportError:import processing_backup
    server.backup.initialize_generation()
    processing_backup.rebuild(server.admin)
-   try:from . import document_rounds
-   except ImportError:import document_rounds
+   try:from . import document_rounds, privacy_rounds
+   except ImportError:import document_rounds, privacy_rounds
    server.uploads.processing_handlers['documents']=document_rounds.Documents(server.admin)
+   server.uploads.processing_handlers['nudity']=privacy_rounds.Privacy(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():

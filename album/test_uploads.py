@@ -4,6 +4,26 @@ from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
 class ScoreProtocolTests(unittest.TestCase):
+ def test_bounds_and_unambiguous_training_only(self):
+  from hosting import screening as s, privacy_rounds as r
+  def example(*values):
+   scores=dict.fromkeys(s.FIELDS,0.)
+   scores.update(zip(s.ZONES,values))
+   return scores
+  a,b,c=s.ZONES
+  holds=[(example(.31),'hide',None),(example(.32,.33),'keep',None),(example(.31),'unsure','female')]
+  self.assertEqual(r.fit(holds)['thresholds'],{k:.25 for k in s.ZONES})
+  keep=[(example(.299),'keep',None)]*60
+  self.assertGreater(r.fit(keep)['thresholds'][a],.299)
+  result=r.fit(keep+[(example(.30),'hide','female'),(example(.01),'hide','female')])
+  self.assertEqual(result['thresholds'],{a:.30,b:.25,c:.25})
+  self.assertEqual(result['misses'],1)
+  self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.7)
+  self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.21)
+  self.assertEqual(s.classify(example(.29),result['thresholds']),'clear')
+  self.assertEqual(s.classify(example(.30),result['thresholds']),'hold')
+  self.assertEqual(s.classify(dict(example(),erotic=.84),result['thresholds']),'question')
+
  def setUp(self):
   from hosting import screening as s
   self.s=s
