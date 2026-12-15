@@ -15,7 +15,7 @@ FILTERS = ('documents', 'nudity')
 def migrate(db):
     db.execute("""CREATE TABLE training_audit(id INTEGER PRIMARY KEY,module,version,created,admin,
                   candidates,sample,checked INTEGER DEFAULT 0,errors INTEGER DEFAULT 0,
-                  state TEXT DEFAULT 'running',bound,UNIQUE(module,version))""")
+                  state TEXT DEFAULT 'running',bound,reader TEXT NOT NULL DEFAULT '',UNIQUE(module,version))""")
 
 
 def bound(total, n, errors):
@@ -33,12 +33,19 @@ def bound(total, n, errors):
     return lo/total
 
 
-def status(db, module):
-    row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),a.candidates
+def reader(admin, module):
+    worker = getattr(admin, 'training_snapshots', {}).get(module)
+    return worker.model if worker else ''
+
+
+def status(db, module, admin=None):
+    row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),a.candidates,a.reader
         FROM training_audit a JOIN training_module m USING(module,version) WHERE a.module=?""", (module,)).fetchone()
     if not row:
         return dict(state='none', checked=0, planned=0, candidates=0, errors=0, bound=None, target=.05)
-    state, n, errors, upper, planned, pool = row
+    state, n, errors, upper, planned, pool, expected = row
+    if admin and state == 'passed' and expected != reader(admin, module):
+        state = 'paused'
     if state == 'running':
         n += db.execute("""SELECT count(*) FROM training_answer a JOIN training_question q ON a.question=q.id
             JOIN training_round r ON q.round=r.id WHERE r.module=? AND r.closed IS NULL
@@ -61,7 +68,10 @@ def prepare(admin, db, module):
             "SELECT 1 FROM training_run WHERE module=? AND state='running'", (module,)).fetchone():
         raise FileExistsError
     stamp = db.execute('PRAGMA data_version').fetchone()
+    before = reader(admin, module)
     candidates, used = provider(db)
+    if before != reader(admin, module):
+        raise FileExistsError
     # One representative per repeat group, in both the audit and the action.
     # Exclude entire groups used for tuning. Do not extrapolate to their siblings.
     scenes, pool = set(used), {}
@@ -70,20 +80,20 @@ def prepare(admin, db, module):
             pool[key] = kind
             scenes.add(scene)
     sample = random.SystemRandom().sample(sorted(pool), min(len(pool), 60))
-    return stamp, json.dumps(pool), sample
+    return stamp, json.dumps(pool), sample, before
 
 
 def start(db, module, version, actor, prepared):
     # Groups, withdrawals or training signals may have changed the audit
     # population. Fail closed if there was a commit while building the sample.
-    stamp, pool, sample = prepared
+    stamp, pool, sample, signature = prepared
     if stamp != db.execute('PRAGMA data_version').fetchone():
         raise FileExistsError
     if not sample:
         return None
-    audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample)
-                VALUES(?,?,?,?,?,?)""", (module, version, time.time(), actor,
-                                         pool, json.dumps(sample))).lastrowid
+    audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,reader)
+                VALUES(?,?,?,?,?,?,?)""", (module, version, time.time(), actor,
+                                          pool, json.dumps(sample), signature)).lastrowid
     return page(db, audit, module, version, actor, sample)
 
 
@@ -96,12 +106,15 @@ def page(db, audit, module, version, actor, remaining):
     return rid
 
 
-def close(db, module, rid, actor):
-    audit, version, pool, sample, checked, wrong, state = db.execute("""
-        SELECT a.id,a.version,a.candidates,a.sample,a.checked,a.errors,a.state FROM training_audit a
+def close(db, module, rid, actor, admin):
+    audit, version, pool, sample, checked, wrong, state, expected = db.execute("""
+        SELECT a.id,a.version,a.candidates,a.sample,a.checked,a.errors,a.state,a.reader FROM training_audit a
         JOIN training_question q ON a.id=json_extract(q.subject,'$.audit')
         WHERE q.round=? AND a.module=? LIMIT 1""", (rid, module)).fetchone()
     if state != 'running':
+        return None
+    if reader(admin, module) != expected:
+        db.execute("UPDATE training_audit SET state='paused' WHERE id=?", (audit,))
         return None
     sample, candidates = json.loads(sample), json.loads(pool)
     answers = list(db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer

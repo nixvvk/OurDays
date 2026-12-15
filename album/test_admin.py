@@ -275,6 +275,25 @@ class TrainingTests(AdminBase):
    with db:db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
    self.assertFalse(audit.approved(db,'documents'))
 
+ def test_changed_reader_cannot_inherit_a_filter_audit(self):
+  from hosting import document_rounds,filter_audit
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda *_:dict(dense=1)
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  api=self.root_url+'/documents'
+  self.assertEqual(self.request(api+'/audit',dict(retry='start',revision=0))[0],200)
+  q=self.request(api+'/round')[1]['question']
+  with patch.object(document_rounds.Documents,'model','changed'):
+   post=dict(retry='last',revision=1,question=q['id'],answer='document')
+   result=self.request(api+'/answer',post)
+   self.assertEqual(result[0],200)
+   self.assertIsNone(result[1]['run'])
+   with opened(admin.store.db) as db:
+    self.assertFalse(filter_audit.approved(db,'documents'))
+    self.assertEqual(filter_audit.status(db,'documents')['state'],'paused')
+
  def test_unsure_does_not_pass_a_complete_sample_or_allow_rerolling(self):
   from contextlib import closing
   from hosting import filter_audit as audit

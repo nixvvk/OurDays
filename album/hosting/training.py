@@ -105,7 +105,7 @@ def dashboard(db, admin=None):
         audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
         if m in filter_audit.FILTERS:
-            audit = filter_audit.status(db, m)
+            audit = filter_audit.status(db, m, admin)
         rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
             AND NOT EXISTS(SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')""",
                             (m,)).fetchone()[0]
@@ -321,7 +321,8 @@ def lock_decision(admin, db, module, action, actor, retry, digest):
         # the album writer and retry if a publisher committed in between.
         for _ in range(4):
             marker = db.execute('PRAGMA data_version').fetchone()
-            closing = action == 'restore' or len(pending(db, module)) == 1
+            rows = pending(db, module)
+            closing = action == 'restore' or (len(rows) == 1 and rows[0][2] != 'audit')
             view = provider.snapshot(db) if closing and replay(db, actor, retry, digest) is None else None
             db.execute('BEGIN IMMEDIATE')
             if db.execute('PRAGMA data_version').fetchone() == marker:
@@ -395,7 +396,7 @@ def request(admin, db, route, post, data):
         rid = row['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed'] and row['question']['kind'] == 'audit':
-            result['run'] = filter_audit.close(db, module, rid, actor)
+            result['run'] = filter_audit.close(db, module, rid, actor, admin)
         elif result['closed']:
             decision = view.decide if view else getattr(admin, 'training_decisions', {}).get(module)
             if decision:

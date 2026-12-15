@@ -249,7 +249,10 @@ class Documents:
 
     def audit_pool(self, db):
         """Use visible, scored photos only. Any answered sibling blocks its repeat group."""
-        current = json.loads(journal.rule(db, self.module)[1])
+        saved = journal.rule(db, self.module)
+        current = self.read_rule(saved[1]) if saved else None
+        if current is None or (not current and saved[1] != '{}'):
+            return {}, set()
         self.admin.hidden_ids()
         groups = self.admin.active_stacks(db)
         stacks = {p: 'stack:'+str(key) for group in groups.values() for key, (cover, rest) in group.items()

@@ -60,7 +60,7 @@ def proof(db, source_schema=None):
     for name,(cols,key) in UPLOADS.items():
         decisions.append((name, f'SELECT {cols} FROM {name} ORDER BY {key}' if name in tables else 'SELECT 1 WHERE 0'))
     if schema >= 8:
-        decisions.append(('training_audit', 'SELECT id,module,version,created,admin,candidates,sample,checked,errors,state,bound FROM training_audit ORDER BY id'))
+        decisions.append(('training_audit', 'SELECT id,module,version,created,admin,candidates,sample,checked,errors,state,bound,reader FROM training_audit ORDER BY id'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
