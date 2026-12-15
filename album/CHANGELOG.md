@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Review held documents in short rounds
+
+Photos that were held on upload because they looked like documents can now be reviewed in short rounds. Answering "ordinary photo" does not publish anything by itself: it puts the photo on a list an administrator can add to the album in one step. A photo with a passport line, bank account number or identity details is never put on that list. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-16 — Training: "Start verification" only when a check can start
 
 On the Training page, the "Start verification" button for documents and private content no longer appears when the album cannot start a new check. Instead the card says why: another learning round is needed first, or there are no new photos to check yet. Checked: the page tests in English and Ukrainian. No deployment.

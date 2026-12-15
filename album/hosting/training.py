@@ -1,5 +1,5 @@
 """Small administrator rounds. Only a POST may open a round or change a rule."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import random
@@ -42,9 +42,10 @@ class Card:
     event: str
     stack: str = ''
     face: str = ''
+    held: bool = field(default=False, kw_only=True)
 
     def subject(self):
-        return dict(photos=self.photos, face=self.face)
+        return dict(photos=self.photos, face=self.face, held=True) if self.held else dict(photos=self.photos, face=self.face)
 
 
 def select(cards, seen):
@@ -128,6 +129,36 @@ def dashboard(db, admin=None):
     return dict(modules=modules, jobs=jobs)
 
 
+
+def should_continue(rounds, errors):
+    return rounds < 5 and (len(errors) < 8 or sum(errors) > 1)
+
+
+def follow_up(db, module, version, cards, imported=False):
+    """Stop asking independently of the separate audit for automatic actions."""
+    if pending(db, module):
+        return ()
+    last, count = previous_round(db, module)
+    if not imported:
+        if not last or not db.execute('SELECT 1 FROM training_round WHERE id=? AND version=?',
+                                     (last, version-1)).fetchone():
+            return ()
+        if not db.execute("SELECT 1 FROM training_rule WHERE module=? AND version=? AND source='answers'",
+                          (module, version)).fetchone():
+            return ()
+        answers = db.execute("""SELECT q.score,a.answer FROM training_answer a JOIN training_question q
+            ON q.id=a.question WHERE q.round=? AND a.undone IS NULL AND a.answer!='unsure'""", (last,))
+        errors = [(s >= .5) != (answer not in ('ordinary', 'keep')) for s, answer in answers]
+        # Documents have a stricter stop. A short, accurate round should
+        # not prompt another one, even if the general eight-answer target is unmet.
+        if not should_continue(count, errors) or (module == 'documents' and sum(errors) <= 1):
+            return ()
+    answered = {p for raw, in db.execute("""SELECT q.subject FROM training_question q JOIN training_answer a
+        ON a.question=q.id WHERE a.module=? AND a.undone IS NULL""", (module,))
+                for p in json.loads(raw)['photos']}
+    return cards if any(c.kind == 'border' and answered.isdisjoint(c.photos) for c in cards) else ()
+
+
 @dataclass(frozen=True)
 class Rescore:
     photos: tuple
@@ -147,13 +178,21 @@ def choose(db, module, cards):
     return chosen
 
 
-def save_round(db, module, version, actor, chosen):
+def previous_round(db, module):
+    return db.execute("""SELECT r.id,coalesce(json_extract(q.subject,'$.depth'),1)
+        FROM training_round r JOIN training_question q ON r.id=q.round AND q.position=1
+        WHERE r.module=? AND r.closed IS NOT NULL AND q.kind!='audit'
+        ORDER BY r.id DESC LIMIT 1""", (module,)).fetchone() or (None, 0)
+
+
+def save_round(db, module, version, actor, chosen, *, follow=False):
     if not chosen:
         return None
+    depth = previous_round(db, module)[1] + 1 if follow else 1
     rid = db.execute('INSERT INTO training_round(module,version,created,admin) VALUES(?,?,?,?)',
                      (module, version, time.time(), actor)).lastrowid
     db.executemany('INSERT INTO training_question(round,position,kind,subject,score) VALUES(?,?,?,?,?)',
-                   ((rid, i, kind, json.dumps(c.subject()), c.score) for i, (c, kind) in enumerate(chosen, 1)))
+                   ((rid, i, kind, json.dumps(dict(c.subject(), depth=depth)), c.score) for i, (c, kind) in enumerate(chosen, 1)))
     return rid
 
 
@@ -350,4 +389,7 @@ def preview(admin, db, photo):
             item = admin.review_index().get(photo)
             if item and not item[0].get('deleted'):
                 return admin.file_of(item[1], 'preview')
+            worker = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}).get(module)
+            if worker and hasattr(worker, 'waiting') and photo in worker.waiting(db):
+                return worker.uploads.upload_media(photo[7:], 'preview', admin=True, held=True)
     raise LookupError('Photo not found')

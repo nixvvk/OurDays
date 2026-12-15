@@ -196,6 +196,26 @@ class TrainingTests(AdminBase):
   self.assertEqual((jobs['failed'],jobs['blocked']),(1,4))
   self.assertEqual(set(jobs['blockedModules']),set(processing.STAGES[1:]))
   self.assertNotIn('sample',str(jobs))
+ def test_document_stop_counts_consecutive_rounds_and_needs_two_misses(self):
+  from hosting import training as t
+  with opened(self.server.admin.store.db) as db:
+   for v in range(1,8):
+    cards=[t.Card((f'p{v}-{i}',),'border',.35,'day') for i in range(2)]
+    selected=t.choose(db,'documents',cards)
+    follow=v not in (1,6)
+    t.save_round(db,'documents',v,'',selected,follow=follow)
+    for _ in range(2):
+     q=t.current(db,'documents',0)['question']
+     t.answer(db,'documents',0,v,'Sky',dict(answer='ordinary' if v==7 else 'document',question=q['id'],retry=str(q['id'])))
+    db.execute("INSERT INTO training_rule VALUES('documents',?,'{}',1,'answers',2)",(v+1,))
+    fresh=[t.Card(('fresh',),'border',.35,'next')]
+    self.assertEqual(bool(t.follow_up(db,'documents',v+1,fresh)),v not in (5,7))
+ def test_stop_after_five_or_after_eight_with_one_miss(self):
+  from hosting import training as t
+  self.assertTrue(t.should_continue(3,[False]*7))
+  self.assertFalse(t.should_continue(2,[False]*7+[True]))
+  self.assertTrue(t.should_continue(4,[False]*8+[True]*2))
+  self.assertFalse(t.should_continue(5,[True]*10))
  def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
   api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
   self.assertEqual(self.request(api)[0],401)
@@ -2664,6 +2684,8 @@ class HeldInboxTests(AdminBase):
   docs=store.processing_handlers['documents']
   with patch.object(uploads,'capture_marker',return_value=True),patch.object(uploads,'ocr') as reader:
    _,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  with store.connect() as db:
+   self.assertIsNone(db.execute("SELECT 1 FROM processing_item WHERE photo=?",('upload-'+ident,)).fetchone())
   reader.assert_not_called()
   self.assertEqual(self.state(ident)[0],'document')
   self.assertNotIn('upload-'+ident,docs.cached())
@@ -2695,6 +2717,132 @@ class HeldInboxTests(AdminBase):
   docs.remember(ident,saved,observed)
   self.assertNotIn('upload-'+ident,docs.cached())
   self.assertEqual(self.request(f'/api/upload-media/{ident}/preview',raw=True)[0],404)
+ def test_held_answers_stay_private_and_new_evidence_wins(self):
+  from hosting import document_rounds
+  from test_uploads import photo_at
+  store=self.server.uploads
+  store.processing_handlers.clear()
+  store.ocr_function=lambda p:dict(suspected=True,reason='')
+  batch,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  store.close()
+  worker=document_rounds.Documents(self.server.admin)
+  with store.connect() as db:
+   worker.decide_waiting(db,'upload-'+ident,'ordinary')
+  with store.connect() as db:
+   for key in ('mrz','identity','bank'):
+    with self.subTest(key=key),patch.object(worker,'cached',return_value={'upload-'+ident:{key:1}}):
+     self.assertNotIn(ident,worker.ordinary(db))
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(ident,))
+  self.assertRaises(LookupError,store.upload_media,ident,'thumb',batch=batch)
+  with self.assertRaisesRegex(ValueError,'private review'):
+   store.publish(batch,dict(photos=[dict(id=ident,members=['ben'],differentPhoto=True,notDocument=True)]))
+  self.assertNotIn('documentReview',store.sender_batch(batch)['files'][0])
+
+ def test_held_card_cannot_hide_a_later_publication_or_consume_an_undo(self):
+  from hosting import document_rounds,training
+  from test_uploads import photo_at
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.processing_handlers.clear()
+  store.ocr_function=lambda p:dict(suspected=True,reason='')
+  ids=[self.send(photo_at(k,'2020-05-04T11:00:00'))[1] for k in (18,29)]
+  store.close()
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda p,o:dict(paper=.3)
+  photos=['upload-'+i for i in ids]
+  with opened(admin.store.db) as db:
+   worker.index={}
+   for photo in photos:worker.score(photo,None)
+   version,cards=worker.candidates(db,photos)
+   self.assertEqual(len(cards),2)
+   training.open_round(db,'documents',version,'Sky',cards)
+  self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=[
+   dict(photo=ids[0],members=['ben'],notDocument=True,differentPhoto=True)]))[0],200)
+  with opened(admin.store.db) as db:db.execute("UPDATE upload_files SET status='dismissed' WHERE id=?",(ids[1],))
+  api='/api/admin/training/documents'
+  for _ in range(2):
+   row=self.request(api+'/round')[1]
+   q=row['question']['id']
+   self.assertEqual(self.request(api+'/answer',dict(question=q,revision=row['revision'],answer='document',retry=str(q)))[0],200)
+  self.assertNotIn(photos[0],admin.hidden_ids())
+  with opened(admin.store.db) as db:
+   db.execute("UPDATE upload_files SET status='document' WHERE id=?",(ids[1],))
+   self.assertTrue(training.choose(db,'documents',[c for c in cards if c.photos[0]==photos[1]]))
+
+ def test_new_document_hold_is_offered_without_publication(self):
+  from hosting import document_rounds,processing
+  from test_uploads import photo_at
+  store=self.server.uploads
+  store.ocr_function=lambda p:dict(suspected=True,reason='')
+  worker=document_rounds.Documents(self.server.admin)
+  store.processing_handlers={'documents':worker}
+  worker.extract=lambda p,o:dict(paper=.3)
+  with patch.object(worker,'remember'):
+   _,ident=self.send(photo_at(51,'2020-05-04T11:00:00'))
+  store.close()
+  with opened(self.server.admin.store.db) as db:
+   while processing.work(db,store.processing_handlers):pass
+   card=db.execute("SELECT subject FROM training_question").fetchone()
+   self.assertIsNotNone(card)
+   self.assertEqual(json.loads(card[0])['photos'],['upload-'+ident])
+   self.assertEqual(self.state(ident)[0],'document')
+
+ def test_old_documents_round_and_bulk_suggestion_still_require_a_person(self):
+  from contextlib import closing
+  from hosting import processing,document_rounds
+  from test_uploads import photo_at
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.processing_handlers.clear()
+  store.ocr_function=lambda p:dict(suspected=True,reason='')
+  ids=[self.send(photo_at(k,'2020-05-04T11:00:00'))[1] for k in (47,51,59,62)]
+  worker=document_rounds.Documents(admin)
+  store.close()  # Drive the queue explicitly, without a second worker.
+  rows=dict(zip(ids,[dict(mrz=1),dict(paper=.3),dict(lines=0),dict(lines=0)]))
+  worker.extract=lambda path,original:rows.get(path.name[:32],dict(lines=0))
+  handlers={'documents':worker}
+  store.processing_handlers=handlers
+  api='/api/admin/training/documents'
+  path='/api/admin/held?category=ordinary'
+  with closing(admin.store.connect()) as db:
+   with db:db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(ids[-1],))
+   self.assertEqual(self.request(path)[1]['filtered'],0)
+   self.assertTrue(self.request(api+'/more',dict(revision=0,retry='begin'))[1]['running'])
+   while processing.work(db,handlers):pass
+   row=self.request(api+'/round')[1]
+   answered=[]
+   while row['question']:
+    q=row['question']
+    item=q['photos'][0]
+    answered.append(item)
+    self.assertEqual(self.request('/api/admin/training/photo/'+item+'/preview',raw=True)[0],200)
+    answer='ordinary' if item=='upload-'+ids[1] else 'unsure'
+    self.assertEqual(self.request(api+'/answer',dict(revision=row['revision'],question=q['id'],answer=answer,retry=str(q['id'])))[0],200)
+    row=self.request(api+'/round')[1]
+   self.assertIn('upload-'+ids[1],answered)
+   self.assertTrue(db.execute("SELECT 1 FROM admin_log WHERE action='review-upload' AND photo=?",('upload-'+ids[1],)).fetchone())
+   while processing.work(db,handlers):pass
+   # One ordinary answer covers only the exact photo. An independently
+   # validated two-sided rule can suggest another, never publish it.
+   self.assertEqual({i['id'] for i in self.request(path)[1]['unsure']},{ids[1]})
+   from hosting import document_scores
+   rule=document_scores.fit([({'ocr':0,'paper':.34,'ratio':1.65},'document'),({'ocr':0,'paper':.2,'ratio':1.3},'ordinary')]*15)
+   self.assertIn('document',rule)
+   with db:db.execute("UPDATE training_rule SET rule=? WHERE module='documents' AND version=2",(json.dumps(rule),))
+   # A model lacking a matching reader signature must not suggest releases.
+   self.assertEqual({i['id'] for i in self.request(path)[1]['unsure']},{ids[1]})
+   rule.update(model=worker.model)
+   with db:db.execute("UPDATE training_rule SET rule=? WHERE module='documents' AND version=2",(json.dumps(rule),))
+   page=self.request(path)[1]
+   self.assertEqual({i['id'] for i in page['unsure']},set(ids[1:3]))
+   self.assertEqual(self.request('/api/admin/training/photo/upload-'+ids[1]+'/preview',raw=True)[0],404)
+   self.assertTrue(all(self.state(i)[0]=='document' for i in ids))
+   selected=[dict(photo=i,notDocument=True,differentPhoto=True,members=['ben']) for i in ids[1:3]]
+   self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
+   self.assertEqual(self.request(path)[1]['filtered'],0)
+   self.assertEqual(self.state(ids[-1])[0],'document')
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at
   store=self.server.uploads

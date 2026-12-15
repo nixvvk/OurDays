@@ -3,6 +3,7 @@ from contextlib import closing
 from copy import copy
 from datetime import datetime, timezone
 import json
+import time
 import subprocess
 
 from PIL import Image
@@ -43,7 +44,32 @@ class Documents:
         own = {p for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=? AND released IS NULL',
                                      (self.module,))}
         self.admin.hidden_ids()
-        return own | self.admin.live_photos
+        return own | self.admin.live_photos | self.waiting(db).keys()
+
+    def waiting(self, db):
+        if not self.uploads:
+            return {}
+        # A combined hold reaches the privacy questions first. Removing the
+        # screening helper must never release previously flagged pictures.
+        return {'upload-'+i: (batch, answer) for i, batch, answer in db.execute('''
+            SELECT id,batch,json_extract(payload,'$.documentReview') FROM upload_files
+            WHERE status='document' AND coalesce(json_extract(payload,'$.privacy'),?)='clear'
+        ''', ('unavailable' if self.uploads.screening else 'clear',))}
+
+    def ordinary(self, db):
+        waiting = self.waiting(db)
+        saved = journal.rule(db, self.module)
+        rule = scores.compatible(saved[1], self.model) if saved else {}
+        evidence = self.cached(list(waiting), {}) if waiting else {}
+        return {p[7:] for p, values in evidence.items()
+                if not any(values.get(k) for k in ('mrz', 'bank', 'identity'))
+                and (waiting[p][1] == 'ordinary' or
+                     (rule and not waiting[p][1] and scores.verdict(values, rule) == 'clear'))}
+
+    def decide_waiting(self, db, photo, answer):
+        db.execute('''UPDATE upload_files SET payload=json_set(payload,'$.documentReview',?)
+                      WHERE id=? AND status='document' ''', (answer, photo[7:]))
+
 
     def request(self, db):
         ids = self.eligible(db)
@@ -169,13 +195,24 @@ class Documents:
         # Apply the whole round together so Back never releases or hides anything.
         events, index = self.events, self.index
         keep, hide = set(), set()
-        for photo, answer in db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
+        waiting = self.waiting(db)
+        stamp = datetime.now(timezone.utc).isoformat()
+        for photo, answer, held, key in db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer,
+                json_extract(q.subject,'$.held'),a.id
                 FROM training_question q JOIN training_answer a ON a.question=q.id
                 WHERE q.round=? AND a.undone IS NULL AND a.answer!='unsure'""", (rid,)):
-            if photo in index and not index[photo][0].get('deleted'):
+            if held or photo in waiting:
+                # A decision belongs to the held copy. A later placement or
+                # dismissal wins, and undoing it can make the card eligible again.
+                if photo not in waiting:
+                    db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), key))
+                    continue
+                self.decide_waiting(db, photo, answer)
+                db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                           (stamp, 'review-upload', photo, '', self.module, actor))
+            elif photo in index and not index[photo][0].get('deleted'):
                 (keep if answer == 'ordinary' else hide).add(photo)
         _, back, _ = self.admin.decide_holds(db, events, self.module, hide, keep, actor)
-        stamp = datetime.now(timezone.utc).isoformat()
         kind = 'document'
         for photo in keep | hide:
             before = index[photo][2]
@@ -189,7 +226,16 @@ class Documents:
             db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                 (stamp, 'review-hide' if photo in hide else 'review-keep', photo, index[photo][0]['id'], kind, actor))
 
-    def candidates(self, db):
+    def rating(self, values, rule):
+        score = max(scores.probabilities(values, rule))
+        decision = scores.verdict(values, rule)
+        kind = {'question': 'border', 'clear': 'sure-no'}.get(decision, 'sure-yes')
+        return kind, score
+
+    def ask_waiting(self, kind):
+        return kind == 'border'
+
+    def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)
         rule = scores.compatible(raw, self.model)
         allowed = self.eligible(db)
@@ -197,17 +243,27 @@ class Documents:
         stacks = {p: key for group in groups.values() for key, (cover, rest) in group.items()
                   for p in [cover, *rest]}
         cards = []
-        for p, values in self.cached(index=self.index).items():
-            if p not in allowed or p not in self.index or self.index[p][0].get('deleted'):
+        waiting = self.waiting(db)
+        for p, values in self.cached(ids,self.index).items():
+            if p not in allowed:
                 continue
-            score = max(scores.probabilities(values, rule))
-            kind = 'sure-yes' if score >= .8 else 'border' if score >= .2 else 'sure-no'
-            cards.append(training.Card((p,), kind, score, self.index[p][0]['id'], stacks.get(p, '')))
+            kind, score = self.rating(values, rule)
+            if p in waiting:
+                if waiting[p][1] or not self.ask_waiting(kind):
+                    continue
+                event = 'batch:'+waiting[p][0]
+            elif p in self.index and not self.index[p][0].get('deleted'):
+                event = self.index[p][0]['id']
+            else:
+                continue
+            cards.append(training.Card((p,), kind, score, event, stacks.get(p, ''), held=p in waiting))
         return version, cards
 
     def __call__(self, part):
         if self.job != (part.epoch, part.job):
-            self.index = self.admin.review_index() if part.kind != 'run' else {}
+            self.index = self.admin.review_index()
+            with closing(self.store.connect()) as db:
+                self.held = self.waiting(db)
             self.job = part.epoch, part.job
         for p in part.photos:
             if part.kind == 'run':
@@ -216,11 +272,21 @@ class Documents:
             item = self.index.get(p)
             if item and not item[0].get('deleted'):
                 self.score(p, item[1])
+            elif p in self.held:
+                self.score(p, None)
         if not part.last:
             return lambda db: None
         self.job = None
         with closing(self.store.connect()) as db:
-            version, cards = self.candidates(db) if part.retry.startswith('round:') else (None, ())
+            version, cards = None, ()
+            if part.retry.startswith('round:'):
+                version, cards = self.candidates(db)
+            elif part.kind in ('index-new', 'run') and not training.pending(db, self.module):
+                imported = part.kind == 'index-new'
+                ids = [p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
+                                               (part.job,))] if imported else None
+                version, pool = self.candidates(db, ids)
+                cards = training.follow_up(db, self.module, version, pool, imported)
             chosen = training.choose(db, self.module, cards) if cards else ()
         self.index = None
 
@@ -228,6 +294,6 @@ class Documents:
             if part.kind == 'run':
                 journal.complete(db, int(part.retry.removeprefix('run:')))
             if version and version == journal.rule(db, self.module)[0] and not training.pending(db, self.module):
-                if training.save_round(db, self.module, version, '', chosen):
+                if training.save_round(db, self.module, version, '', chosen, follow=part.kind == 'run'):
                     db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (self.module,))
         return apply
