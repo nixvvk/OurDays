@@ -3356,6 +3356,31 @@ class BackupTests(AdminBase):
    for name in ('privacy_gate','removed_photos','photo_dates','import_hidden'):
     db.execute('DROP TABLE '+name)
    self.assertTrue(pb.proof(db)['decisionsSHA256'])
+ def test_document_features_follow_the_file_and_detector(self):
+  from hosting import document_rounds
+  admin=self.server.admin
+  self.server.uploads.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  name='photo-a'
+  index=admin.review_index()
+  entry=index[name][1]
+  path=admin.file_of(entry,'full')
+  def replace(path,source):
+   path.write_bytes(album_jpeg('b'))
+   return {'dense':1}
+  worker.extract=replace
+  with self.assertRaises(FileExistsError):worker.score(name,entry)
+  worker.extract=lambda *_:{'dense':0}
+  worker.score(name,entry)
+  self.assertEqual(worker.cached([name],index),{name:{'dense':0}})
+  with patch.object(document_rounds.Documents,'model','other'):
+   self.assertEqual(worker.cached(),{})
+  path.write_bytes(album_jpeg('c'))
+  self.assertEqual(worker.cached([name],index),{})
+  worker.score(name,entry)
+  path.unlink()
+  self.assertEqual(worker.cached(),{})
+
  def test_document_round_restarts_and_returns_only_its_hold_after_restore(self):
   from contextlib import closing
   import restore_check,shutil

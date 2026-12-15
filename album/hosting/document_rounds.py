@@ -49,18 +49,38 @@ class Documents:
             uploads.ocr(p, self.uploads.languages, features=features)
         return scores.extract(path, original, read if self.ocr else None)
 
-    def score(self, photo, entry):
+    def paths(self, photo, entry):
         path = self.admin.file_of(entry, 'full')
         original = None
         if self.uploads and photo.startswith('upload-'):
             original = self.uploads.original(photo[7:])
             if original and (original.is_symlink() or not original.is_file()):
                 original = None
+        return path, original
+
+    def cached(self, ids=None, index=None):
+        # Share the worker's snapshot within a batch. Learners can run on a
+        # different thread and must take their own view of the catalogue.
+        def current(photo):
+            nonlocal index
+            if index is None:
+                index = self.admin.review_index()
+            item = index.get(photo)
+            if not item or item[0].get('deleted'):
+                return None
+            try:
+                return scores.stamp(*self.paths(photo, item[1]))
+            except (OSError, LookupError):
+                return None
+        return self.cache.all(self.module, self.model, ids, current=current)
+
+    def score(self, photo, entry):
+        path, original = self.paths(photo, entry)
         mark = scores.stamp(path, original)
         model = self.model
         if self.cache.read(photo, self.module, model, mark) is None:
             values = self.extract(path, original)
-            if mark != scores.stamp(path, original) or model != self.model:
+            if mark != scores.stamp(*self.paths(photo, entry)) or model != self.model:
                 raise FileExistsError
             self.cache.write(photo, self.module, model, mark, values)
 
@@ -69,7 +89,7 @@ class Documents:
             FROM training_answer a JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
         labels = list(rows)
-        values = self.cache.all(self.module, self.model, [p for p, _ in labels])
+        values = self.cached([p for p, _ in labels])
         return scores.fit((values[p], answer) for p, answer in labels if p in values) or prior
 
     def decide(self, db, rid, actor):
@@ -96,7 +116,7 @@ class Documents:
         stacks = {p: key for group in groups.values() for key, (cover, rest) in group.items()
                   for p in [cover, *rest]}
         cards = []
-        for p, values in self.cache.all(self.module, self.model).items():
+        for p, values in self.cached(index=self.index).items():
             if p not in allowed or p not in self.index or self.index[p][0].get('deleted'):
                 continue
             score = max(scores.probabilities(values, rule))
