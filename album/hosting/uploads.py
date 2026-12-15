@@ -743,6 +743,9 @@ class UploadStore:
       names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));
     CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
    ''')
+   try:from . import processing
+   except ImportError:import processing
+   processing.observe(con)
    # Remember activation across restarts. Losing the models must never switch protection off.
    root=self.db.parent/'privacy'
    if root.is_dir():con.execute('INSERT OR IGNORE INTO privacy_gate VALUES(1)')
@@ -751,6 +754,7 @@ class UploadStore:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
   self.processing_handlers={}
+  self.processing_error=False;self.processing_thread=None
   if start_worker:
    self.clear_old_transfers()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
@@ -770,6 +774,7 @@ class UploadStore:
  def close(self):
   self.stop.set();self.wake.set()
   if self.thread:self.thread.join(timeout=70)
+  if self.processing_thread:self.processing_thread.join(timeout=70)
   if self.screening:self.screening.close()
   self.match_hashes=None
  def read(self,url):
@@ -820,17 +825,32 @@ class UploadStore:
     if self.thread:
      with closing(self.connect()) as con:self.prepare_matches(con)
     self.index_ready=True;self.index_error=''
+ def background(self):
+  # A long handler must never occupy the worker that admits new uploads.
+  try:from . import processing
+  except ImportError:import processing
+  while not self.stop.is_set():
+   try:
+    # Editing service snapshots use tuples for optimistic version comparisons.
+    connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
+    with closing(connect()) as db:
+     more=self.index_ready and processing.work(db,self.processing_handlers,admission=self.available)
+     self.processing_error=False
+     if more:continue
+   except Exception:
+    # A queue contention or retry is independent of the upload index.
+    self.processing_error=True
+   self.stop.wait(1)
+
  def worker(self):
   while not self.stop.is_set():
    try:
     self._base_events()
     if not self.index_ready:self.rebuild_index()
     if self.available and self.index_ready and self.process_one():continue
-    if self.processing_handlers and self.index_ready:
-     try:from . import processing
-     except ImportError:import processing
-     with closing(self.connect()) as db:
-      if processing.work(db,self.processing_handlers):continue
+    if self.processing_handlers and self.index_ready and self.processing_thread is None:
+     self.processing_thread=threading.Thread(target=self.background,daemon=True)
+     self.processing_thread.start()
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()
  def create(self,payload):

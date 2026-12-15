@@ -1,5 +1,8 @@
 """One album queue. Inference runs between transactions. Only finish may commit results."""
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
+import sqlite3
+import threading
 import hashlib
 import json
 import os
@@ -25,6 +28,49 @@ def migrate(db):
     db.execute("""CREATE TABLE processing_item(job INTEGER, position INTEGER, photo TEXT NOT NULL,
                   PRIMARY KEY(job,position)) WITHOUT ROWID""")
     db.execute("CREATE INDEX processing_photo ON processing_item(photo,job)")
+    db.execute("CREATE TABLE processing_input(photo TEXT PRIMARY KEY, rev INTEGER NOT NULL)")
+    observe(db)
+
+
+def observe(db):
+    """Upload tables can be created either before or after the editing store."""
+    tables = {t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'processing_input' not in tables:
+        return
+    sources = {
+        'photo_hold': 'SELECT @.photo AS p',
+        'photo_dates': 'SELECT @.photo AS p',
+        'person_choice': 'SELECT @.photo AS p',
+        'person_exclusion': 'SELECT @.photo AS p',
+        'import_operations': "SELECT json_extract(value,'$[0]') AS p FROM json_each(@.names)",
+        'upload_events': "SELECT json_extract(value,'$.id') AS p FROM json_each(@.payload,'$.photos')",
+        'upload_folders': "SELECT json_extract(value,'$.id') AS p FROM json_each(@.payload,'$.photos')",
+    }
+    for table, query in sources.items():
+        if table not in tables:
+            continue
+        for action in ('INSERT','UPDATE','DELETE'):
+            rows = [query.replace('@', alias) for alias in ('OLD','NEW')
+                    if (alias,action) not in (('OLD','INSERT'),('NEW','DELETE'))]
+            if action == 'INSERT' and table.startswith('upload_'):
+                # REPLACE does not fire DELETE triggers on the default SQLite settings.
+                rows.append(query.replace('@.payload',f'(SELECT payload FROM {table} WHERE id=NEW.id)'))
+            when = ''
+            if table.startswith('upload_') and action == 'UPDATE':
+                when = 'WHEN ' + ' OR '.join(
+                    f"json_extract(OLD.payload,'$.{k}') IS NOT json_extract(NEW.payload,'$.{k}')"
+                    for k in ('photos','hiddenPhotos','deleted','kind'))
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS processing_{table}_{action} BEFORE {action} ON {table}
+                {when} BEGIN
+                  INSERT INTO processing_input SELECT p,1 FROM
+                    ({' UNION '.join(rows)}) WHERE p IS NOT NULL
+                    ON CONFLICT(photo) DO UPDATE SET rev=rev+1;
+                END""")
+
+
+def inputs(db, photos):
+    return tuple((p, rev) for p, rev in db.execute("""SELECT photo,rev FROM processing_input
+        WHERE photo IN (SELECT value FROM json_each(?)) ORDER BY photo""", (json.dumps(photos),)))
 
 
 def restored(db):
@@ -68,7 +114,7 @@ def published(db, photos):
     prior_count = db.execute("""SELECT coalesce(max(job),0) FROM processing_item
         JOIN processing_job ON job=id WHERE photo IN (SELECT value FROM json_each(?))
         AND state='stale'""", (json.dumps(ids),)).fetchone()[0]
-    version = hashlib.sha256(json.dumps([ids, prior_count]).encode()).hexdigest()
+    version = hashlib.sha256(json.dumps([ids, prior_count, inputs(db, ids)]).encode()).hexdigest()
     prior = None
     for module in STAGES:
         prior = enqueue(db, 'index-new', module, 'publish:' + module + ':' + version, version, ids, prior)
@@ -79,6 +125,8 @@ def invalidate(db, photos):
     removed = set(photos)
     if not removed:
         return
+    db.executemany("""INSERT INTO processing_input VALUES(?,1)
+                        ON CONFLICT(photo) DO UPDATE SET rev=rev+1""", ((p,) for p in removed))
     jobs = db.execute("""SELECT id,kind,module,cursor,predecessor FROM processing_job
         WHERE state IN ('working','queued') AND id IN (
           SELECT job FROM processing_item WHERE photo IN (SELECT value FROM json_each(?)))
@@ -106,7 +154,16 @@ def invalidate(db, photos):
 
 
 def progress(db):
-    return dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
+    result = dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
+    if result.get('failed'):
+        rows = db.execute("""WITH RECURSIVE chain(id,module,state) AS (
+            SELECT id,module,state FROM processing_job WHERE state='failed'
+            UNION SELECT j.id,j.module,j.state FROM processing_job j JOIN chain b
+            ON j.predecessor=b.id WHERE j.state='queued')
+            SELECT module FROM chain WHERE state='queued'""").fetchall()
+        result['blocked'] = len(rows)
+        result['blockedModules'] = sorted({m for m, in rows})
+    return result
 
 
 @dataclass(frozen=True)
@@ -118,9 +175,10 @@ class Portion:
     photos: tuple
     epoch: str
     token: str
+    inputs: tuple
 
 
-def take(db, handlers, *, clock=None, limit=LIMIT):
+def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
     if not handlers or not 1 <= limit <= LIMIT:
         return None
     if not db.execute("SELECT 1 FROM processing_job WHERE state IN ('working','queued') LIMIT 1").fetchone():
@@ -131,7 +189,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT):
         moment = time.time() if clock is None else clock
         if not current:
             return None
-        if (db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone() and
+        if (admission and db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone() and
                 db.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing') LIMIT 1").fetchone()):
             return None
         if db.execute("SELECT 1 FROM processing_job WHERE state='working' AND expiry>?", (moment,)).fetchone():
@@ -151,7 +209,56 @@ def take(db, handlers, *, clock=None, limit=LIMIT):
         token = secrets.token_hex(16)
         db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
-        return Portion(job, module, version, cursor, photos, current, token)
+        return Portion(job, module, version, cursor, photos, current, token, inputs(db, photos))
+
+
+def renew(db, part, *, clock=None):
+    """A late heartbeat must never resurrect an expired lease."""
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        now = time.time() if clock is None else clock
+        return epoch(db) == part.epoch and bool(db.execute("""UPDATE processing_job SET expiry=?
+            WHERE id=? AND token=? AND state='working' AND expiry>?""",
+            (now + LEASE, part.job, part.token, now)).rowcount)
+
+
+@contextmanager
+def heartbeat(db, part):
+    path = db.execute("PRAGMA database_list").fetchone()[2]
+    stopped = threading.Event()
+
+    def pulse():
+        while not stopped.wait(LEASE/3):
+            try:
+                with closing(sqlite3.connect(path, timeout=5)) as other:
+                    if not renew(other, part):
+                        break
+            except sqlite3.OperationalError:
+                continue  # The same token and expiry are checked again on commit.
+
+    thread = threading.Thread(target=pulse, daemon=True)
+    if path:
+        thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        if path:
+            thread.join()
+
+
+def apply_result(db, apply):
+    # A handler must leave the outer transaction to finish(). Refuse even a nested
+    # context manager's premature COMMIT before any change becomes durable.
+    def authorize(code, *unused):
+        return sqlite3.SQLITE_DENY if code == sqlite3.SQLITE_TRANSACTION else sqlite3.SQLITE_OK
+    db.set_authorizer(authorize)
+    try:
+        apply(db)
+        if not db.in_transaction:
+            raise RuntimeError('Processing handler ended its transaction')
+    finally:
+        db.set_authorizer(None)
 
 
 def finish(db, part, apply, *, clock=None):
@@ -175,20 +282,25 @@ def finish(db, part, apply, *, clock=None):
         if removed:
             invalidate(db, removed)
             return False
-        apply(db)
+        if part.inputs != inputs(db, part.photos):
+            db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
+                         WHERE id=?""", (part.job,))
+            return False
+        apply_result(db, apply)
         cursor = part.cursor + len(part.photos)
         db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state=?,cursor=? WHERE id=?""",
                    ('done' if cursor == row[0] else 'queued', cursor, part.job))
         return True
 
 
-def work(db, handlers):
+def work(db, handlers, *, admission=True):
     """Each handler computes outside the lock and returns a small database callback."""
-    part = take(db, handlers)
+    part = take(db, handlers, admission=admission)
     if not part:
         return False
     try:
-        apply = handlers[part.module](part)
+        with heartbeat(db, part):
+            apply = handlers[part.module](part)
         return finish(db, part, apply)
     except Exception:
         # Never persist paths, model output or exception details in the album.

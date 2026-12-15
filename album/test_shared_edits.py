@@ -94,6 +94,69 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertIsNone(q.take(db,handlers))
   self.assertEqual(q.progress(db),{'done':5,'stale':10})
 
+ def test_hold_move_merge_date_and_people_fence_just_the_current_inputs(self):
+  from hosting.uploads import UploadStore
+  uploads=UploadStore(self.store.webroot,self.store.db,start_worker=False)
+  self.addCleanup(uploads.close)
+  db,q=self.db,self.queue
+  with db:
+   for name in ('one','two'):
+    db.execute('INSERT INTO upload_events VALUES(?,?)',(name,json.dumps({'photos':[{'id':'p1' if name=='one' else 'p3'}]})))
+  self.submit(ids=['p1'])
+  def race(operation):
+   old=q.take(db,{'documents'})
+   self.assertIsNotNone(old)
+   with db:operation()
+   self.assertFalse(q.finish(db,old,self.fail))
+  race(lambda:self.store.hold(db,{'p1'},'manual','admin'))
+  race(lambda:self.store.release(db,{'p1'},'manual'))
+  race(lambda:db.execute("INSERT INTO photo_dates VALUES('one','p1','two','2023-08-01')"))
+  race(lambda:db.execute("UPDATE upload_timeline SET payload=json_set(payload,'$.photos[0].people',json_array('Example')) WHERE id='one'"))
+  race(lambda:db.execute("UPDATE upload_events SET payload=json_remove(payload,'$.photos[0]') WHERE id='one'"))
+  race(lambda:db.execute("INSERT OR REPLACE INTO upload_events VALUES('two',?)",(json.dumps({'photos':[{'id':'p1'}]}),)))
+  race(lambda:db.execute("DELETE FROM upload_events WHERE id='two'"))
+  last=q.take(db,{'documents'})
+  with db:
+   self.store.hold(db,{'p3'},'manual','admin')
+   db.execute("INSERT INTO edits VALUES('one','{}',1,'now')")
+  self.assertTrue(q.finish(db,last,lambda db:None))
+
+ def test_republish_after_completed_undo_and_blocked_stages(self):
+  db,q=self.db,self.queue
+  def publish():
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    q.published(db,['abc'])
+  publish()
+  for _ in q.STAGES:q.finish(db,q.take(db,set(q.STAGES)),lambda db:None)
+  publish()
+  self.assertEqual(q.progress(db),{'done':5})
+  with db:q.invalidate(db,['upload-abc'])
+  publish()
+  for _ in range(3):q.finish(db,q.take(db,set(q.STAGES)),None)
+  progress=q.progress(db)
+  self.assertEqual((progress['failed'],progress['blocked']),(1,4))
+  self.assertEqual(set(progress['blockedModules']),set(q.STAGES[1:]))
+
+ def test_long_portion_renews_until_takeover_and_rejects_an_early_commit(self):
+  db,q=self.db,self.queue
+  self.submit()
+  with db:
+   db.execute("CREATE TABLE upload_files(status TEXT)")
+   db.execute("INSERT INTO upload_files VALUES('queued')")
+  lease=q.take(db,{'documents'},clock=0,admission=False)
+  self.assertTrue(q.renew(db,lease,clock=110))
+  self.assertIsNone(q.take(db,{'documents'},clock=125,admission=False))
+  self.assertFalse(q.renew(db,lease,clock=231))
+  other=q.take(db,{'documents'},clock=232,admission=False)
+  self.assertFalse(q.renew(db,lease,clock=233))
+  def commit(db):
+   db.execute("INSERT INTO settings VALUES('early','1','now')")
+   db.commit()
+  import sqlite3
+  with self.assertRaises(sqlite3.DatabaseError):q.finish(db,other,commit,clock=234)
+  self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='early'").fetchone())
+
  def test_child_priority_never_changes_the_parent(self):
   import os
   argv,kwargs=self.queue.worker_command(['worker','--check'])
@@ -110,7 +173,7 @@ class ProcessingQueueTests(unittest.TestCase):
     raise RuntimeError('private detail')
    return bad
   for _ in range(3):self.queue.work(self.db,{'documents':compute})
-  self.assertEqual(self.queue.progress(self.db),{'failed':1})
+  self.assertEqual(self.queue.progress(self.db),{'failed':1,'blocked':0,'blockedModules':[]})
   self.assertIsNone(self.db.execute("SELECT value FROM settings WHERE key='mistake'").fetchone())
 
 class VersionTests(unittest.TestCase):
