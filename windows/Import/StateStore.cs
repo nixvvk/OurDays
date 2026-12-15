@@ -43,7 +43,7 @@ public sealed record SavedAlbumState(
     string? SenderId = null,
     bool SenderChosen = false,
     string? AlbumId = null,
-    int? Generation = null)
+    long? Generation = null)
 {
     public const int CurrentVersion = 1;
 }
@@ -162,7 +162,7 @@ public sealed class StateStore
         return Path.Combine(directory, $"album-{hash}.json");
     }
 
-    public SavedAlbumState? Load(Uri address, string? albumId = null, int? generation = null)
+    public SavedAlbumState? Load(Uri address, string? albumId = null, long? generation = null)
     {
         string normalized = AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri;
         if (!string.IsNullOrWhiteSpace(albumId))

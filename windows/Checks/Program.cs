@@ -829,11 +829,15 @@ static async Task CheckAlbumIdentity(string parentRoot)
     File.WriteAllText(Path.Combine(folder, "p2.jpg"), "img-2");
     var st = new StateStore(sdir);
 
-    // Case 1: Same album (albumId = alb-1, generation = 1).
-    var server1 = new ResumeSimulated { AlbumId = "alb-1", Generation = 1, RecordsSenders = true };
+    const long gen1 = 1765770000123456L;
+    const long gen2 = 1765770000987654L;
+
+    // Case 1: Same album (albumId = alb-1, 16-digit microsecond generation).
+    var server1 = new ResumeSimulated { AlbumId = "alb-1", Generation = gen1, RecordsSenders = true };
     using (var c1 = new AlbumClient(server1))
     {
         var dest1 = await c1.Connect("https://old.home.test");
+        Check(dest1.Info.Generation == gen1, "H5 case 1 deserializes 64-bit microsecond generation");
         var lib1 = Library.Scan(folder, false);
         var sel1 = new Selection(lib1, dest1);
         sel1.SetSender("ivy");
@@ -842,7 +846,8 @@ static async Task CheckAlbumIdentity(string parentRoot)
         Check(out1.Summary == new Summary(2, 0, 0, 0), "H5 case 1 initial send");
 
         var loaded1 = st.Load(dest1.Address, dest1.Info.AlbumId, dest1.Info.Generation);
-        Check(loaded1 != null && loaded1.Receipts.Count == 2 && loaded1.SenderId == "ivy", "H5 case 1 state persisted by albumId");
+        Check(loaded1 != null && loaded1.Generation == gen1 && loaded1.Receipts.Count == 2 && loaded1.SenderId == "ivy",
+            "H5 case 1 state persisted by albumId with 64-bit generation");
         var sel1b = new Selection(lib1, dest1);
         sel1b.RestoreFrom(loaded1!);
         var out1b = await c1.SendWithState(sel1b, "win-key", st, null, default);
@@ -850,7 +855,7 @@ static async Task CheckAlbumIdentity(string parentRoot)
     }
 
     // Case 2: New album at the old address (different albumId = alb-2, empty album).
-    var server2 = new ResumeSimulated { AlbumId = "alb-2", Generation = 1 };
+    var server2 = new ResumeSimulated { AlbumId = "alb-2", Generation = gen1 };
     using (var c2 = new AlbumClient(server2))
     {
         var dest2 = await c2.Connect("https://old.home.test");
@@ -863,8 +868,8 @@ static async Task CheckAlbumIdentity(string parentRoot)
         Check(out2.Summary == new Summary(2, 0, 0, 0), "H5 case 2: new album receives both photos fresh");
     }
 
-    // Case 3: Older backup restored at old address (same albumId = alb-1, generation bumped to 2, missing p2).
-    var server3 = new ResumeSimulated { AlbumId = "alb-1", Generation = 2 };
+    // Case 3: Older backup restored at old address (same albumId = alb-1, generation bumped to gen2, missing p2).
+    var server3 = new ResumeSimulated { AlbumId = "alb-1", Generation = gen2 };
     // Simulate older backup that only kept p1.
     var libScan = Library.Scan(folder, false);
     string p1Id = Library.Digest(libScan.LibraryId("win-key") + "\np1.jpg");
@@ -873,8 +878,9 @@ static async Task CheckAlbumIdentity(string parentRoot)
     using (var c3 = new AlbumClient(server3))
     {
         var dest3 = await c3.Connect("https://old.home.test");
+        Check(dest3.Info.Generation == gen2, "H5 case 3 deserializes bumped 64-bit generation");
         var loaded3 = st.Load(dest3.Address, dest3.Info.AlbumId, dest3.Info.Generation);
-        Check(loaded3 != null && loaded3.Receipts.Count == 0 && loaded3.Pending == null && loaded3.SenderId == "ivy",
+        Check(loaded3 != null && loaded3.Generation == gen2 && loaded3.Receipts.Count == 0 && loaded3.Pending == null && loaded3.SenderId == "ivy",
             "H5 case 3: generation bump clears stale receipts and pending while preserving album choices");
         var sel3 = new Selection(libScan, dest3);
         sel3.RestoreFrom(loaded3!);
@@ -882,12 +888,12 @@ static async Task CheckAlbumIdentity(string parentRoot)
         Check(out3.Summary == new Summary(1, 1, 0, 0), "H5 case 3: restored album re-receives missing p2 and confirms p1");
     }
 
-    // Case 4: Same album at a new address (same albumId = alb-1, generation = 2, new URL).
+    // Case 4: Same album at a new address (same albumId = alb-1, generation = gen2, new URL).
     using (var c4 = new AlbumClient(server3))
     {
         var dest4 = await c4.Connect("https://new-home.test");
         var loaded4 = st.Load(dest4.Address, dest4.Info.AlbumId, dest4.Info.Generation);
-        Check(loaded4 != null && loaded4.Receipts.Count == 1 && loaded4.SenderId == "ivy"
+        Check(loaded4 != null && loaded4.Generation == gen2 && loaded4.Receipts.Count == 1 && loaded4.SenderId == "ivy"
             && loaded4.Address == "https://new-home.test/",
             "H5 case 4: same album at new address finds saved state by albumId");
         var sel4 = new Selection(libScan, dest4);
@@ -895,6 +901,30 @@ static async Task CheckAlbumIdentity(string parentRoot)
         Check(sel4.Count == 2, "H5 case 4: saved choices carried across address change");
         var out4 = await c4.SendWithState(sel4, "win-key", st, null, default);
         Check(out4.Summary == new Summary(0, 2, 0, 0), "H5 case 4: same album at new address confirms all photos without re-uploading");
+    }
+
+    // Case 5: Interrupted import resumes cleanly under a 16-digit microsecond generation and drops pending on restore.
+    var server5 = new ResumeSimulated { AlbumId = "alb-resume", Generation = gen1 };
+    using (var c5 = new AlbumClient(server5))
+    {
+        var dest5 = await c5.Connect("https://resume-gen.home.test");
+        var sel5 = new Selection(libScan, dest5);
+        foreach (var p in libScan.Photos) sel5.Assign(p, [dest5.Info.Members[0]]);
+        using var cts = new CancellationTokenSource();
+        server5.AfterUploads = 1;
+        server5.OnHitUpload = cts.Cancel;
+        try { await c5.SendWithState(sel5, "win-key", st, null, cts.Token); throw new Exception("H5 case 5 interrupt missed"); }
+        catch (OperationCanceledException) { }
+        server5.OnHitUpload = null;
+        server5.AfterUploads = 0;
+
+        var pending = st.Load(dest5.Address, dest5.Info.AlbumId, dest5.Info.Generation);
+        Check(pending?.Pending != null && pending.Generation == gen1, "H5 case 5 pending batch persisted with 64-bit generation");
+        var sel5b = new Selection(libScan, dest5);
+        sel5b.RestoreFrom(pending!);
+        var resumed = await c5.SendWithState(sel5b, "win-key", st, null, default);
+        Check(resumed.Summary == new Summary(2, 0, 0, 0) && server5.BatchesCreated == 1 && server5.TotalUploads == 2,
+            "H5 case 5 resumes same batch under 64-bit generation without re-uploading photo 1");
     }
 }
 
@@ -989,7 +1019,7 @@ sealed class ResumeSimulated : HttpMessageHandler
     public bool RecordsSenders;
     public bool SupportsScans;
     public string? AlbumId;
-    public int? Generation;
+    public long? Generation;
     public string? RejectBody;
     public string RejectError = "The server is running low on free space";
     public int InterruptedUploads;
