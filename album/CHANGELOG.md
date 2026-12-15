@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The colours of the admin page have names
+
+Every colour of the admin page, including its overview picture, is now named once, so the designs (light, dark and Christmas) can change it. The page looks exactly as before. Checked: every rule compared with the previous file after replacing the names by their colours; a test finds fixed colours, colours in places some browsers do not read, and text with too little contrast. Not checked: the page in Safari. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — A new home album can start by itself and update safely
 
 `scripts/album-service.py` installs a new album for one account on a Mac, on Linux or on Windows, and starts it at sign-in, or at start-up if the family chooses. By default it answers only on that computer; the home network needs HTTPS. An update is prepared from the reviewed checkout and tested on the computer, with a full copy of the album, before the family's devices see it. If the test fails, the previous album comes back. `status` names the most likely cause when the album does not answer. Checked: twelve tests of the supervisor and the update, and the sign-in job registered, reloaded and removed on GitHub's Mac and Linux computers with a made-up family. Not checked: a real restart, start-up before sign-in, a real Windows task, real devices on a home network. Existing installations keep their own procedure. No deployment.
