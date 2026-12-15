@@ -423,7 +423,7 @@ for(const lang of ['en','uk']){
    calls.push({url,body});
    if(url==='/api/admin/homes')return status404
     ?{ok:false,status:404,json:async()=>({error:'Not found'})}
-    :{ok:true,status:200,json:async()=>({homes:[{id:'h1',name:'Base',place:'Lisbon',lat:38.72,lon:-9.14,from:'2023-01-01',until:null}],grouping:{awayKm:50,bridgeKm:25,weeklyHomeGroups:true},undo:undoKey})};
+    :{ok:true,status:200,json:async()=>({homes:[{id:'h1',name:'Base',place:'Harbour Town',lat:10.5,lon:20.5,from:'2023-01-01',until:null}],grouping:{awayKm:50,bridgeKm:25,weeklyHomeGroups:true},undo:undoKey})};
    if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,moved:11,ticket:'tk-h1'})};
    if(url==='/api/admin/homes/apply'){
     if(conflictOnApply)return {ok:false,status:409,json:async()=>({error:'Changed'})};
@@ -439,7 +439,7 @@ for(const lang of ['en','uk']){
   assert.equal(awayInput.value,50);
   assert.equal(weeklyInput.checked,true);
   assert.equal(node('#homes-undo').hidden,true);
-  homeRows=[makeRow({id:'h1',name:'Base',place:'Lisbon',lat:38.72,lon:-9.14,from:'2023-01-01',until:''})];
+  homeRows=[makeRow({id:'h1',name:'Base',place:'Harbour Town',lat:10.5,lon:20.5,from:'2023-01-01',until:''})];
   // Invalid awayKm stops before /preview.
   awayInput.value='5000';
   assert.equal(await ctx.previewHomes(),false);
