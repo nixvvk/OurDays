@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans;
 
     public MainWindow() : this(null, null) { }
 
@@ -227,7 +227,32 @@ public partial class MainWindow : Window
         if (finished) { Reset(); return; }
         if (step == 2)
         {
-            if (rulesChanged) selection!.ApplyRules();
+            bool scansMode = selection!.Album.Info.Scans && ScansCheck.IsChecked == true;
+            if (scansMode)
+            {
+                int? scanYear = null;
+                if (ScansUnknownCheck.IsChecked != true)
+                {
+                    if (!int.TryParse(ScansYearInput.Text.Trim(), out int parsedYear) || parsedYear < 1800 || parsedYear > 2100)
+                    {
+                        Feedback.Text = Strings.TranslateProblem("Enter a four-digit year, or choose Year unknown.");
+                        return;
+                    }
+                    scanYear = parsedYear;
+                }
+                if (selection.Scans == null || selection.Scans.Year != scanYear)
+                {
+                    selection.SetScans(true, scanYear);
+                    SyncStartDateControls();
+                    rulesChanged = true;
+                }
+            }
+            else if (selection.Scans != null)
+            {
+                selection.SetScans(false, null);
+                rulesChanged = true;
+            }
+            if (rulesChanged) selection.ApplyRules();
             rulesChanged = false;
             SaveChoices();
             ShowStep(3);
@@ -278,14 +303,6 @@ public partial class MainWindow : Window
             }
             else if (step == 1)
             {
-                bool scansMode = ScansCheck.IsChecked == true;
-                int? scanYear = null;
-                if (scansMode && ScansUnknownCheck.IsChecked != true)
-                {
-                    if (!int.TryParse(ScansYearInput.Text.Trim(), out int parsedYear) || parsedYear < 1800 || parsedYear > 2100)
-                        throw new ImportProblem("Enter a four-digit year, or choose Year unknown.");
-                    scanYear = parsedYear;
-                }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
@@ -300,11 +317,7 @@ public partial class MainWindow : Window
                 {
                     rulesChanged = true;
                 }
-                if (scansMode)
-                {
-                    selection.SetScans(true, scanYear);
-                }
-                var suggestedStart = !scansMode && selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
+                var suggestedStart = selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
                 if (suggestedStart is { } startDay)
                 {
                     selection.SetStartDate(startDay);
@@ -320,6 +333,7 @@ public partial class MainWindow : Window
                 }
                 SyncStartDateControls();
                 SyncSenderControls();
+                SyncScansControls();
                 SaveChoices();
                 Filter.SelectedIndex = 0;
                 Search.Clear();
@@ -434,6 +448,7 @@ public partial class MainWindow : Window
             }
             SyncStartDateControls();
             SyncSenderControls();
+            SyncScansControls();
             BuildTags();
             ShowStep(matched?.Pending != null ? 4 : 2);
         }
@@ -513,12 +528,49 @@ public partial class MainWindow : Window
         return Convert.ToHexString(key);
     }
 
+    private void SyncScansControls()
+    {
+        syncingScans = true;
+        try
+        {
+            bool supported = selection != null && selection.Album.Info.Scans;
+            if (!supported)
+            {
+                ScansPanel.Visibility = Visibility.Collapsed;
+                ScansCheck.IsChecked = false;
+                ScansUnknownCheck.IsChecked = true;
+                ScansYearInput.Clear();
+                ScansOptions.Visibility = Visibility.Collapsed;
+                ScansYearInput.IsEnabled = false;
+                StartDatePanel.Visibility = Visibility.Visible;
+                selection?.SetScans(false, null);
+                return;
+            }
+            ScansPanel.Visibility = Visibility.Visible;
+            bool on = selection!.Scans != null;
+            ScansCheck.IsChecked = on;
+            ScansUnknownCheck.IsChecked = !on || selection.Scans!.Year == null;
+            ScansYearInput.Text = selection.Scans?.Year?.ToString() ?? "";
+            ScansOptions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            ScansYearInput.IsEnabled = on && ScansUnknownCheck.IsChecked != true;
+            StartDatePanel.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        }
+        finally { syncingScans = false; }
+    }
+
     private void ScansToggled(object sender, RoutedEventArgs e)
     {
-        if (ScansOptions == null || ScansYearInput == null) return;
+        if (syncingScans || ScansCheck == null || ScansUnknownCheck == null || ScansOptions == null || ScansYearInput == null) return;
         bool on = ScansCheck.IsChecked == true;
         ScansOptions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         ScansYearInput.IsEnabled = on && ScansUnknownCheck.IsChecked != true;
+        if (StartDatePanel != null) StartDatePanel.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (selection != null && !on && selection.Scans != null)
+        {
+            selection.SetScans(false, null);
+            rulesChanged = true;
+            SyncStartDateControls();
+        }
     }
 
     private void SyncSenderControls()
@@ -594,11 +646,18 @@ public partial class MainWindow : Window
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
         LabelSearch.Clear();
         Search.Clear();
-        ScansCheck.IsChecked = false;
-        ScansUnknownCheck.IsChecked = true;
-        ScansYearInput.Clear();
-        ScansOptions.Visibility = Visibility.Collapsed;
-        ScansYearInput.IsEnabled = false;
+        syncingScans = true;
+        try
+        {
+            ScansPanel.Visibility = Visibility.Collapsed;
+            ScansCheck.IsChecked = false;
+            ScansUnknownCheck.IsChecked = true;
+            ScansYearInput.Clear();
+            ScansOptions.Visibility = Visibility.Collapsed;
+            ScansYearInput.IsEnabled = false;
+            StartDatePanel.Visibility = Visibility.Visible;
+        }
+        finally { syncingScans = false; }
         Report.Text = Details.Text = DestinationName.Text = "";
         ShowStep(0);
     }
