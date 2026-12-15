@@ -1343,6 +1343,32 @@ class ReviewListTests(AdminBase):
   # keeping a photo leaves it in the album and closes only that kind of proposal
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[1]['changed'],0);self.assertIn('photo-b',self.visible())
   r=self.request('/api/admin/review')[1]['kinds'];self.assertEqual(r['document']['total'],0);self.assertEqual(r['sensitive']['total'],1)
+ def test_archive_fingerprints_wait_only_when_committing(self):
+  from concurrent.futures import ThreadPoolExecutor
+  from contextlib import closing
+  from hosting import uploads
+  u=self.server.uploads
+  checked(u,'none')
+  with closing(u.connect()) as db,db:db.execute('DELETE FROM photo_fingerprints')
+  guard=self.server.admin.import_review_lock
+  self.assertIs(u.processing_commit,guard)
+  reached=threading.Event()
+  class Probe:
+   def __enter__(self):
+    reached.set()
+    guard.acquire()
+   def __exit__(self,*args):guard.release()
+  def rebuild():
+   try:u.rebuild_index()
+   finally:reached.set()
+  with ThreadPoolExecutor(1) as pool,patch.object(u,'processing_commit',Probe()),patch.object(uploads,'fingerprint',wraps=uploads.fingerprint) as read:
+   with guard:
+    future=pool.submit(rebuild)
+    self.assertTrue(reached.wait(5))
+    self.assertEqual(read.call_count,1)
+    with closing(u.connect()) as db:self.assertEqual(db.execute('SELECT count(*) FROM photo_fingerprints').fetchone()[0],0)
+   future.result(timeout=5)
+   self.assertEqual(read.call_count,3)
  def test_unrelated_score_writes_during_a_decision(self):
   self.login()
   self.propose(('sensitive','photo-b',.8))
@@ -2368,7 +2394,10 @@ class HeldInboxTests(AdminBase):
    a=send(first);b=send(second)
    self.assertTrue(self.state(a)[1]['retryStorage'] and self.state(b)[1]['retryStorage'])
   raw=u.root/'raw'
-  self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
+  # checked() observes the committed status. The worker finishes staging
+  # file cleanup under the upload lock after that commit, as discard expects.
+  with u.lock:
+   self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
   self.assertEqual(self.request('/api/uploads/batches/'+second+'/discard',{})[0],200)
   self.assertFalse((raw/b).exists());self.assertEqual((raw/a).read_bytes(),picture)
   self.assertNotIn('retryStorage',self.state(b)[1])
@@ -2407,12 +2436,14 @@ class HeldInboxTests(AdminBase):
   return batch,ids
  def test_hide_while_a_quality_score_arrives(self):
   self.login()
+  self.assertIs(self.server.admin.import_review_lock,self.server.uploads.processing_commit)
+  self.server.uploads.processing_handlers.clear()
   batch,ids=self.finished_import([held_scene(31)])
   api='/api/admin/imports/'
   body={'batch':batch}
   preview=self.request(api+'preview',body)[1]
   store=self.server.store;original=store.events
-  pending=[True]
+  pending=[True,True,True]
   def events():
    result=original()
    if pending:
@@ -2431,7 +2462,8 @@ class HeldInboxTests(AdminBase):
   def change(action,**more):
    return self.request('/api/admin/imports/'+action,{'batch':batch,**more})
   preview=change('preview')[1]
-  result=change('hide',ticket=preview['ticket'])[1]
+  status,result=change('hide',ticket=preview['ticket'])
+  self.assertEqual(status,200,result)
   self.assertEqual(result['count'],3)
   for kind,photo in zip(('sensitive','document'),ids):
    code,review=self.request('/api/admin/review/decide',{'kind':kind,'photos':[photo],'action':'hide'})
@@ -2481,6 +2513,9 @@ class HeldInboxTests(AdminBase):
  def test_previews_during_continuous_quality_writes(self):
   from hosting import home_rules
   self.login()
+  # Only the preview may call the instrumented reader. Its test double writes
+  # twice on every invocation, so an unrelated index read would skew the count.
+  self.server.uploads.processing_handlers.clear()
   batch,ids=self.finished_import([held_scene(31)])
   store=self.server.store
   def preview(page,body,target,method):
@@ -2520,6 +2555,33 @@ class HeldInboxTests(AdminBase):
    code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
   self.assertFalse(pending)
   self.assertEqual(code,200,receipt)
+ def test_pending_checkpoints_do_not_starve_home_apply(self):
+  from hosting import home_rules
+  import threading
+  self.login()
+  body={'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  preview=self.request('/api/admin/homes/preview',body)[1]
+  original=home_rules.regroup
+  attempts=[]
+  def checkpoint():
+   guard=self.server.admin.import_review_lock
+   acquired=guard.acquire(blocking=False)
+   attempts.append(acquired)
+   if acquired:
+    try:
+     with opened(self.server.store.db) as db:
+      db.execute("INSERT OR REPLACE INTO photo_quality VALUES('other',?)",(len(attempts)/10,))
+    finally:guard.release()
+  def regroup(*args):
+   result=original(*args)
+   worker=threading.Thread(target=checkpoint)
+   worker.start();worker.join(3)
+   return result
+  with patch.object(home_rules,'regroup',side_effect=regroup):
+   code,receipt=self.request('/api/admin/homes/apply',dict(body,ticket=preview['ticket']))
+  self.assertEqual(code,200,receipt)
+  self.assertEqual(attempts,[False])
+
  def test_private_homes_preview_apply_undo(self):
   api='/api/admin/homes';u=self.server.uploads
   for path in ('','/preview','/apply','/undo'):

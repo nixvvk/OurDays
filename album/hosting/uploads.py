@@ -769,6 +769,7 @@ class UploadStore:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
   self.processing_handlers={}
+  self.processing_commit=threading.RLock()
   self.processing_error=False;self.processing_thread=None
   if start_worker:
    self.clear_old_transfers()
@@ -833,7 +834,10 @@ class UploadStore:
     if not path.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid photo path')
     with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
-    with self.connect() as con:con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
+    # Startup indexing must not exhaust the reviewer's bounded snapshot
+    # retries. The image was opened and scored before taking this guard.
+    with self.processing_commit,self.connect() as con:
+     con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
   with self.lock:
    if key==self.base_key:
     self.match_hashes=None
@@ -849,7 +853,7 @@ class UploadStore:
     # Editing service snapshots use tuples for optimistic version comparisons.
     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
     with closing(connect()) as db:
-     more=self.index_ready and processing.work(db,self.processing_handlers,admission=self.available)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available)
      self.processing_error=False
      if more:continue
    except Exception:
