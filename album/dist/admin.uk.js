@@ -12,7 +12,7 @@ async function api(path,body){
  const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin'}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  let d={};try{d=await r.json()}catch{}
  if(r.status===401&&!path.endsWith('/login')){showLogin('Сесія закінчилася. Увійдіть знову.');throw Error('Потрібно увійти')}
- if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status});return d;
+ if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status,body:d});return d;
 }
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
@@ -25,7 +25,11 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs','training-cards','training-stage','training-choices','training-runs'])$('#'+id)?.replaceChildren();
+ const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
+ const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
+ const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1764,16 +1768,305 @@ function drawReady(payload){
  }
  section.hidden=false;
 }
+const TRAINING_MODULES=['documents','nudity','series','faces','covers'];
+const TRAINING_LABELS={
+ documents:'Документи й знімки екрана',
+ nudity:'Приватний вміст',
+ series:'Схожі фото',
+ faces:'Люди',
+ covers:'Обкладинки подій'
+};
+const TRAINING_CHOICE_LABELS={
+ document:'Документ',
+ screenshot:'Знімок екрана',
+ ordinary:'Це звичайне фото',
+ return:'Повернути до сімейного альбому',
+ hide:'Сховати',
+ keep:'Залишити',
+ collapse:'Згорнути в одне',
+ keep_all:'Залишити всі',
+ different:'Різні миті',
+ confirm:'Підтвердити',
+ other:'Це інша людина',
+ not_family:'Не з родини',
+ keep_current:'Залишити поточну',
+ unsure:'Не знаю'
+};
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='';
+const trainingRetryKeys=new Map();
+function trainingRetryFor(module,roundId,questionId){
+ const key=`${module}:${roundId}:${questionId}`;
+ if(!trainingRetryKeys.has(key))trainingRetryKeys.set(key,`tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`);
+ return trainingRetryKeys.get(key);
+}
+function trainingAuditLine(audit){
+ if(!audit||audit.state==='none')return 'Ще не перевірено — лише підказки.';
+ if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${audit.candidates||0} — даних ще недостатньо.`;
+ if(audit.state==='paused')return `Призупинено після підтвердженої помилки (${audit.errors||1}) — лише підказки.`;
+ const pct=v=>Number.isFinite(v)?`${Number(v).toFixed(1)}%`:'—';
+ const errPart=(audit.errors||0)===0?'без помилок':`помилок: ${audit.errors}`;
+ return `Перевірено ${audit.checked||0} з ${audit.candidates||0}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`;
+}
+function trainingChoiceText(code){
+ return TRAINING_CHOICE_LABELS[code]||code;
+}
+function drawTrainingSummary(data){
+ const box=$('#training-summary');
+ if(!box)return;
+ const jobs=data&&data.jobs;
+ if(!jobs||!['ready','waiting','background','failed'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)){
+  box.hidden=true;return;
+ }
+ const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0;
+ $('#training-summary-lead').textContent=`Готово до перегляду: ${photoWord(ready)}. ${waiting?`${waiting} чекають вашого рішення.`:'Нічого не чекає на перевірку.'}${bg?` Решту перевіряємо у фоні (${bg}).`:''}`;
+ const parts=[];
+ if(waiting)parts.push(`Затримані файли: ${waiting}`);
+ const optionalPending=(data.modules||[]).reduce((n,m)=>n+(m.pending||0),0);
+ if(optionalPending)parts.push(`Необов’язкові покращення: ${optionalPending}`);
+ if(failed)parts.push(`Технічні збої: ${failed}`);
+ $('#training-summary-detail').textContent=parts.join(' · ');
+ const btn=$('#training-summary-review');
+ if(btn){
+  btn.hidden=!waiting&&!optionalPending;
+  btn.textContent=waiting?`Перевірити ${photoWord(waiting)}`:`Відкрити навчання (${optionalPending})`;
+  btn.onclick=()=>{
+   const target=(data.modules||[]).find(m=>(m.pending||0)>0);
+   pendingTrainingModule=target?target.module:'';
+   if(location.hash==='#admin-training')loadTraining();
+   else location.hash='#admin-training';
+  };
+ }
+ box.hidden=false;
+}
+function drawTrainingCards(){
+ const container=$('#training-cards');
+ if(!container)return;
+ if(!trainingState||!Array.isArray(trainingState.modules)){container.replaceChildren();return}
+ const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
+ container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
+  const m=byId.get(id);
+  const status=m.running?'Перерахунок у фоні…':m.pending>0?`${m.pending} запитань чекають`:m.rounds>0?`Налаштовано · ${m.rounds} раундів`:'Не налаштовано';
+  const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
+  const primaryAct=m.pending>0?'round':'more';
+  return `<article class="training-card" data-training-module="${esc(id)}">
+   <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
+   <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
+   <div class="training-card-actions">
+    <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
+    ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
+    <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
+   </div>
+  </article>`;
+ }).join('');
+}
+function drawTrainingRound(conflictNote=''){
+ const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
+ if(!box||!stage||!choicesBox)return;
+ if(!trainingRound||!trainingRound.question){
+  box.hidden=true;stage.replaceChildren();choicesBox.replaceChildren();
+  if(conflict){conflict.textContent='';conflict.hidden=true}
+  return;
+ }
+ const r=trainingRound,q=r.question,isPrivate=q.private===true;
+ box.hidden=false;
+ $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
+ $('#training-round-progress').textContent=`Запитання ${q.position||((r.answered||0)+1)} з ${r.total||10}`;
+ const backBtn=$('#training-round-back');
+ if(backBtn)backBtn.hidden=!(r.answered>0);
+ if(conflict){
+  conflict.textContent=conflictNote;
+  conflict.hidden=!conflictNote;
+ }
+ // Closed images never set img.src until Show is clicked, so mobile browsers fetch zero bytes beforehand.
+ const photos=Array.isArray(q.photos)?q.photos:[];
+ const faceCrop=q.subject&&q.subject.face?`/api/admin/people/${encodeURIComponent(q.subject.face)}/crop`:'';
+ if(faceCrop){
+  if(isPrivate){
+   stage.innerHTML=`<div class="training-media-item is-closed"><button type="button" class="private-reveal" data-training-reveal>Показати фото</button><img class="training-photo" hidden data-src="${esc(faceCrop)}" alt="Обличчя для перевірки"></div>`;
+  }else{
+   stage.innerHTML=`<div class="training-media-item"><img class="training-photo" src="${esc(faceCrop)}" alt="Обличчя для перевірки"></div>`;
+  }
+ }else{
+  stage.innerHTML=photos.map(id=>{
+   const url=`/api/admin/training/photo/${encodeURIComponent(id)}/preview`;
+   if(isPrivate){
+    return `<div class="training-media-item is-closed"><button type="button" class="private-reveal" data-training-reveal>Показати фото</button><img class="training-photo" hidden data-src="${esc(url)}" alt="Фото для перевірки"></div>`;
+   }
+   return `<div class="training-media-item"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"></div>`;
+  }).join('');
+ }
+ const choices=Array.isArray(q.choices)?q.choices:[];
+ choicesBox.innerHTML=choices.map((code,i)=>{
+  const disabled=isPrivate&&code!=='unsure'?' disabled':'';
+  return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
+ }).join('');
+}
+function revealTrainingPhotos(){
+ const stage=$('#training-stage');
+ if(!stage)return;
+ for(const img of stage.querySelectorAll('img[data-src]')){
+  img.src=img.dataset.src;
+  img.removeAttribute('data-src');
+  img.hidden=false;
+ }
+ for(const btn of stage.querySelectorAll('[data-training-reveal]'))btn.remove();
+ for(const item of stage.querySelectorAll('.is-closed'))item.classList.remove('is-closed');
+ for(const btn of document.querySelectorAll('#training-choices [data-training-answer]'))btn.disabled=false;
+}
+async function loadTraining(){
+ $('#training-error').textContent='';
+ try{
+  trainingState=await api('/api/admin/training');
+  drawTrainingSummary(trainingState);
+  drawTrainingCards();
+  $('#admin-training').hidden=false;
+  if(pendingTrainingModule){
+   const mod=pendingTrainingModule;pendingTrainingModule='';
+   await openTrainingRound(mod,false);
+  }
+ }catch(err){
+  if(err.status===404){trainingState=null;$('#admin-training').hidden=true;return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function openTrainingRound(module,createMore=false){
+ if(trainingBusy)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ try{
+  let data;
+  if(createMore){
+   const mod=trainingState?.modules?.find(m=>m.module===module);
+   const retry=trainingRetryFor(module,'more',String(mod?.revision??0));
+   await api(`/api/admin/training/${encodeURIComponent(module)}/more`,{revision:mod?.revision??0,retry});
+   data=await api(`/api/admin/training/${encodeURIComponent(module)}/round`);
+  }else{
+   // GET only reads; never creates a new round as a side effect.
+   data=await api(`/api/admin/training/${encodeURIComponent(module)}/round`);
+  }
+  trainingRound=data;
+  if(!data.question){
+   drawTrainingRound();
+   toast('Зараз у цьому раунді немає відкритих запитань.');
+  }else{
+   drawTrainingRound();
+  }
+  if(createMore)await loadTraining();
+ }catch(err){$('#training-error').textContent=err.message}
+ finally{trainingBusy=false}
+}
+async function submitTrainingAnswer(answer){
+ if(trainingBusy||!trainingRound||!trainingRound.question)return;
+ const mod=trainingRound.module,q=trainingRound.question;
+ if(q.private===true&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const retry=trainingRetryFor(mod,trainingRound.round,q.id);
+ try{
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
+  trainingRetryKeys.delete(`${mod}:${trainingRound.round}:${q.id}`);
+  const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  trainingRound=next;
+  drawTrainingRound();
+  await loadTraining();
+ }catch(err){
+  if(err.status===409&&err.body&&err.body.answeredBy){
+   const note=`Уже відповів(ла) ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'')}.`;
+   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+   trainingRound=next;
+   drawTrainingRound(note);
+   await loadTraining();
+  }else{
+   $('#training-error').textContent=err.message;
+  }
+ }finally{trainingBusy=false}
+}
+async function undoTrainingBack(){
+ if(trainingBusy||!trainingRound||!trainingRound.question)return;
+ const mod=trainingRound.module,q=trainingRound.question;
+ trainingBusy=true;$('#training-error').textContent='';
+ const retry=trainingRetryFor(mod,'back',q.id);
+ try{
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:q.id});
+  trainingRound=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  drawTrainingRound();
+  await loadTraining();
+ }catch(err){$('#training-error').textContent=err.message}
+ finally{trainingBusy=false}
+}
+async function openTrainingRuns(module){
+ const box=$('#training-runs');
+ if(!box)return;
+ $('#training-error').textContent='';
+ try{
+  const d=await api(`/api/admin/training/${encodeURIComponent(module)}/runs`);
+  const runs=Array.isArray(d.runs)?d.runs:[],versions=Array.isArray(d.versions)?d.versions:[];
+  const runsHTML=runs.length?runs.map(run=>`<div class="training-run-row" data-run="${esc(run.id)}"><strong>Прогін №${esc(run.id)}</strong> <span class="muted">Правило v${esc(run.version)} · ${esc(run.state)}</span> ${run.state==='done'?`<button type="button" class="text-button" data-training-undo="${esc(run.id)}" data-module="${esc(module)}" data-rev="${esc(d.revision)}">Скасувати прогін</button>`:''}</div>`).join(''):'<p class="muted">Автоматичних прогонів ще немає.</p>';
+  const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Повернути минуле правило <select id="training-restore-ver">${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Правило v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Повернути минуле правило</button></div>`:'';
+  box.innerHTML=`<h3>${esc(TRAINING_LABELS[module]||module)} · Історія прогонів</h3>${runsHTML}${restoreHTML}`;
+  box.hidden=false;
+ }catch(err){$('#training-error').textContent=err.message}
+}
+$('#training-cards')?.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-training-act]');if(!b)return;
+ const act=b.dataset.trainingAct,mod=b.dataset.module;
+ if(act==='round')openTrainingRound(mod,false);
+ else if(act==='more')openTrainingRound(mod,true);
+ else if(act==='runs')openTrainingRuns(mod);
+});
+$('#training-stage')?.addEventListener('click',ev=>{
+ if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
+});
+$('#training-choices')?.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-training-answer]');
+ if(b&&!b.disabled)submitTrainingAnswer(b.dataset.trainingAnswer);
+});
+$('#training-round-back')?.addEventListener('click',undoTrainingBack);
+$('#training-round-later')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound()});
+$('#training-round-done')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound();toast('Збережено. Можна продовжити будь-коли.')});
+$('#training-runs')?.addEventListener('click',async ev=>{
+ const undo=ev.target.closest('[data-training-undo]');
+ if(undo){
+  try{
+   const retry=trainingRetryFor(undo.dataset.module,'undo',undo.dataset.trainingUndo);
+   await api(`/api/admin/training/${encodeURIComponent(undo.dataset.module)}/runs/${encodeURIComponent(undo.dataset.trainingUndo)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
+   toast('Прогін скасовано');
+   await openTrainingRuns(undo.dataset.module);
+   await loadTraining();
+  }catch(err){$('#training-error').textContent=err.message}
+  return;
+ }
+ const restore=ev.target.closest('[data-training-restore]');
+ if(restore){
+  const ver=Number($('#training-restore-ver')?.value);
+  if(!Number.isInteger(ver))return;
+  try{
+   const retry=trainingRetryFor(restore.dataset.trainingRestore,'restore',String(ver));
+   await api(`/api/admin/training/${encodeURIComponent(restore.dataset.trainingRestore)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
+   toast('Минуле правило повернуто');
+   await openTrainingRuns(restore.dataset.trainingRestore);
+   await loadTraining();
+  }catch(err){$('#training-error').textContent=err.message}
+ }
+});
+document.addEventListener('keydown',ev=>{
+ if(activeTool!=='training'||!trainingRound||!trainingRound.question)return;
+ if(ev.target&&['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName))return;
+ if(ev.key>='1'&&ev.key<='4'){
+  const btn=$(`#training-choices [data-hotkey="${ev.key}"]`);
+  if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
+ }
+});
+
 async function overview(version){
  const optional=async path=>{try{return await api(path)}catch{return null}};
- const [album,inbox,groups,copy,ready]=await Promise.all([
-  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready')
+ const [album,inbox,groups,copy,ready,training]=await Promise.all([
+  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready'),optional('/api/admin/training')
  ]);
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
  const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
  const readyGroups=groups?.available===false || (groups?.available===true && Number.isInteger(groups.open));
  drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
+ drawTrainingSummary(training);
  drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
@@ -1849,7 +2142,8 @@ const emptyMessages={
  series:'Перегляд схожих фото недоступний.',
  stacks:'Серії недоступні.',
  homes:'Налаштування домів і поїздок недоступні в цій версії сервера.',
- dates:'Редагування дат недоступне в цій версії сервера.'
+ dates:'Редагування дат недоступне в цій версії сервера.',
+ training:'Навчання недоступне в цій версії сервісу.'
 };
 async function openTool(move=false){
  if($('#admin-confirm').open)$('#admin-confirm').close();
@@ -1876,6 +2170,7 @@ async function openTool(move=false){
  try{
   switch(key){
    case 'overview':await overview(version);break;
+   case 'training':await loadTraining();break;
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;

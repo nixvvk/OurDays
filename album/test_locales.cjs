@@ -1206,4 +1206,157 @@ for(const lang of ['en','uk']){
   assert.ok(petOut.includes(expectedNote),`missing pet note in ${petOut}`);
   assert.ok(petOut.includes(expectedText),`missing pet link in ${petOut}`);
  });
+
+ test(lang+' admin training tab keeps private images closed until Show, handles 409 conflicts, read-only rounds, back and undo',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/data-tool="training"/);
+  assert.match(html,/id="training-summary"/);
+  assert.match(html,/id="admin-training"/);
+  assert.match(html,/id="training-round"/);
+  assert.match(html,/id="training-runs"/);
+
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',value:'',disabled:false,onclick:null,
+   replaceChildren(){this.innerHTML='';this.textContent=''},
+   querySelector(){return null},
+   querySelectorAll(){return []}
+  });
+  const nodes={
+   '#training-summary':el(),'#training-summary-lead':el(),'#training-summary-detail':el(),'#training-summary-review':el(),
+   '#admin-training':el(),'#training-cards':el(),'#training-round':el(),'#training-stage':el(),
+   '#training-choices':el(),'#training-conflict':el(),'#training-round-title':el(),
+   '#training-round-progress':el(),'#training-round-back':el(),'#training-runs':el(),'#training-error':el(),
+   '#admin-toast':el(),'#training-restore-ver':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  const prevQueryAll=ctx.document.querySelectorAll;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.document.querySelectorAll=sel=>prevQueryAll(sel);
+
+  // 1. First-screen upload summary (Design 4.10) hides when empty, renders counts when active.
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:0,waiting:0,background:0,failed:0}});
+  assert.equal(nodes['#training-summary'].hidden,true);
+  ctx.drawTrainingSummary({
+   modules:[{module:'documents',pending:4}],
+   jobs:{ready:120,waiting:3,background:80,failed:1}
+  });
+  assert.equal(nodes['#training-summary'].hidden,false);
+  assert.match(nodes['#training-summary-lead'].textContent,/120/);
+  assert.match(nodes['#training-summary-lead'].textContent,/3/);
+  assert.match(nodes['#training-summary-detail'].textContent,/4/);
+  assert.match(nodes['#training-summary-detail'].textContent,/1/);
+
+  // 2. Honest audit lines across all states.
+  assert.match(ctx.trainingAuditLine({state:'none'}),lang==='uk'?/лише підказки/:/suggestions only/);
+  assert.match(ctx.trainingAuditLine({state:'insufficient',checked:12,candidates:100}),/12.*100/);
+  assert.match(ctx.trainingAuditLine({state:'passed',checked:100,candidates:1000,errors:0,bound:2.8,target:3.0}),/100.*1000.*2\.8%.*3\.0%/);
+  assert.match(ctx.trainingAuditLine({state:'paused',errors:1}),lang==='uk'?/Призупинено/:/Paused/);
+
+  // 3. Stub fetch for read-only GET /round, POST /more, closed private card, 409 conflict, POST /back, and runs/undo.
+  const calls=[];
+  let roundStep=0;
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET';
+   const body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/training'){
+    return res(200,{
+     modules:[
+      {module:'documents',revision:2,version:1,rounds:1,answers:10,pending:2,state:'ready',audit:{state:'passed',checked:100,candidates:500,errors:0,bound:2.8,target:5.0},running:false},
+      {module:'nudity',revision:5,version:1,rounds:1,answers:8,pending:2,state:'ready',audit:{state:'none',checked:0,candidates:0,errors:0,bound:null,target:5.0},running:false},
+      {module:'faces',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false},
+      {module:'series',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false},
+      {module:'covers',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false}
+     ],
+     jobs:{ready:50,waiting:2,background:0,failed:0}
+    });
+   }
+   if(url==='/api/admin/training/nudity/round'){
+    roundStep++;
+    if(roundStep===1){
+     return res(200,{module:'nudity',revision:5,round:'r1',total:10,answered:0,
+      question:{id:'q1',position:1,kind:'nudity',photos:['p-secret-1'],choices:['hide','ordinary','unsure'],private:true}});
+    }
+    return res(200,{module:'nudity',revision:6,round:'r1',total:10,answered:1,
+     question:{id:'q2',position:2,kind:'nudity',photos:['p-secret-2'],choices:['hide','ordinary','unsure'],private:true}});
+   }
+   if(url==='/api/admin/training/nudity/more'){
+    return res(200,{ok:true,revision:6,round:'r2'});
+   }
+   if(url==='/api/admin/training/nudity/answer'){
+    if(body.question==='q1')return res(409,{error:'Already answered',answeredBy:'Alex',answer:'hide'});
+    return res(200,{ok:true,revision:7});
+   }
+   if(url==='/api/admin/training/nudity/back'){
+    return res(200,{ok:true,revision:7});
+   }
+   if(url==='/api/admin/training/nudity/runs'){
+    return res(200,{revision:7,runs:[{id:'run-9',version:2,state:'done',report:{}}],versions:[1,2]});
+   }
+   return res(404,{error:'Not found'});
+  };
+
+  await ctx.loadTraining();
+  assert.equal(nodes['#admin-training'].hidden,false);
+  assert.match(nodes['#training-cards'].innerHTML,/data-training-module="documents"/);
+  assert.match(nodes['#training-cards'].innerHTML,/data-training-module="nudity"/);
+
+  // GET /round is strictly read-only (no POST /more).
+  calls.length=0;
+  await ctx.openTrainingRound('nudity',false);
+  assert.deepEqual(calls.map(c=>`${c.method} ${c.url}`),['GET /api/admin/training/nudity/round']);
+  // Private card must use hidden + data-src with NO src attribute before Show.
+  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-secret-1\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+  assert.match(nodes['#training-stage'].innerHTML,/data-training-reveal/);
+  assert.match(nodes['#training-choices'].innerHTML,/data-training-answer="hide"[^>]*disabled/);
+  assert.doesNotMatch(nodes['#training-choices'].innerHTML,/data-training-answer="unsure"[^>]*disabled/);
+
+  // Attempting to answer 'hide' while still covered sends zero requests.
+  nodes['#training-stage'].querySelector=sel=>sel==='[data-training-reveal]'?{}:null;
+  calls.length=0;
+  await ctx.submitTrainingAnswer('hide');
+  assert.equal(calls.length,0);
+
+  // Simulate reveal, then submit -> receives 409 {answeredBy:'Alex', answer:'hide'}, displays note, advances to q2 still closed!
+  const fakeImg={dataset:{src:'/api/admin/training/photo/p-secret-1/preview'},src:'',hidden:true,removeAttribute(a){if(a==='data-src')delete this.dataset.src}};
+  let removedReveal=false;
+  nodes['#training-stage'].querySelectorAll=sel=>sel==='img[data-src]'?[fakeImg]:sel==='[data-training-reveal]'?[{remove(){removedReveal=true}}]:[];
+  ctx.revealTrainingPhotos();
+  assert.equal(fakeImg.src,'/api/admin/training/photo/p-secret-1/preview');
+  assert.equal(fakeImg.hidden,false);
+  assert.equal(removedReveal,true);
+
+  nodes['#training-stage'].querySelector=()=>null;
+  calls.length=0;
+  await ctx.submitTrainingAnswer('hide');
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/nudity/answer');
+  assert.equal(calls[0].body.question,'q1');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+  // Two-admin conflict message shown, and next card q2 resets to closed (data-src only, no src).
+  assert.equal(nodes['#training-conflict'].hidden,false);
+  assert.match(nodes['#training-conflict'].textContent,/Alex/);
+  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-secret-2\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+
+  // Explicit POST /more opens a new round; POST /back undoes the last answer.
+  calls.length=0;
+  await ctx.openTrainingRound('nudity',true);
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/nudity/more');
+
+  calls.length=0;
+  await ctx.undoTrainingBack();
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/nudity/back');
+  assert.equal(calls[0].body.question,'q2');
+
+  // Run history lists runs with Undo + Restore previous rule.
+  await ctx.openTrainingRuns('nudity');
+  assert.equal(nodes['#training-runs'].hidden,false);
+  assert.match(nodes['#training-runs'].innerHTML,/data-training-undo="run-9"/);
+  assert.match(nodes['#training-runs'].innerHTML,/data-training-restore="nudity"/);
+ });
 }
