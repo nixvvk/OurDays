@@ -19,6 +19,12 @@ internal static class Strings
         if (!Uk) return message;
         return message switch
         {
+            "Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent." =>
+                "Частину цього експорту Google Takeout не вдалося прочитати. Відновіть її та скануйте знову. Нічого не надіслано.",
+            "Part of this Google Takeout export cannot be read now. Restore the missing parts or access, then scan again. Nothing was sent." =>
+                "Частина цього експорту Google Takeout зараз не читається. Відновіть відсутні частини або доступ і скануйте знову. Нічого не надіслано.",
+            "Part of this Google Takeout export could not be read. Restore it and scan again before choosing photos." =>
+                "Частину цього експорту Google Takeout не вдалося прочитати. Відновіть її та скануйте знову, перш ніж вибирати фото.",
             "Enter the album address with https:// and no path or sign-in details." =>
                 "Введіть адресу альбому з https:// без шляху й даних входу.",
             "HTTP requires a private IPv4 address or loopback. Use HTTPS for a host name." =>

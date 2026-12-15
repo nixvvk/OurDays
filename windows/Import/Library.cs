@@ -230,6 +230,10 @@ public sealed record Library(
         && ((MissingParts is { Length: > 0 }) || (UnreadableParts is { Length: > 0 }) || CorruptEntries > 0 || CopiesNotRead > 0);
 
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
+
+    // Set only by CheckNothingLost on its own thread: the scan before a send counts what could not be read, without
+    // reading dates or hashing copies again, so a copy briefly held by another program never stops the whole send.
+    [ThreadStatic] private static bool countOnly;
     public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
     private const int MaxExifReadBytes = 65536;
     internal ZipArchivePool? ArchivePool { get; init; }
@@ -525,7 +529,7 @@ public sealed record Library(
                     {
                         if (entry.Length <= 0 || entry.Length > MaxArchivePhotoBytes) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
-                        var exif = ReadZipExifDate(entry);
+                        var exif = countOnly ? null : ReadZipExifDate(entry);
                         var mod = entry.LastWriteTime.UtcDateTime;
                         var item = new ZipEntryRef(zipFile.FullName, archiveBytes, archiveMod,
                             entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif);
@@ -608,7 +612,7 @@ public sealed record Library(
         }
         photos.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
         var rawCopy = photos.ToArray();
-        var (deduped, dupCount, conflicts, hashFailed) = Deduplicate(photos, stop);
+        var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop);
         return new Library(root, true, deduped, skipped,
             missingParts.Length > 0 ? missingParts : null,
             corrupt,
@@ -652,7 +656,15 @@ public sealed record Library(
                     foreach (var item in dir.EnumerateFileSystemInfos())
                     {
                         stop.ThrowIfCancellationRequested();
-                        if (!Visible(item) || Screenshot(item.Name)) continue;
+                        if (!Visible(item) || Screenshot(item.Name))
+                        {
+                            // A hidden or cloud-only Takeout part (or a folder named like one) is a part we cannot read.
+                            if (!item.Name.StartsWith('.') && (item is DirectoryInfo
+                                    ? item.Name.StartsWith("takeout", StringComparison.OrdinalIgnoreCase)
+                                    : IsTakeoutZipName(item.Name)))
+                                probeNotRead++;
+                            continue;
+                        }
                         if (item is DirectoryInfo sub) probe.Push(sub);
                         else if (item is FileInfo file)
                         {
@@ -729,7 +741,7 @@ public sealed record Library(
                 if (!IsPhoto(file) || file.Length == 0) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta, ExifDate.Read(file.FullName)));
+                    file.Length, file.LastWriteTimeUtc, meta, countOnly ? null : ExifDate.Read(file.FullName)));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }
@@ -738,7 +750,7 @@ public sealed record Library(
         if (takeout)
         {
             var rawCopy = photos.ToArray();
-            var (deduped, dupCount, conflicts, hashFailed) = Deduplicate(photos, stop);
+            var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop);
             return new Library(root.FullName, takeout, deduped, skipped,
                 DuplicateCount: dupCount,
                 DuplicateConflicts: conflicts.Length > 0 ? conflicts : null,
@@ -908,9 +920,15 @@ public sealed record Library(
     internal void CheckNothingLost(CancellationToken stop)
     {
         if (!IsTakeout) return;
-        var freshLib = ArchivePaths is { Length: > 0 }
-            ? ScanArchives(ArchivePaths, stop, logicalRoot: Root)
-            : Scan(Root, IsTakeout, stop);
+        Library freshLib;
+        countOnly = true;
+        try
+        {
+            freshLib = ArchivePaths is { Length: > 0 }
+                ? ScanArchives(ArchivePaths, stop, logicalRoot: Root)
+                : Scan(Root, IsTakeout, stop);
+        }
+        finally { countOnly = false; }
         try
         {
             if ((freshLib.MissingParts is { Length: > 0 }) || freshLib.CopiesNotRead > 0)
@@ -929,10 +947,6 @@ public sealed record Library(
             : Scan(Root, IsTakeout, stop);
         try
         {
-            // A part or copy that went missing since the scan stops the send. An unreadable part is left to the checks below,
-            // which retry a part held by another program (FileInUse) instead of failing.
-            if (freshLib.IsTakeout && ((freshLib.MissingParts is { Length: > 0 }) || freshLib.CopiesNotRead > 0))
-                throw new ImportProblem("Part of this Google Takeout export cannot be read now. Restore the missing parts or access, then scan again. Nothing was sent.");
             var fresh = freshLib.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
             foreach (var choice in chosen)
                 if (!fresh.TryGetValue(choice.Photo.Relative, out var current) || !choice.Photo.Same(current)) throw Changed();

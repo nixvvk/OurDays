@@ -1209,6 +1209,9 @@ public sealed class AlbumClient : IDisposable
     public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)
     {
         // An optional preview is never authority to skip a transfer. Ask the album again.
+        if (review.Library.IncompleteTakeout)
+            throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
+        await Task.Run(() => review.Library.CheckNothingLost(stop), stop);
         var (count, key, pending) = await Preflight(review, localKey, progress, stop);
         var url = review.Album.Address;
         var source = review.Library.Source;
