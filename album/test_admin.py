@@ -391,6 +391,107 @@ class TrainingTests(AdminBase):
    old=j.undo(admin,db,'series',run-1,'Sky')
    self.assertEqual(old['skipped'],[dict(type='stack',id='sample',reason='laterUndo')])
 
+ def test_deferred_provider_drops_withdrawals_and_schedules_only_one_job(self):
+  from hosting import training as t
+  admin=self.server.admin
+  self.login()
+  def source(db):
+   with opened(admin.store.db,timeout=.15) as second:
+    second.execute("INSERT OR IGNORE INTO admin_purged VALUES('removed','day','admin','now')")
+   return t.Rescore(('photo-a','removed'))
+  admin.training_sources={'documents':source}
+  url=self.root_url+'/documents/more'
+  request={'retry':'first','revision':0}
+  first=self.request(url,request)
+  self.assertEqual(first[0],200)
+  self.assertIsNone(first[1]['round'])
+  self.assertTrue(first[1]['running'])
+  self.assertTrue(self.request(self.root_url)[1]['modules'][0]['running'])
+  self.assertEqual(self.request(url,request),first)
+  self.assertEqual(self.request(url,{'retry':'second','revision':1})[0],409)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT photo FROM processing_item").fetchall(),[('photo-a',)])
+   from hosting import processing
+   self.assertIn(processing.epoch(db),db.execute("SELECT retry FROM processing_job").fetchone()[0])
+   db.execute("UPDATE processing_job SET state='working'")
+  self.assertTrue(self.request(self.root_url)[1]['modules'][0]['running'])
+  with opened(admin.store.db) as db:db.execute("UPDATE processing_job SET state='failed'")
+  self.assertFalse(self.request(self.root_url)[1]['modules'][0]['running'])
+  self.assertEqual(self.request(url,{'retry':'third','revision':1})[0],409)
+
+ def changed_during_sampling(self,sql):
+  from hosting import training as t
+  admin=self.server.admin
+  self.login()
+  def source(db):
+   self.assertFalse(db.in_transaction)
+   with opened(admin.store.db,timeout=.15) as second:second.execute(sql)
+   return [t.Card(('photo-a',),'border',.5,'day')]
+  admin.training_sources={'documents':source}
+  self.assertEqual(self.request(self.root_url+'/documents/more',dict(revision=0,retry='race'))[0],409)
+  with opened(admin.store.db) as db:
+   self.assertEqual(t.pending(db,'documents'),[])
+   self.assertEqual(db.execute("SELECT count(*) FROM training_receipt").fetchone()[0],0)
+
+ def test_hide_during_sampling_rejects_even_the_selected_card(self):
+  self.changed_during_sampling("INSERT INTO photo_hold VALUES('photo-a','manual','admin','now',NULL)")
+
+ def test_purge_during_sampling_rejects_even_the_selected_card(self):
+  self.changed_during_sampling("INSERT INTO admin_purged VALUES('photo-a','day','admin','now')")
+
+ def test_provider_and_sampling_allow_writes_and_recheck_conflicts(self):
+  from hosting import training as t
+  admin=self.server.admin
+  admin.actor.name='Sky'
+  payload=dict(retry='first',revision=0)
+  steps=[]
+  def other_writer(step,advance=False):
+   with opened(admin.store.db,timeout=.15) as second:
+    second.execute('BEGIN IMMEDIATE')
+    if advance:
+     second.execute("UPDATE training_module SET revision=revision+1 WHERE module='documents'")
+    steps.append(step)
+  def source(db):
+   other_writer('build')
+   yield t.Card(('photo-a',),'border',.5,'day')
+  def choose(cards,seen):
+   other_writer('sample',advance=True)
+   yield cards[0],'border'
+  admin.training_sources={'documents':source}
+  def send():
+   with opened(admin.store.db) as db:
+    return t.request(admin,db,'documents/more',True,payload)
+  with patch.object(t,'select',side_effect=choose),self.assertRaises(FileExistsError):send()
+  self.assertEqual(steps,['build','sample'])
+  with opened(admin.store.db) as db:
+   self.assertEqual(t.pending(db,'documents'),[])
+   self.assertEqual(db.execute('SELECT count(*) FROM training_receipt').fetchone()[0],0)
+  payload['revision']=1
+  success=send()
+  self.assertEqual(success[0],200)
+  self.assertEqual(send(),success)
+  self.assertEqual(steps,['build','sample','build'])
+
+ def test_two_identical_requests_prepare_without_a_lock_and_commit_once(self):
+  from hosting import training as t
+  from concurrent.futures import ThreadPoolExecutor
+  barrier=threading.Barrier(2,timeout=3)
+  admin=self.server.admin
+  def source(db):
+   barrier.wait()
+   return [t.Card(('photo-a',),'border',.5,'day')]
+  admin.training_sources={'documents':source}
+  def send(_):
+   admin.actor.name='Sky'
+   with opened(admin.store.db) as db:
+    return t.request(admin,db,'documents/more',True,dict(retry='first',revision=0))
+  with ThreadPoolExecutor(2) as pool:
+   left,right=pool.map(send,[0,1])
+  self.assertEqual(left,right)
+  self.assertIsNotNone(left[1]['round'])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM training_round').fetchone()[0],1)
+
  def test_back_accepts_the_open_card_only_for_the_last_answerer(self):
   from hosting import training as t
   self.login()

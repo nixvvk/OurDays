@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The album stays usable while review questions are prepared
+
+Preparing the next review questions no longer blocks other changes to the album. If a photo is hidden or decided on while the questions are prepared, that round is discarded and prepared again, so a hidden photo is never asked about. Checked: the service tests, including edits made during preparation. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Retry failed background work
 
 When background processing fails, an administrator can retry it, and it continues where it stopped instead of starting again. If someone removed a photo in the meantime, that photo is skipped and the rest is still processed. Checked: the service tests, including two administrators retrying at once. No deployment.
