@@ -2,13 +2,19 @@ import Foundation
 import zlib
 
 public enum TakeoutArchiveIssue: LocalizedError {
-    case parts, damaged, large
+    case parts, damaged, large, conflict, unavailable
     public var errorDescription: String? {
         let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
         switch self {
         case .parts:
             return uk ? "Виберіть разом усі ZIP-файли одного експорту, починаючи з 001."
                 : "Select all ZIP parts of one export together, starting with 001."
+        case .conflict:
+            return uk ? "ZIP-файли містять різні версії одного файлу. Виберіть частини лише одного експорту або перевірте розпаковані папки."
+                : "Two ZIP entries have the same path. Choose parts from one export or check the extracted folders."
+        case .unavailable:
+            return uk ? "Не вдалося відкрити ZIP. Перевірте доступ і збережіть усі частини на цьому Mac."
+                : "A ZIP could not be opened. Check access and make every part available on this Mac."
         case .damaged:
             return uk ? "Не вдалося перевірити ZIP. Завантажте його ще раз або виберіть розпаковану папку."
                 : "This ZIP could not be verified. Download it again or choose an extracted folder."
@@ -69,21 +75,34 @@ struct TakeoutZip: Sendable {
             }
         }
         var entries = [TakeoutSource.Entry]()
-        var paths = Set<String>()
         for url in sorted {
             try Task.checkCancellation()
             let (identity, size) = try fileInfo(url)
             let zip = Self(url: url, size: size, identity: identity)
             try zip.scan { path, load in
                 guard entries.count < 500_000 else { throw Issue.large }
-                guard paths.insert(path).inserted else { throw Issue.parts }
                 entries.append(.init(path: path, load: load))
             }
         }
         // Whole-account exports may also contain unrelated pictures and metadata.
         // Narrow the input before loading any member, across all parts together.
         let photos = entries.filter { TakeoutFolder.inPhotos($0.path, archive: true) }
-        return photos.isEmpty ? entries : photos
+        var unique = [String:TakeoutSource.Entry]()
+        var result = [TakeoutSource.Entry]()
+        for entry in photos.isEmpty ? entries : photos {
+            try Task.checkCancellation()
+            if let prior = unique[entry.path] {
+                // Repeated album metadata is common. Matching paths alone
+                // never prove that the contents or exclusion labels agree.
+                guard entry.path.lowercased().hasSuffix(".json") else { throw Issue.conflict }
+                let bytes = try prior.load()
+                guard !bytes.isEmpty, try entry.load() == bytes else { throw Issue.conflict }
+            } else {
+                unique[entry.path] = entry
+                result.append(entry)
+            }
+        }
+        return result
     }
 
     static func fileInfo(_ url: URL) throws -> (TakeoutFolder.Stamp, Int) {
@@ -94,7 +113,7 @@ struct TakeoutZip: Sendable {
 
     func openPart() throws -> FileHandle {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-        guard fd >= 0 else { throw ImportProblem.changed }
+        guard fd >= 0 else { throw Issue.unavailable }
         var actual = stat()
         guard fstat(fd, &actual) == 0, TakeoutFolder.Stamp(actual) == identity else {
             close(fd)
@@ -147,6 +166,8 @@ struct TakeoutZip: Sendable {
             guard at <= length, nameEnd-p <= 4142, let path = String(bytes:data[p+46..<nameEnd], encoding:.utf8),
                   !path.hasPrefix("/"), !path.contains("\\"), !path.contains("\0"),
                   !path.split(separator:"/").contains(where: { $0 == ".." || $0 == "." }) else { throw Issue.damaged }
+            let mode = try data.field(p+40) & 0o170000
+            if mode == 0o120000 { continue } // Never interpret link text as a photo or label.
             let ext = (path as NSString).pathExtension.lowercased()
             if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json") { continue }
             guard flags & 0x41 == 0, [0,8].contains(method) else { throw Issue.damaged }

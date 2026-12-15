@@ -52,11 +52,11 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 
 ### Import a Google Photos Takeout folder
 
-You can also read ZIPs directly. In **Library**, expand **Google Photos Takeout**, choose the capture time zone, then **Choose ZIP parts…**. Select every part from the same export at once. Check the last number against the download list. The app can spot a gap between numbered parts, but it cannot know whether another part follows the last file selected.
+You can also read ZIPs directly. In **Library**, expand **Google Photos Takeout**, choose the capture time zone, then **Choose ZIP parts…**. Select every part from the same export at once. Confirm the selected count and last number against the download list before scanning. The app can spot a gap between numbered parts, but it cannot know whether another part follows the last file selected.
 
-The reader checks the ZIP and ZIP64 directory and opens files in memory. An image and its JSON file can be in different parts if they share the same logical folder. Keep the original ZIPs unchanged for resume. If an archive is damaged or a part changes, obtain a complete local copy and restart the scan.
+The reader checks the ZIP and ZIP64 directory and opens files in memory. An image and its JSON file can be in different parts if they share the same logical folder. Repeated, identical JSON files count once. For conflicting paths, check the extracted copies and preserve all exclusion labels. Keep the original ZIPs unchanged for resume. If an archive is damaged or a part changes, obtain a complete local copy and restart the scan.
 
-If a ZIP has a Google Photos product at its root or directly under `Takeout`, only that product is read across the selected parts. For an extracted export, the reader looks up to four levels down for a Google Photos product directly under a Takeout folder. A similarly named Drive folder cannot add pictures to a detected product.
+If a ZIP has a Google Photos product at its root or directly under `Takeout`, only that product is read across the selected parts. For extracted parts, select the folder containing all the parts. The reader looks up to four levels down for Google Photos folders, including those in `Takeout`, `Takeout 2` and renamed parts. If an image and its JSON landed in different folders, choose the original ZIPs together or reunite the pair before scanning. A similarly named Drive folder cannot add pictures to a detected product.
 
 For an extracted folder, follow these steps.
 

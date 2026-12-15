@@ -74,6 +74,26 @@ func checkExportBoundaries() throws {
         let justOne = try TakeoutLibrary.read(.folder(split.appendingPathComponent(path)), history: history)
         guard justOne.catalog.shots.count == 1 else { throw Failure("mixed subfolder scope") }
     }
+    // Finder disambiguates a second extracted folder. A label in either copy must win.
+    for folder in ["Takeout 2", "Renamed export"] {
+        let path = folder + "/Google Photos/duplicate.jpg"
+        try writePair(path, 22)
+        try Data(#"{"people":[{"name":"Cloud"},{"name":"Sky"}]}"#.utf8)
+            .write(to: split.appendingPathComponent(path + ".json"))
+        try writePair(folder + "/Drive/Google Photos/other.jpg", 25)
+        let selected = try TakeoutLibrary.read(.folder(split.appendingPathComponent(folder)), history: history)
+        guard selected.catalog.shots.count == 1 else { throw Failure("Drive entered a renamed export") }
+        let all = try TakeoutLibrary.read(.folder(split), history: history)
+        guard let cloud = all.catalog.people.first(where: { $0.name == "Cloud" })?.id,
+              let sky = all.catalog.people.first(where: { $0.name == "Sky" })?.id,
+              all.catalog.shots.count == 3, all.copies == 1
+        else { throw Failure("Lost an export or included Drive under " + folder) }
+        var rules = history.policy
+        rules.rules = [cloud:.include, sky:.exclude]
+        rules.takeoutKinds = [cloud:false, sky:false]
+        guard rules.plan(all.catalog)[.blocked] == 1 else { throw Failure("Keep out lost in " + folder) }
+        try fm.removeItem(at: split.appendingPathComponent(folder))
+    }
     try photo("missing.jpg",3)
     try photo("broken.jpg",4,Data("broken".utf8))
     try photo("zero.jpg",5,Data())

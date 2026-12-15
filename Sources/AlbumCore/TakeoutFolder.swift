@@ -103,10 +103,10 @@ enum TakeoutFolder {
         else { throw TakeoutIssue.layout }
         let fm = FileManager.default
         var entries = [TakeoutSource.Entry]()
-        var dirs = [(root, 0, false)]
+        var dirs = [(root, 0, false, true)]
         var scoped = [TakeoutSource.Entry]()
         var foundProduct = false
-        while let (dir, depth, inside) = dirs.popLast() {
+        while let (dir, depth, inside, looking) = dirs.popLast() {
             try Task.checkCancellation()
             guard try resolved(dir) == dir.path else { throw ImportProblem.changed }
             let children: [URL]
@@ -120,6 +120,18 @@ enum TakeoutFolder {
                 skipping.insert(dir.path)
                 continue
             }
+            // Finder appends a number to later parts. A parent can also have
+            // been renamed. Never start a new export inside another product.
+            let folder = dir.lastPathComponent.lowercased()
+            let takeout = folder.range(of: #"^takeout( [0-9]+)?$"#, options: .regularExpression) != nil
+            let mixed = depth == 0 && children.contains {
+                $0.lastPathComponent.lowercased() == "drive" && $0.hasDirectoryPath
+            }
+            let rootCandidate = looking && (depth > 0 || takeout || mixed) && depth < 4
+            let hasPhotos = rootCandidate && children.contains {
+                folders.contains($0.lastPathComponent.lowercased()) && $0.hasDirectoryPath
+            }
+            let searchChildren = looking && !takeout && !hasPhotos && depth < 3
             for entry in children {
                 try Task.checkCancellation()
                 let file = dir.appendingPathComponent(entry.lastPathComponent)
@@ -129,12 +141,13 @@ enum TakeoutFolder {
                 let value = try check(file, meta, listing: true)
                 let local = available(value, meta)
                 if value.st_mode & S_IFMT == S_IFDIR {
-                    let product = dir.lastPathComponent.lowercased() == "takeout"
-                        && folders.contains(file.lastPathComponent.lowercased())
+                    let name = file.lastPathComponent.lowercased()
+                    let product = rootCandidate && folders.contains(name)
                     // Match Windows even when the Photos directory is empty.
                     if product && depth < 4 { foundProduct = true }
                     if !local { skipping.insert(file.path); continue }
-                    dirs.append((file, depth + 1, inside || product))
+                    dirs.append((file, depth + 1, inside || product,
+                                 searchChildren && name != "drive" && !folders.contains(name)))
                     continue
                 }
                 let ext = file.pathExtension.lowercased()

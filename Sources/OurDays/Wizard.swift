@@ -249,6 +249,17 @@ final class Wizard: ObservableObject {
                                          "Виберіть одну розпаковану папку Takeout із фотографіями та файлами JSON.")
         }
         guard picker.runModal() == .OK, let url = picker.urls.min(by: { $0.lastPathComponent < $1.lastPathComponent }) else { return }
+        if archives {
+            let count = picker.urls.count
+            let alert = NSAlert()
+            alert.messageText = previewText("Have you selected every ZIP part?", "Вибрано всі ZIP-файли?")
+            alert.informativeText = previewText(
+                "Selected: \(count). Compare this with the download list. A missing last part could leave out a Keep out label.",
+                "Вибрано файлів: \(count). Звірте зі списком завантажень. В останній частині можуть бути позначки виключених людей.")
+            alert.addButton(withTitle: previewText("Cancel", "Скасувати"))
+            alert.addButton(withTitle: previewText("All parts selected", "Вибрано всі частини"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         reset()
         do {
             let storage = try HistoryFile(package: url, takeout: true)
@@ -293,7 +304,11 @@ final class Wizard: ObservableObject {
         } catch {
             policy.indexAvailable = false
             if !(error is CancellationError) {
-                message = (error as? TakeoutArchiveIssue)?.errorDescription ?? previewText("Couldn’t read this export. Check the folder, photo sizes and JSON files, then try again.",
+                if case .archives = input {
+                    message = ((error as? TakeoutArchiveIssue) ?? .unavailable).errorDescription
+                    return
+                }
+                message = previewText("Couldn’t read this export. Check the folder, photo sizes and JSON files, then try again.",
                                       "Не вдалося прочитати експорт. Перевірте папку, розміри фото й файли JSON та повторіть спробу.")
             }
         }
