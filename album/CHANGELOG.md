@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The new face reader starts from your explicit answers only
+
+The new face reader is not switched on yet. It learns only from faces you confirmed or rejected. "Later" and "open again" no longer count as a refusal, and when you change your mind, your newest answer is used. Checked: the service tests through the admin interface. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Stack corrections teach the album, once each
 
 When you split a stack, hide a frame or pick a different cover frame, the album learns from it, and counts it only once. Undoing a correction takes the lesson back. A preferred cover style is used only after it proves better on events it did not learn from. Checked: the service tests. No deployment.

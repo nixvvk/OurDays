@@ -1152,6 +1152,109 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def _stamp(self,n):
+  from hosting.people_input import stamp
+  return stamp(self.root/f'media/{n}.jpg')
+
+ def test_face_input_does_not_guess_ambiguous_names_or_include_hidden_files(self):
+  from hosting.people_input import snapshot
+  admin=self.people.admin
+  settings=admin.store.site_settings()
+  lang=settings['site']['sourceLanguage']
+  settings['members']=[dict(id=k,aliases=['Shared'],name={lang:k}) for k in ('one','two')]
+  settings['members'].append(dict(id='pet',kind='pet',aliases=['Paws'],name={lang:'pet'}))
+  rows=admin.album_index()
+  rows['photo-a'][1]['people']=['Shared']
+  rows['photo-b'][1]['people']=['Paws','one']
+  rows['photo-c']=(*rows['photo-c'][:2],True)
+  with patch.object(admin.store,'site_settings',return_value=settings),patch.object(admin,'album_index',return_value=rows):
+   snap=snapshot(admin)
+  self.assertEqual(set(snap.files),{'photo-a','photo-b'})
+  self.assertEqual([p['id'] for p in snap.data['people']],['one','two'])
+  self.assertEqual([(p['named'],p['names']) for p in snap.data['photos']],[(True,[]),(True,[])])
+  self.assertNotIn('Shared',json.dumps(snap.data))
+
+ def test_face_input_postponed_and_reopened_are_still_eligible(self):
+  from hosting.people_input import snapshot
+  self.index();self.login()
+  ids=['1','2']
+  def eligible():
+   source=snapshot(self.people.admin)
+   self.assertEqual(source.data['saved'],[])
+   self.assertEqual((len(source.files),source.unplaced),(3,0))
+  self.step(self.request(self.route)[1],'later',ids)
+  eligible()
+  self.step(self.request(self.route+'?view=later')[1],'confirm',ids,'anna')
+  self.step(self.request(self.route+'?view=done')[1],'reopen',ids)
+  eligible()
+  with self.people.store.connect() as db:db.execute('DELETE FROM person_face_link')
+  eligible()
+
+ def test_face_input_confirm_after_rejection_updates_only_that_name(self):
+  from hosting.people_input import snapshot
+  self.library_suggestions();self.login()
+  ids=['1','2']
+  self.step(self.request(self.route)[1],'reject',ids,'anna')
+  later=self.request(self.route+'?view=later')[1]
+  self.step(later,'confirm',['1'],'anna')
+  source=snapshot(self.people.admin)
+  self.assertEqual((len(source.files),source.unplaced),(6,0))
+  self.assertEqual([(r['photo'],r['is'],r['is_not']) for r in source.data['saved']],
+                   [('photo-a','anna',[]),('photo-b',None,['anna'])])
+  self.step(self.request(self.route+'?view=done')[1],'undo')
+  self.assertEqual([r['is_not'] for r in snapshot(self.people.admin).data['saved']],[['anna'],['anna']])
+
+ def test_face_input_conflicting_positions_are_not_missing(self):
+  from hosting.people_input import snapshot
+  self.index();self.login()
+  self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  with opened(self.people.store.db) as db:
+   db.execute("INSERT INTO person_face_link SELECT 44,photo,saved,reason FROM person_face_link WHERE face=1")
+   db.execute("INSERT INTO person_choice VALUES(44,'photo-a','confirm','ben',45,'admin','','{}')")
+  for action in ('confirm','dismiss'):
+   with opened(self.people.store.db) as db:db.execute("UPDATE person_choice SET action=? WHERE face=44",(action,))
+   source=snapshot(self.people.admin)
+   self.assertEqual((source.conflicts,source.unplaced),(1,0))
+   self.assertNotIn('photo-a',source.files)
+
+ def test_face_input(self):
+  from hosting.people_input import snapshot
+  self.index()
+  self.login()
+  self.birthday('2020-05-02')
+  with self.people.store.connect() as db:
+   for i,n in enumerate('abc',1):
+    db.execute("INSERT INTO person_face VALUES(?,?,.45,.50,.40,300,200,?,'upright-center-long-v1','now')",
+               ('saved'+n,'photo-'+n,self._stamp(n)))
+    db.execute("INSERT INTO person_face_link VALUES(?,?,?,NULL)",(i,'photo-'+n,'saved'+n))
+   db.execute("INSERT INTO person_choice VALUES(2,'photo-b','confirm','anna',1,'admin','','{}')")
+   db.execute("INSERT INTO person_choice VALUES(3,'photo-c','dismiss','',2,'admin','','{}')")
+   db.execute("INSERT INTO person_exclusion VALUES(1,'photo-a','anna',3)")
+  before=snapshot(self.people.admin)
+  a,b,c=before.data['saved']
+  self.assertEqual((a['id'],a['is_not'],b['is'],c['nobody']),('saveda',['anna'],'anna',True))
+  self.assertIn('anna',before.data['photos'][0]['ineligible'])
+  self.assertNotIn('anna',before.data['photos'][1]['ineligible'])
+  self.assertNotIn('2020-05-02',json.dumps(before.data))
+  self.assertNotIn('private-vector',repr(before))
+  self.assertEqual(len(before.files),3)
+  with self.people.store.connect() as db:
+   db.execute("INSERT INTO favourites VALUES('photo-b','now')")
+  self.assertEqual(snapshot(self.people.admin).version,before.version)
+  self.birthday('2021')
+  changed=snapshot(self.people.admin)
+  self.assertNotEqual(changed.version,before.version)
+  self.assertIsNone(changed.data['saved'][1]['is'])
+  with self.people.store.connect() as db:
+   db.execute("DELETE FROM person_face_link WHERE face=1")
+   self.assertEqual(db.execute("SELECT member FROM person_choice WHERE face=2").fetchone()[0],'anna')
+  blocked=snapshot(self.people.admin)
+  self.assertNotIn('photo-a',blocked.files)
+  self.assertEqual(blocked.unplaced,1)
+  (self.root/'media/b.jpg').write_bytes(b'changed')
+  self.assertNotEqual(blocked.version,snapshot(self.people.admin).version)
+  self.assertNotIn('photo-b',snapshot(self.people.admin).files)
+
  def test_birth_date_uses_shared_precision_and_local_capture_day(self):
   def blocked(date,born,**extra):return 'a' in before_birth(dict(date=date,**extra),{'a':born})
   self.assertTrue(blocked('2007-12-31','2008'))
