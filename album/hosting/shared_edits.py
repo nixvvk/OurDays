@@ -358,7 +358,7 @@ class Store:
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'focus-add','','',str(len(clean)),''))
   return {'rows':len(clean),'new':new,'changed':changed,'applied':bool(apply)}
  def all(self):
-  with self.connect() as db:return {i:{**public_edit(json.loads(p)),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
+  with opened(self.db,timeout=10) as db:return {i:{**public_edit(json.loads(p)),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
  def purged(self,db=None):
   if db is None:
    with self.connect() as db:return self.purged(db)
@@ -3396,7 +3396,7 @@ class Admin:
  def event_series_change(self, event_id, payload, undo=False, *, wider=False, album=False):
   # Validate membership, record the choice and update visibility in one transaction.
   # A second admin or a stale tab cannot apply the same suggestion twice.
-  with self.store.connect() as db:
+  with opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    event, groups, _ = self.event_candidates(db, event_id, wider=wider)
    if album and not undo:

@@ -36,6 +36,7 @@ class VersionTests(unittest.TestCase):
     with opened(path) as db:
      self.assertEqual(db.execute('SELECT photo,reason FROM photo_hold WHERE released IS NULL').fetchall(),[('alpha','manual')])
  def test_series_undo_after_upgrade_preserves_other_reasons_and_refuses_missing_holds(self):
+  import sqlite3
   from hosting.shared_edits import opened,Admin
   with tempfile.TemporaryDirectory() as folder:
    path=Path(folder)/'prior.db'
@@ -49,7 +50,7 @@ class VersionTests(unittest.TestCase):
                   VALUES('old','day','["a","d","visible"]','done','before','["a"]')""")
    store=Store(folder,path);admin=Admin(store,None);admin.actor.name='Sky'
    event={'photos':[{'id':i} for i in 'abcde'],'hiddenPhotos':['b','c','d','e']}
-   with patch.object(admin,'event_candidates',return_value=(event,{},set())):
+   with patch.object(admin,'event_candidates',return_value=(event,{},set())) as candidates:
     with opened(path) as db:
      self.assertEqual(dict(db.execute("SELECT photo,reason FROM photo_hold")),dict(b='series',c='series',d='series',e='manual'))
      Store.hold(db,{'c'},'documents','other')
@@ -61,6 +62,9 @@ class VersionTests(unittest.TestCase):
      Store.hold(db,{'b'},'series','migration')
     result=admin.event_series_change('day',{'choice':2},undo=True)
     self.assertEqual(result['returned'],1)
+    # The mock retains both handles. Both must already be closed, including on conflict.
+    for call in candidates.call_args_list:
+     with self.assertRaises(sqlite3.ProgrammingError):call.args[0].execute('SELECT 1')
     self.assertEqual(store.all()['day']['hiddenPhotos'],['c','d','e'])
     with opened(path) as db:self.assertEqual(Store.active_holds(db),{'c','d','e'})
  def test_future_database_refused_without_writes(self):
