@@ -78,7 +78,7 @@ Run from the `album/` folder in the worker's Python environment.
 | `python -m recognition.models --models DIR [--fetch]` | Lists the two pinned files and checks their SHA-256. With `--fetch` it downloads a missing file over HTTPS. A wrong existing file is never overwritten. Exit 2 on failure. |
 | `python -m recognition.build_index --db DB --webroot WEB --detector F --recognizer F [--workers N]` | Builds or refreshes the private index. Run again after imports. `--workers` default is 2. |
 | `python -m recognition.prepare_checks --webroot WEB --db DB [--save] [--expected-pools U C]` | Plans one "Face checks" draw from the existing index and decisions. Prints counts only. Only `--save` stores the draw. A second draw is refused. |
-| `python -m recognition.read --faces PATH --list LIST --models DIR [--workers N] [--only-these]` | Development tool. Writes a separate `readings` file for the offline planner. Not connected to the live review. |
+| `python -m recognition.read --faces PATH --list LIST --models DIR [--workers N]` | Development tool. Writes a separate `readings` file for the offline planner. Not connected to the live review. |
 | `python -m recognition.plan --faces F --input IN.json --output OUT.json` | Development tool. Plans cards offline from readings. Writes a file atomically. |
 | `python -m recognition.standin figures.json result.json` | Runs the planner on drawn demo figures with made-up vectors. Needs no photos and no models. |
 | `python -m recognition.rebuild_check` | Self-check of the storage path of the two worker commands, with made-up data. |

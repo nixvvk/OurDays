@@ -79,6 +79,23 @@ class IncrementalReader(unittest.TestCase):
         (self.root/'b').write_bytes(b'fixed')
         self.assertEqual(self.reader.dirty(self.data()),['b'])
 
+    def test_transient_read_failure_retries_without_an_edit(self):
+        def transient(module,*args,**kwargs):
+            opts = dict(zip(args[::2],args[1::2]))
+            def read_one(path,_):
+                if path.name == 'b':
+                    raise fault
+                return 30,20,[]
+            if read.run(opts['--faces'],opts['--list'],(),reader=read_one,partial=True):
+                raise RuntimeError('Face worker unavailable')
+        for fault in (OSError('unavailable'), RuntimeError('detector offline')):
+            with patch.object(self.reader,'child',transient), self.assertRaises(RuntimeError):
+                self.reader.update(self.data(),list('abc'))
+            self.assertEqual(self.reader.dirty(self.data()),list('abc'))
+        with patch.object(self.reader,'child',self.fake):
+            self.reader.update(self.data(),list('abc'))
+        self.assertEqual(self.reader.dirty(self.data()),[])
+
     def test_isolated_child_has_no_inherited_secret_and_a_bounded_timeout(self):
         from hosting.people_worker import check_readings
         with self.assertRaises(ValueError):

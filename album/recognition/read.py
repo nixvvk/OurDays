@@ -85,7 +85,12 @@ def run(target, source, weights, workers=2, only=False, reader=picture, partial=
                 load_model(weights)  # a failed installation fails the job, not every photo
             try:
                 before = path.stat()
-                width, height, values = reader(path, weights)
+                try:
+                    width, height, values = reader(path, weights)
+                except ValueError:
+                    if partial:
+                        return k, stamp, None, None, 0, '[]'
+                    raise
                 if any(type(n) is not int or n <= 0 for n in (width, height)):
                     raise ValueError
                 after = path.stat()
@@ -95,8 +100,7 @@ def run(target, source, weights, workers=2, only=False, reader=picture, partial=
             except (MemoryError, ImportError):
                 raise
             except Exception:
-                if partial:
-                    return k, stamp, None, None, 0, '[]'
+                # A temporary read error or unavailable detector must be retried.
                 return None
 
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
@@ -104,6 +108,9 @@ def run(target, source, weights, workers=2, only=False, reader=picture, partial=
                 for result in pool.map(one, dirty[start:start + 128]):
                     counts["read"] += 1
                     if result is None:
+                        if partial:
+                            db.rollback()
+                            return 3
                         counts["failed"] += 1
                         continue
                     k, stamp, width, height, n, data = result

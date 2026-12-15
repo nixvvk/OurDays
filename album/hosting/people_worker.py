@@ -93,7 +93,7 @@ class Reader:
                 for item in entries:
                     item.unlink()
                 folder.rmdir()
-            except (FileNotFoundError, PermissionError):
+            except OSError:
                 continue
 
     def check(self):
