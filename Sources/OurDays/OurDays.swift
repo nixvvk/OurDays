@@ -357,6 +357,15 @@ struct WizardView: View {
                 Button(previewText("Check this album", "Перевірити альбом")) { model.compareOnly() }
                     .disabled(!model.mapped)
             }
+            if let album = model.album, album.canCheckNames, let source = model.source,
+               model.address.hasPrefix("https://"), !model.comparing {
+                Button(previewText("Check for changes…","Перевірити зміни…")) { model.checkingNames = true }
+                    .disabled(!model.mapped || !model.allowed || model.needsNaming != false)
+                    .sheet(isPresented:$model.checkingNames) {
+                        NameReviewSheet(source:source,history:model.history,album:album,
+                                        people:model.library.people,shots:model.plan.ready)
+                    }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(14).background(pine.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))

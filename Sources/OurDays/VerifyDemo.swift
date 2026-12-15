@@ -9,6 +9,12 @@ func verifyDemo(_ wizard: Wizard) async {
     let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let package = testRoot.appendingPathComponent("Sample.photoslibrary")
     let database = package.appendingPathComponent("database")
+    let reviewInfo = Data(#"{"contract":2,"members":[],"album":"Example","albumId":"sample","update":1,"updateModes":["names"],"catalogRevision":8,"pageSize":2000,"generation":1}"#.utf8)
+    let reviewAlbum = try! JSONDecoder().decode(AlbumInfo.self,from:reviewInfo)
+    let login = NSHostingView(rootView:NameReviewSheet(source:SourceLibrary(package:package),history:History(),
+                                                       album:reviewAlbum,people:[],shots:[]))
+    precondition(login.fittingSize == NSSize(width:610,height:540))
+
     try! FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
     precondition(!LibraryChoice.readable(package))
     precondition(!LibraryChoice.accepts(database))

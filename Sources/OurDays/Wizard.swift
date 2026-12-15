@@ -25,6 +25,7 @@ final class Wizard: ObservableObject {
     private var expected: [String: Person] = [:]
     @Published var album: AlbumInfo? { didSet { clearComparison() } }
     @Published var connecting = false
+    @Published var checkingNames = false
     @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
     @Published private(set) var comparison: LibraryComparison?
     @Published private(set) var comparisonFailed = false
