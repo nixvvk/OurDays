@@ -638,7 +638,7 @@ public sealed record Library(
                 stop.ThrowIfCancellationRequested();
                 string sha;
                 try { sha = p.ComputeSha256(); }
-                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is ImportProblem or UnreadablePhotoException or InvalidDataException or IOException or UnauthorizedAccessException)
                 {
                     // Unreadable copy stays untouched rather than merging blindly.
                     result.Add(p);

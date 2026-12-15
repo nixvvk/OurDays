@@ -1784,7 +1784,7 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         var dirA = Path.Combine(parentRoot, $"g4-{tag}-pcA");
         Directory.CreateDirectory(dirA);
         var timeA = new DateTimeOffset(2024, 3, 1, 10, 0, 0, TimeSpan.Zero);
-        using (var za = ZipFile.Open(Path.Combine(dirA, "export-a-001.zip"), ZipArchiveMode.Create))
+        using (var za = ZipFile.Open(Path.Combine(dirA, "takeout-a-001.zip"), ZipArchiveMode.Create))
         {
             for (int i = 1; i <= 30; i++)
             {
