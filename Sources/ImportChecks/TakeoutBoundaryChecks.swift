@@ -78,7 +78,7 @@ func checkExportBoundaries() throws {
     let pet = policy.typed(first.catalog)
     precondition(pet.people.first?.pet == true && policy.evaluate(pet.shots[0]) != .ready)
     precondition(mixed.totals.invalidJSON == 3 && mixed.totals.skippedFiles == 2)
-    _ = try mixed.checkedCatalog(history: history)
+    try requireBlocked(mixed, history)
     try photo("ok.jpg",2,Data(#"{"trashed":true}"#.utf8))
     do {
         _ = try mixed.checkedCatalog(history: history)
@@ -104,22 +104,30 @@ func checkExportBoundaries() throws {
     print("Takeout boundaries, damaged items, veto across copies, pet and screenshot tests passed")
 }
 
+private func requireBlocked(_ export: TakeoutLibrary, _ history: History) throws {
+    do {
+        _ = try export.checkedCatalog(history: history)
+        throw Failure("Unchecked duplicate reached send")
+    } catch is TakeoutIssue {}
+}
+
 private func checkSkippedFolder(_ base: URL, history: History, label: Data) throws {
     let fm = FileManager.default
     let root = base.appendingPathComponent("Google Photos")
-    let blocked = root.appendingPathComponent("Locked")
+    let blocked = root.appendingPathComponent("Photos from 2020")
+    let veto = Data(#"{"people":[{"name":"Cloud"},{"name":"Sky"}]}"#.utf8)
     try fm.createDirectory(at: blocked, withIntermediateDirectories: true)
-    for (folder, byte) in [(root, UInt8(11)), (blocked, UInt8(12))] {
+    for (folder, tags) in [(root, label), (blocked, veto)] {
         let photo = folder.appendingPathComponent("lake.jpg")
-        try Data([byte]).write(to: photo)
-        try label.write(to: photo.appendingPathExtension("json"))
+        try Data([11]).write(to: photo)
+        try tags.write(to: photo.appendingPathExtension("json"))
     }
     try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: blocked.path)
     defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
     let partial = try TakeoutLibrary.read(.folder(root), history: history)
     guard partial.catalog.shots.count == 1 else { throw Failure("unreadable subfolder was read") }
     precondition(partial.totals.skippedFolders == 1 && partial.totals.skippedFiles == 0)
-    _ = try partial.checkedCatalog(history: history)
+    try requireBlocked(partial, history)
     do {
         _ = try TakeoutLibrary.read(.folder(blocked), history: history)
         throw Failure("unreadable root accepted")
@@ -129,6 +137,32 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
         _ = try partial.checkedCatalog(history: history)
         throw Failure("newly readable folder was missed")
     } catch ImportProblem.changed {}
+    let complete = try TakeoutLibrary.read(.folder(root), history: history)
+    let cloud = complete.catalog.people.first { $0.name == "Cloud" }!.id
+    let sky = complete.catalog.people.first { $0.name == "Sky" }!.id
+    var choice = history
+    choice.policy.rules = [cloud:.include, sky:.exclude]
+    choice.policy.takeoutKinds = [cloud:false, sky:false]
+    precondition(complete.copies == 1 && choice.policy.plan(complete.catalog)[.blocked] == 1)
+    let locked = blocked.appendingPathComponent("lake.jpg")
+    try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path) }
+    func scan() throws -> TakeoutLibrary { try TakeoutLibrary.read(.folder(root), history: history) }
+    let one = try scan()
+    precondition(one.totals.skippedFiles == 1)
+    try requireBlocked(one, choice)
+    choice.policy.rules[sky] = .neutral
+    choice.policy.takeoutKinds?[sky] = nil
+    try requireBlocked(one, choice)
+    choice.policy.takeoutKinds?[sky] = false
+    _ = try one.checkedCatalog(history: choice)
+    let json = locked.appendingPathExtension("json")
+    try Data(#"{"trashed":true}"#.utf8).write(to: json)
+    try requireBlocked(scan(), choice)
+    try Data("broken".utf8).write(to: json)
+    try requireBlocked(scan(), choice)
+    try veto.write(to: json)
+    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locked.path)
     let companion = root.appendingPathComponent("lake.jpg.json")
     try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: companion.path)
     defer { try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: companion.path) }

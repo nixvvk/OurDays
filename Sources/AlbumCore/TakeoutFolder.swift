@@ -2,10 +2,16 @@ import Darwin
 import Foundation
 
 public enum TakeoutIssue: LocalizedError {
-    case layout, offline, tooLarge, zone
+    case layout, offline, tooLarge, zone, skippedFolder, uncheckedCopy
     public var errorDescription: String? {
         let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
         switch self {
+        case .skippedFolder:
+            return uk ? "Надсилання призупинено. Відновіть доступ до пропущених папок і повторіть пошук, щоб перевірити всі копії."
+                      : "Sending paused. Restore access to the skipped folders and scan again to check all copies."
+        case .uncheckedCopy:
+            return uk ? "Не вдалося перевірити виключення для всіх копій. Збережіть пропущені фото та їхні файли JSON на цьому Mac і повторіть пошук."
+                      : "Some copies could have exclusions. Make the skipped photos and their JSON files readable on this Mac, then scan again."
         case .layout:
             return uk ? "Виберіть розпаковану папку Google Фото з файлами JSON поруч із фотографіями."
                       : "Choose the extracted Google Photos folder with the JSON files beside the photos."

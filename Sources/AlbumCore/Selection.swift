@@ -142,7 +142,7 @@ public struct Policy: Codable, Sendable, Equatable {
     }
 
     /// Keep a veto across aliases. The wizard also requires resolving differences before send.
-    private func effectiveRule(_ card: String) -> Rule {
+    func effectiveRule(_ card: String) -> Rule {
         let own = rules[card] ?? .neutral
         guard let member = aliases[card] else { return own }
         let choices = Set(aliases.compactMap { $0.value == member ? rules[$0.key] ?? .neutral : nil })

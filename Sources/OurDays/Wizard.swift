@@ -112,7 +112,8 @@ final class Wizard: ObservableObject {
     }
 
     var allowed: Bool {
-        issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && participantCount >= policy.minimum
+        (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
+            && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && participantCount >= policy.minimum
     }
 
     // After repairing an inclusion, let the owner reach Rules to adjust a

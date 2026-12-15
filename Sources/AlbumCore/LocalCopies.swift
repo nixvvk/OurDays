@@ -26,8 +26,15 @@ public struct CurrentFile: Sendable {
 
     public func write(to folder: URL, number: Int, shot: Shot, people: [String]) throws -> Entry {
         let name = String(format: "%06d", number) + "." + suffix
+        // The date used to filter calendar days can differ from the capture
+        // instant. Preserve the same instant here as in the upload header.
+        var captured = shot.date
+        if let timestamp = shot.takeoutTimestamp {
+            guard let instant = ISO8601DateFormatter().date(from: timestamp) else { throw ImportProblem.changed }
+            captured = instant
+        }
         try bytes.write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
-        return Entry(file: name, id: shot.id, date: shot.date, revision: shot.revision,
+        return Entry(file: name, id: shot.id, date: captured, revision: shot.revision,
                      location: shot.location, width: shot.width, height: shot.height, type: type, people: people)
     }
 }

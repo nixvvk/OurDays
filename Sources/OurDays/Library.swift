@@ -122,7 +122,7 @@ struct SourceLibrary: Sendable {
         let scan = try takeout == nil ? scan(namedCards: requests) : nil
         let catalog: Catalog
         if let takeout {
-            guard album == nil, linked == nil else { throw ImportProblem.changed }
+            guard album == nil, linked == nil, history.policy == policy else { throw ImportProblem.changed }
             catalog = try policy.typed(takeout.checkedCatalog(history: history))
         } else if let scan {
             catalog = scan.catalog

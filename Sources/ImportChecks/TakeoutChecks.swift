@@ -59,6 +59,8 @@ func checkTakeoutFolder() async throws {
     let days = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: shot.date!)
     precondition(days.year == 2024 && days.month == 1 && days.day == 2 && days.hour == 1 && days.minute == 30)
     precondition(shot.captureTimestamp == "2024-01-02T01:30:00+02:00", "Wrong capture offset")
+    let local = try CurrentFile(bytes:blob, type:"public.jpeg").write(to:root, number:102, shot:shot, people:[])
+    precondition(local.date == Date(timeIntervalSince1970:1704151800), "Local manifest discarded the trip offset")
     let gap = root.appendingPathComponent("Gap")
     try fm.createDirectory(at: gap, withIntermediateDirectories: false)
     try blob.write(to: gap.appendingPathComponent("Morning.jpg"))
@@ -70,6 +72,8 @@ func checkTakeoutFolder() async throws {
     let day = Calendar.current.dateComponents([.year, .month, .day], from: morning.date!)
     precondition(day.year == 2024 && day.month == 3 && day.day == 31)
     precondition(morning.captureTimestamp == "2024-03-31T01:30:00Z")
+    let copy = try CurrentFile(bytes:blob, type:"public.jpeg").write(to:root, number:101, shot:morning, people:[])
+    precondition(copy.date == Date(timeIntervalSince1970:1711848600), "Local manifest changed the Takeout instant")
     var policy = Policy()
     policy.indexAvailable = true
     policy.rules[catalog.people[0].id] = .withOthers

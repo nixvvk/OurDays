@@ -247,6 +247,9 @@ struct WizardView: View {
                   previewText("Only together requires another selected person or an allowed pet. Keep out always skips the whole photo.",
                               "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
             if let export = model.source?.takeout {
+                if let issue = export.transferIssue(for: model.policy) {
+                    note(issue.localizedDescription, warning: true)
+                }
                 Text(previewText("Exact copies combined: ", "Об'єднано точних копій: ") + String(export.copies))
                 if export.totals.unreadable + export.conflicts > 0 {
                     note(previewText("Skipped photos with missing, conflicting or unreadable Google data. Check the JSON files and refresh.",
@@ -439,6 +442,9 @@ struct WizardView: View {
             VStack(spacing: 9) {
                 if !model.demo { ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
+                if let issue = model.source?.takeout?.transferIssue(for: model.policy) {
+                    note(issue.localizedDescription, warning: true)
+                }
                 if let t = model.source?.takeout?.totals {
                     total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
                     total(previewText("Archived before filters", "В архіві до фільтрації"), t.archived)

@@ -41,7 +41,19 @@ public struct TakeoutLibrary: Sendable {
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
     private let snapshot: [String:TakeoutFolder.Stamp]
-    private let skipped: Set<String>
+    private let skipped, skippedCards: Set<String>
+    private let unsafeCopy: Bool
+
+    // Without readable bytes, an excluded copy could be any selected image.
+    // Keep preview local, and evaluate against the final choices on every send.
+    public func transferIssue(for policy: Policy) -> TakeoutIssue? {
+        if !skipped.isEmpty { return .skippedFolder }
+        if unsafeCopy || skippedCards.contains(where: {
+            policy.takeoutKinds?[$0] == nil || policy.effectiveRule($0) == .exclude
+        }) { return .uncheckedCopy }
+        return nil
+    }
+
     private let localZone: TimeZone
 
     private static func stamps(_ entries: [TakeoutSource.Entry]) throws -> [String:TakeoutFolder.Stamp] {
@@ -60,6 +72,7 @@ public struct TakeoutLibrary: Sendable {
               history.takeoutZone == nil || history.takeoutZone == zone.identifier,
               try Self.stamps(source.entries(skipping: &inaccessible)) == snapshot,
               inaccessible == skipped else { throw ImportProblem.changed }
+        if let issue = transferIssue(for: history.policy) { throw issue }
         return catalog
     }
 
@@ -101,7 +114,11 @@ public struct TakeoutLibrary: Sendable {
                 index.match($0.path).match != "missing" }) { throw TakeoutIssue.layout }
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
-        var unreliable = Set<String>()
+        var unreliable = Set<String>(), skippedCards = Set<String>()
+        var unsafeCopy = false
+        func cardID(_ label: String) -> String {
+            key(Data(label.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
+        }
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.calendar = Calendar(identifier: .gregorian)
@@ -116,9 +133,16 @@ public struct TakeoutLibrary: Sendable {
             if i.isMultiple(of: 10) { progress(i,entries.count) }
             try autoreleasepool {
                 let data = try entry.load()
-                guard !data.isEmpty else { skipped += 1; return }
-                let id = key(data, secret)
                 let meta = index.match(entry.path)
+                guard !data.isEmpty else {
+                    skipped += 1
+                    if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
+                        unsafeCopy = true
+                    }
+                    skippedCards.formUnion(meta.people.map(cardID))
+                    return
+                }
+                let id = key(data, secret)
                 var item = shots[id] ?? Shot(id: id, cards: [])
                 var taken = cameraTime(data, formatter: clock)
                 var timestamp: String?
@@ -148,7 +172,7 @@ public struct TakeoutLibrary: Sendable {
                     item.location = item.location ?? Coordinates(latitude: point[0], longitude: point[1])
                 }
                 for label in meta.people {
-                    let card = key(Data(label.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
+                    let card = cardID(label)
                     names[card] = Person(id: card, name: label)
                     item.cards.insert(card)
                 }
@@ -173,7 +197,8 @@ public struct TakeoutLibrary: Sendable {
                             skippedFiles: skipped, skippedFolders: inaccessible.count, invalidJSON: invalid)
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
                     archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
-                    totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible, localZone: .current)
+                    totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible,
+                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, localZone: .current)
     }
 
     private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {

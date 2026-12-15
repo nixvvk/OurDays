@@ -55,7 +55,7 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 1. Request an export of Google Photos alone. Extract all the parts locally and keep each photo beside its original JSON sidecar. Make sure the files are available offline.
 2. In **Library**, expand **Google Photos Takeout**. Choose the time zone for pictures without a camera time, then **Choose Takeout folder…**. This path uses no Google sign-in or Apple Photos permission. Camera times take priority. For a Google timestamp, the preview uses the chosen calendar day and the upload retains the chosen zone’s offset.
 3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos remain eligible under the other rules.
-4. In **Preview**, check the counts below. If a folder was skipped, restore its read permission and scan again to include it. If access or file details change after preview, scan again before sending.
+4. In **Preview**, check the counts below. If a folder was skipped, restore access and scan again. You can still preview the readable pictures. Sending and local copies stay paused until the app can check every folder. If access or file details change after preview, scan again before sending.
 
 | Preview count | Meaning |
 |---|---|
@@ -69,6 +69,8 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 | Folders skipped | Inaccessible or offloaded subfolders. Their contents are unknown. This row appears only when needed |
 
 These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
+
+A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. An excluded or untyped label, a Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata blocks the transfer. Restore the skipped files and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
 
 ### Selection rules
 
