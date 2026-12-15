@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=7
+SCHEMA_VERSION=8
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_8(db):
+  try:from . import filter_audit
+  except ImportError:import filter_audit
+  filter_audit.migrate(db)
  @staticmethod
  def _schema_7(db):
   db.execute('CREATE TABLE processing_rebuild(id INTEGER PRIMARY KEY CHECK(id=1),epoch TEXT NOT NULL)')

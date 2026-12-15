@@ -1,0 +1,114 @@
+"""One fixed verification per filter rule. Only that population can earn permission."""
+import json
+from math import comb
+import random
+import time
+
+try:
+    from . import training_journal as journal
+except ImportError:
+    import training_journal as journal
+
+FILTERS = ('documents', 'nudity')
+
+
+def migrate(db):
+    db.execute("""CREATE TABLE training_audit(id INTEGER PRIMARY KEY,module,version,created,admin,
+                  candidates,sample,checked INTEGER DEFAULT 0,errors INTEGER DEFAULT 0,
+                  state TEXT DEFAULT 'running',bound,UNIQUE(module,version))""")
+
+
+def bound(total, n, errors):
+    # The standalone hosting folder must also work without recognition/evaluation.py.
+    # Invert the same one-sided finite population test using integer arithmetic.
+    lo, hi = errors, total-n+errors
+    denominator = comb(total, n)
+    while lo < hi:
+        amount = (lo+hi+1)//2
+        tail = sum(comb(amount, k)*comb(total-amount, n-k) for k in range(errors+1))
+        if tail*20 >= denominator:
+            lo = amount
+        else:
+            hi = amount-1
+    return lo/total
+
+
+def status(db, module):
+    row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),a.candidates
+        FROM training_audit a JOIN training_module m USING(module,version) WHERE a.module=?""", (module,)).fetchone()
+    if not row:
+        return dict(state='none', checked=0, planned=0, candidates=0, errors=0, bound=None, target=.05)
+    state, n, errors, upper, planned, pool = row
+    if state == 'running':
+        n += db.execute("""SELECT count(*) FROM training_answer a JOIN training_question q ON a.question=q.id
+            JOIN training_round r ON q.round=r.id WHERE r.module=? AND r.closed IS NULL
+            AND a.undone IS NULL AND q.kind='audit'""", (module,)).fetchone()[0]
+    return dict(state=state, checked=n, candidates=len(json.loads(pool)), planned=planned,
+                errors=None if state == 'running' else errors, bound=upper, target=.05)
+
+
+def approved(db, module):
+    row = db.execute("""SELECT candidates FROM training_audit JOIN training_module USING(module,version)
+                         WHERE module=? AND state='passed'""", (module,)).fetchone()
+    return json.loads(row[0]) if row else {}
+
+
+def start(admin, db, module, version, actor):
+    provider = getattr(admin, 'training_candidates', {}).get(module)
+    if module not in FILTERS or not provider:
+        raise ValueError('Invalid request')
+    if status(db, module)['state'] != 'none' or db.execute(
+            "SELECT 1 FROM training_run WHERE module=? AND state='running'", (module,)).fetchone():
+        raise FileExistsError
+    candidates, used = provider(db)
+    # One representative per repeat group, in both the audit and the action.
+    # Exclude entire groups used for tuning. Do not extrapolate to their siblings.
+    scenes, pool = set(used), {}
+    for key, (kind, scene) in sorted(candidates.items()):
+        if scene not in scenes:
+            pool[key] = kind
+            scenes.add(scene)
+    if not pool:
+        return None
+    sample = random.SystemRandom().sample(sorted(pool), min(len(pool), 60))
+    audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample)
+                VALUES(?,?,?,?,?,?)""", (module, version, time.time(), actor,
+                                         json.dumps(pool), json.dumps(sample))).lastrowid
+    return page(db, audit, module, version, actor, sample)
+
+
+def page(db, audit, module, version, actor, remaining):
+    rid = db.execute('INSERT INTO training_round(module,version,created,admin) VALUES(?,?,?,?)',
+                     (module, version, time.time(), actor)).lastrowid
+    db.executemany("INSERT INTO training_question(round,position,kind,subject) VALUES(?,?,'audit',?)",
+                   ((rid, i, json.dumps(dict(audit=audit, photos=[p], face='')))
+                    for i, p in enumerate(remaining[:10], 1)))
+    return rid
+
+
+def close(db, module, rid, actor):
+    audit, version, pool, sample, checked, wrong, state = db.execute("""
+        SELECT a.id,a.version,a.candidates,a.sample,a.checked,a.errors,a.state FROM training_audit a
+        JOIN training_question q ON a.id=json_extract(q.subject,'$.audit')
+        WHERE q.round=? AND a.module=? LIMIT 1""", (rid, module)).fetchone()
+    if state != 'running':
+        return None
+    sample, candidates = json.loads(sample), json.loads(pool)
+    answers = list(db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
+         FROM training_question q JOIN training_answer a ON q.id=a.question
+         WHERE q.round=? AND a.undone IS NULL ORDER BY q.position""", (rid,)))
+    if [p for p, _ in answers] != sample[checked:checked+10]:
+        raise FileExistsError
+    wrong += sum(answer not in ('hide', 'document', 'screenshot') for _, answer in answers)
+    checked += len(answers)
+    upper = None
+    if checked < len(sample):
+        page(db, audit, module, version, actor, sample[checked:])
+    else:
+        upper = bound(len(candidates), checked, wrong)
+        state = 'passed' if wrong == 0 and upper <= .05 else 'insufficient'
+    db.execute("UPDATE training_audit SET checked=?,errors=?,state=?,bound=? WHERE id=?",
+               (checked, wrong, state, upper, audit))
+    if state == 'passed':
+        return journal.start(db, module, list(candidates))
+    return None
