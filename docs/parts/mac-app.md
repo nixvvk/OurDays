@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: a408428
 ---
 
@@ -78,6 +78,15 @@ For an extracted folder, follow these steps.
 These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
 
 A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. In People, a name found only on a skipped file is marked **Skipped files only**. When pets are on, choose Person or Pet for every label on a skipped photo. With pets off, an untyped Include or No rule label alone does not block the rest. Keep out, including a linked name, still stops sending. A Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata also stops it. Check access and the JSON files. For empty or oversized files, use a complete replacement export and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
+
+### Import a Takeout export again on a different computer
+
+An ordinary preview checks what the album knows from this particular library. An empty local history says nothing about files uploaded from a different computer. If you have imported before, use **Check for changes** in Preview with a compatible HTTPS album and an administrator sign-in. Choose **Compare exact file hashes**. If the option is unavailable, the number of cross-computer repeats is unknown.
+
+1. Complete every page of the exact comparison. It reads local files and sends hashes for comparison. No image bytes are uploaded during the check.
+2. Review links and names separately. Even if you decline a proposed link, a matching file stays out of this send. Disputed files stay aside. **Still to check** counts unfinished comparisons.
+3. Check **Unverified files to send** before sending. These files could still be repeats if the album has no exact match on record. A resized or edited copy can have a different hash.
+4. If the transfer stops, reopen the same export with the same time zone. The Mac remembers the allowed selection locally in `takeoutSelection`. A restart cannot add other files to that send. Set aside the unfinished import to choose a different selection.
 
 ### Selection rules
 
@@ -258,7 +267,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - Network request timeout 60 seconds. Poll deadline 10 minutes per check.
 - When enabled, pet matching counts any dog or cat the Vision framework finds, not only the family's pets. With pets on, the app allows continuing with nobody included. The preview line "Selected through a dog or cat" shows the number.
 - The size of a library for the demo is 18,632 fictional photos.
-- A re-import does not change names on photos already in the album, and an edited photo arrives as a second picture. See [Import again](../flows/import-again.md).
+- Sending a file again cannot by itself change names on existing photos. Exact matches can receive approved name updates through **Check for changes**. See [Import again](../flows/import-again.md).
 
 ## Where the code is
 
@@ -290,7 +299,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 | Check | How to run | Covers |
 |---|---|---|
-| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
+| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, replacement Mac, interrupted repeat transfer, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview and saved archive switch recovery with synthetic duplicates, no app window |
