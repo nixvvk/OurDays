@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The erase command works on an older Windows console
+
+On Windows with Python 3.12, a console or pipe that cannot show Ukrainian letters made `album-service.py erase` stop before its question. Letters it cannot show now become question marks. Folder names that cannot be shown are written in an escaped form, so two different folders never look the same, and the guide says to use a UTF-8 terminal to read them in full. Checked: the service tests, including one with a strict Windows code page, locally and on GitHub. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — An administrator can preview name updates without sending photos
 
 An import app can ask, over the album's own HTTPS and with an administrator signed in, which names it would add to photos already in the album. It sends only identifiers, and optionally exact checksums. The album answers per photo with "add", "unchanged", "review" or "unverified", and never matches hidden or removed photos or names that were rejected before. Nothing is saved yet. Checked: a replacement computer with made-up records, exclusions, exact and unresolved matches, with no photo sent. Not checked: saving, the Mac and Windows screens. No deployment.

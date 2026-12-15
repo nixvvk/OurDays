@@ -10,6 +10,7 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
 from home_service.manager import Manager, SOURCE, exclusive, install, probe, stage
 from home_service.native import register
@@ -39,6 +40,7 @@ def checked_status(manager):
 
 
 def main():
+    console_output()
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     create = sub.add_parser("install", help="create a new private album and start it at sign-in")
@@ -94,7 +96,6 @@ def main():
         with exclusive(root):
             manager = Manager(root)
             if args.action == "erase":
-                from home_service.erase import erase as erase_retired
                 if not erase_retired(manager, args.backup):
                     sys.exit("Cancelled. / Скасовано.")
                 return
