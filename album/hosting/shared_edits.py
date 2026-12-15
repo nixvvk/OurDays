@@ -2934,13 +2934,18 @@ class Admin:
 
  def active_stacks(self, db, reviewed=None, event=None):
   """Stacks that stand now, by event: {stack: (shown photo, [the others])}. A stack ends when an administrator decides about its photos together."""
-  query='SELECT id,event,cover,alternate,members FROM photo_stacks'
+  query='SELECT id,event,cover,alternate,members,batch FROM photo_stacks'
   rows=db.execute(query+' WHERE event=?',(event,)).fetchall() if event else db.execute(query).fetchall()
   if rows and reviewed is None:reviewed,_=self.series_history(db,True)
   stacks={}
-  for ident,event_id,cover,alternate,members in rows:
+  manual={}
+  if any(row[5].startswith('choice-') for row in rows):
+   for number,encoded in db.execute('SELECT id,photos FROM event_series_choices ORDER BY id'):
+    for photo in json.loads(encoded):manual[photo]='choice-'+str(number)
+  for ident,event_id,cover,alternate,members,batch in rows:
    others=[i for i in json.loads(members) if i!=cover] if members else [alternate]
-   if not any(i in reviewed.get(cover,()) for i in others):
+   if (batch.startswith('choice-') and manual.get(cover)==batch and
+       all(manual.get(i,batch)==batch for i in others)) or not any(i in reviewed.get(cover,()) for i in others):
     stacks.setdefault(event_id,{})[ident]=(cover,others)
   return stacks
 
@@ -3459,6 +3464,8 @@ class Admin:
 
  def event_series_change(self, event_id, payload, undo=False, *, wider=False, album=False):
   # Validate membership, record the choice and update visibility in one transaction.
+  try:from . import series_choices
+  except ImportError:import series_choices
   # A second admin or a stale tab cannot apply the same suggestion twice.
   with opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
@@ -3472,14 +3479,18 @@ class Admin:
    hidden = set(event.get('hiddenPhotos', []))
    stamp = now()
    if undo:
-    last = db.execute('SELECT id,admin,revision,photos,kept FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
+    last = db.execute('SELECT id,admin,revision,photos,kept,action FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
     if not last or type(payload.get('choice')) is not int or last[:3] != (payload['choice'],self.actor.name,revision):
      raise FileExistsError()
     if album and db.execute("SELECT max(id) FROM event_series_choices WHERE source='album' AND admin=?",
                             (self.actor.name,)).fetchone()[0] != last[0]:
      raise FileExistsError()
     photos, kept = set(json.loads(last[3])), set(json.loads(last[4]))
-    changed = photos - kept
+    if last[5]=='series-collapse':
+     if photos & self.hidden_ids():raise FileExistsError()
+     series_choices.undo(db,event_id,photos,last[0],self.actor.name)
+     changed=set()
+    else:changed = photos - kept
     if not photos <= {p['id'] for p in event['photos']} or not changed <= hidden or photos & self.store.purged(db):
      raise FileExistsError()
     # Do not consume the undo record if its own holds are missing. Other
@@ -3501,16 +3512,22 @@ class Admin:
     keep = payload.get('keep')
     if not isinstance(keep,list) or any(not isinstance(i,str) or i not in group for i in keep) or len(set(keep)) != len(keep):
      raise ValueError('Invalid series choice')
-    different = payload.get('different') is True
-    changed = set(group) - set(keep)
-    if different and changed:
+    if any(type(payload.get(k,False)) is not bool for k in ('different','collapse','hide')):
      raise ValueError('Invalid series choice')
+    different=payload.get('different',False);hide=payload.get('hide',False)
+    extras=set(group)-set(keep)
+    if (different and extras) or (hide and payload.get('collapse')) or (not hide and not keep):
+     raise ValueError('Invalid series choice')
+    changed=extras if hide else set()
     self.store.hold(db,changed,'series',self.actor.name)
     hidden.update(changed)
     action = 'series-different' if different else ('series-hide' if changed else 'series-keep')
+    if extras and not hide:action='series-collapse'
     source = 'album' if album else 'event'
-    db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
-               (event_id,json.dumps(group),json.dumps(keep),action,self.actor.name,revision+bool(changed),stamp,source))
+    choice=db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
+               (event_id,json.dumps(group),json.dumps(keep),action,self.actor.name,revision+bool(changed),stamp,source)).lastrowid
+    if action=='series-collapse':
+     series_choices.collapse(db,event_id,group,keep,self.actor.name,choice,stamp)
    if changed:
     edit['hiddenPhotos'] = sorted(hidden)
     db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)', (event_id,json.dumps(edit,ensure_ascii=False),revision+1,stamp))
