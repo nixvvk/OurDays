@@ -1,0 +1,129 @@
+import Darwin
+import Foundation
+
+public enum TakeoutIssue: LocalizedError {
+    case layout, offline, tooLarge, zone
+    public var errorDescription: String? {
+        let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
+        switch self {
+        case .layout:
+            return uk ? "Виберіть розпаковану папку Google Фото з файлами JSON поруч із фотографіями."
+                      : "Choose the extracted Google Photos folder with the JSON files beside the photos."
+        case .offline:
+            return uk ? "Збережіть весь експорт на локальному диску та виберіть його ще раз."
+                      : "Save the entire export on a local disk, then choose it again."
+        case .tooLarge:
+            return uk ? "Забагато метаданих. Виберіть менший експорт Google Фото."
+                      : "Too much metadata. Choose a smaller Google Photos export."
+        case .zone:
+            return uk ? "Щоб продовжити, виберіть попередній часовий пояс або відкладіть незавершений імпорт."
+                      : "Choose the original time zone to resume, or set aside the unfinished import."
+        }
+    }
+}
+
+enum TakeoutFolder {
+    struct Stamp: Equatable, Sendable {
+        let device: dev_t
+        let file: ino_t
+        let size, modified, changed: Int64
+        let nanos, changeNanos: Int
+        init(_ value: stat) {
+            device = value.st_dev
+            file = value.st_ino
+            size = value.st_size
+            modified = Int64(value.st_mtimespec.tv_sec)
+            changed = Int64(value.st_ctimespec.tv_sec)
+            nanos = value.st_mtimespec.tv_nsec
+            changeNanos = value.st_ctimespec.tv_nsec
+        }
+    }
+
+    private static let keys: Set<URLResourceKey> = [.isPackageKey, .volumeIsLocalKey,
+        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .isSymbolicLinkKey]
+
+    private static func check(_ url: URL, _ info: URLResourceValues) throws -> stat {
+        var value = stat()
+        guard lstat(url.path, &value) == 0 else { throw ImportProblem.changed }
+        guard info.volumeIsLocal == true, value.st_flags & UInt32(SF_DATALESS) == 0,
+              info.isUbiquitousItem != true || info.ubiquitousItemDownloadingStatus == .current
+        else { throw TakeoutIssue.offline }
+        return value
+    }
+
+    static let folders = ["google photos", "google foto", "google fotos", "google фото", "гугл фото", "google фотографії"]
+
+    private static func resolved(_ url: URL) throws -> String {
+        guard let buffer = realpath(url.path,nil) else { throw ImportProblem.changed }
+        defer { free(buffer) }
+        return String(cString:buffer)
+    }
+
+    static func entries(_ url: URL) throws -> [TakeoutSource.Entry] {
+        let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
+        guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })
+        else { throw TakeoutIssue.layout }
+        let fm = FileManager.default
+        var entries = [TakeoutSource.Entry]()
+        var dirs = [root]
+        while let dir = dirs.popLast() {
+            try Task.checkCancellation()
+            guard try resolved(dir) == dir.path else { throw ImportProblem.changed }
+            let info = try dir.resourceValues(forKeys: keys)
+            guard info.isPackage != true else { throw TakeoutIssue.layout }
+            _ = try check(dir,info)
+            for entry in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys),
+                                                     options: .skipsHiddenFiles) {
+                try Task.checkCancellation()
+                let file = dir.appendingPathComponent(entry.lastPathComponent)
+                let meta = try entry.resourceValues(forKeys: keys)
+                if meta.isSymbolicLink == true || meta.isPackage == true ||
+                   file.pathExtension.lowercased() == "photoslibrary" { continue }
+                let value = try check(file, meta)
+                if value.st_mode & S_IFMT == S_IFDIR { dirs.append(file); continue }
+                let ext = file.pathExtension.lowercased()
+                guard value.st_mode & S_IFMT == S_IFREG,
+                      ext == "json" || TakeoutSource.formats.contains(ext) else { continue }
+                let path = String(file.path.dropFirst(root.path.count+1))
+                let stamp = Stamp(value)
+                entries.append(.init(path: path, stamp: stamp) {
+                    guard file.path.hasPrefix(root.path + "/"),
+                          try Stamp(check(file, file.resourceValues(forKeys: keys))) == stamp
+                    else { throw ImportProblem.changed }
+                    let count = Int(stamp.size)
+                    guard (1...TakeoutSource.limit(ext)).contains(count) else { return Data() }
+                    let fd = open(file.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK)
+                    guard fd >= 0 else {
+                        if errno == EACCES || errno == EPERM { return Data() }
+                        throw ImportProblem.changed
+                    }
+                    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                    defer { try? handle.close() }
+                    var actual = stat()
+                    guard fstat(fd, &actual) == 0, Stamp(actual) == stamp else { throw ImportProblem.changed }
+                    let bytes: Data
+                    do { bytes = try handle.read(upToCount: count+1) ?? Data() }
+                    catch { return Data() }
+                    guard bytes.count == count, fstat(fd, &actual) == 0, Stamp(actual) == stamp else {
+                        throw ImportProblem.changed
+                    }
+                    return bytes
+                })
+            }
+        }
+        func google(_ path: String) -> Bool {
+            path.split(separator: "/").dropLast().contains { folders.contains($0.lowercased()) }
+        }
+        if folders.contains(root.lastPathComponent.lowercased()) { return entries }
+        if entries.contains(where: { google($0.path) }) { return entries.filter { google($0.path) } }
+        // An album folder may have been renamed. Require a plausible image/JSON pair
+        // before opening any picture, and exclude sibling directories without sidecars.
+        let directories = Set(entries.compactMap { item -> String? in
+            guard item.path.lowercased().hasSuffix(".json") else { return nil }
+            return (item.path as NSString).deletingLastPathComponent
+        })
+        let candidates = entries.filter { directories.contains(($0.path as NSString).deletingLastPathComponent) }
+        guard !candidates.isEmpty else { throw TakeoutIssue.layout }
+        return candidates
+    }
+}

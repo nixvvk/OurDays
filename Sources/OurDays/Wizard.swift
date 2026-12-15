@@ -218,6 +218,21 @@ final class Wizard: ObservableObject {
         await load()
     }
 
+    func setGoogleKind(_ card: String, pet: Bool?) {
+        guard let export = source?.takeout, history.pending == nil, !busy, !connecting else { return }
+        var selection = policy
+        var kinds = selection.takeoutKinds ?? [:]
+        kinds[card] = pet
+        selection.takeoutKinds = kinds
+        selection.aliases[card] = nil
+        if pet == true && selection.rules[card] == .withOthers { selection.rules[card] = nil }
+        library = history.applying(to: selection.typed(export.catalog))
+        if expected[card] != nil { expected[card] = library.people.first { $0.id == card } }
+        policy = selection
+        issues = policy.cardIssues(in: library, previous: expected)
+        album = nil
+    }
+
     func chooseTakeout() async {
         guard !busy, !exporting else { return }
         let picker = NSOpenPanel()
@@ -243,8 +258,9 @@ final class Wizard: ObservableObject {
         busy = true
         readingExport = previewText("Reading Takeout…", "Читаємо Takeout…")
         defer { busy = false; readingExport = ""; exportTask = nil }
-        let saved = history
         do {
+            try history.selectTakeoutZone(zone)
+            let saved = history
             let update: @Sendable (Int,Int) -> Void = { [weak self] done, total in
                 Task { @MainActor in
                     guard let self, self.exportTask != nil else { return }
@@ -258,7 +274,14 @@ final class Wizard: ObservableObject {
             let result = try await task.value
             guard !task.isCancelled else { throw CancellationError() }
             source = SourceLibrary(package: url, takeout: result)
-            acceptScan(result.catalog)
+            acceptScan(policy.typed(result.catalog))
+        } catch let problem as TakeoutIssue {
+            policy.indexAvailable = false
+            if case .zone = problem, let prior = history.takeoutZone {
+                takeoutZone = prior
+                message = previewText("This unfinished import uses \(prior). Choose the folder again to resume with that time zone.",
+                                      "Часовий пояс незавершеного імпорту — \(prior). Для продовження з цим поясом виберіть папку ще раз.")
+            } else { message = problem.localizedDescription }
         } catch {
             policy.indexAvailable = false
             if !(error is CancellationError) {

@@ -1,0 +1,109 @@
+import AlbumCore
+import Foundation
+
+func checkExportBoundaries() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let input = base.appendingPathComponent("Export")
+    let package = input.appendingPathComponent("Sample.photoslibrary")
+    let nested = package.appendingPathComponent("originals")
+    try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: base) }
+    let store = try HistoryFile(package: input, root: base, takeout: true)
+    let history = try store.load()
+    let label = Data(#"{"people":[{"name":"Cloud"}]}"#.utf8)
+    try Data([1]).write(to: nested.appendingPathComponent("secret.jpg"))
+    try label.write(to: nested.appendingPathComponent("secret.jpg.json"))
+    func photo(_ name: String, _ id: UInt8, _ json: Data? = nil) throws {
+        try Data([id]).write(to: input.appendingPathComponent(name))
+        try json?.write(to: input.appendingPathComponent(name+".json"))
+    }
+    try photo("ok.jpg",2,label)
+    let first = try TakeoutLibrary.read(.folder(input), history: history)
+    guard first.catalog.shots.count == 1 else { throw Failure("photo library was entered") }
+    for url in [package, nested] {
+        do { _ = try TakeoutLibrary.read(.folder(url), history: history) }
+        catch { continue }
+        throw Failure("package was allowed as a root")
+    }
+    let ordinary = base.appendingPathComponent("Plain")
+    try fm.createDirectory(at: ordinary, withIntermediateDirectories: false)
+    try Data([1]).write(to: ordinary.appendingPathComponent("sample.jpg"))
+    try Data("{}".utf8).write(to: ordinary.appendingPathComponent("settings.json"))
+    do {
+        _ = try TakeoutLibrary.read(.folder(ordinary), history: history)
+        throw Failure("plain folder was accepted")
+    } catch TakeoutIssue.layout {}
+    let allowed = ordinary.appendingPathComponent("Google Foto")
+    try fm.createDirectory(at: allowed, withIntermediateDirectories: false)
+    try Data([11]).write(to: allowed.appendingPathComponent("No label.jpg"))
+    let exported = try TakeoutLibrary.read(.folder(ordinary), history: history)
+    precondition(exported.catalog.shots.count == 1 && exported.totals.unreadable == 1)
+    try photo("missing.jpg",3)
+    try photo("broken.jpg",4,Data("broken".utf8))
+    try photo("zero.jpg",5,Data())
+    try photo("big.jpg",6,Data(repeating:32,count:2_097_153))
+    try photo("repeat.jpg",2)
+    try photo("Screen-shot 123.png",7,label)
+    try photo("Знімок екрана.png",8,label)
+    try Data().write(to: input.appendingPathComponent("empty.jpg"))
+    let large = input.appendingPathComponent("large.jpg")
+    try Data().write(to: large)
+    let handle = try FileHandle(forWritingTo: large)
+    try handle.truncate(atOffset: 128*1024*1024+1)
+    try handle.close()
+    let mixed = try TakeoutLibrary.read(.folder(input), history: history)
+    var policy = Policy()
+    policy.includePets = true
+    let card = mixed.catalog.people[0].id
+    policy.rules[card] = .include
+    precondition(mixed.catalog.shots.count == 7 && mixed.copies == 1)
+    precondition(mixed.catalog.shots.filter(\.screenshot).count == 2)
+    precondition(mixed.catalog.shots.filter(\.needsReview).count == 5)
+    for var item in mixed.catalog.shots {
+        precondition(!policy.needsPetCheck(item))
+        item.animal = true
+        precondition(policy.evaluate(item) != .ready)
+    }
+    var item = first.catalog.shots[0]
+    item.animal = true
+    policy.minimum = 2
+    precondition(policy.evaluate(item) != .ready)
+    policy.rules[card] = .withOthers
+    precondition(policy.evaluate(item) == .onlyAlone)
+    policy.takeoutKinds = [card:false]
+    precondition(policy.evaluate(item) == .ready)
+    policy.takeoutKinds = [card:true]
+    let pet = policy.typed(first.catalog)
+    precondition(pet.people.first?.pet == true && policy.evaluate(pet.shots[0]) != .ready)
+    precondition(mixed.totals.invalidJSON == 3 && mixed.totals.skippedFiles == 2)
+    _ = try mixed.checkedCatalog(history: history)
+    try photo("ok.jpg",2,Data(#"{"trashed":true}"#.utf8))
+    do {
+        _ = try mixed.checkedCatalog(history: history)
+        throw Failure("changed metadata was accepted")
+    } catch ImportProblem.changed {}
+    var saved = history
+    let zone = TimeZone(secondsFromGMT:43200)!
+    try saved.selectTakeoutZone(zone)
+    saved.pending = try JSONDecoder().decode(PendingBatch.self, from:Data(
+        #"{"id":"batch","items":[],"received":[],"skipped":[],"unavailable":0}"#.utf8))
+    try store.save(saved)
+    var resumed = try store.load()
+    precondition(resumed.takeoutZone == zone.identifier)
+    do {
+        try resumed.selectTakeoutZone(TimeZone(secondsFromGMT:0)!)
+        throw Failure("time zone changed during resume")
+    } catch TakeoutIssue.zone {}
+    try resumed.selectTakeoutZone(zone)
+    do {
+        _ = try TakeoutLibrary.read(.folder(input), history: resumed, zone: .init(secondsFromGMT:0)!)
+        throw Failure("mismatched time zone reached the scan")
+    } catch TakeoutIssue.zone {}
+    print("Takeout boundaries, damaged items, veto across copies, pet and screenshot tests passed")
+}
+
+private struct Failure: Error {
+    let problem: String
+    init(_ problem: String) { self.problem = problem }
+}

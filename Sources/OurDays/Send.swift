@@ -48,7 +48,7 @@ extension Wizard {
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),
-                  saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
+                  saved.takeoutZone == reviewed.takeoutZone, saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()
             var session = Transfer(client: client, store: store, history: saved, read: { shot in

@@ -18,6 +18,7 @@ precondition(availability.checkedStills == 3 && availability.notOnMac == 1 && av
 try checkTogether(root)
 try checkTakeout(root)
 try await checkTakeoutFolder()
+try checkExportBoundaries()
 let file = root.appendingPathComponent("Fixtures/Import-Cases.json")
 let tests = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Dict
 let cases = tests["cases"] as! [Dict]

@@ -7,7 +7,14 @@ public enum TakeoutSource: Sendable {
 
     struct Entry: Sendable {
         let path: String
+        let stamp: TakeoutFolder.Stamp?
         let load: @Sendable () throws -> Data
+
+        init(path: String, stamp: TakeoutFolder.Stamp? = nil, load: @escaping @Sendable () throws -> Data) {
+            self.path = path
+            self.stamp = stamp
+            self.load = load
+        }
     }
 
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
@@ -16,37 +23,7 @@ public enum TakeoutSource: Sendable {
     func entries() throws -> [Entry] {
         switch self {
         case .folder(let url):
-            let root = url.standardizedFileURL.resolvingSymlinksInPath()
-            let fm = FileManager.default
-            var entries = [Entry]()
-            var dirs = [root]
-            while let dir = dirs.popLast() {
-                try Task.checkCancellation()
-                guard dir.resolvingSymlinksInPath().path == dir.path else { throw ImportProblem.changed }
-                for entry in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey,
-                        .isDirectoryKey, .isRegularFileKey, .fileSizeKey], options: .skipsHiddenFiles) {
-                    let file = dir.appendingPathComponent(entry.lastPathComponent)
-                    let info = try entry.resourceValues(forKeys: [.isSymbolicLinkKey,.isDirectoryKey,.isRegularFileKey,.fileSizeKey])
-                    if info.isSymbolicLink == true { continue }
-                    if info.isDirectory == true { dirs.append(file); continue }
-                    let ext = file.pathExtension.lowercased()
-                    guard info.isRegularFile == true, ext == "json" || Self.formats.contains(ext) else { continue }
-                    let path = String(file.path.dropFirst(root.path.count+1))
-                    let size = info.fileSize
-                    entries.append(Entry(path: path) {
-                        guard file.resolvingSymlinksInPath().path == file.path,
-                              file.path.hasPrefix(root.path + "/"),
-                              let count = size, count <= Self.limit(ext) else { throw ImportProblem.changed }
-                        let handle = try FileHandle(forReadingFrom: file)
-                        defer { try? handle.close() }
-                        guard let data = try handle.read(upToCount: count+1), data.count == count else {
-                            throw ImportProblem.changed
-                        }
-                        return data
-                    })
-                }
-            }
-            return entries
+            return try TakeoutFolder.entries(url)
         }
     }
 }
@@ -58,11 +35,36 @@ public struct TakeoutLibrary: Sendable {
     public let archived: Set<String>
     public let copies, conflicts: Int
     public struct Totals: Sendable {
-        public let trashed, archived, unlabelled, unreadable: Int
+        public let trashed, archived, unlabelled, unreadable, skippedFiles, invalidJSON: Int
     }
     public let totals: Totals
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
+    private let snapshot: [String:TakeoutFolder.Stamp]
+    private let localZone: TimeZone
+
+    private static func stamps(_ entries: [TakeoutSource.Entry]) throws -> [String:TakeoutFolder.Stamp] {
+        var result = [String:TakeoutFolder.Stamp]()
+        for entry in entries {
+            if let stamp = entry.stamp, result.updateValue(stamp, forKey:entry.path) != nil {
+                throw ImportProblem.changed
+            }
+        }
+        return result
+    }
+
+    public func checkedCatalog(history: History) throws -> Catalog {
+        guard history.takeoutKey == secret, localZone == .current,
+              history.takeoutZone == nil || history.takeoutZone == zone.identifier,
+              try Self.stamps(source.entries()) == snapshot else { throw ImportProblem.changed }
+        return catalog
+    }
+
+    static func screenshot(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name.range(of: #"^(?:screen[ _-]?shot|screen[ _-]?capture|знімок екрана|скриншот)"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil
+    }
 
     private static func key(_ bytes: Data, _ secret: Data) -> String {
         HMAC<SHA256>.authenticationCode(for: bytes, using: SymmetricKey(data: secret))
@@ -72,14 +74,27 @@ public struct TakeoutLibrary: Sendable {
     public static func read(_ source: TakeoutSource, history: History, zone: TimeZone = .current,
                             progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> Self {
         guard let secret = history.takeoutKey else { throw ImportProblem.changed }
+        guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
-        for item in try source.entries().sorted(by: { $0.path < $1.path }) {
+        let listing = try source.entries()
+        let snapshot = try stamps(listing)
+        var used = 0, skipped = 0, invalid = 0
+        for item in listing.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
             if item.path.lowercased().hasSuffix(".json") {
-                sidecars.append(.init(path: item.path, bytes: try item.load()))
+                let data = try item.load()
+                used += data.count
+                guard used <= 256 * 1024 * 1024 else { throw TakeoutIssue.tooLarge }
+                let sidecar = Takeout.Sidecar(path: item.path, bytes: data)
+                if sidecar.invalid { invalid += 1 }
+                sidecars.append(sidecar)
             } else { entries.append(item) }
         }
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
+        if case .folder(let url) = source,
+           !TakeoutFolder.folders.contains(url.lastPathComponent.lowercased()),
+           !entries.contains(where: { $0.path.split(separator:"/").dropLast().contains { TakeoutFolder.folders.contains($0.lowercased()) } ||
+                index.match($0.path).match != "missing" }) { throw TakeoutIssue.layout }
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
         var unreliable = Set<String>()
@@ -95,6 +110,7 @@ public struct TakeoutLibrary: Sendable {
             if i.isMultiple(of: 10) { progress(i,entries.count) }
             try autoreleasepool {
                 let data = try entry.load()
+                guard !data.isEmpty else { skipped += 1; return }
                 let id = key(data, secret)
                 let meta = index.match(entry.path)
                 var item = shots[id] ?? Shot(id: id, cards: [])
@@ -103,12 +119,10 @@ public struct TakeoutLibrary: Sendable {
                 item.date = item.date ?? taken
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)
-                if meta.match == "ambiguous" || meta.match == "invalid" { unreliable.insert(id) }
-                if unreliable.contains(id) && (!item.cards.isEmpty || !meta.people.isEmpty) {
-                    // A valid sidecar on a second copy cannot override an unresolved restriction.
-                    conflicts.insert(id)
-                }
-                item.needsReview = conflicts.contains(id)
+                if meta.match != "matched" { unreliable.insert(id) }
+                item.needsReview = conflicts.contains(id) || unreliable.contains(id)
+                item.screenshot = item.screenshot || screenshot(entry.path)
+                item.googleLabels = true
                 item.hidden = item.hidden || meta.trashed == true
                 item.favorite = item.favorite || meta.favorite == true
                 if meta.archived == true { archived.insert(id) }
@@ -125,7 +139,7 @@ public struct TakeoutLibrary: Sendable {
             }
         }
         progress(entries.count, entries.count)
-        guard !shots.isEmpty else { throw ImportProblem.unavailable }
+        guard !shots.isEmpty else { throw TakeoutIssue.layout }
         let sorted = shots.values.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
@@ -137,10 +151,11 @@ public struct TakeoutLibrary: Sendable {
         let totals = Totals(trashed: sorted.count - visibleShots.count,
                             archived: visibleShots.filter { archived.contains($0.id) }.count,
                             unlabelled: visibleShots.filter { $0.cards.isEmpty }.count,
-                            unreadable: visibleShots.filter { $0.cards.isEmpty && unreliable.contains($0.id) }.count)
+                            unreadable: visibleShots.filter { unreliable.contains($0.id) }.count,
+                            skippedFiles: skipped, invalidJSON: invalid)
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
-                    archived: archived, copies: entries.count - sorted.count, conflicts: conflicts.count,
-                    totals: totals, files: files, secret: secret)
+                    archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
+                    totals: totals, files: files, secret: secret, snapshot: snapshot, localZone: .current)
     }
 
     /// Embedded capture dates are camera wall times. For a Takeout instant, use the chosen zone.

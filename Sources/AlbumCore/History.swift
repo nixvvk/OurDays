@@ -11,6 +11,13 @@ public struct History: Codable, Sendable {
     public private(set) var library = UUID().uuidString
     fileprivate(set) var takeoutKey: Data?
     public var source: String { takeoutKey == nil ? "apple-photos" : "google-takeout" }
+    public private(set) var takeoutZone: String?
+    public mutating func selectTakeoutZone(_ zone: TimeZone) throws {
+        guard takeoutKey != nil, pending == nil || takeoutZone == zone.identifier else {
+            throw TakeoutIssue.zone
+        }
+        takeoutZone = zone.identifier
+    }
     public var pending: PendingBatch?
     private var senders: [String: String]?
 

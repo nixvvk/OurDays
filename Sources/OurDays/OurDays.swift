@@ -200,6 +200,9 @@ struct WizardView: View {
             LibraryChoiceView(model: model)
             DisclosureGroup("Google Photos Takeout") {
                 VStack(alignment: .leading) {
+                    Text(previewText("A new export starts with fresh choices. Check Keep out again before sending.",
+                                     "У новому експорті вибір починається заново. Перед надсиланням ще раз перевірте виключення."))
+                        .font(.callout).foregroundStyle(muted)
                     Picker(previewText("Time zone for dates without camera time", "Часовий пояс для дат без часу камери"),
                            selection: $model.takeoutZone) {
                         ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0) }
@@ -226,6 +229,18 @@ struct WizardView: View {
         }
     }
 
+    private func googleKind(_ person: Person) -> some View {
+        let human = previewText("Person", "Людина")
+        let pet = previewText("Pet", "Тварина")
+        let unknown = previewText("Type?", "Хто це?")
+        let kind = model.policy.takeoutKinds?[person.id]
+        return Menu(kind.map { $0 ? pet : human } ?? unknown) {
+            Button(human) { model.setGoogleKind(person.id, pet: false) }
+            Button(pet) { model.setGoogleKind(person.id, pet: true) }
+            Button(unknown) { model.setGoogleKind(person.id, pet: nil) }
+        }.frame(width: 92).disabled(model.history.pending != nil)
+    }
+
     private var people: some View {
         Group {
             title("Who should be in the album?",
@@ -233,13 +248,13 @@ struct WizardView: View {
                               "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
             if let export = model.source?.takeout {
                 Text(previewText("Exact copies combined: ", "Об'єднано точних копій: ") + String(export.copies))
-                if export.totals.unreadable > 0 {
-                    note(previewText("No names used for photos with ambiguous or unreadable JSON: ",
-                                     "Фото без імен через неоднозначний або пошкоджений JSON: ") + String(export.totals.unreadable), warning: true)
+                if export.totals.unreadable + export.conflicts > 0 {
+                    note(previewText("Skipped photos with missing, conflicting or unreadable Google data. Check the JSON files and refresh.",
+                                     "Фото з відсутніми, суперечливими або нечитабельними даними Google пропущено. Перевірте файли JSON та оновіть список."), warning: true)
                 }
-                if export.conflicts > 0 {
-                    note(previewText("Skipped because the metadata conflicts or could not be read: ",
-                                     "Пропущено через конфлікт або помилку читання метаданих: ") + String(export.conflicts), warning: true)
+                if model.policy.includePets {
+                    note(previewText("Google labels can be people or pets. Choose Person to count a detected pet separately.",
+                                     "Позначки Google можуть належати людям або тваринам. Виберіть «Людина», щоб рахувати виявлену тварину окремо."))
                 }
                 if model.library.people.isEmpty {
                     note(previewText("No named labels found. Check that the JSON files are beside the photos.",
@@ -266,9 +281,14 @@ struct WizardView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(model.shown) { person in
-                        PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
-                                  ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
-                                  role: model.role(person))
+                        HStack {
+                            if model.source?.takeout != nil && (model.policy.includePets || person.pet) {
+                                googleKind(person)
+                            }
+                            PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
+                                      ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
+                                      role: model.role(person))
+                        }
                         Divider()
                     }
                     if !model.demo && model.query.isEmpty {
@@ -353,7 +373,9 @@ struct WizardView: View {
                                  "Правило «Принаймні дві» вже застосовує «Лише разом» до всіх."))
                     .font(.callout).foregroundStyle(muted)
             }
-            if model.source?.takeout == nil { Toggle("Skip screenshots", isOn: .constant(true)).disabled(true) }
+            Toggle(model.source?.takeout == nil ? "Skip screenshots" :
+                   previewText("Skip screenshots by filename", "Пропускати знімки екрана за назвою файлу"),
+                   isOn: .constant(true)).disabled(true)
             petOption
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo && model.source?.takeout == nil {
@@ -421,7 +443,10 @@ struct WizardView: View {
                     total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
                     total(previewText("Archived before filters", "В архіві до фільтрації"), t.archived)
                     total(previewText("Without names", "Без імен"), t.unlabelled)
-                    total(previewText("Of these, unclear or unreadable JSON", "З них із неоднозначним або пошкодженим JSON"), t.unreadable)
+                    total(previewText("Unclear Google data", "Неоднозначні дані Google"), t.unreadable)
+                    total(previewText("Screenshots", "Знімки екрана"), model.library.shots.filter { !$0.hidden && $0.screenshot }.count)
+                    total(previewText("Invalid JSON files", "Пошкоджені файли JSON"), t.invalidJSON)
+                    total(previewText("Unreadable or oversized images", "Нечитабельні або завеликі зображення"), t.skippedFiles)
                 }
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {

@@ -123,7 +123,7 @@ struct SourceLibrary: Sendable {
         let catalog: Catalog
         if let takeout {
             guard album == nil, linked == nil else { throw ImportProblem.changed }
-            catalog = try TakeoutLibrary.read(takeout.source, history: history, zone: takeout.zone).catalog
+            catalog = try policy.typed(takeout.checkedCatalog(history: history))
         } else if let scan {
             catalog = scan.catalog
         } else { throw ImportProblem.changed }

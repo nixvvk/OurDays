@@ -40,6 +40,7 @@ extension Wizard {
             }
             try store?.save(next)
             history = next
+            if let export = source?.takeout { library = next.applying(to: next.policy.typed(export.catalog)) }
             policy = next.policy
             address = next.address
             album = info
