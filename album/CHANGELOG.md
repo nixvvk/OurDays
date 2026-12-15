@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Fix dates on the admin page
+
+The admin page has a "Fix dates" section. An administrator picks a year and an event, chooses some photos or the whole event, and gives them an exact date, a year only or "unknown". A preview shows how many photos move, where they go and which extra stack frames come along; nothing changes until Apply, and the last change can be undone. The original files are never changed. In English and Ukrainian. Checked: page and language tests and the service tests. Not checked: a real album. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The album accepts scans of old photos
 
 The album now tells import apps that it accepts scans. An app can say that a folder, or a single photo, is a scan with a known year or an unknown year. The album then ignores the date the scanner wrote, keeps the photos together under the folder's name in that year or in "Old photos", and keeps the originals. Privacy checks still hold back anything they would hold. Checked: service tests with dated and undated files, a repeated finish, different folders, invalid options, a private hold and a document released later, and a run of the Windows import library against a temporary album. Not checked: the Windows app on a real PC. No deployment.

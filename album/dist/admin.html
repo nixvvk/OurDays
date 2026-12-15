@@ -91,6 +91,7 @@
 <a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Event covers</span></a>
+<a href="#admin-dates" data-tool="dates"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16v14H4z M8 3v4M16 3v4M4 10h16"/></svg><span>Fix dates</span></a>
 <a href="?people=discover" data-tool="discover" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M2 21v-3a6 6 0 0 1 12 0v3 M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 7v8 M14 11h8"/></svg><span>Find a relative</span></a>
 
 <p>Restore</p>
@@ -187,6 +188,20 @@
  <div id="cover-candidates"></div>
  <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Skip this event</button><button class="text-button" type="button" id="cover-undo" hidden>Undo last choice</button><a href="#admin-overview">Back to overview</a></div>
 </section>
+<section class="admin-review" id="admin-dates" hidden><h2>Fix dates</h2><p class="muted">Set an exact date, a year alone, or unknown date for one photo, several photos, or an entire event. Original photo files stay unchanged.</p>
+<form id="dates-form">
+ <div class="dates-pickers"><label>Year<select id="dates-year"></select></label><label>Event<select id="dates-event"></select></label></div>
+ <div class="dates-scope"><label class="settings-check"><input type="checkbox" id="dates-whole-event"> Apply to entire event</label><button type="button" id="dates-select-all" class="text-button">Select all photos</button><button type="button" id="dates-clear-selection" class="text-button">Clear selection</button><span id="dates-picked-count" role="status"></span></div>
+ <div id="dates-photos" class="admin-grid"></div>
+ <fieldset class="dates-target"><legend>New date</legend>
+  <label>Date kind<select id="dates-kind"><option value="exact">Exact date</option><option value="year">Year only</option><option value="unknown">Year unknown</option></select></label>
+  <label id="dates-exact-field">Exact date<input type="date" id="dates-exact"></label>
+  <label id="dates-year-field" hidden>Year only<input type="number" id="dates-year-only" min="1800" max="2100" step="1" placeholder="1975"></label>
+ </fieldset>
+ <p id="dates-error" role="alert"></p>
+ <div id="dates-preview" class="held-group" hidden><p><strong id="dates-preview-title"></strong><small id="dates-preview-detail"></small></p><button type="button" id="dates-apply" class="primary">Apply date</button></div>
+ <div class="settings-actions"><button class="primary" type="submit" id="dates-preview-btn">Preview date change</button><button type="button" id="dates-undo" class="text-button" hidden>Undo last date change</button></div>
+</form></section>
 <section class="admin-review" id="admin-stacks" hidden><h2>Similar photos</h2>
 <nav class="group-tabs" aria-label="Similar photos"><a href="#admin-series">Review groups</a><a href="#admin-stacks" aria-current="page">Groups and covers</a></nav><p class="muted">Choose the photo that represents each group. Everyone can open it to see the other shots. Event covers are chosen separately.</p>
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Group similar photos</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>

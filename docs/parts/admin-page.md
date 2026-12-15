@@ -165,6 +165,16 @@ Shows close calls: an event with its current cover and up to two other candidate
 | "Undo last choice" | Takes back your last choice. | None |
 | "Start next round", "Review five more" | Continue. | n/a |
 
+#### Fix dates (`#admin-dates`)
+
+Set an exact date (`YYYY-MM-DD`), a year alone (`YYYY`, never shown as 1 January), or an unknown date (`Old photos` / `Старі фото`) for one photo, several photos, or an entire event without changing the original image files.
+
+| Control | What it does | Undo |
+|---|---|---|
+| Year, Event, photo selection or "Apply to entire event" | Chooses photos from one source event. | n/a |
+| "Date kind" (`Exact date`, `Year only`, `Year unknown`) | Chooses the target date precision. | Edit again or undo |
+| "Preview date change" → "Apply date" | Previews the total photo count (including any extra stack frames that travel together) and destination year (`POST /api/admin/dates/preview`) before applying (`POST /api/admin/dates/apply`). | "Undo last date change" (`POST /api/admin/dates/undo`) |
+
 #### Hidden photos (`#admin-hidden`)
 
 Photos hidden from the album, listed by year and event. Also the only place where a photo is deleted for good. A photo marked "Uploaded photo" is an upload; "Archive photo" came from the archive. See [Hide, restore and delete](../flows/hide-restore-delete.md).

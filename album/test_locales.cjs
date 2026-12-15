@@ -474,6 +474,87 @@ for(const lang of ['en','uk']){
   await ctx.loadHomes();
   assert.equal(node('#admin-homes').hidden,true);
  });
+
+ test(lang+' fix dates previews stack counts before apply, supports year-only and unknown, and undoes',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/data-tool="dates"/);
+  assert.match(html,/id="admin-dates"/);
+  const fields=new Map();
+  function node(key){
+   if(!fields.has(key))fields.set(key,{dataset:{},classList:{add(){},remove(){},toggle(){}},querySelector:node,
+    querySelectorAll:()=>[],replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(k){delete this[k]},
+    scrollIntoView(){},focus(){},textContent:'',innerHTML:'',value:'',checked:false,hidden:false,disabled:false});
+   return fields.get(key);
+  }
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>node(sel)||prevQuery(sel);
+  // Year-only never shows 1 January; unknown shows Year unknown.
+  assert.equal(ctx.fmtPhotoDate({date:'1975',datePrecision:'year'}),'1975');
+  assert.equal(ctx.fmtPhotoDate({date:'1975-01-01',datePrecision:'year'}),'1975');
+  assert.equal(ctx.fmtPhotoDate({date:'',datePrecision:'unknown'}),lang==='uk'?'Рік невідомий':'Year unknown');
+  const calls=[];
+  let status404=false,undoKey=null,conflict=false;
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   calls.push({url,body});
+   if(url==='/api/admin/dates')return status404?{ok:false,status:404,json:async()=>({error:'Not found'})}:{ok:true,status:200,json:async()=>({undo:undoKey})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({years:[{year:'unknown',url:'/api/library/year/unknown',photos:1},{year:'2026',url:'/api/library/year/2026',photos:2}]})};
+   if(url==='/api/library/year/2026')return {ok:true,status:200,json:async()=>({events:[{id:'ev1',title:'Box',start:'2026-05-01',end:'2026-05-01',photos:[{id:'p1',date:'2026-05-01',thumb:'/t1'},{id:'p2',date:'1975',datePrecision:'year',thumb:'/t2'}]}]})};
+   if(url==='/api/admin/dates/preview'){
+    const dest=body.date===''?'unknown':body.date.slice(0,4);
+    return {ok:true,status:200,json:async()=>({count:3,extra:1,year:dest,event:'ev-dest',ticket:'tk-d1'})};
+   }
+   if(url==='/api/admin/dates/apply'){
+    if(conflict)return {ok:false,status:409,json:async()=>({error:'Changed'})};
+    undoKey='u-d1';
+    return {ok:true,status:200,json:async()=>({count:3,extra:1,year:'1975',event:'ev-dest',undo:undoKey})};
+   }
+   if(url==='/api/admin/dates/undo'){undoKey=null;return {ok:true,status:200,json:async()=>({ok:true})}}
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};
+  await ctx.loadDates();
+  assert.equal(node('#admin-dates').hidden,false);
+  assert.match(node('#dates-year').innerHTML,lang==='uk'?/2026[\s\S]*Старі фото/:/2026[\s\S]*Old photos/);
+  assert.match(node('#dates-photos').innerHTML,/1975/);
+  // Select photos and preview year-only 1975.
+  ctx.selectAllDatesPhotos();
+  node('#dates-kind').value='year';
+  ctx.syncDateKindFields();
+  assert.equal(node('#dates-year-field').hidden,false);
+  assert.equal(node('#dates-exact-field').hidden,true);
+  node('#dates-year-only').value='1975';
+  assert.equal(await ctx.previewDates(),true);
+  const pCall=calls.find(c=>c.url==='/api/admin/dates/preview');
+  assert.deepEqual(pCall.body,{event:'ev1',photos:['p1','p2'],date:'1975'});
+  assert.equal(node('#dates-preview').hidden,false);
+  assert.match(node('#dates-preview-title').textContent,/3.*1975/);
+  assert.match(node('#dates-preview-detail').textContent,/1/);
+  // 409 clears stale preview.
+  conflict=true;
+  assert.equal(await ctx.applyDates(),false);
+  assert.equal(node('#dates-preview').hidden,true);
+  // Whole-event unknown date omits photos and labels destination Old photos.
+  conflict=false;
+  node('#dates-whole-event').checked=true;
+  ctx.toggleWholeEventDates();
+  node('#dates-kind').value='unknown';
+  ctx.syncDateKindFields();
+  assert.equal(await ctx.previewDates(),true);
+  const wholeCall=calls.filter(c=>c.url==='/api/admin/dates/preview').at(-1);
+  assert.deepEqual(wholeCall.body,{event:'ev1',date:''});
+  assert.match(node('#dates-preview-title').textContent,lang==='uk'?/Старі фото/:/Old photos/);
+  // Apply + Undo.
+  assert.equal(await ctx.applyDates(),true);
+  assert.equal(node('#dates-undo').hidden,false);
+  assert.equal(await ctx.undoDates(),true);
+  assert.deepEqual(calls.find(c=>c.url==='/api/admin/dates/undo').body,{undo:'u-d1'});
+  assert.equal(node('#dates-undo').hidden,true);
+  // 404 fallback hides section cleanly.
+  status404=true;
+  await ctx.loadDates();
+  assert.equal(node('#admin-dates').hidden,true);
+ });
 }
 
 // Exercise the upload page with a minimal DOM model for review cards and batch controls.
