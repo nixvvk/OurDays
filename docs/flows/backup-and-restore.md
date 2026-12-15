@@ -20,7 +20,7 @@ The album copies its photos and its database into a folder the family chooses, o
 ## Before you start
 
 - A folder on a disk that is not the album's own disk, or a network folder that the album computer has connected. Only the family may be able to open it.
-- The album runs from `home_album.py`, or from a managed server. A managed server needs `OURDAYS_BACKUP_FAMILY` set (see [settings](../reference/settings.md#environment-variables)), or its backups hold no private settings.
+- The album runs from `home_album.py`, or from a managed server. A managed server needs `OURDAYS_BACKUP_FAMILY` set (see [settings](../reference/settings.md#environment-variables)), or a new backup cannot complete.
 - For the rehearsal: the same revision of the code and the setup Python of [setup](setup.md) on the second computer, and an empty private scratch folder outside the backup with room for the whole archive.
 
 ## What a backup holds and leaves out
@@ -49,11 +49,14 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 
 ## The marker file
 
-`ALBUM-BACKUP.json` is written after every successful run by writing a `.part` file and renaming it. Saving the folder on the admin page first writes a short marker with `album`, `at`, `files` 0 and `bytes` 0. A run never creates a marker. A missing marker means the backup disk is not connected.
+`ALBUM-BACKUP.json` is written after every successful run by writing a `.part` file and renaming it. Saving the folder on the admin page first writes a short marker with `album`, `albumId`, `at`, `files` 0 and `bytes` 0. A run never creates a marker. A missing marker means the backup disk is not connected.
 
 | Key | Meaning |
 |---|---|
 | `album` | The text `family photo album backup`. |
+| `albumId` | Random identity shared by this album database and its backup. When switching disks or upgrading from an older marker with no identity, preserve the old copy and choose a new empty folder. Never edit the marker. Older backups can still be rehearsed. |
+| `pendingUploads` | Number of unfinished transfers omitted from this copy. Resend them from the source library after recovery. |
+| `missingOriginals` | Earlier uploads published without a recorded original. Their three display copies are still backed up. A recorded original or archive file missing from disk stops the backup. Restore missing files from a previous backup before trying again. Delete affected photos only if you intend to lose them. |
 | `at` | Start time of the run. |
 | `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `site/media` and `site/assets` at the time of the run. |
 | `database` | Name of the database copy of this run. |
@@ -71,16 +74,18 @@ The counts and digests come from the database copy, not from the running service
 ## How files are compared and copied
 
 1. The album takes a snapshot of its database with SQLite's backup function into a temporary folder beside the database, on the album's own disk. It needs free space of the database size plus 50 MB there.
-2. It runs the integrity check on the snapshot, computes the marker's counts and digests from it, copies the snapshot to `database/` as a `.part` file, compares the digest of the copy and renames it.
+2. In the temporary snapshot only, the album drops the receipts and source hints of queued, processing and retryable staging files. The live checker keeps working. Only complete upload files in the snapshot are copied. The album runs the integrity check on the snapshot, computes the marker's counts and digests from it, copies the snapshot to `database/` as a `.part` file, and compares the digest of the copy.
 3. For each of the four photo and album folders it lists files in the album and in the backup. A file is copied when it is missing or different:
    - For photo files, equal size means equal.
    - For `.json` files, equal size and a modification time within 2 seconds mean equal.
    - In `site/assets`, a catalog or year file with equal size and time but a different digest is copied again.
-4. Each file is copied to a `.part` name and then renamed. `.part` files are never counted.
-5. A file that left the album is removed from the backup. If more than 20 files and more than one twentieth of a folder would be removed at once, they stay and the run counts them as "held removals". An administrator confirms "Remove them from the backup too" when the removal is intended.
-6. After copying, the album lists both sides again. A file that is unchanged in the album and still differs in the backup fails the run.
-7. It writes `README.txt`, `private/family.json` and the marker.
+4. The database and new files stay under temporary `.part` names until the album has checked the sources again. New arrivals can wait for the next snapshot. An unavailable source or a missing required file stops the run before those files replace the previous copy or any photos are pruned. An empty mount point cannot authorize a removal. Reconnect the drive and try again. A new album can start with unused folders.
+5. A missing required original, preview or archive photo fails the copy even if removals were approved. A recorded permanent deletion removes the backup copy. Unexplained extra files stop the run for review. If more than 20 files and more than one twentieth of a folder would be removed at once, they stay and the run fails with "held removals". An administrator confirms "Remove them from the backup too" when the removal is intended.
+6. After installing the files, the album checks the backup against the snapshot listing. A missing, different or extra file fails the run.
+7. It writes `README.txt` and `private/family.json`, installs the staged database and replaces the marker last.
 8. It deletes database copies beyond the newest 7.
+
+After recovery, resend the unfinished files from their original libraries. The admin page shows their count separately from the copy time. Files that arrived after the snapshot belong to the next backup.
 
 The backup is due 24 hours after the last good run. A failed run is repeated after 1 hour. The service checks every 5 minutes. "Back up now" starts a run at once.
 
@@ -91,6 +96,8 @@ A run stops with a message on the admin page and writes nothing more. The overvi
 | Cause | What the page shows |
 |---|---|
 | Another run is active | A backup is already running. |
+| A source used by the previous backup disappeared | An album source folder is unavailable. Reconnect the photo drive and try again. |
+| The backup belongs to another album or has no album identity | Keep it and choose a new empty folder. |
 | No folder set | No backup folder is set. |
 | The folder is not connected (no marker, or the folder was on another disk when saved and is now on the album's disk) | The backup folder is not connected. To start a new backup there, save the folder again. |
 | Folder inside the album's own folders, or an `album-backup` this album did not make, or not writable | Refused when the folder is saved. |
@@ -215,9 +222,10 @@ Short setup-specific notes: [`album/SETUP.md`](../../album/SETUP.md#where-everyt
 
 - A backup on the album's own disk does not protect against a failed disk. The admin page warns about it.
 - Daily backups lose up to a day of changes.
+- A disconnected source during staging leaves the previous copy intact. The final replacement of several files is incremental. A power loss or a destination failure during that step can still interrupt the copy. Keep a second verified backup.
 - The drill covers saved answers, not the optional people models or whether an index can be reused.
 - TLS keys are not backed up.
-- A managed server without `OURDAYS_BACKUP_FAMILY` has no `private/family.json`, and the drill cannot pass.
+- A managed server needs `OURDAYS_BACKUP_FAMILY` before making a new copy. Keep old backups and settings separately if they predate this check.
 
 ## How to undo
 
