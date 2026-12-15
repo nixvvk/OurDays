@@ -227,6 +227,9 @@ class Store:
   try:from . import face_audit
   except ImportError:import face_audit
   face_audit.migrate(db)
+  try:from . import people_generation
+  except ImportError:import people_generation
+  people_generation.observe(db)
  @staticmethod
  def _schema_10(db):
   try:from . import other_faces
@@ -329,9 +332,12 @@ class Store:
   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
   return {tuple(pair) for raw, in db.execute("SELECT names FROM import_operations WHERE undone=0") for pair in json.loads(raw)}
  def confirmed_names(self,events):
-  # Overlay only explicit decisions at read time. Never modify import metadata.
+  # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+   rows.extend(db.execute('''SELECT photo,member FROM person_system s WHERE NOT EXISTS(
+       SELECT 1 FROM person_choice c WHERE c.face=s.face OR c.photo=s.photo AND c.member=s.member)
+       AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)'''))
    approved=self.approved_names(db)
    if approved:
     approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
@@ -1591,6 +1597,7 @@ class PeopleReview:
     WHERE verify=1 AND batch IS NOT NULL AND EXISTS(SELECT 1 FROM person_check WHERE batch IS NULL)
     AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
    held_groups={i:(a,m) for i,a,m in db.execute('SELECT face,action,member FROM person_other')}
+   reserved={i for i, in db.execute('SELECT face FROM person_system UNION SELECT face FROM person_rejected')}
    proposals={}
    if self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,):
     proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
@@ -1617,6 +1624,7 @@ class PeopleReview:
     key=('done',selected[1],selected[2])
     groups.setdefault(key,[]).append((i,'saved'))
     continue
+   if i in reserved:continue
    deferred,follow=held_groups.get(i,('',''))
    if deferred in ('later','not_relative'):continue
    if deferred=='follow' and follow in self.members:proposals[i]=(follow,'ask')
@@ -2215,7 +2223,7 @@ class Admin:
   return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
-          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','event-cover','event-cover-undo')").fetchone(),
+          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','person-automatic','event-cover','event-cover-undo')").fetchone(),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')))
 
  def cover_review(self,request=None,offset=0):
@@ -3049,7 +3057,7 @@ class Admin:
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
   return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
-          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen')").fetchone(),
+          db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','person-automatic')").fetchone(),
           tuple(db.execute('SELECT * FROM photo_stacks ORDER BY id')),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')),
           db.execute("SELECT batch FROM scene_review").fetchone(),
@@ -3870,6 +3878,16 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove))?',path)
+   if automatic:
+    try:from . import auto_name
+    except ImportError:import auto_name
+    action=automatic[1] or ''
+    if method=='GET' and action in ('','check'):
+     member=parse_qs(urlsplit(self.path).query).get('member',[''])[0]
+     return self.reply(200,auto_name.request(admin,action,member),robots)
+    if method=='POST' and action:
+     return self.reply(200,auto_name.request(admin,action,payload.get('member'),payload),robots)
    if method=='POST' and path=='/api/admin/people/relative':return self.reply(200,admin.add_relative(payload),robots)
    if path in ('/api/admin/people/other-faces','/api/admin/people/other-faces/decide'):
     try:from . import other_faces

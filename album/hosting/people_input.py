@@ -24,7 +24,8 @@ def answers(db, photos, members, files):
     blocked = set()
     rows = db.execute("""WITH decisions AS (
         SELECT face,photo,action,member FROM person_choice
-        UNION ALL SELECT face,photo,'exclude',member FROM person_exclusion)
+        UNION ALL SELECT face,photo,'exclude',member FROM person_exclusion
+        UNION ALL SELECT face,photo,'exclude',member FROM person_rejected)
         SELECT d.photo,d.action,d.member,s.id,s.x,s.y,s.size,s.width,s.height,s.revision
         FROM decisions d LEFT JOIN person_face_link l ON d.face=l.face AND d.photo=l.photo
         LEFT JOIN person_face s ON s.id=l.saved AND s.photo=l.photo AND s.convention='upright-center-long-v1'

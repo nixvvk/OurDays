@@ -407,6 +407,69 @@ class TrainingTests(AdminBase):
    self.assertEqual(db.execute("SELECT rule,source FROM training_rule WHERE module='documents' AND version=4").fetchone(),('{}','restore'))
    self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='documents'").fetchone()[0],11)
    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND state='queued'").fetchone()[0],1)
+class PersonalNamingTests(AdminBase):
+ api='/api/admin/people/auto-name'
+ def extra_events(self,photos):
+  return [dict(id=f'visit-{i}',title='Visit',start='2020-05-01',end='2020-05-01',place='',cover=f'pic-{i}',
+               photos=[dict(photos[0],id=f'pic-{i}')]) for i in range(110)]
+ def index(self):
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  admin=self.server.admin
+  with opened(admin.store.db) as db:db.execute("INSERT OR REPLACE INTO person_birthday(member,born) VALUES('anna','1998')")
+  source=snapshot(admin)
+  readings=Path(str(admin.store.db)+'.readings-v2.sqlite3')
+  with opened(readings) as db:
+   db.execute('CREATE TABLE IF NOT EXISTS readings(photo PRIMARY KEY,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.5,width=.4,height=.5,strong=True)])))
+  out=dict(faces=[dict(photo=k,index=0,usable=True,saved=None,eligible='anna' if k.startswith('pic-') else None)
+                  for k in source.files],cards=[],people={'anna':{}},placements=[],names=[],unknown=[])
+  with opened(admin.store.db) as db:
+   gen.prepare(admin.store.db,readings,source,out,gen.revision(db))(db)
+  self.assertTrue(gen.activate(admin.people))
+ def post(self,path,**data):
+  panel=self.request(self.api)[1]
+  body=dict(member='anna',retry='check-'+panel['revision'][:24],revision=panel['revision'],**data)
+  result=self.request(self.api+'/'+path,body)
+  self.assertEqual(result[0],200,result)
+  self.assertEqual(self.request(self.api+'/'+path,body),result)
+ def test_manual_switch_control_and_rejection(self):
+  self.index()
+  self.assertEqual(self.request(self.api)[0],401)
+  self.login()
+  old=self.request(self.api)[1]['revision']
+  self.assertEqual(self.request(self.api+'/toggle',dict(enabled=True,member='anna',retry='premature',revision=old))[0],409)
+  self.post('audit')
+  for n in range(10):
+   page=self.request(self.api+'/check?member=anna')[1]
+   self.assertEqual(len(page['items']),10)
+   self.assertIsNone(page['audit']['bound'])
+   self.post('check',answers=[dict(face=item['face'],answer='yes') for item in page['items']])
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],0)
+   self.post('toggle',enabled=True)
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],110)
+   self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+   pictures=admin.store.events()
+   admin.store.confirmed_names(pictures)
+   self.assertEqual(sum(bool(p.get('people')) for e in pictures for p in e['photos']),110)
+   page=self.request(self.api+'/check?member=anna')[1]
+   self.assertEqual(len(page['items']),5)
+   self.post('check',answers=[dict(face=item['face'],answer='no' if not n else 'yes') for n,item in enumerate(page['items'])])
+   card=next(m for m in self.request(self.api)[1]['people'] if m['member']=='anna')
+   self.assertIsInstance(card['name'],str)
+   self.assertGreater(card['controls'],0)
+   self.assertTrue(card['paused'])
+   self.assertFalse(card['enabled'])
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],109)
+   row=card['recent'][0]
+   self.post('remove',face=row['face'],photo=row['photo'])
+   self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],2)
+   self.index()
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],108)
+   self.assertEqual(db.execute('SELECT count(*) FROM person_choice').fetchone()[0],0)
 class RecurringFacesTests(AdminBase):
  def extra_events(self,photos):
   p=photos.pop()
