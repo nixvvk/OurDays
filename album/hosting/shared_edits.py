@@ -335,9 +335,9 @@ class Store:
   # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
-   rows.extend(db.execute('''SELECT photo,member FROM person_system s WHERE NOT EXISTS(
-       SELECT 1 FROM person_choice c WHERE c.face=s.face OR c.photo=s.photo AND c.member=s.member)
-       AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)'''))
+   try:from . import face_audit
+   except ImportError:import face_audit
+   rows.extend(face_audit.visible_assignments(db,events,rows))
    approved=self.approved_names(db)
    if approved:
     approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))

@@ -487,6 +487,35 @@ class PersonalNamingTests(AdminBase):
   result=self.request(self.api+'/'+path,body)
   self.assertEqual(result[0],200,result)
   self.assertEqual(self.request(self.api+'/'+path,body),result)
+ def test_updated_dates_hide_ineligible_system_names_only(self):
+  store=self.server.admin.store
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','test',1,0)")
+   db.execute("INSERT INTO person_choice VALUES(8,'pic-2','confirm','anna',1,'user','time','')")
+  def labels(**capture):
+   events=store.events()
+   photos={p['id']:p for e in events for p in e['photos']}
+   photos['pic-1'].update(capture)
+   photos['pic-3']['people']=['Source label']
+   store.confirmed_names(events)
+   self.assertTrue(photos['pic-2']['people'])
+   self.assertEqual(photos['pic-3']['people'],['Source label'])
+   return bool(photos['pic-1'].get('people'))
+  self.assertTrue(labels())
+  self.assertFalse(labels(date='1997-12-31'))
+  self.assertFalse(labels(dateFrom='estimated'))
+  with opened(store.db) as db:db.execute("UPDATE person_birthday SET born='2021' WHERE member='anna'")
+  self.assertFalse(labels())
+  with opened(store.db) as db:db.execute("UPDATE person_birthday SET born='2011' WHERE member='anna'")
+  self.assertTrue(labels(date='2022-01-03'))
+  self.assertFalse(labels(date='2023-01-03'))
+  with opened(store.db) as db:db.execute("DELETE FROM person_birthday")
+  self.assertTrue(labels())
+  self.assertFalse(labels(date='2021-01-03'))
+  with opened(store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],1)
+
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)
