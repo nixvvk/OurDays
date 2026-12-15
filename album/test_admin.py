@@ -362,6 +362,21 @@ class TrainingTests(AdminBase):
    self.assertFalse(audit.approved(db,'nudity',admin))
    self.assertEqual(audit.status(db,'nudity')['state'],'insufficient')
 
+ def test_verification_only_stats_possible_holds_and_rejects_stale_ones(self):
+  from contextlib import closing
+  from hosting import document_rounds
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  index=admin.review_index()
+  for photo,(_,entry,_) in index.items():
+   worker.extract=lambda path,original:dict(dense=int(photo=='photo-a'))
+   worker.score(photo,entry)
+  with closing(admin.store.connect()) as db,patch.object(worker,'paths',wraps=worker.paths) as read:
+   self.assertEqual(set(worker.audit_pool(db)[0]),{'photo-a'})
+   self.assertEqual([call.args[0] for call in read.call_args_list],['photo-a'])
+   with patch.object(document_rounds.scores,'stamp',return_value='new-source'):
+    self.assertFalse(worker.audit_pool(db)[0])
+
  def test_verified_filter_run_return_overlap_and_undo(self):
   from contextlib import closing
   from hosting import document_rounds,processing,training_journal as journal

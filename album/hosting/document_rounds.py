@@ -146,7 +146,7 @@ class Documents:
             original = self.uploads.scoring_original(photo[7:])
         return path, original
 
-    def cached(self, ids=None, index=None):
+    def cached(self, ids=None, index=None, *, classify=None):
         # Share the worker's snapshot within a batch. Learners can run on a
         # different thread and must take their own view of the catalogue.
         def current(photo):
@@ -162,7 +162,7 @@ class Documents:
                 return scores.stamp(*self.paths(photo, item[1] if item else None))
             except (OSError, LookupError):
                 return None
-        return self.cache.all(self.module, self.model, ids, current=current)
+        return self.cache.all(self.module, self.model, ids, current=current, classify=classify)
 
     def score(self, photo, entry):
         model = self.model
@@ -272,13 +272,10 @@ class Documents:
         seen.update(scene(p) for p, in db.execute(
             "SELECT photo FROM review_items WHERE kind=? AND state!='open'", (self.review_kind,)))
         seen.update(scene(p) for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=?', (self.module,)))
-        pool = {}
-        for photo, values in self.cached().items():
-            if photo in self.admin.live_photos:
-                kind = self.auto_kind(values, current)
-                if kind:
-                    pool[photo] = (kind, scene(photo))
-        return pool, seen
+        def classify(p, values):
+            if p in self.admin.live_photos and scene(p) not in seen:
+                return self.auto_kind(values, current)
+        return {p: (kind, scene(p)) for p, kind in self.cached(classify=classify).items()}, seen
 
     def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)
