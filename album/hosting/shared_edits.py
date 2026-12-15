@@ -2954,7 +2954,7 @@ class Admin:
   for encoded,kept,event in db.execute("SELECT photos,kept,event FROM event_series_choices WHERE action!='series-different' ORDER BY id").fetchall():
    members=json.loads(encoded);kept=json.loads(kept) if kept else []
    if kept and all(i in index for i in members):
-    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1,event))
+    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1,event,members))
   model=scene_model(data);self.several_cache=(key,model)
   return model
 
@@ -3006,7 +3006,7 @@ class Admin:
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'stack-auto',str(len(found)),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
   sizes={}
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
-  return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions'))}
+  return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions')),'fallback':bool(model.get('fallback'))}
 
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
@@ -3048,7 +3048,6 @@ class Admin:
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    keepers.update(r[0] for r in version[4])
    rows={r[0]:r for r in version[3]}
-   answers=db.execute("SELECT count(*) FROM event_series_choices").fetchone()[0]
    choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
@@ -3060,8 +3059,9 @@ class Admin:
    if kept and all(i in index for i in keys):
     photos=[index[i] for i in keys]
     features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
-    if features:data.append((features,len(kept)>1,event_id))
+    if features:data.append((features,len(kept)>1,event_id,keys))
   model=engine.scene_model(data)
+  answers=model['decisions']
   # Use only framing from an existing, opted-in index. Never read vectors or write crops.
   boxes={}
   if self.people.available():

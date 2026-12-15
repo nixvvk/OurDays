@@ -109,7 +109,9 @@ When a People index exists, compaction also reads face boxes (never vectors) to 
 
 ### Chance of keeping several frames
 
-Both automatic runs ask a small logistic model: how likely is it that the family keeps more than one frame? Inputs (`group_features`): frame count, largest and mean hash distance, largest and mean colour difference, seconds from first to last frame, and longest pause. The shipped starting model is `SEVERAL_DEFAULT`. A family's own model replaces it only after 200 decided groups with at least 20 of each answer (`SEVERAL_MIN_DECISIONS`, `SEVERAL_MIN_EACH`, `fit_several`). Earlier than that, compaction only shifts the model's bias by at most 1 (`scene_model`).
+Both automatic runs ask a small logistic model: how likely is it that the family keeps more than one frame? Inputs (`group_features`): frame count, largest and mean hash distance, largest and mean colour difference, seconds from first to last frame, and longest pause. The shipped starting model is `SEVERAL_DEFAULT`. The first choices adjust only the overall preference for one or several frames, by at most one unit of bias. “Different moments” prevents another offer of that group. It supplies no frame-count preference.
+
+The service reserves one fifth of events, rounded down, in a repeatable order. It excludes training examples sharing a photo with those events. A full model requires at least eight choices of each kind for training and at least eight independent check answers covering both choices. With fewer examples, only the bias can change. For n training answers, the starting rule retains weight `40/(40+n)`. Training and prediction both limit standardised inputs to ±4. A tie or a worse mean squared error keeps the starting rule unchanged. The review card reports this fallback after a compaction run. The report counts answers used for the selected rule.
 
 ### Thresholds of the automatic runs
 

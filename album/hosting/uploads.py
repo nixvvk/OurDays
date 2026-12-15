@@ -202,6 +202,7 @@ def group_features(photos,fingerprints):
 SEVERAL_DEFAULT={'mean':[2.6441,16.6948,14.7157,32.5715,29.6732,5.3765,4.1296],'scale':[1.0237,5.3042,3.6558,10.0807,8.1274,6.9363,5.2251],
  'weights':[0.7713,0.3347,-0.1237,0.0419,-0.0152,-0.042,0.2078],'bias':-1.9661,'decisions':0}
 SEVERAL_MIN_EACH=8
+SEVERAL_MIN_CHECK=8
 
 def fit_several(rows,steps=80,rate=.18,penalty=.01):
  """Fit in the starter coordinates, then shrink toward the shipped parameters."""
@@ -224,7 +225,7 @@ def fit_several(rows,steps=80,rate=.18,penalty=.01):
 
 def several_probability(model,features):
  """Chance (0-1) that more than one frame of the group is worth keeping."""
- score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
+ score=model['bias']+sum(w*max(-4,min(4,(f-m)/s)) for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
  return 1/(1+math.exp(-max(-30,min(30,score))))
 
 # Scene compaction is independent of identity recognition. A face box, when
@@ -346,25 +347,25 @@ def scene_model(rows,validation=None):
  """Early votes move only the intercept. Keep a whole event together for evaluation."""
  usable=[r for r in rows if r[0]]
  if not usable:return SEVERAL_DEFAULT
+ train=usable
  if validation is None:
-  validation=[]
   events=sorted({r[2] for r in usable if len(r)>2},key=lambda k:hashlib.sha256(k.encode()).digest())
-  if len(events)>=5:
-   reserved=set(events[:len(events)//5])
-   train=[r for r in usable if len(r)<3 or r[2] not in reserved]
-   if min(sum(bool(r[1])==choice for r in train) for choice in (True,False))>=SEVERAL_MIN_EACH:
-    validation=[r[:2] for r in usable if len(r)>2 and r[2] in reserved]
-    usable=train
- pairs=[r[:2] for r in usable]
- model=fit_several(pairs)
- if model is None:
-  residual=sum(float(y)-several_probability(SEVERAL_DEFAULT,f) for f,y in pairs)
-  model={**SEVERAL_DEFAULT,'decisions':len(pairs),
-         'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(pairs))))}
- if validation:
-  def loss(m):return sum((several_probability(m,f)-float(y))**2 for f,y in validation)
-  if loss(model)>loss(SEVERAL_DEFAULT):return {**SEVERAL_DEFAULT,'fallback':True}
- return model
+  reserved=set(events[:len(events)//5])
+  checks=[r for r in usable if len(r)>2 and r[2] in reserved]
+  # A moved or reused photo can be present in more than one event.
+  shared={key for r in checks if len(r)>3 for key in r[3]}
+  train=[r for r in usable if len(r)>2 and r[2] not in reserved and (len(r)<4 or shared.isdisjoint(r[3]))]
+  validation=[r[:2] for r in checks]
+ if len(validation)>=SEVERAL_MIN_CHECK and len({bool(y) for _,y in validation})==2:
+  model=fit_several([r[:2] for r in train])
+  if model:
+   def loss(m):return sum((several_probability(m,f)-float(y))**2 for f,y in validation)
+   if loss(model)>=loss(SEVERAL_DEFAULT):return {**SEVERAL_DEFAULT,'fallback':True}
+   return model
+ # Insufficient support for a full model. Only the overall preference may move.
+ residual=sum(float(r[1])-several_probability(SEVERAL_DEFAULT,r[0]) for r in usable)
+ return {**SEVERAL_DEFAULT,'decisions':len(usable),
+         'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(usable))))}
 
 def sharpness(path):
  """How much fine detail a picture holds, measured on a copy reduced to 640 px so frames of different sizes compare. Higher is sharper."""

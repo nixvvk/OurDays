@@ -764,6 +764,30 @@ class SeveralModelTests(unittest.TestCase):
   self.assertEqual(group_features(photos,prints),[2,4,4.0,8.0,8.0,5.0,5.0])
   self.assertIsNone(group_features(photos,{'a':prints['a']}))
   self.assertIsNone(group_features([photos[0],{'id':'b','date':''}],prints))
+ def test_series_model_requires_an_independent_two_sided_reserve(self):
+  import hashlib
+  from unittest.mock import patch
+  from hosting.uploads import scene_model,SEVERAL_DEFAULT
+  events=sorted('abcde',key=lambda k:hashlib.sha256(k.encode()).digest())
+  rows=[([2,4,3,6,6,1,1],True),([5,36,22,47,38,12,10],False)]
+  training=[(*r,e,[e]) for e in events[1:] for r in rows*2]
+  reserve=[(*r,events[0],[events[0]]) for r in rows*4]
+  for small in (training,training+reserve[:1],training+reserve[:7],training+reserve[:1]*9,
+                training[:-1]+reserve,training+reserve+[(rows[0][0],True,events[0],[events[1]])]):
+   with self.subTest(count=len(small)):
+    rule=scene_model(small)
+    self.assertEqual(rule['weights'],SEVERAL_DEFAULT['weights'])
+    self.assertNotEqual(rule['bias'],SEVERAL_DEFAULT['bias'])
+    self.assertNotIn('starter',rule)
+  self.assertEqual(scene_model(training+reserve)['decisions'],16)
+  with patch('hosting.uploads.several_probability',return_value=.5):
+   self.assertTrue(scene_model(training+reserve)['fallback'])
+
+ def test_inference_clips_extremes_just_like_training(self):
+  from hosting.uploads import several_probability,SEVERAL_DEFAULT as rule
+  self.assertEqual(several_probability(rule,[1e5]*7),
+                   several_probability(rule,[m+4*s for m,s in zip(rule['mean'],rule['scale'])]))
+
  def test_early_bias_balanced_weights_and_held_out_fallback(self):
   from hosting.uploads import fit_several,several_probability,SEVERAL_DEFAULT,scene_model
   tight=[2,2,2.0,5.0,5.0,2.0,2.0];loose=[5,24,18.0,40.0,30.0,50.0,20.0]
@@ -781,7 +805,7 @@ class SeveralModelTests(unittest.TestCase):
   self.assertLess(several_probability(learned,tight),.15)
   self.assertGreater(several_probability(learned,loose),.35)
   self.assertLess(fit_several(rows*10)['starter'],learned['starter'])
-  bad=scene_model(rows*2,validation=[(tight,True),(loose,False)])
+  bad=scene_model(rows*2,validation=[(tight,True),(loose,False)]*4)
   self.assertEqual(bad['weights'],SEVERAL_DEFAULT['weights'])
   self.assertTrue(bad['fallback'])
   self.assertEqual(scene_model(rows),scene_model(rows))

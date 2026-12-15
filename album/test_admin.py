@@ -2187,6 +2187,26 @@ class SeriesReviewTests(AdminBase):
  def visible(self):return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
  def scan(self):
   status,r=self.request('/api/admin/series/scan',{});self.assertEqual(status,200,r);return r
+ def test_series_decision_finishes_before_a_waiting_score(self):
+  from concurrent.futures import ThreadPoolExecutor
+  self.login()
+  self.scan()
+  key=self.request('/api/admin/series')[1]['series'][0]['id']
+  admin=self.server.admin
+  acquire=admin.locked_events
+  attempts=[]
+  def score():
+   guard=self.server.uploads.processing_commit
+   if not guard.acquire(blocking=False):return False
+   guard.release()
+   return True
+  def snapshot(db):
+   attempts.append(writer.submit(score).result(timeout=5))
+   return acquire(db)
+  with ThreadPoolExecutor(1) as writer,patch.object(admin,'locked_events',side_effect=snapshot):
+   self.assertEqual(self.request('/api/admin/series/decide',dict(series=key,keep=['photo-s1']))[0],200)
+   self.assertEqual(attempts,[False])
+   self.assertTrue(writer.submit(score).result(timeout=5))
  def test_finder_reports_the_series_and_hides_nothing(self):
   self.assertEqual(self.request('/api/admin/series')[0],401);self.assertEqual(self.request('/api/admin/series/scan',{})[0],401)
   before=self.visible();self.login();r=self.scan();self.assertEqual((r['found'],r['added'],r['open']),(1,1,1));self.assertEqual(self.visible(),before)
@@ -2483,7 +2503,17 @@ class AllYearsSeriesTests(AdminBase):
   record(10)
   self.assertEqual(admin.scene_run()['rounds'],2)
 
- def test_uncertain_group_is_reviewed_once_and_teaches_the_next_run(self):
+ def test_rejected_series_model_is_reported_to_admin(self):
+  from hosting.uploads import SEVERAL_DEFAULT
+  self.login()
+  admin=self.server.admin
+  with patch('hosting.uploads.scene_model',return_value=dict(SEVERAL_DEFAULT,fallback=True)):
+   self.assertTrue(admin.scene_run()['fallback'])
+   item=next(m for m in self.request('/api/admin/training')[1]['modules'] if m['module']=='series')
+   self.assertTrue(item['fallback'])
+   self.assertTrue(admin.stack_run(apply=False)['fallback'])
+
+ def test_different_moments_stay_decided_without_teaching_frame_count(self):
   self.login();admin=self.server.admin
   with patch('hosting.uploads.several_probability',return_value=.55):
    r=admin.scene_run()
@@ -2494,7 +2524,7 @@ class AllYearsSeriesTests(AdminBase):
   self.assertEqual(self.request(self.queue+'/decide',answer)[0],409)
   self.assertEqual(self.request(self.queue)[1]['compact']['newAnswers'],1)
   r=admin.scene_run()
-  self.assertEqual((r['answers'],r['stacked']),(1,1))
+  self.assertEqual((r['answers'],r['stacked']),(0,1))
   self.assertEqual(self.request(self.queue)[1]['open'],0)
  def test_diverse_covers_and_scene_boundaries(self):
   from hosting.uploads import scene_candidates,scene_partition,scene_model,several_probability,SEVERAL_DEFAULT
