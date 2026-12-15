@@ -104,9 +104,10 @@ def hide(worker, db, run, photo, event, kind, expected):
         if edit.get('deleted'):
             return
         event = dict(event, hiddenPhotos=edit.get('hiddenPhotos', event.get('hiddenPhotos', [])))
-    worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
-    # Inserting the actual hold added one edit marker in this transaction.
-    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run, expected=expected+1)
+    # Incoming photos also create a run inside their indexing job.
+    with journal.applying(db, module):
+        worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
+    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run, expected=expected)
     db.execute("""INSERT INTO review_items(kind,photo,score,source,state,created_at)
         VALUES(?,?,0,?,'hidden',?) ON CONFLICT(kind,photo) DO UPDATE SET
         source=excluded.source,state='hidden',score=0""", (worker.review_kind, photo, source, str(time.time())))
