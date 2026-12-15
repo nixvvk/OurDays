@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Check names on photos already in the album from the Mac
+
+On an album reached over HTTPS, the Mac app's Preview offers "Check for changes…". An administrator signs in, compares the names the Photos library knows with what the album shows, can also check exact files, picks the proposals with local thumbnails and approves them. The same sheet shows the album's approval history and can undo an approval after asking. Sending new photos stays separate, and no picture is sent. Checked: the Swift build, the import checks, both demo languages and a temporary HTTPS album with a check, an approval, a repeat, history and undo. Not checked: real Photos libraries and a manual click through the signed-in sheet. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app can say who is sending
 
 When the album records senders, the Windows app asks "Who is sending these photos?" with the family's people and "Rather not say" as the default. The choice is remembered for that album, can be changed at any time, and is sent only with new imports. Only administrators see it. In English and Ukrainian. Checked: on GitHub's Windows computers, including an album without senders, a removed member and saved choices. Not checked: a real PC. No deployment.
