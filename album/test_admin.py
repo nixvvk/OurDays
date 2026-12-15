@@ -405,10 +405,39 @@ class TrainingTests(AdminBase):
   first=self.request(url,request)
   self.assertEqual(first[0],200)
   self.assertIsNone(first[1]['round'])
+  self.assertTrue(first[1]['running'])
+  self.assertTrue(self.request(self.root_url)[1]['modules'][0]['running'])
   self.assertEqual(self.request(url,request),first)
   self.assertEqual(self.request(url,{'retry':'second','revision':1})[0],409)
   with opened(admin.store.db) as db:
    self.assertEqual(db.execute("SELECT photo FROM processing_item").fetchall(),[('photo-a',)])
+   from hosting import processing
+   self.assertIn(processing.epoch(db),db.execute("SELECT retry FROM processing_job").fetchone()[0])
+   db.execute("UPDATE processing_job SET state='working'")
+  self.assertTrue(self.request(self.root_url)[1]['modules'][0]['running'])
+  with opened(admin.store.db) as db:db.execute("UPDATE processing_job SET state='failed'")
+  self.assertFalse(self.request(self.root_url)[1]['modules'][0]['running'])
+  self.assertEqual(self.request(url,{'retry':'third','revision':1})[0],409)
+
+ def changed_during_sampling(self,sql):
+  from hosting import training as t
+  admin=self.server.admin
+  self.login()
+  def source(db):
+   self.assertFalse(db.in_transaction)
+   with opened(admin.store.db,timeout=.15) as second:second.execute(sql)
+   return [t.Card(('photo-a',),'border',.5,'day')]
+  admin.training_sources={'documents':source}
+  self.assertEqual(self.request(self.root_url+'/documents/more',dict(revision=0,retry='race'))[0],409)
+  with opened(admin.store.db) as db:
+   self.assertEqual(t.pending(db,'documents'),[])
+   self.assertEqual(db.execute("SELECT count(*) FROM training_receipt").fetchone()[0],0)
+
+ def test_hide_during_sampling_rejects_even_the_selected_card(self):
+  self.changed_during_sampling("INSERT INTO photo_hold VALUES('photo-a','manual','admin','now',NULL)")
+
+ def test_purge_during_sampling_rejects_even_the_selected_card(self):
+  self.changed_during_sampling("INSERT INTO admin_purged VALUES('photo-a','day','admin','now')")
 
  def test_provider_and_sampling_allow_writes_and_recheck_conflicts(self):
   from hosting import training as t
