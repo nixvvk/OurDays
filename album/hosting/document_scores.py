@@ -116,6 +116,7 @@ def fit(answers):
 def probabilities(s, model):
     # Both estimates are on [0,1]. These are ranking scores, never audit results.
     page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
+               .88 if s.get('paper', 0) >= .5 else 0,
                .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
     capture = max(.95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02,
                   .32 if s.get('clock') else 0, s.get('screen', 0))
@@ -125,3 +126,14 @@ def probabilities(s, model):
         page = (40*page+n*logistic(model['document'], x))/(40+n)
         capture = (40*capture+n*logistic(model['screenshot'], x))/(40+n)
     return (1. if s.get('mrz') or s.get('bank') else page), capture
+
+
+def verdict(values, rule):
+    if values.get('mrz') or values.get('bank'):
+        return 'document'
+    if values.get('marker'):
+        return 'screenshot'
+    page, capture = probabilities(values, rule)
+    if max(page, capture) >= .80:
+        return 'document' if page > capture else 'screenshot'
+    return 'question' if max(page, capture) >= .20 else 'clear'

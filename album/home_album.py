@@ -222,7 +222,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
     store = server.uploads; uploads.save_homes(db, raw, startup=True)
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
-    if document_check or not store.available:       # without text recognition, photos still go in; none is held back as a document
+    if document_check or not store.available:       # Screenshot markers and optional visual checks still apply without OCR.
         store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()
     if not rehearsal:
         local.wait(lambda: store.index_ready, 'the album index')
@@ -302,7 +302,7 @@ def main():
         print(f"  Add photos in a browser:         {address}/upload.html")
         print(f"  Admin page:                      {address}/admin.html   " + (f"(administrators: {', '.join(facts['admins'])})" if facts['admins'] else f'(closed until you add an administrator: {add})'))
         print(f"  TV view:                         {address}/tv.html")
-        print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'off: tesseract is not installed, so photos of documents are not held back (SETUP.md, step 1)'))
+        print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'limited: text recognition is unavailable. Some documents may be missed (SETUP.md, step 1)'))
         print(f"  Kept in:                         {facts['folder']}   (set a backup folder on the admin page)")
         print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
         server.backup.watch()
