@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=4
+SCHEMA_VERSION=5
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_5(db):
+  try:from . import training
+  except ImportError:import training
+  training.migrate(db)
  @staticmethod
  def _schema_4(db):
   try:from . import processing
@@ -2582,6 +2587,10 @@ class Admin:
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_for_review() or []:held[item['group']]+=1
   result={'review':review,'held':held,'total':review+sum(held.values())}
+  with self.store.connect() as db:
+   waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
+    WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
+  if waiting:result['training']=waiting;result['total']+=waiting
   keeper=getattr(self.store,'backup',None)
   if keeper and keeper.folder():
    last=keeper.read('backup.last')
@@ -3774,6 +3783,15 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
    if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
+   if path=='/api/admin/training' or path.startswith('/api/admin/training/'):
+    try:from . import training
+    except ImportError:import training
+    route=path[len('/api/admin/training/'):]
+    with admin.store.connect() as db:
+     match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
+     if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
+     status,result=training.request(admin,db,route,method=='POST',payload)
+    return self.reply(status,result,robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
    if (method=='GET' and path=='/api/admin/dates') or (method=='POST' and path in ('/api/admin/dates/preview','/api/admin/dates/apply','/api/admin/dates/undo')):
     try:from . import date_edits
