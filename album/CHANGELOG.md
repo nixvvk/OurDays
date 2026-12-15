@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Admin page: Training tab
+
+The admin page gets a Training tab. There the family will answer short rounds of at most ten questions, so the album learns its documents, private photos, faces, series and covers. Each module shows how much it has learned. A module claims nothing about automatic actions until its check has passed. Each automatic run can be undone, and an earlier rule restored. Private pictures stay covered until someone presses Show. The overview also says what the last upload left: ready, waiting for a decision, still being processed, or failed. The service side comes in later changes. Until then the tab says it is not available, and nothing else changes. Checked: page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — TV: people groups
 
 The TV view now filters by group (Family, Relatives, Friends and Pets), as the album does, instead of a long row of names. Friends start off. With the remote, press Down on a group to choose single people in it, and Up or Back to return. The choice is kept on that TV. Hidden photos stay hidden, and photos without people stay in. Checked: TV page tests, including remote navigation. No deployment.

@@ -629,9 +629,9 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .checking #round-description{font-size:14px}
  .people-mode:has(.checking) .admin-gate{margin:12px 0}
 }
-.admin-photo .private-reveal{display:block;width:100%;aspect-ratio:4/3;border:0;border-radius:12px;padding:1rem;background:var(--green-dark);color:var(--ink-on-dark);cursor:pointer;font:inherit;font-weight:650}
-.admin-photo .private-reveal:hover{background:var(--green-dark-hover)}
-.admin-photo [hidden]{display:none!important}
+.admin-photo .private-reveal,.training-media-item .private-reveal{display:block;width:100%;aspect-ratio:4/3;border:0;border-radius:12px;padding:1rem;background:var(--green-dark);color:var(--ink-on-dark);cursor:pointer;font:inherit;font-weight:650}
+.admin-photo .private-reveal:hover,.training-media-item .private-reveal:hover{background:var(--green-dark-hover)}
+.admin-photo [hidden],.training-media-item [hidden]{display:none!important}
 .held-card [data-held-date]{display:block;width:100%;font:inherit;margin:.3rem 0}
 .group-tabs{display:flex;flex-wrap:wrap;gap:.25rem;padding:.25rem;background:var(--surface-group-tabs);border-radius:14px;width:fit-content;margin:1rem 0}
 .group-tabs a{display:flex;align-items:center;justify-content:center;flex:1 1 auto;padding:.65rem 1rem;border-radius:11px;color:var(--green-tab-ink);font-weight:650;text-decoration:none}
@@ -712,3 +712,30 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .member-order-controls{display:flex;gap:6px}
 .member-order-controls button{min-width:38px;min-height:38px;padding:4px 10px;border:1px solid var(--line);border-radius:6px}
 .member-order-controls button:disabled{opacity:.4;cursor:default}
+.training-summary{margin:0 0 18px;padding:16px 18px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.training-summary-lead{margin:0 0 6px;font-weight:600}
+.training-summary-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
+.training-summary-actions .primary{width:auto;display:inline-block;text-decoration:none}
+.training-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin:16px 0}
+.training-card{padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.training-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.training-card-head h3{margin:0;font-size:17px}
+.training-badge{font-size:12px;color:var(--muted);white-space:nowrap}
+.training-audit{margin:8px 0 12px;font-size:13px}
+.training-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.training-card-actions .primary{width:auto}
+.training-round{margin:20px 0;padding:18px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface)}
+.training-round-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.training-round-nav{margin-left:auto;display:flex;gap:10px}
+.training-conflict{margin:12px 0;padding:10px 12px;border:1px solid var(--warn-border);border-radius:8px;color:var(--warn-text);font-size:14px}
+.training-stage{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin:16px 0}
+.training-media-item{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:220px;border-radius:8px;background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.training-photo{max-width:100%;max-height:55vh;object-fit:contain;display:block}
+.training-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:14px}
+.training-choice{min-height:48px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:8px;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.training-choice:disabled{opacity:.45;cursor:default}
+.hotkey-hint{font-size:11px;opacity:.7;padding:2px 6px;border:1px solid currentColor;border-radius:4px}
+.training-runs{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.training-run-row,.training-restore-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.training-run-row:last-child,.training-restore-row:last-child{border-bottom:0}
+@media(max-width:580px){.hotkey-hint{display:none}.training-choices{grid-template-columns:1fr}}

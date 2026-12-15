@@ -295,6 +295,71 @@ New pet	Новий улюбленець
 Move up	Перемістити вище
 Move down	Перемістити нижче
 No one in this group yet.	У цій групі поки нікого немає.
+Training	Навчання
+Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.	Короткі раунди до 10 запитань навчають альбом правил вашої родини. Кожен автоматичний прогін можна скасувати.
+Short rounds of up to 10 questions teach the album your family’s rules.	Короткі раунди до 10 запитань навчають альбом правил вашої родини.
+Scoring in the background…	Оцінювання у фоні…
+Learning:	Навчання:
+answers	відповідей
+Round finished	Раунд завершено
+Round finished. You can step back to your last answer or start another round.	Раунд завершено. Можна повернутися до останньої відповіді або почати ще один раунд.
+The album changed. Showing the latest round.	Альбом змінився. Показуємо актуальний раунд.
+The album changed. Check run history again.	Альбом змінився. Перевірте історію прогонів ще раз.
+Undo this run?	Скасувати цей прогін?
+Reverses this automatic run without overwriting newer decisions.	Скасовує цей автоматичний прогін без перезапису новіших рішень.
+Restore previous rule?	Повернути минуле правило?
+Switches this module back to Rule v	Повертає цей модуль до правила v
+Private content	Приватний вміст
+People	Люди
+Document	Документ
+Screenshot	Знімок екрана
+This is an ordinary photo	Це звичайне фото
+Return to the family album	Повернути до сімейного альбому
+Hide	Сховати
+Keep	Залишити
+Collapse into one	Згорнути в одне
+Keep all	Залишити всі
+Confirm	Підтвердити
+Someone else	Це інша людина
+Not checked yet — suggestions only.	Ще не перевірено — лише підказки.
+Not configured yet	Не налаштовано
+Another round	Ще раунд
+Run history	Історія прогонів
+Restore previous rule	Повернути минуле правило
+Undo this run	Скасувати прогін
+No automatic runs yet.	Автоматичних прогонів ще немає.
+Finish for today	Завершити на сьогодні
+Show photo	Показати фото
+Back	Назад
+No open questions in this round right now.	Зараз у цьому раунді немає відкритих запитань.
+Saved for now. You can continue any time.	Збережено. Можна продовжити будь-коли.
+Run undone	Прогін скасовано
+Previous rule restored	Минуле правило повернуто
+Training is unavailable on this server version.	Навчання недоступне в цій версії сервісу.
+Ready to view:	Готово до перегляду:
+waiting for your decision.	чекають вашого рішення.
+Nothing waiting for review.	Нічого не чекає на перевірку.
+Checking the rest in the background	Решту перевіряємо у фоні
+Held files:	Затримані файли:
+Optional improvements:	Необов’язкові покращення:
+Technical failures:	Технічні збої:
+Open training	Відкрити навчання
+Review	Перевірити
+rounds	раундів
+questions waiting	запитань чекають
+Question	Запитання
+not enough data yet.	даних ще недостатньо.
+no errors	без помилок
+errors:	помилок:
+Paused after a confirmed error	Призупинено після підтвердженої помилки
+suggestions only.	лише підказки.
+upper bound	верхня межа
+target	ціль
+Already answered by	Уже відповів(ла)
+Run #	Прогін №
+Rule v	Правило v
+Photo for review	Фото для перевірки
+Face for review	Обличчя для перевірки
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями

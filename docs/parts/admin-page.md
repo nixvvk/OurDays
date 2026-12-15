@@ -72,6 +72,19 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 | Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). | n/a |
 | "Refresh" | Reloads the counts. | n/a |
 | "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows nine status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, document check, optional privacy check). Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done, and points needing action link to the matching section. Stays hidden when the route is unavailable. | n/a |
+| Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`), separates ready photos, held decisions, background checks, optional improvements, and technical failures without blocking the album. | n/a |
+
+#### Training (`#admin-training`)
+
+Short rounds of up to 10 questions across five modules (Documents and screenshots, Private content, Similar photos, People, Event covers) using the shared round screen and run history. Stays hidden when `/api/admin/training` is unavailable.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Start round" / "Another round" | Opens an existing open round (read-only `GET /round`) or starts a new round (`POST /more`). | "Back" inside the round |
+| "Show photo" | Reveals a private card by setting `img.src` from `data-src` on click (zero bytes fetched beforehand; always resets to closed on the next card). | n/a |
+| Answer buttons (`1–4` hotkeys on desktop) | Submits the decision (`POST /answer`) with an idempotent retry key. If another administrator already answered the same card, shows their decision and moves on. | "Back" (`POST /back`) |
+| "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
+| "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run (`POST /runs/<id>/undo`), or restores an earlier rule version (`POST /restore`). | n/a |
 
 #### Sort imports (`#admin-held`)
 

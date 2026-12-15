@@ -86,6 +86,7 @@
  <div class="care-mobile"><a href="#admin-overview">Огляд</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>Усі інструменти</button></div>
  <nav id="care-tools" aria-label="Інструменти альбому">
  <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Огляд</span></a>
+<a href="#admin-training" data-tool="training"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z M6 10.5v5.5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"/></svg><span>Навчання</span></a>
 <p>Упорядкування</p>
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Розібрати імпорт</span></a>
 <a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Перевірка приватності</span></a>
@@ -113,6 +114,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><a class="care-add" href="/upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -165,6 +167,20 @@
    <div class="care-list-head"><h3 id="care-ready-heading">Чи все готово?</h3></div>
    <ul id="care-ready-list" class="care-ready-list"></ul>
   </section>
+ </section>
+ <section class="admin-settings" id="admin-training" hidden>
+  <h2>Навчання</h2>
+  <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
+  <p id="training-error" role="alert"></p>
+  <button type="button" class="text-button" id="training-retry" hidden>Спробувати ще раз</button>
+  <div id="training-cards" class="training-cards"></div>
+  <div id="training-round" class="training-round" hidden>
+   <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Назад</button><button type="button" class="text-button" id="training-round-later">На потім</button><button type="button" class="text-button" id="training-round-done">Завершити на сьогодні</button></div></div>
+   <p id="training-conflict" class="training-conflict" role="status" hidden></p>
+   <div id="training-stage" class="training-stage"></div>
+   <div id="training-choices" class="training-choices"></div>
+  </div>
+  <div id="training-runs" class="training-runs" hidden></div>
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2><p class="muted">На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.</p>
