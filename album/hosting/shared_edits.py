@@ -43,7 +43,7 @@ def check_password(password,stored):
   if algo!='pbkdf2_sha256' or not 100000<=int(rounds)<=10000000:return False
   return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(rounds)).hex(),digest)
  except (ValueError,TypeError):return False
-SITE_TEXTS=('title','caption','uploadNote')
+SITE_TEXTS=('title','caption','uploadNote','oldPhotosTitle')
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
 def birth_date(value):
  """Keep the supplied precision. An empty field removes the constraint."""
@@ -72,7 +72,7 @@ def before_birth(photo,birthdays):
  except ValueError:return ()
  return tuple(m for m,born in birthdays.items() if stamp[:len(born)]<born[:len(stamp)])
 
-SETTING_KEYS=('site.title','site.caption','site.uploadNote','site.festive','site.design','members')
+SETTING_KEYS=('site.title','site.caption','site.uploadNote','site.oldPhotosTitle','site.festive','site.design','members')
 DESIGNS=('light','dark','christmas')
 def legacy_design(festive):
  return 'christmas' if festive else 'light'
@@ -224,12 +224,12 @@ class Store:
   The family settings file is the base; values changed on the admin page replace its values."""
   base=family_file(self.webroot);site=dict(base['site']);members=base['members']
   with self.connect() as db:changed={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM settings')}
-  site.setdefault('uploadNote',{})
+  site.setdefault('uploadNote',{});site.setdefault('oldPhotosTitle',{})
   apply_design(site,changed)
-  for key in ('title','caption','uploadNote'):
+  for key in ('title','caption','uploadNote','oldPhotosTitle'):
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
-  return {'site':{k:site[k] for k in ('title','caption','uploadNote','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
+  return {'site':{k:site[k] for k in ('title','caption','uploadNote','oldPhotosTitle','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
  @staticmethod
  def approved_names(db):
   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
@@ -603,7 +603,7 @@ def recovery_record(web,db,uploads,media=None):
   ('stacks','photo_stacks'),('answers','person_choice'),('administrators','admins'),('birthdays','person_birthday'))}
  # Mirror UploadStore.events and Admin.hidden_ids. A merged event retains the
  # hidden lists from both sources. A saved edit can also hide a photo globally.
- if uploads:events.extend(json.loads(row[0]) for row in db.execute('SELECT payload FROM upload_events'))
+ if uploads:events.extend(json.loads(row[0]) for row in db.execute('SELECT payload FROM upload_timeline'))
  photos={};hidden_by={};deleted={};hidden={row[0] for row in db.execute('SELECT photo FROM admin_purged')}
  for e in events:
   key=e['id']
@@ -1185,6 +1185,7 @@ def migrate_faces(database,webroot,apply=False):
   if index is not None and any(i not in linked for i,_,_ in answers):
    try:_,events=archive_load(webroot,db,archive_key(webroot,db))
    except FileNotFoundError:events=[]
+   if has('upload_folders'):events.extend(json.loads(row) for row, in db.execute('SELECT payload FROM upload_folders'))
    if has('upload_events'):events.extend(json.loads(row) for row, in db.execute('SELECT payload FROM upload_events'))
    sources={p['id']:p['src'] for event in events for p in event['photos']}
   def resolve(photo):
@@ -1244,6 +1245,8 @@ class PeopleReview:
           db.execute("SELECT updated_at FROM settings WHERE key='members'").fetchone()]
   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_events'").fetchone():
    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
+    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
   return tuple(tables)
 
  def version(self):
@@ -1809,12 +1812,12 @@ class Admin:
   return {'ok':True,'signedOut':account['name']==me,**self.account_list()}
  def settings(self):
   """The album's texts and decoration as shown now, and as the family settings file has them."""
-  base=family_file(self.store.webroot)['site'];base.setdefault('uploadNote',{})
+  base=family_file(self.store.webroot)['site'];base.setdefault('uploadNote',{});base.setdefault('oldPhotosTitle',{})
   apply_design(base,{})
   return {'site':self.store.site_settings()['site'],'base':{k:base[k] for k in SITE_TEXTS+('festive','design')}}
  def save_settings(self,payload):
   site=self.store.site_settings()['site'];languages=site['languages'];source=site['sourceLanguage'];changed=[]
-  for key,limit in zip(SITE_TEXTS,(60,80,300)):
+  for key,limit in zip(SITE_TEXTS,(60,80,300,80)):
    if key not in payload:continue
    value=payload[key]
    if not isinstance(value,dict) or set(value)-set(languages) or not all(isinstance(t,str) for t in value.values()):raise ValueError('Invalid setting text')
@@ -2002,6 +2005,7 @@ class Admin:
   self.store.catalog()
   with self.store.connect() as db:
    key=[self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
  def hidden_ids(self):
@@ -2128,7 +2132,7 @@ class Admin:
  def listing(self):
   edits=self.store.all();years={}
   for photo_id,(e,p) in self.entries().items():
-   edit=edits.get(e['id'],{});year=years.setdefault((e.get('start') or p.get('date','????'))[:4],{})
+   edit=edits.get(e['id'],{});year=years.setdefault((e.get('start') or p.get('date',''))[:4] or 'unknown',{})
    ev=year.setdefault(e['id'],{'id':e['id'],'title':edit.get('title') or e.get('title',''),'place':edit.get('place') or e.get('place',''),'start':e.get('start',''),'end':e.get('end',''),'deleted':bool(e.get('deleted')),'photos':[]})
    ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview'})
   for year in years.values():
@@ -2288,7 +2292,7 @@ class Admin:
   key=json.dumps([marked,self.fingerprint()])
   if not self.favourite_cache or self.favourite_cache[0]!=key:
    index=self.album_index() if marked else {}
-   self.favourite_cache=(key,{i:index[i][0]['start'][:4] for i in marked if i in index and not index[i][2]})
+   self.favourite_cache=(key,{i:index[i][0]['start'][:4] or 'unknown' for i in marked if i in index and not index[i][2]})
   return self.favourite_cache[1]
  def favourite(self,payload):
   """Put a heart on a photo the album shows, or take it off."""
@@ -3130,7 +3134,7 @@ class Admin:
    cards.append(self.event_series_card(event, chosen, groups[chosen], title, wider, keepers))
   undo = last[0] if last and last[1] == self.actor.name and last[2] == edit.get('revision',0) else None
   return {'available':True,'series':cards,'groups':list(groups),'open':len(groups),'title':title,
-          'year':event['start'][:4],'undo':undo}
+          'year':event['start'][:4] or 'unknown','undo':undo}
 
  def event_series_card(self, event, chosen, group, title, wider, keepers):
   index = {p['id']: (event, p, False) for p in event['photos']}
@@ -3361,7 +3365,9 @@ class Handler(BaseHTTPRequestHandler):
     if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.sender_view(path.rsplit('/',1)[1]))
     if path=='/api/library':return self.reply(200,uploads.catalog(self.server.admin.hidden_ids()))
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
-    if re.fullmatch('/api/library/year/[0-9]{4}',path):return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if e['start'].startswith(path.rsplit('/',1)[1])])})
+    if re.fullmatch('/api/library/year/([0-9]{4}|unknown)',path):
+     year=path.rsplit('/',1)[1]
+     return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if (e['start'][:4] or 'unknown')==year])})
     match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
     if match:return self.send_upload(*match.groups())
    except LookupError as e:return self.reply(404,{'error':str(e)})

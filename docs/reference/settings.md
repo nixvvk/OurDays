@@ -97,6 +97,7 @@ The admin page ("Just for us", then "Album settings" and "Family") stores its ch
 | Album settings: upload note | `site.uploadNote` | `site.uploadNote` |
 | Album settings design | `site.design` and `site.festive` | `site.design` and `site.festive` |
 | Family: names, aliases, birthdays, order | `members` (whole list) and table `person_birthday` | `members` |
+| Old photos section | `site.oldPhotosTitle`, as translated text | Old photos / Старі фото |
 | Import identity | `albumId`, `generation` and the snapshot-only marker `restore.pending` | automatically managed |
 | Backup: folder | `backup.folder`, `backup.home`, `backup.last` | none |
 

@@ -184,16 +184,16 @@ class ImportTests(unittest.TestCase):
   self.send(b,'broken',b'not a picture');self.send(b,'undated',base.photo(7,False))
   self.assertEqual({f['id']:f['status'] for f in self.store.sender_view(b)['files']},{'good':'ready','twice':'duplicate','alike':'similar','paper':'document','broken':'error','undated':'ready'})
   asked={k:me for k in ('good','twice','alike','paper','broken','undated','never-sent')};total=self.store.catalog()['totalPhotos']
-  answer=self.finish(b,asked);self.assertEqual(self.counts(answer),(1,1,2,3));self.assertEqual(sum(self.counts(answer)),len(asked))
+  answer=self.finish(b,asked);self.assertEqual(self.counts(answer),(2,1,2,2));self.assertEqual(sum(self.counts(answer)),len(asked))
   state={f['id']:f for f in self.store.sender_view(b)['files']}
-  # The two that wait are on the parents' list, with the people the app named. The undated one left nothing behind.
+  # The two that wait are on the parents' list, with the people the app named. The undated one keeps its original.
   self.assertEqual(sorted(i['id'] for i in self.store.held({})),sorted([state['alike']['file'],state['paper']['file']]))
-  self.assertEqual((state['alike']['members'],state['paper']['members'],state['undated']['status']),(me,me,'error'))
-  self.assertEqual([p.name for p in (self.store.root/'originals').iterdir() if p.name.startswith(state['undated']['file'])],[])
-  self.assertFalse((self.store.root/'images'/(state['undated']['file']+'-full.jpg')).exists())
-  self.assertEqual(self.store.catalog()['totalPhotos'],total+1)
+  self.assertEqual((state['alike']['members'],state['paper']['members'],state['undated']['status']),(me,me,'published'))
+  self.assertIsNotNone(self.store.original(state['undated']['file']))
+  self.assertTrue((self.store.root/'images'/(state['undated']['file']+'-full.jpg')).exists())
+  self.assertEqual(self.store.catalog()['totalPhotos'],total+2)
   # Asking again changes nothing and answers the same.
-  self.assertEqual(self.finish(b,asked),answer);self.assertEqual(self.store.catalog()['totalPhotos'],total+1)
+  self.assertEqual(self.finish(b,asked),answer);self.assertEqual(self.store.catalog()['totalPhotos'],total+2)
   # The app may ask about some of them only: the counts are about what it asked.
   self.assertEqual(self.counts(self.finish(b,{'good':me,'never-sent':me})),(1,0,0,1))
 
@@ -295,6 +295,53 @@ class ImportHTTPTests(unittest.TestCase):
   sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
   status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
 
+ def test_partial_dates_survive_restart_and_do_not_mix_with_days(self):
+  # A batch supplied by an earlier app can lack a capture day entirely.
+  from unittest.mock import Mock
+  self.store.screening=Mock()
+  self.store.screening.check.return_value='clear'
+  member=self.get('/api/import/info')[1]['members'][0]['id']
+  def add(i,date=None,folder=None):
+   batch=self.get('/api/import/batches',{'source':'windows-folder','library':'sample'})[1]['id']
+   key=f'file-{i}'
+   self.put(batch,key,base.photo(i,False) if date is None or len(date)==4 else base.photo_at(i,date))
+   if folder:
+    with self.store.connect() as db:
+     db.execute("UPDATE upload_files SET payload=json_set(payload,'$.date',?,'$.folder',?) WHERE batch=?",(date or '',folder,batch))
+   answer=self.get('/api/import/batches/'+batch+'/finish',{'photos':[{'id':key,'members':[member]}]})
+   self.assertEqual((answer[0],answer[1].get('added')),(200,1),answer)
+   return answer[1]['events'][0]['id']
+  unknown=add(12)
+  year=add(23,'1980','Winter')
+  self.assertEqual(add(32,'1980','Winter'),year)
+  other=add(45,'1980','Autumn')
+  self.assertNotEqual(other,year)
+  day=add(54,'1980-03-20T14:00:00')
+  self.assertEqual([x['year'] for x in self.get('/api/library')[1]['years']],['2015','1980','unknown'])
+  self.assertEqual(self.get('/api/import/info')[1]['newest'],'2015-09-15')
+  rows=self.get('/api/library/year/unknown')[1]['events']
+  self.assertEqual([(e['id'],e['start'],e['end'],e['datePrecision']) for e in rows],[(unknown,'','','unknown')])
+  photo=rows[0]['photos'][0]
+  self.assertEqual((photo['date'],photo['datePrecision']),('','unknown'))
+  self.assertIsNotNone(self.store.original(photo['id'][7:]))
+  events=self.get('/api/library/year/1980')[1]['events']
+  self.assertEqual(events[0]['id'],day)
+  winter=next(e for e in events if e['id']==year)
+  self.assertEqual(winter['title'],'Winter')
+  self.assertEqual([(p['date'],p['datePrecision']) for p in winter['photos']],[('1980','year')]*2)
+  self.assertEqual(self.server.store.site_settings()['site']['oldPhotosTitle']['uk'],'Старі фото')
+  self.server.admin.save_settings({'design':'dark'})
+  self.server.admin.save_settings({'oldPhotosTitle':{'en':'The archives'}})
+  self.assertEqual(self.server.store.site_settings()['site']['design'],'dark')
+  self.assertEqual(self.server.store.site_settings()['site']['oldPhotosTitle']['en'],'The archives')
+  self.server.store.save(unknown,{'revision':0,'hiddenPhotos':[photo['id']]})
+  self.assertEqual(self.get('/api/library/year/unknown')[1]['events'][0]['photos'],[])
+  self.server.store.save(unknown,{'revision':1,'hiddenPhotos':[]},admin=True)
+  reopened=UploadStore(self.web,self.db,NOT_A_DOCUMENT,False)
+  try:
+   self.assertEqual([e['id'] for e in reopened.events() if e['start'].startswith('1980')],[e['id'] for e in events])
+   self.assertEqual(reopened.catalog()['totalPhotos'],12)
+  finally:reopened.close()
  def test_import_summary_only_reports_visible_capture_days(self):
   def summary():
    status,info=self.get('/api/import/info')
