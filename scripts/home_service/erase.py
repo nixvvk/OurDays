@@ -56,6 +56,20 @@ def settings(folder):
         raise RuntimeError(UNSAFE) from exc
 
 
+def screening_cache(path):
+    # The disposable score file is optional. Never accept another database or directory by name.
+    require(stat.S_ISREG(checked(path)[2]))
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema=OFF")
+            require(db.execute("SELECT type,name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").fetchall()
+                    == [("table", "photo_score")])
+            require([row[1] for row in db.execute("PRAGMA table_info(photo_score)")] ==
+                    ["photo", "module", "model", "stamp", "scores"])
+    except sqlite3.Error as exc:
+        raise RuntimeError(UNSAFE) from exc
+
+
 def inventory(service, backup):
     root, folder = service.root, service.folder
     if read(service.job).get("mode") != "exit":
@@ -72,7 +86,10 @@ def inventory(service, backup):
             require(stat.S_ISDIR(checked(path)[2]))
             keep.append(path)
         else:
-            require(path.name in DATA)
+            if path.name == "album.sqlite3.screening.sqlite3":
+                screening_cache(path)
+            else:
+                require(path.name in DATA)
             items[path] = tuple(tree(path))
     require({p.name for p in items} >= DATA - {"pages-build"})
     require(all((folder / p).is_dir() for p in ("web", "uploads")) and
