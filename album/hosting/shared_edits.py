@@ -2775,6 +2775,7 @@ class Admin:
   docs=self.store.uploads.processing_handlers.get('documents')
   if docs and any(i['status']=='document' for i in waiting):
    with self.store.connect() as db:ordinary=docs.ordinary(db)
+  ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   if category not in ('all','ordinary',*totals):raise ValueError('Invalid request')
   unsure=[i for i in waiting if category=='all' or kind(i)==category or

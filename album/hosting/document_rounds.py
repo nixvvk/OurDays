@@ -3,6 +3,7 @@ from contextlib import closing
 from copy import copy
 from datetime import datetime, timezone
 import json
+import time
 import subprocess
 
 from PIL import Image
@@ -57,14 +58,13 @@ class Documents:
 
     def ordinary(self, db):
         waiting = self.waiting(db)
-        result = {p[7:] for p, (_, answer) in waiting.items() if answer == 'ordinary'}
         saved = journal.rule(db, self.module)
         rule = scores.compatible(saved[1], self.model) if saved else {}
-        if rule and waiting:
-            evidence = self.cached(list(waiting), {})
-            result.update(p[7:] for p, values in evidence.items()
-                          if not waiting[p][1] and scores.verdict(values, rule) == 'clear')
-        return result
+        evidence = self.cached(list(waiting), {}) if waiting else {}
+        return {p[7:] for p, values in evidence.items()
+                if not any(values.get(k) for k in ('mrz', 'bank', 'identity'))
+                and (waiting[p][1] == 'ordinary' or
+                     (rule and not waiting[p][1] and scores.verdict(values, rule) == 'clear'))}
 
     def decide_waiting(self, db, photo, answer):
         db.execute('''UPDATE upload_files SET payload=json_set(payload,'$.documentReview',?)
@@ -196,15 +196,23 @@ class Documents:
         events, index = self.events, self.index
         keep, hide = set(), set()
         waiting = self.waiting(db)
-        for photo, answer in db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
+        stamp = datetime.now(timezone.utc).isoformat()
+        for photo, answer, held, key in db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer,
+                json_extract(q.subject,'$.held'),a.id
                 FROM training_question q JOIN training_answer a ON a.question=q.id
                 WHERE q.round=? AND a.undone IS NULL AND a.answer!='unsure'""", (rid,)):
-            if photo in waiting:
+            if held or photo in waiting:
+                # A decision belongs to the held copy. A later placement or
+                # dismissal wins, and undoing it can make the card eligible again.
+                if photo not in waiting:
+                    db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), key))
+                    continue
                 self.decide_waiting(db, photo, answer)
+                db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                           (stamp, 'review-upload', photo, '', self.module, actor))
             elif photo in index and not index[photo][0].get('deleted'):
                 (keep if answer == 'ordinary' else hide).add(photo)
         _, back, _ = self.admin.decide_holds(db, events, self.module, hide, keep, actor)
-        stamp = datetime.now(timezone.utc).isoformat()
         kind = 'document'
         for photo in keep | hide:
             before = index[photo][2]
@@ -248,7 +256,7 @@ class Documents:
                 event = self.index[p][0]['id']
             else:
                 continue
-            cards.append(training.Card((p,), kind, score, event, stacks.get(p, '')))
+            cards.append(training.Card((p,), kind, score, event, stacks.get(p, ''), held=p in waiting))
         return version, cards
 
     def __call__(self, part):
@@ -265,10 +273,7 @@ class Documents:
             if item and not item[0].get('deleted'):
                 self.score(p, item[1])
             elif p in self.held:
-                try:
-                    self.score(p, None)
-                except LookupError:
-                    pass  # The upload was already decided in Sort imports.
+                self.score(p, None)
         if not part.last:
             return lambda db: None
         self.job = None
@@ -289,6 +294,6 @@ class Documents:
             if part.kind == 'run':
                 journal.complete(db, int(part.retry.removeprefix('run:')))
             if version and version == journal.rule(db, self.module)[0] and not training.pending(db, self.module):
-                if training.save_round(db, self.module, version, '', chosen):
+                if training.save_round(db, self.module, version, '', chosen, follow=part.kind == 'run'):
                     db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (self.module,))
         return apply

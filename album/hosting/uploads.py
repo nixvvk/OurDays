@@ -962,6 +962,7 @@ class UploadStore:
   for f in files:
    f.pop('fingerprint',None)
    f.pop('documentRule',None)
+   f.pop('documentReview',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
  def receive_slot(self,con,batch,client):
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
@@ -1284,6 +1285,11 @@ class UploadStore:
    with self.connect() as con:
     con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
     if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
+    if (status=='document' and 'documents' in self.processing_handlers and
+        data.get('privacy','unavailable' if self.screening else 'clear')=='clear'):
+     try:from . import processing
+     except ImportError:import processing
+     processing.enqueue(con,'index-new','documents','document-held:'+ident,'1',['upload-'+ident])
     if verified or data.get('original') or status=='removed':
      prior=[r[0] for r in con.execute("SELECT id FROM upload_files WHERE sha=? AND id!=? AND status='error' AND json_extract(payload,'$.retryStorage')=1",(row['sha'],ident))]
      if not retry:
