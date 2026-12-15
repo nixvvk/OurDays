@@ -54,7 +54,13 @@ body{margin:0;height:100vh;overflow:hidden}
 .filter.reset,.filter.mode{margin-left:1rem}
 .filter.mode{color:var(--accent);border:1px solid var(--mode-border)}
 .filter.person[aria-pressed=true]:before{content:'✓ ';color:var(--accent)}
+.filter.group[aria-pressed=true]:before{content:'✓ ';color:var(--accent)}
+.filter.group[aria-pressed=mixed]{background:var(--year-focus-bg);color:var(--text);border:1px solid var(--mode-border)}
+.filter.group[aria-pressed=mixed]:before{content:'◐ ';color:var(--accent)}
+.filter.group.open{border:1px solid var(--accent)}
 .filter.focus{outline:.2rem solid var(--focus);outline-offset:.13rem}
+.group-members{display:flex;align-items:center;gap:.45rem;overflow:hidden;flex:none;padding:.35rem .45rem .5rem;border-bottom:1px solid var(--line);margin-bottom:.35rem;scroll-behavior:smooth}
+.group-members-label{flex:none;color:var(--muted);font:1rem system-ui,sans-serif;margin-right:.35rem}
 .status{flex:none;margin:.45rem .4rem .35rem;font:1.12rem system-ui,sans-serif;color:var(--muted);min-height:1.6rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #guide{margin-right:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hints span{flex:none}

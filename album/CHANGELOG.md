@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — TV: people groups
+
+The TV view now filters by group (Family, Relatives, Friends and Pets), as the album does, instead of a long row of names. Friends start off. With the remote, press Down on a group to choose single people in it, and Up or Back to return. The choice is kept on that TV. Hidden photos stay hidden, and photos without people stay in. Checked: TV page tests, including remote navigation. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Install rehearsal waits for the right prompt
 
 The automatic install rehearsal on GitHub could hang waiting for a password prompt that is no longer printed when input comes from a pipe. It now waits for the notice the account command prints and gives both password lines together. Rehearsal only; the album does not change. Checked: the macOS and Linux rehearsals and a local test. No deployment.
