@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Album pages: filter by people groups
+
+The album now shows people as four groups: Family, Relatives, Friends and Pets. Everything except Friends is on when the album opens. A click turns a whole group on or off, and a group can be opened to choose single people. The choice is kept on this device only. Landscapes and other photos with no tagged people always stay. A link to a selection still opens exactly that selection. After adding photos that the filter hides, the page offers to show them. Hidden photos stay hidden in every mode. Checked: page tests in English and Ukrainian and the full local run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Windows app: "Only together" and groups
 
 The Windows app now follows the same rule as the Mac app for "Only together with others", for Google Takeout labels and for folders tagged by hand. Members are counted once and a dog or cat takes one place. Keep out still blocks the whole photo. Skipped photos never leave the computer, and a few can be checked there. The people list is shown by group. Older versions of the app refuse the new saved-state file instead of sending photos the new rule skips. Checked: the shared examples and the Windows checks on GitHub. No deployment.

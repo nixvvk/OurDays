@@ -348,6 +348,12 @@ class UploadTests(unittest.TestCase):
   again=self.store.publish(b,{'photos':[self.selection(i)]});self.assertEqual(again['eventId'],result['eventId']);self.assertEqual(self.store.catalog()['totalPhotos'],2)
   reopened=UploadStore(self.web,self.root/'db.sqlite3',lambda p:{'suspected':False},False);self.assertEqual(reopened.catalog()['totalPhotos'],2);reopened.close()
   (self.web/'assets/new.json').write_text((self.web/'assets/manifest.json').read_text(encoding='utf-8'),encoding='utf-8');(self.web/'index.html').write_text('<html data-album-url="/assets/new.json">',encoding='utf-8');self.assertEqual(self.store.catalog()['totalPhotos'],2)
+ def test_catalog_marks_unnamed_pet_facets(self):
+  b=self.batch();i=self.add(b)
+  self.store.publish(b,{'photos':[{'id':i,'members':[],'pet':True,'date':'2025-07-18'}]})
+  year=next(y for y in self.store.catalog()['years'] if y['year']=='2025')
+  pet_counts=sum(groups.get(':pet',0) for groups in year['facets'].values())
+  self.assertEqual(pet_counts,1)
  def test_exact_duplicate_of_existing_and_retry_are_not_added(self):
   b=self.batch();i=self.add(b,photo(1));self.assertEqual(self.store.batch(b)['files'][0]['status'],'duplicate')
   with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})

@@ -3,7 +3,10 @@ const $=s=>document.querySelector(s);
 const readOnly=document.documentElement.dataset.readOnly==='true';
 let canEdit=!readOnly,canRemovePhotos=!readOnly,canRemoveEvents=false,editDeleted=false,editHidden=new Set(),savedHidden=new Set(),sharedEdits={},sharedEditError='';
 const months=['Січень','Лютий','Березень','Квітень','Травень','Червень','Липень','Серпень','Вересень','Жовтень','Листопад','Грудень'];
-const state={eventRedirects:{},events:[],years:[],year:'2026',kind:'all',fav:false,query:'',mode:'album',place:'all',current:null,lightPhotos:[],lightIndex:0,world:null,family:FamilyFilter.all(),match:'any',loading:false};
+let storageRef=null;try{storageRef=localStorage}catch{}
+const initialPrefs=FamilyFilter.readPrefs(storageRef);
+const groupLabels={family:'Сім’я',relatives:'Родичі',friends:'Друзі',pets:'Тварини'};
+const state={eventRedirects:{},events:[],years:[],year:'2026',kind:'all',fav:false,query:'',mode:'album',place:'all',current:null,lightPhotos:[],lightIndex:0,world:null,prefs:initialPrefs,family:FamilyFilter.selectedFromPrefs(initialPrefs),match:'groups',fromLink:false,expandedGroups:new Set(),loading:false};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const txt=x=>esc(Locale.content(x));
 const editValue=(e,k)=>k==='title'?Locale.eventTitle(e):Locale.content(e[k]||'');
@@ -18,17 +21,19 @@ const heroDate=e=>{const d=range(e);if(!d)return '';if(AlbumCore.datePrecision(e
 let favourites=null,favouritesChanged=false,canDownload=false;
 const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
 const favMark=p=>favourites?.has(p.id)?`<span class="fav-mark" title="В улюблених">${heart}</span>`:'';
-const visible=e=>{const p=AlbumCore.visible(e,state.family,state.place,state.match);return state.fav&&favourites?p.filter(x=>favourites.has(x.id)):p};
+const activePrefs=()=>state.match==='groups'&&!state.fromLink?state.prefs:null;
+const visible=e=>{const p=AlbumCore.visible(e,state.family,state.place,state.match,activePrefs());return state.fav&&favourites?p.filter(x=>favourites.has(x.id)):p};
 const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p[0]};
 const familyIsAll=()=>state.family.length===FamilyFilter.members.length;
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
 const photoCount=n=>Locale.count(n,'photo');
 const eventCount=n=>Locale.count(n,'event');
 const mobileLayout=matchMedia('(max-width:580px)');$('#filters-panel').open=!mobileLayout.matches;mobileLayout.addEventListener('change',()=>$('#filters-panel').open=!mobileLayout.matches);
-let toastTimer,loadVersion=0,worldPromise=null,searchTimer;
+let toastTimer,loadVersion=0,worldPromise=null,searchTimer,suppressGroupClickUntil=0;
 const yearCache=new Map(),eventPositions=new Map();
 function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),3500)}
 function syncURL(push=false){const url=location.pathname+AlbumCore.searchState(state);if(location.search!==AlbumCore.searchState(state)||location.hash)history[push?'pushState':'replaceState'](null,'',url)}
+function matchesNonPeople(e){const q=state.query.toLocaleLowerCase(Locale.locale);const pics=FamilyFilter.unhidden(e).filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id)));return pics.length>0&&(state.kind==='all'||e.kind===state.kind)&&`${Locale.eventTitle(e)} ${Locale.content(e.place)} ${Locale.content(e.notes)} ${e.photos.flatMap(p=>[p.place||'',p.country||'',...(p.people||[]),...(p.selections||[])]).join(' ')}`.toLocaleLowerCase(Locale.locale).includes(q)}
 function filtered(){const q=state.query.toLocaleLowerCase(Locale.locale);return state.events.filter(e=>visible(e).length&&(state.kind==='all'||e.kind===state.kind)&&`${Locale.eventTitle(e)} ${Locale.content(e.place)} ${Locale.content(e.notes)} ${e.photos.flatMap(p=>[p.place||'',p.country||'',...(p.people||[]),...(p.selections||[])]).join(' ')}`.toLocaleLowerCase(Locale.locale).includes(q))}
 // Only attach network URLs when a picture is visible or close to the viewport.
 let imageObserver;
@@ -57,11 +62,11 @@ function observeImages(){
 function renderNavigation(){
  $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');
  $('#year').value=state.year;
- $('#year-nav').innerHTML=state.years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match);return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
+ $('#year-nav').innerHTML=state.years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match,activePrefs());return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
  const active=$('#year-nav [aria-current="date"]'),nav=$('#year-nav');if(active)nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);
  const index=state.years.findIndex(y=>y.year===state.year);$('#newer-year').disabled=index<=0;$('#older-year').disabled=index>=state.years.length-1;
  document.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>changeYear(b.dataset.year));
- const places=new Map();for(const y of state.years)for(const name of Object.keys(y.places||{}))places.set(name,(places.get(name)||0)+AlbumCore.countYear(y,state.family,name,state.match));
+ const places=new Map();for(const y of state.years)for(const name of Object.keys(y.places||{}))places.set(name,(places.get(name)||0)+AlbumCore.countYear(y,state.family,name,state.match,activePrefs()));
  if(state.place!=='all'&&!places.has(state.place))places.set(state.place,0);
  $('#place-select').innerHTML='<option value="all">Усі місця</option>'+[...places].sort((a,b)=>Locale.content(a[0]).localeCompare(Locale.content(b[0]),Locale.locale)).map(([name,n])=>`<option value="${esc(name)}">${txt(name)} · ${n}</option>`).join('');$('#place-select').value=state.place;$('#clear-place').hidden=state.place==='all';
 }
@@ -75,24 +80,107 @@ function render(){
  const groupHeading=m=>m==='unknown'?esc(yearLabel(AlbumCore.UNKNOWN_YEAR)):m==='year'?esc(state.year):`${months[m]} <small>${esc(state.year)}</small>`;
  $('#months').innerHTML=[...groups].map(([m])=>`<a href="#month-${m}">${groupLinkLabel(m)}</a>`).join('');
  $('#months').querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();document.querySelector(link.getAttribute('href'))?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
- $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Завантажити ці фото</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${m}"><div class="month-heading"><h2>${groupHeading(m)}</h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">НАШ АЛЬБОМ · ${esc(yearLabel(state.year))}</p><h2>${state.fav?'Тут ще немає улюблених':'Поки немає відповідних знімків'}</h2><p class="muted">${state.fav?'Відкрийте фото й натисніть сердечко, щоб додати його.':state.family.length?'Змініть рік, місце або вибір членів родини.':'Виберіть хоча б одного члена родини.'}</p><button class="text-button" id="reset-filters">Скинути фільтри</button></div>`;
+ const hiddenByPeople=!list.length&&!state.fav&&state.events.some(matchesNonPeople);
+ $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Завантажити ці фото</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${m}"><div class="month-heading"><h2>${groupHeading(m)}</h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">НАШ АЛЬБОМ · ${esc(yearLabel(state.year))}</p><h2>${state.fav?'Тут ще немає улюблених':'Поки немає відповідних знімків'}</h2><p class="muted">${state.fav?'Відкрийте фото й натисніть сердечко, щоб додати його.':hiddenByPeople?'Деякі фото цього року приховані поточним фільтром людей.':state.family.length?'Змініть рік, місце або вибір членів родини.':'Виберіть хоча б одного члена родини.'}</p><div class="empty-actions">${hiddenByPeople?'<button class="primary first-photos" id="show-added-photos">Показати додані фото</button>':''}<button class="text-button" id="reset-filters">Скинути фільтри</button></div></div>`;
+ $('#show-added-photos')?.addEventListener('click',()=>{state.family=FamilyFilter.all();state.fromLink=true;syncURL(true);render()});
  $('#reset-filters')?.addEventListener('click',resetFilters);
  $('#download-favourites')?.addEventListener('click',e=>downloadSet(list.flatMap(shownPhotos),`Улюблені ${yearLabel(state.year)}`,e.currentTarget));
  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
  applyMode();observeImages();
 }
+function groupSummaryText(chosen){
+ const groups=FamilyFilter.nonEmptyGroups();
+ const parts=[];
+ let allOn=true;
+ for(const g of groups){
+  const list=FamilyFilter.groupMembers(g),on=list.filter(m=>chosen.has(m.id)).length;
+  if(on<list.length)allOn=false;
+  if(on===list.length)parts.push(groupLabels[g]);
+  else if(on>0)parts.push(`${groupLabels[g]} (${on} із ${list.length})`);
+ }
+ if(allOn)return 'Усі';
+ return parts.length?parts.join(', '):'Жодної групи людей';
+}
 function renderFamily(list){
  document.querySelectorAll('[data-match]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.match===state.match)));
- $('#filters-summary').textContent='Фільтри · '+(familyIsAll()?(state.match==='all'?'Уся родина разом':'Уся родина'):FamilyFilter.members.filter(m=>state.family.includes(m.id)).map(m=>m.label).join(' + ')||'Нікого не вибрано')+(state.place==='all'?'':' · '+Locale.content(state.place))+(state.query?' · Пошук':'');
  const chosen=new Set(state.family),counts=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,0]));
  for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))counts[id]++;
- $('#family-members').innerHTML=FamilyFilter.members.map(m=>`<button class="family-member" data-member="${m.id}" aria-pressed="${chosen.has(m.id)}" aria-label="${m.label}" title="${m.label}: ${counts[m.id]} фото за ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${m.label}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
- $('#family-hint').textContent=!state.family.length?'Виберіть тих, кого хочете бачити в кадрі.':state.match==='all'?'Усі вибрані разом, без інших позначених членів родини. За позначками з медіатеки.':'Достатньо хоча б однієї вибраної людини. Інші люди теж можуть бути в кадрі.';
- $('#filter-results').textContent=`${state.match==='all'?'Усі разом':'Будь-хто з вибраних'} · ${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
- $('#select-family').disabled=familyIsAll();
- document.querySelectorAll('[data-member]').forEach(b=>b.onclick=()=>{const next=new Set(state.family);next.has(b.dataset.member)?next.delete(b.dataset.member):next.add(b.dataset.member);state.family=[...next];syncURL(true);render();document.querySelector(`[data-member="${b.dataset.member}"]`).focus({preventScroll:true})});
+ const peopleSummary=state.match==='groups'?groupSummaryText(chosen):(familyIsAll()?(state.match==='all'?'Уся родина разом':'Уся родина'):FamilyFilter.members.filter(m=>chosen.has(m.id)).map(m=>m.label).join(' + ')||'Нікого не вибрано');
+ $('#filters-summary').textContent='Фільтри · '+peopleSummary+(state.place==='all'?'':' · '+Locale.content(state.place))+(state.query?' · Пошук':'');
+ const groupsEl=$('#family-groups'),nonEmpty=FamilyFilter.nonEmptyGroups();
+ if(groupsEl){
+  groupsEl.innerHTML=nonEmpty.map(g=>{
+   const members=FamilyFilter.groupMembers(g),on=members.filter(m=>chosen.has(m.id)).length;
+   const st=on===0?'off':on===members.length?'on':'partial';
+   const pressed=st==='on'?'true':st==='partial'?'mixed':'false';
+   const expanded=state.expandedGroups.has(g);
+   const mark=st==='on'?'✓':st==='partial'?'◐':'+';
+   const part=st==='partial'?` <span class="group-partial">${on} із ${members.length}</span>`:'';
+   return `<span class="family-group is-${st}"><button type="button" class="family-group-toggle" data-group="${g}" aria-pressed="${pressed}"><span class="member-check" aria-hidden="true">${mark}</span>${groupLabels[g]}${part}</button><button type="button" class="family-group-expand" data-group-expand="${g}" aria-expanded="${expanded}" aria-label="Вибрати людей у групі ${groupLabels[g]}" title="Вибрати людей у групі ${groupLabels[g]}">${expanded?'▴':'▾'}</button></span>`;
+  }).join('')+(state.fromLink?'<button type="button" class="text-button saved-filter-reset" id="return-saved-filter">Повернути мій фільтр</button>':'');
+  groupsEl.hidden=!nonEmpty.length;
+ }
+ const shownGroups=state.expandedGroups.size?nonEmpty.filter(g=>state.expandedGroups.has(g)):(state.match==='groups'?[]:nonEmpty);
+ const shownMembers=shownGroups.flatMap(g=>FamilyFilter.groupMembers(g));
+ const membersEl=$('#family-members');
+ membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${m.id}" aria-pressed="${chosen.has(m.id)}" aria-label="${m.label}" title="${m.label}: ${counts[m.id]} фото за ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${m.label}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
+ membersEl.hidden=!shownMembers.length;
+ $('#family-hint').textContent=state.match==='groups'?(state.family.length?'Фото приховується, лише коли всі позначені на ньому люди вимкнені. Фото без позначок людей залишаються видимими.':'Усі групи людей вимкнено. Показано лише фото без позначок людей.'):(!state.family.length?'Виберіть тих, кого хочете бачити в кадрі.':state.match==='all'?'Усі вибрані разом, без інших позначених членів родини. За позначками з медіатеки.':'Лише фото хоча б з однією вибраною людиною. Інші люди теж можуть бути в кадрі.');
+ const modeLabel=state.match==='groups'?'За групами':state.match==='all'?'Усі разом':'Лише вибрані';
+ $('#filter-results').textContent=`${modeLabel} · ${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
+ $('#select-family').disabled=familyIsAll()&&!state.fromLink;
+ document.querySelectorAll('[data-group]').forEach(b=>{
+  let holdTimer=0,held=false;
+  b.addEventListener('pointerdown',()=>{held=false;clearTimeout(holdTimer);holdTimer=setTimeout(()=>{held=true;suppressGroupClickUntil=Date.now()+400;const g=b.dataset.group;state.expandedGroups.has(g)?state.expandedGroups.delete(g):state.expandedGroups.add(g);render();document.querySelector(`[data-group="${g}"]`)?.focus({preventScroll:true})},500)});
+  const stopHold=()=>clearTimeout(holdTimer);
+  b.addEventListener('pointerup',stopHold);b.addEventListener('pointercancel',stopHold);b.addEventListener('pointerleave',stopHold);
+  b.onclick=()=>{
+   if(held||Date.now()<suppressGroupClickUntil){held=false;return}
+   const g=b.dataset.group;
+   if(state.match==='groups'){
+    const base=state.fromLink?FamilyFilter.prefsFromSelection(state.family):state.prefs;
+    state.fromLink=false;
+    state.prefs=FamilyFilter.toggleGroup(g,base);
+    FamilyFilter.writePrefs(state.prefs,storageRef);
+    state.family=FamilyFilter.selectedFromPrefs(state.prefs);
+   }else{
+    const members=FamilyFilter.groupMembers(g),next=new Set(state.family);
+    const allOn=members.every(m=>next.has(m.id));
+    for(const m of members)allOn?next.delete(m.id):next.add(m.id);
+    state.family=[...next];
+   }
+   syncURL(true);render();document.querySelector(`[data-group="${g}"]`)?.focus({preventScroll:true});
+  };
+ });
+ document.querySelectorAll('[data-group-expand]').forEach(b=>b.onclick=()=>{
+  const g=b.dataset.groupExpand;
+  state.expandedGroups.has(g)?state.expandedGroups.delete(g):state.expandedGroups.add(g);
+  render();document.querySelector(`[data-group-expand="${g}"]`)?.focus({preventScroll:true});
+ });
+ $('#return-saved-filter')?.addEventListener('click',()=>{
+  state.fromLink=false;state.match='groups';state.prefs=FamilyFilter.readPrefs(storageRef);state.family=FamilyFilter.selectedFromPrefs(state.prefs);
+  syncURL(true);render();
+ });
+ document.querySelectorAll('[data-member]').forEach(b=>b.onclick=()=>{
+  const id=b.dataset.member;
+  if(state.match==='groups'){
+   const base=state.fromLink?FamilyFilter.prefsFromSelection(state.family):state.prefs;
+   state.fromLink=false;
+   state.prefs=FamilyFilter.toggleMember(id,base);
+   FamilyFilter.writePrefs(state.prefs,storageRef);
+   state.family=FamilyFilter.selectedFromPrefs(state.prefs);
+  }else{
+   const next=new Set(state.family);next.has(id)?next.delete(id):next.add(id);state.family=[...next];
+  }
+  syncURL(true);render();document.querySelector(`[data-member="${id}"]`)?.focus({preventScroll:true});
+ });
 }
-function resetFilters(){Object.assign(state,{query:'',place:'all',family:FamilyFilter.all(),match:'any',kind:'all',fav:false});$('#search').value='';syncURL(true);render();updateKindButtons()}
+function resetFilters(){
+ let prefs=FamilyFilter.readPrefs(storageRef);
+ if(!FamilyFilter.selectedFromPrefs(prefs).length){prefs=FamilyFilter.defaultPrefs();FamilyFilter.writePrefs(prefs,storageRef)}
+ Object.assign(state,{query:'',place:'all',prefs,family:FamilyFilter.selectedFromPrefs(prefs),match:'groups',fromLink:false,expandedGroups:new Set(),kind:'all',fav:false});
+ $('#search').value='';syncURL(true);render();updateKindButtons();
+}
 const monthNames=()=>Array.from({length:12},(_,m)=>(new Intl.DateTimeFormat(Locale.locale,{day:'numeric',month:'long'}).formatToParts(new Date(2024,m,15)).find(x=>x.type==='month')||{}).value);
 function card(e,featured){const p=cover(e),d=range(e),shown=e.titleSource==='person'||e.titleUk?{title:Locale.eventTitle(e),dated:false}:AlbumCore.cardTitle(Locale.eventTitle(e),state.year,monthNames());return `<button class="event-card ${featured?'featured':''}" data-event="${esc(e.id)}" aria-label="${esc(Locale.eventTitle(e))}${d?', '+esc(d):''}"><div class="cover-wrap">${imageHTML(p,Locale.eventTitle(e))}<span class="photo-count">${photoCount(visible(e).length)}</span></div><div class="card-body"><div class="card-meta"><span>${shown.dated?'':esc(d)}</span><span class="card-tag">${e.kind==='trip'?'Подорож':'Мить із життя'}</span></div><h3 class="card-title">${esc(shown.title)}</h3><p class="card-place">${txt(e.place)}</p></div></button>`}
 function updateKindButtons(){document.querySelectorAll('[data-kind]').forEach(b=>{b.classList.toggle('active',b.dataset.kind===state.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===state.kind))});const f=$('#fav-filter');f.classList.toggle('active',state.fav);f.setAttribute('aria-pressed',String(state.fav))}
@@ -107,7 +195,7 @@ async function changeYear(year,push=true){
   if(version!==loadVersion)return;state.events=yearCache.get(year);applySharedEdits();state.loading=false;$('#album-loading').hidden=true;$('#timeline').setAttribute('aria-busy','false');render();
  }catch(err){if(version!==loadVersion)return;state.loading=false;$('#album-loading').textContent='Не вдалося відкрити цей рік. Перевірте домашню мережу.';$('#timeline').setAttribute('aria-busy','false');$('#timeline').innerHTML='<button id="retry-year" class="primary">Спробувати ще раз</button>';$('#retry-year').onclick=()=>changeYear(year,false)}
 }
-function openEvent(id,push=true){id=state.eventRedirects[id]?.id||id;const e=state.events.find(e=>e.id===id);if(!e||!visible(e).length)return;state.current=e;eventPositions.set(e.id,window.scrollY);renderEvent();if(!$('#event-dialog').open)$('#event-dialog').showModal();$('#event-dialog').scrollTop=0;observeImages();if(push)history.pushState(null,'',location.pathname+AlbumCore.searchState(state)+'#event='+encodeURIComponent(id))}
+function openEvent(id,push=true){id=state.eventRedirects[id]?.id||id;const e=state.events.find(e=>e.id===id);if(!e||!FamilyFilter.unhidden(e).length)return;state.current=e;eventPositions.set(e.id,window.scrollY);renderEvent();if(!$('#event-dialog').open)$('#event-dialog').showModal();$('#event-dialog').scrollTop=0;observeImages();if(push)history.pushState(null,'',location.pathname+AlbumCore.searchState(state)+'#event='+encodeURIComponent(id))}
 function closeEvent(back=true){$('#lightbox').close();$('#stack-dialog').close();$('#event-dialog').close();if(back)history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()}
 // A photo that stands for a series of similar photos carries a sign with their number; the sign opens the whole series in its own window.
 const seriesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -144,11 +232,11 @@ function renderEvent(){
  const adminPage = Locale.lang === 'uk' ? '/admin-uk.html' : '/admin.html';
  reviewLink.href = adminPage + '?event=' + encodeURIComponent(state.current.id) + '&year=' + state.year;
 
- const e=state.current,pics=visible(e),p=cover(e),days=new Map();if(!pics.length){$('#lightbox').close();$('#event-content').innerHTML=`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>Немає фото для показу. Приховані знімки повертає адміністратор на сторінці «Приховані фото».</p></div>`;return}
+ const e=state.current,pics=visible(e),allUnhidden=FamilyFilter.unhidden(e),nonPeoplePics=allUnhidden.filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id))),p=cover(e),days=new Map();if(!pics.length){$('#lightbox').close();$('#event-content').innerHTML=nonPeoplePics.length?`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>Ці фото приховані поточним фільтром людей.</p><p><button type="button" class="primary first-photos" id="show-event-photos">Показати додані фото</button></p></div>`:allUnhidden.length?`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>У цій події немає фото за поточними фільтрами.</p></div>`:`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>Немає фото для показу. Приховані знімки повертає адміністратор на сторінці «Приховані фото».</p></div>`;$('#show-event-photos')?.addEventListener('click',()=>{const needed=new Set(state.family);for(const photo of nonPeoplePics){for(const id of FamilyFilter.people(photo))needed.add(id);if(photo.pet===true)for(const m of FamilyFilter.groupMembers('pets'))needed.add(m.id)}state.family=[...needed];if(state.match==='all')state.match='any';state.fromLink=true;syncURL(true);render();renderEvent()});return}
  for(const photo of pics){const day=photoDayKey(photo);if(!days.has(day))days.set(day,[]);days.get(day).push(photo)}
  const gps=pics.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
  const hd=heroDate(e),exactDays=[...days.keys()].filter(d=>d.length===10).length;
- $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2>${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${familyIsAll()&&state.match==='any'&&state.place==='all'?'':`<p class="event-filter-note">Показано ${pics.length} із ${FamilyFilter.unhidden(e).length} фото події за вибраними фільтрами</p>`}<h3>Як це було</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">Фотографії зберегли цю мить.${canEdit?'<button id="add-notes">Додати спогад</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Приховані фото (${e.hiddenPhotos.length}) — на сторінці адміністратора</a>`:''}</section><aside class="event-aside"><h3>Наші місця</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Маршрут: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Фото без геопозначок згруповані за близькими датами й позначками родини. На карті лише початкові GPS-координати.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">Подію згруповано за датами. Місце поки не визначене.</p>':''}<p>${photoCount(pics.length)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Місця за GPS-координатами фотографій.':'Ці фотографії не мають GPS-координат.'}</p></div></aside></div>`;
+ $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2>${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${pics.length===allUnhidden.length&&state.place==='all'?'':`<p class="event-filter-note">Показано ${pics.length} із ${allUnhidden.length} фото події за вибраними фільтрами</p>`}<h3>Як це було</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">Фотографії зберегли цю мить.${canEdit?'<button id="add-notes">Додати спогад</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Приховані фото (${e.hiddenPhotos.length}) — на сторінці адміністратора</a>`:''}</section><aside class="event-aside"><h3>Наші місця</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Маршрут: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Фото без геопозначок згруповані за близькими датами й позначками родини. На карті лише початкові GPS-координати.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">Подію згруповано за датами. Місце поки не визначене.</p>':''}<p>${photoCount(pics.length)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Місця за GPS-координатами фотографій.':'Ці фотографії не мають GPS-координат.'}</p></div></aside></div>`;
  $('#add-notes')?.addEventListener('click',openEdit);
  document.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.photo));
  document.querySelectorAll('#event-content [data-stack]').forEach(b=>b.onclick=()=>openStack(b.dataset.stack));
@@ -161,7 +249,7 @@ function applySharedEdits(){
   for(const e of events){const edit=sharedEdits[e.id];if(edit)Object.assign(e,edit)}
   const entry=state.years.find(y=>y.year===year);if(!entry)continue;
   const places={},facets={};let count=0,eventCount=0;
-  for(const e of events){const pics=FamilyFilter.unhidden(e);if(pics.length)eventCount++;for(const p of pics){const key=AlbumCore.photoCountry(p,e),people=[...FamilyFilter.people(p)].sort().join(',');places[key]=(places[key]||0)+1;facets[key]??={};facets[key][people]=(facets[key][people]||0)+1;count++}}
+  for(const e of events){const pics=FamilyFilter.unhidden(e);if(pics.length)eventCount++;for(const p of pics){const key=AlbumCore.photoCountry(p,e),people=FamilyFilter.facetKey(p);places[key]=(places[key]||0)+1;facets[key]??={};facets[key][people]=(facets[key][people]||0)+1;count++}}
   Object.assign(entry,{places,facets,photos:count,events:eventCount});
  }
 }
@@ -255,8 +343,29 @@ $('#year').onchange=e=>changeYear(e.target.value);
 $('#newer-year').onclick=()=>{const i=state.years.findIndex(y=>y.year===state.year);if(i>0)changeYear(state.years[i-1].year)};
 $('#older-year').onclick=()=>{const i=state.years.findIndex(y=>y.year===state.year);if(i<state.years.length-1)changeYear(state.years[i+1].year)};
 $('#place-select').onchange=e=>choosePlace(e.target.value);$('#clear-place').onclick=()=>choosePlace('all');
-document.querySelectorAll('[data-match]').forEach(b=>b.onclick=()=>{state.match=b.dataset.match;syncURL(true);render();document.querySelector(`[data-match="${state.match}"]`).focus({preventScroll:true})});
-$('#select-family').onclick=()=>{state.family=FamilyFilter.all();syncURL(true);render()};
+document.querySelectorAll('[data-match]').forEach(b=>b.onclick=()=>{
+ const next=b.dataset.match;
+ state.match=next;
+ if(next==='groups'){
+  state.fromLink=false;
+  state.prefs=FamilyFilter.readPrefs(storageRef);
+  state.family=FamilyFilter.selectedFromPrefs(state.prefs);
+ }else{
+  state.fromLink=false;
+ }
+ syncURL(true);render();document.querySelector(`[data-match="${state.match}"]`).focus({preventScroll:true});
+});
+$('#select-family').onclick=()=>{
+ if(state.match==='groups'){
+  state.fromLink=false;
+  state.prefs={excludedGroups:[],members:{}};
+  FamilyFilter.writePrefs(state.prefs,storageRef);
+  state.family=FamilyFilter.all();
+ }else{
+  state.family=FamilyFilter.all();
+ }
+ syncURL(true);render();
+};
 for(const b of document.querySelectorAll('[data-kind]'))b.onclick=()=>{state.kind=b.dataset.kind;syncURL(true);updateKindButtons();render()};
 $('#album-tab').onclick=()=>setMode('album');$('#places-tab').onclick=()=>setMode('places');
 $('.brand').onclick=e=>{e.preventDefault();resetFilters();setMode('album');window.scrollTo({top:0,behavior:'smooth'})};
@@ -269,7 +378,7 @@ let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=
 $('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===editValue(state.current,key))delete payload[key];if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Подію видалено. Повернути її може адміністратор.')}else toast('Спогад збережено')}else $('#save-error').textContent=sharedEditError||'Не вдалося зберегти. Перевірте з’єднання.'};
 function applyEventRedirect(){if(!location.hash.startsWith('#event='))return;const redirect=state.eventRedirects[decodeURIComponent(location.hash.slice(7))];if(redirect)state.year=redirect.year}
 async function restoreLocation(){
- closeEvent(false);const previous=state.year;Object.assign(state,AlbumCore.urlState(location.search,state.years));applyEventRedirect();$('#search').value=state.query;updateKindButtons();if(previous!==state.year||!state.events.length)await changeYear(state.year,false);else render();
+ closeEvent(false);const previous=state.year;state.prefs=FamilyFilter.readPrefs(storageRef);Object.assign(state,AlbumCore.urlState(location.search,state.years,state.prefs));applyEventRedirect();$('#search').value=state.query;updateKindButtons();if(previous!==state.year||!state.events.length)await changeYear(state.year,false);else render();
  if(location.hash.startsWith('#event='))openEvent(decodeURIComponent(location.hash.slice(7)),false);
 }
 window.addEventListener('popstate',restoreLocation);
@@ -279,11 +388,11 @@ window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(tru
  state.eventRedirects=data.eventRedirects||{};await refreshSharedEdits();await loadFavourites();
  if(data.years){state.years=AlbumCore.sortYears(data.years)}else{
   const groups=new Map();for(const e of data.events){const year=AlbumCore.datePrecision(e)==='unknown'?AlbumCore.UNKNOWN_YEAR:String(e.start||'').slice(0,4)||AlbumCore.UNKNOWN_YEAR;if(!groups.has(year))groups.set(year,[]);groups.get(year).push(e)}
-  state.years=AlbumCore.sortYears([...groups].map(([year,events])=>{yearCache.set(year,events);const places={},facets={};for(const e of events)for(const p of FamilyFilter.unhidden(e)){const key=AlbumCore.photoCountry(p,e);places[key]=(places[key]||0)+1;const people=[...FamilyFilter.people(p)].sort().join(',');facets[key]??={};facets[key][people]=(facets[key][people]||0)+1}return {year,facets,photos:events.reduce((n,e)=>n+FamilyFilter.unhidden(e).length,0),events:events.length,places}}));
+  state.years=AlbumCore.sortYears([...groups].map(([year,events])=>{yearCache.set(year,events);const places={},facets={};for(const e of events)for(const p of FamilyFilter.unhidden(e)){const key=AlbumCore.photoCountry(p,e);places[key]=(places[key]||0)+1;const people=FamilyFilter.facetKey(p);facets[key]??={};facets[key][people]=(facets[key][people]||0)+1}return {year,facets,photos:events.reduce((n,e)=>n+FamilyFilter.unhidden(e).length,0),events:events.length,places}}));
  }
  // An album with no photos yet: say so and point to the two ways of adding the first ones, instead of waiting for a year to open.
  if(!state.years.length){document.documentElement.classList.add('album-empty');$('#year-stats').textContent='Фото ще немає';$('#timeline').innerHTML=`<div class="empty"><h2>Альбом порожній</h2><p class="muted">Додайте перші фото програмою Our Days на комп’ютері або на сторінці «Додати фото».</p><p><a class="primary first-photos" href="${esc(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html')}">Додати фото</a></p></div>`;return}
- $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');$('#selection-info').textContent=Locale.lang==='uk'?'Сімейні спогади. Позначки людей походять із медіатеки.':'Family memories. People tags come from the photo library.';Object.assign(state,AlbumCore.urlState(location.search,state.years));applyEventRedirect();$('#search').value=state.query;updateKindButtons();await changeYear(state.year,false);const id=location.hash.startsWith('#event=')?decodeURIComponent(location.hash.slice(7)):null;if(id)openEvent(id,false);
+ $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');$('#selection-info').textContent=Locale.lang==='uk'?'Сімейні спогади. Позначки людей походять із медіатеки.':'Сім’я memories. People tags come from the photo library.';state.prefs=FamilyFilter.readPrefs(storageRef);Object.assign(state,AlbumCore.urlState(location.search,state.years,state.prefs));applyEventRedirect();$('#search').value=state.query;updateKindButtons();await changeYear(state.year,false);const id=location.hash.startsWith('#event=')?decodeURIComponent(location.hash.slice(7)):null;if(id)openEvent(id,false);
 }catch(err){$('#timeline').innerHTML=`<div class="empty"><h2>Альбом недоступний</h2><p>${esc(err.message)}</p><p>Перевірте з’єднання та оновіть сторінку.</p></div>`}})();
 // A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
 fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{

@@ -167,8 +167,9 @@ h1{font-size:clamp(40px,4.6vw,64px);letter-spacing:-2px}
  .filters-body .family-member{min-height:36px;padding:5px 12px;font-size:13px}
  .filters-body .match-filter{margin:0 0 0 8px;gap:0;flex-wrap:nowrap}
  .filters-body .match-filter button{min-height:36px;padding:5px 12px;font-size:12px;border-radius:0}
+ .filters-body .match-filter button+button{margin-left:-1px}
  .filters-body .match-filter button:first-child{border-radius:999px 0 0 999px}
- .filters-body .match-filter button:last-child{border-radius:0 999px 999px 0;margin-left:-1px}
+ .filters-body .match-filter button:last-child{border-radius:0 999px 999px 0}
  .filters-body .family-hint{order:4;flex-basis:100%;height:0;margin:0;overflow:hidden}
  .filters-body .edit-availability,.filters-body .filter-results,.filters-body #removed-photos{order:5;margin:0;font-size:12px;line-height:1.5;color:var(--muted)}
  .filters-body .filter-results{order:4;color:var(--ink)}
@@ -230,3 +231,19 @@ a.private:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .upload-discard:disabled{opacity:.45;cursor:default}
 .upload-discard-confirm{margin-top:12px;padding:14px 16px;border:1px solid var(--danger-border-soft);border-radius:8px;background:var(--surface)}
 .upload-discard-confirm p{margin:0 0 12px}
+/* People groups filter: whole-group chips with expandable member picker and partial-selection indicator. */
+.family-groups{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.filters-body .family-groups{margin-bottom:0;gap:6px}
+.family-group{display:inline-flex;align-items:stretch;border:1px solid var(--line-strong);border-radius:999px;overflow:hidden;background:var(--surface);color:var(--ink)}
+.family-group.is-on{background:var(--ink);color:var(--ink-on-dark);border-color:var(--ink)}
+.family-group.is-partial{background:linear-gradient(90deg,var(--surface-soft) 50%,var(--surface) 50%);border-color:var(--line-active);color:var(--ink)}
+.family-group-toggle{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 10px 6px 13px;font-size:13px;font-weight:500}
+.family-group-expand{display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:40px;padding:0 10px 0 6px;border-left:1px solid var(--line);font-size:12px}
+.family-group.is-on .family-group-expand{border-left-color:var(--line-active)}
+.group-partial{font-size:11px;opacity:.85;white-space:nowrap}
+.filters-body .family-group-toggle{min-height:36px;padding:5px 9px 5px 12px}
+.filters-body .family-group-expand{min-height:36px;min-width:32px}
+.saved-filter-reset{font-size:12px;text-decoration:underline;margin-left:4px}
+.empty-actions{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px;margin-top:16px}
+.empty-actions .first-photos{margin-top:0}
+.show-added-link{margin-left:12px;font-weight:600;text-decoration:underline}
