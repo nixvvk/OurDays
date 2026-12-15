@@ -1710,6 +1710,111 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_viewer_sender_and_admin_have_distinct_media_access(self):
+  from test_uploads import photo_at
+  store=self.server.uploads
+  self.login();admin=self.cookie;self.cookie=''
+  self.assertEqual(self.request('/api/uploads/batches')[0],401)
+  batch,ident=self.send(photo_at(37,'2020-05-04T11:00:00'))
+  other,copy=self.send(photo_at(37,'2020-05-04T11:00:00'))
+  self.assertNotIn(batch,json.dumps(self.request('/api/uploads/batches/'+other)[1]))
+  row=self.request('/api/uploads/batches/'+batch)[1]['files'][0]
+  self.assertIn(batch,row['thumb'])
+  def access(public,sender):
+   for size in ('full','preview','thumb','print'):
+    path=f'/api/upload-media/{ident}/{size}'
+    for key,allowed in (('',public),(other,public),(batch,sender)):
+     url=path+('?batch='+key if key else '')
+     self.assertEqual(self.request(url,raw=True)[0],200 if allowed else 404,(size,allowed))
+    private=f'/api/admin/upload-media/{ident}/{size}'
+    self.assertEqual(self.request(private,raw=True)[0],401)
+    self.assertEqual(self.request(private,headers={'Cookie':admin},raw=True)[0],200)
+   self.assertEqual(self.request('/api/download/photo/upload-'+ident,raw=True)[0],200 if public else 404)
+  access(False,True)
+  with store.connect() as con:con.execute("UPDATE upload_files SET status='document' WHERE id=?",(ident,))
+  access(False,True)
+  with store.connect() as con:con.execute('UPDATE upload_batches SET published=1 WHERE id=?',(batch,))
+  access(False,False)
+  self.assertNotIn('thumb',self.request('/api/uploads/batches/'+batch)[1]['files'][0])
+  with store.connect() as con:con.execute("UPDATE upload_files SET status='dismissed' WHERE id=?",(ident,))
+  access(False,False)
+  batch,ident=self.send(photo_at(49,'2020-05-05T13:00:00'))
+  event=store.publish(batch,{'photos':[{'id':ident,'members':['ben'],'differentPhoto':True}]})['eventId']
+  self.assertNotIn(batch,event)
+  access(True,True)
+  self.assertEqual(self.request('/api/events/'+event,{'revision':0,'hiddenPhotos':['upload-'+ident]})[0],200)
+  access(False,False)
+  self.assertEqual(self.request('/api/admin/restore',{'photo':'upload-'+ident},headers={'Cookie':admin})[0],200)
+  access(True,True)
+  self.assertEqual(self.request('/api/events/'+event,{'revision':2,'title':'Private outing','deleted':True})[0],200)
+  access(False,False)
+  view=self.request('/api/library/year/2020')[1]['events']
+  self.assertEqual(next(e for e in view if e['id']==event),{'id':event,'deleted':True,'photos':[]})
+  self.assertNotIn('Private outing',json.dumps(self.request('/api/album-edits')[1]))
+  # A separate visible copy of the event can still reference the same photo.
+  with store.connect() as con:
+   original=json.loads(con.execute('SELECT payload FROM upload_events WHERE id=?',(event,)).fetchone()[0])
+   con.execute('INSERT INTO upload_events VALUES(?,?)',('another-day',json.dumps(dict(original,id='another-day'))))
+  access(True,True)
+  self.assertEqual(self.request('/api/admin/uploads/batches',headers={'Cookie':admin})[0],200)
+
+ def test_older_browser_draft_is_admin_only(self):
+  from test_uploads import photo_at
+  batch,ident=self.send(photo_at(61,'2020-05-04T11:00:00'))
+  with self.server.uploads.connect() as db:
+   db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.privateDraft') WHERE id=?",(batch,))
+  path='/api/uploads/batches/'+batch
+  self.assertEqual(self.request(path)[0],404)
+  self.assertEqual(self.request(path+'/plan')[0],404)
+  with self.assertRaises(LookupError):
+   self.server.uploads.receive(batch,'new','sample.jpg',None,8)
+  self.assertEqual(self.request(path+'/discard',{})[0],404)
+  self.assertEqual(self.request('/api/upload-media/'+ident+'/thumb?batch='+batch,raw=True)[0],404)
+  self.login()
+  self.assertEqual(self.request('/api/admin/uploads/batches/'+batch+'/discard',{})[0],200)
+
+ def test_discard_forgets_failed_staging_only_for_its_own_sender(self):
+  from test_uploads import photo_at
+  from hosting.uploads import clean_hints
+  u=self.server.uploads
+  picture=photo_at(64,'2020-05-05T11:00:00')
+  def send(batch):
+   i=u.receive(batch,'sample','sample.jpg',io.BytesIO(picture),len(picture),clean_hints('sample','2025-01-03T00:00:00Z'))['id']
+   checked(u,batch)
+   return i
+  first,second,alone=[u.create({'title':'Day','kind':'day'})['id'] for _ in range(3)]
+  with patch.object(u,'store_original',side_effect=OSError('synthetic refusal')):
+   a=send(first);b=send(second)
+   self.assertTrue(self.state(a)[1]['retryStorage'] and self.state(b)[1]['retryStorage'])
+  raw=u.root/'raw'
+  self.assertFalse((raw/a).exists());self.assertEqual((raw/b).read_bytes(),picture)
+  self.assertEqual(self.request('/api/uploads/batches/'+second+'/discard',{})[0],200)
+  self.assertFalse((raw/b).exists());self.assertEqual((raw/a).read_bytes(),picture)
+  self.assertNotIn('retryStorage',self.state(b)[1])
+  with u.connect() as con:
+   self.assertIsNone(con.execute('SELECT file FROM upload_hints WHERE file=?',(b,)).fetchone())
+   self.assertIsNotNone(con.execute('SELECT file FROM upload_hints WHERE file=?',(a,)).fetchone())
+  self.assertEqual(send(first),a)
+  self.assertEqual(u.original(a).read_bytes(),picture)
+  picture=photo_at(68,'2020-05-06T11:00:00')
+  with patch.object(u,'store_original',side_effect=OSError('synthetic refusal')):c=send(alone)
+  self.assertTrue((raw/c).is_file())
+  self.login()
+  self.assertEqual(self.request('/api/admin/uploads/batches/'+alone+'/discard',{})[0],200)
+  self.assertFalse((raw/c).exists())
+  self.assertNotIn('retryStorage',self.state(c)[1])
+
+ def test_discard_closes_one_browser_draft_without_publishing(self):
+  from test_uploads import photo_at
+  batch,ident=self.send(photo_at(59,'2020-05-05T11:00:00'))
+  url='/api/uploads/batches/'+batch
+  self.assertEqual(self.request(url+'/discard',{})[0],200)
+  self.assertEqual(self.request(url)[0],404)
+  self.assertEqual(self.request('/api/upload-media/'+ident+'/thumb?batch='+batch,raw=True)[0],404)
+  self.assertEqual(self.request(url+'/publish',{'photos':[{'id':ident,'members':['ben']}]})[0],404)
+  self.assertFalse(any('upload-'+ident==p['id'] for e in self.server.uploads.events() for p in e['photos']))
+  self.assertTrue(self.server.uploads.original(ident).is_file())
+
  def test_screenshot_is_reviewed_as_a_document_without_losing_private_hold(self):
   from hosting.uploads import PrivacyGate
   self.login();store=self.server.uploads
@@ -1737,6 +1842,8 @@ class HeldInboxTests(AdminBase):
   public='/api/upload-media/'+i+'/thumb'
   self.assertEqual(self.request(media)[0],401)
   self.assertEqual(self.request(public)[0],404)
+  for size in ('full','preview','thumb','print'):
+   self.assertEqual(self.request('/api/upload-media/'+i+'/'+size+'?batch='+b,raw=True)[0],404)
   item=self.request('/api/uploads/batches/'+b)[1]['files'][0]
   self.assertEqual(item['status'],'private')
   self.assertFalse(set(item)&{'thumb','preview','src','privacy','date','lat','lon','similar'})

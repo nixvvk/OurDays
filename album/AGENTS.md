@@ -16,7 +16,7 @@ These rules apply to every AI agent and every person changing the files in `albu
 Changes must keep these true. Each has tests; do not weaken them.
 
 - Home network only. Nothing in the project exposes the album to the internet or sends family photos to an outside service.
-- A hidden photo, a removed event and a photo held for review are never served to the album pages or the TV view. Everything about them happens on the admin page, behind a password.
+- A hidden photo, a removed event and a photo held for review are never served to the album pages or the TV view. Private review belongs behind the administrator sign-in. An unfinished upload has its own private continuation ID. Keep that ID out of other responses, shared URLs and logs. Apply the same visibility rule to every image size and print copy. A managed host must protect any old static archive separately.
 - The uploaded original is kept as it was received and is never served as it is. Downloads are made from it with location and other descriptive data removed.
 - A photo deleted for good is erased everywhere: its copies, its original, its backup copy, its favourite mark and its face point.
 - Home places are never sent to a browser.

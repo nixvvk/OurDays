@@ -435,6 +435,8 @@ class HTTPUploadTests(unittest.TestCase):
    if file['status'] not in ('queued','processing'):break
    time.sleep(.1)
   self.assertEqual(file['status'],'ready',file)
+  self.assertEqual(self.req(file['thumb'])[0],200)
+  self.assertEqual(self.req('/api/upload-media/'+i+'/thumb')[0],404)
   self.assertEqual(self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]},headers={'Origin':'http://evil.example'})[0],403)
   status,data=self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]});self.assertEqual(status,200,data);event=json.loads(data)['eventId']
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],2)

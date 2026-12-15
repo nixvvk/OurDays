@@ -792,25 +792,59 @@ class UploadStore:
    if not isinstance(payload.get(k,''),str) or len(payload.get(k,''))>limit:raise ValueError('Check the batch fields')
   payload={k:payload.get(k,'').strip() for k in allowed}
   if not payload['target'] and not payload['title']:raise ValueError('Enter an event title')
+  payload['privateDraft']=True
   if payload['kind'] not in ('day','trip'):payload['kind']='day'
   if payload['target'] and payload['target'] not in {e['id'] for e in self.events()}:raise ValueError('Event no longer found')
   ident=uuid.uuid4().hex
   with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
   return self.batch(ident)
- def list_batches(self):
+ def list_batches(self,unfinished=False):
   with self.connect() as con:
    # Batches that an import app opened are its own: the upload page has nothing to do in them.
-   return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute("SELECT * FROM upload_batches WHERE json_extract(payload,'$.import') IS NULL ORDER BY created DESC LIMIT 100")]
+   return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute("SELECT * FROM upload_batches WHERE json_extract(payload,'$.import') IS NULL AND (?=0 OR published=0) ORDER BY created DESC LIMIT 100",(int(unfinished),))]
+ def sender_batch(self,ident):
+  # Older browser drafts predate private continuation. They are for admin
+  # review only. The import clients already keep their own batch handles.
+  state=self.batch(ident)
+  if not (state.get('privateDraft') or 'import' in state):raise LookupError('Batch not found')
+  return state
+ def discard(self,ident,admin=False):
+  # Close an unfinished browser upload. Keep its pictures private and
+  # recoverable. This is not a permanent deletion or a published receipt.
+  with self.lock,self.connect() as con:
+   con.execute('BEGIN IMMEDIATE')
+   row=con.execute('SELECT payload FROM upload_batches WHERE id=? AND published=0',(ident,)).fetchone()
+   if not row or 'import' in json.loads(row[0]) or not (admin or json.loads(row[0]).get('privateDraft')):
+    raise LookupError('Batch not found')
+   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():
+    raise ValueError('Wait until all files have been checked')
+   # Failed original writes may share one staging copy. Preserve the bytes
+   # under another waiting sender's key before removing this batch's retry.
+   raw=self.root/'raw'
+   waiting="status='error' AND json_extract(payload,'$.retryStorage')=1"
+   retries=con.execute("SELECT id,sha FROM upload_files WHERE batch=? AND "+waiting,(ident,)).fetchall()
+   for key,digest in retries:
+    path=raw/key
+    if path.is_file():
+     other=con.execute("SELECT id FROM upload_files WHERE batch!=? AND sha=? AND "+waiting+" ORDER BY rowid DESC LIMIT 1",(ident,digest)).fetchone()
+     if other and not (raw/other[0]).exists():path.replace(raw/other[0])
+     else:path.unlink()
+    con.execute("DELETE FROM upload_hints WHERE file=?",(key,))
+    con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(key,))
+   con.execute("UPDATE upload_files SET status='dismissed' WHERE batch=? AND status IN ('document','similar','ready')",(ident,))
+   con.execute("UPDATE upload_batches SET published=1,payload=json_set(payload,'$.discarded',1) WHERE id=?",(ident,))
+  return {'ok':True}
  def batch(self,ident):
   with self.connect() as con:
    b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
-   if not b:raise LookupError('Batch not found')
+   if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
    files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
   for f in files:f.pop('fingerprint',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
  def receive_slot(self,con,batch,client):
-  item=con.execute('SELECT published FROM upload_batches WHERE id=?',(batch,)).fetchone()
-  if not item:raise LookupError('Batch not found')
+  item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
+  meta=json.loads(item[1]) if item else {}
+  if meta.get('discarded') or not (meta.get('privateDraft') or 'import' in meta):raise LookupError('Batch not found')
   if item[0]:raise ValueError('This batch has already been published. Create a new one.')
   prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
   if not prior and con.execute('SELECT count(*) FROM upload_files WHERE batch=?',(batch,)).fetchone()[0]>=MAX_BATCH:
@@ -1093,16 +1127,21 @@ class UploadStore:
    for old in prior:
     with suppress(OSError):(self.root/'raw'/old).unlink(missing_ok=True)
   return True
- def publish(self,ident,payload):
+ def publish(self,ident,payload,*,browser=False):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list):raise ValueError('No photos selected')
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
+   if browser:
+    batch=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(ident,)).fetchone()
+    if not batch or not json.loads(batch[1]).get('privateDraft') or json.loads(batch[1]).get('discarded'):
+     raise LookupError('Batch not found')
+    if batch[0]:return {'ok':True,'alreadyPublished':True,**json.loads(batch[1]).get('publication',{})}
    return self._publish(con,ident,payload)
  def _publish(self,con,ident,payload,events=None,*,reviewed_private=None):
   # All callers hold the upload lock and an IMMEDIATE transaction.
   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
-  if not b:raise LookupError('Batch not found')
+  if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
   round_no=0
   if b['published']:
    wanted=[i.get('id') for i in payload['photos'] if isinstance(i,dict)]
@@ -1157,7 +1196,7 @@ class UploadStore:
    if any(type(i) is not str for i in group['photoIds']):raise ValueError('Invalid event photo list')
    assigned.extend(group['photoIds']);selected=[p for p in photos if p['id'].removeprefix('upload-') in group['photoIds']]
    if not selected:raise ValueError('Empty event')
-   event_id=target or own or 'uploaded-event-'+ident+(f'-r{round_no}-{n}' if round_no else ('-'+str(n) if len(groups)>1 else ''))
+   event_id=target or own or 'uploaded-event-'+uuid.uuid4().hex
    for p in selected:
     p['place']=place or existing_events.get(target,{}).get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p['place'] or NO_LOCATION
    existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(event_id,)).fetchone()
@@ -1639,8 +1678,19 @@ class UploadStore:
  def sender_view(self,ident):
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
-  state=self.batch(ident)
-  for f in state['files']:f.pop('renditions',None)
+  state=self.sender_batch(ident)
+  for f in state['files']:
+   for field in ('renditions','duplicateBatch','held','duplicateOf','removedAs'):f.pop(field,None)
+   if 'similar' in f:f['similar']=[]
+   if state['published'] or f['status'] in ('dismissed','removed','deleted','duplicate'):
+    for field in list(f):
+     if field not in ('id','upload','status','reason') and not (field=='members' and 'import' in state):f.pop(field)
+   else:
+    for size in ('src','preview','thumb'):
+     if f.get(size):f[size]+='?batch='+ident
+  if state['published']:
+   for field in ('notes','place','title','publication','publications'):state.pop(field,None)
+  state.pop('privateDraft',None)
   if self.screening:
    for f in state['files']:
     verdict=f.pop('privacy',None);f.pop('seriesHint',None)
@@ -1864,7 +1914,9 @@ class UploadStore:
   return {**counts,'events':sorted(events,key=lambda e:e['id'])}
  def plan(self,ident):
   """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
-  batch=self.batch(ident);events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
+  batch=self.sender_batch(ident)
+  if batch['published']:raise LookupError('Batch not found')
+  events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
   for p in sorted(batch['files'],key=lambda p:p.get('date','')):
    if self.screening and p['status'] in ('ready','similar','document') and p.get('privacy')!='clear':
     unresolved.append({'id':p['id'],'status':'private','reason':'This photo needs a private review by an administrator'});continue
@@ -1964,13 +2016,22 @@ class UploadStore:
   """The file of an uploaded photo as it was received, or None. Only downloads for printing read it; it is never served as it is."""
   if not re.fullmatch('[a-f0-9]{32}',ident):return None
   return next(iter(sorted((self.root/'originals').glob(ident+'.*'))),None)
- def upload_media(self,ident,size,*,admin=False):
-  if self.screening or admin:
-   with self.connect() as con:
-    row=con.execute("SELECT status,json_extract(payload,'$.privacy') FROM upload_files WHERE id=?",(ident,)).fetchone()
-   waiting=row and row[0] in ('document','similar','ready')
-   if not row or (admin and not waiting) or (not admin and row[0]!='published' and not (waiting and row[1]=='clear')):
-    raise LookupError('Photo not found')
+ def upload_media(self,ident,size,*,admin=False,batch=None,visible=False,held=False):
+  # One policy for every size and for printable copies. A batch key can
+  # only authorize its own unfinished files. It cannot undo a private hold.
+  with self.connect() as con:
+   row=con.execute('''SELECT f.status,json_extract(f.payload,'$.privacy'),b.id,b.published,
+     json_extract(b.payload,'$.privateDraft'),json_extract(b.payload,'$.import')
+     FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=?''',(ident,)).fetchone()
+  if not row:raise LookupError('Photo not found')
+  state,privacy,owner,finished,private,app=row
+  waiting=state in ('document','similar','ready')
+  allowed=state=='published' and visible
+  if admin:allowed=waiting or (not held and state in ('published','dismissed'))
+  elif waiting and not finished and (private or app) and batch==owner:
+   allowed=not self.screening or privacy=='clear'
+  if not allowed:raise LookupError('Photo not found')
+  if size=='print':return self.original(ident) or self.media(ident,'full')
   return self.media(ident,size)
  def media(self,ident,size):
   if not re.fullmatch('[a-f0-9]{32}',ident) or size not in ('full','preview','thumb'):raise LookupError('Photo not found')
