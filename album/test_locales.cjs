@@ -1799,8 +1799,11 @@ for(const lang of ['en','uk']){
      {member:'mia',name:'Mia',enabled:false,paused:true,audit:{state:'paused',checked:100,candidates:500,errors:1,bound:4.7,target:3.0},recent:[]}
     ]});
    }
-   if(url==='/api/admin/people/auto-name/toggle'||url==='/api/admin/people/auto-name/remove'){
+   if(url==='/api/admin/people/auto-name/toggle'){
     return res(200,{ok:true,revision:8});
+   }
+   if(url==='/api/admin/people/auto-name/remove'){
+    return res(200,{ok:true,paused:true,revision:8});
    }
    return res(404,{error:'Not found'});
   };
@@ -1812,18 +1815,17 @@ for(const lang of ['en','uk']){
   assert.ok(ofHtml.indexOf('data-other-group="g-big"') < ofHtml.indexOf('data-other-group="g-small"'),'40-photo group must come first');
   assert.match(ofHtml,/<option value="relatives" selected>/);
 
-  // 2. Auto-name renders honest audit bounds, disables toggle for insufficient & paused, enables for passed, shows Set by the system.
+  // 2. Auto-name renders honest audit bounds, omits switch for insufficient & paused (shows audit progress only), shows switch for passed, shows Set by the system.
   await ctx.loadAutoName();
   assert.equal(nodes['#training-autoname'].hidden,false);
   const anHtml=nodes['#autoname-list'].innerHTML;
   assert.match(anHtml,/Anna.*100.*1000.*2\.8%.*3\.0%/);
-  assert.match(anHtml,/data-autoname-toggle="anna"[^>]*>/);
-  assert.doesNotMatch(anHtml,/data-autoname-toggle="anna"[^>]*disabled/);
-  assert.match(anHtml,/data-autoname-toggle="ben"[^>]*disabled/);
-  assert.match(anHtml,/data-autoname-toggle="mia"[^>]*disabled/);
+  assert.match(anHtml,/data-autoname-toggle="anna"/);
+  assert.doesNotMatch(anHtml,/data-autoname-toggle="ben"/);
+  assert.doesNotMatch(anHtml,/data-autoname-toggle="mia"/);
   assert.ok(anHtml.includes(lang==='uk'?'Поставила система':'Set by the system'));
 
-  // 3. Explicit toggle & one-click removal send idempotent retry keys.
+  // 3. Explicit toggle & one-click removal send idempotent retry keys; removal reports pause.
   calls.length=0;
   await ctx.toggleAutoName('anna',true);
   assert.equal(calls[0].url,'/api/admin/people/auto-name/toggle');
@@ -1837,5 +1839,6 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.face,'face-sys-1');
   assert.equal(calls[0].body.member,'anna');
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+  assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'призупинено':'paused'));
  });
 }

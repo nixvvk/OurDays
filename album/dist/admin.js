@@ -1798,8 +1798,10 @@ const TRAINING_CHOICE_LABELS={
  all:'Keep all',
  different:'Different moments',
  confirm:'Confirm',
+ yes:'Confirm',
  other:'Someone else',
  not_family:'Not a family member',
+ outside:'Not a family member',
  keep_current:'Keep current cover',
  unsure:'Not sure'
 };
@@ -2256,7 +2258,7 @@ function drawOtherFaces(){
    <div class="training-card-head"><strong>${photoWord(g.photos||0)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
    ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
    ${maybe}
-   <div class="other-face-grid">${faces.map(f=>`<label class="other-face-tile"><input type="checkbox" data-other-face="${esc(f.face)}" checked><img src="${esc(f.crop||`/api/admin/people/${encodeURIComponent(f.face)}/crop`)}" alt="Face for review"><small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`).join('')}</div>
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile"><input type="checkbox" data-other-face="${esc(f.face)}" checked>${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
    <div class="other-face-actions">
     ${knownMembers.length?`<label>This is… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Confirm</button>`:''}
     <label>New person <input type="text" data-other-new-name maxlength="40" placeholder="Name"></label>
@@ -2280,18 +2282,19 @@ async function loadOtherFaces(offset=0){
  }
 }
 async function decideOtherFace(card,action){
- const group=card.dataset.otherGroup;
+ const id=card.dataset.otherGroup;
  const faces=[...card.querySelectorAll('[data-other-face]:checked')].map(el=>el.dataset.otherFace);
- const payload={group,action,faces,revision:otherFacesState?.revision??0,retry:trainingRetryFor('other-faces',group,action)};
+ const slot=`other-faces:${id}:${action}`;
+ const payload={id,action,faces,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
   if(!member||!faces.length)return;
   payload.member=member;
  }else if(action==='new'){
   const name=(card.querySelector('[data-other-new-name]')?.value||'').trim();
-  const groupKind=card.querySelector('[data-other-new-group]')?.value||'relatives';
+  const group=card.querySelector('[data-other-new-group]')?.value||'relatives';
   if(!name||!faces.length)return;
-  payload.name=name;payload.groupKind=groupKind;
+  payload.name=name;payload.group=group;
  }else if(action==='not_relative'){
   if(!await askAdmin('training','Hide this group as not a relative?','Not a relative',
    'This group will leave Other faces. You can bring it back later.'))return;
@@ -2299,9 +2302,14 @@ async function decideOtherFace(card,action){
  $('#training-error').textContent='';
  try{
   await api('/api/admin/people/other-faces/decide',payload);
+  clearTrainingRetry(slot);
   toast('Saved');
   await loadOtherFaces();
- }catch(err){$('#training-error').textContent=err.message}
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadOtherFaces();
+  else $('#training-error').textContent=err.message;
+ }
 }
 function autoNameAuditText(person){
  const name=person.name||person.member,a=person.audit;
@@ -2323,8 +2331,10 @@ function drawAutoName(){
   const recent=Array.isArray(p.recent)?p.recent:[];
   const toggleBtn=p.enabled
    ?`<button type="button" class="text-button" data-autoname-toggle="${esc(p.member)}" data-next="off">Turn off automatic naming</button>`
-   :`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${canEnable?'':' disabled'}>Turn on automatic naming for ${esc(p.name||p.member)}</button>`;
-  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>`<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}"><img src="${esc(r.crop||`/api/admin/people/${encodeURIComponent(r.face)}/crop`)}" alt="Face for review"><div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove>Remove name</button></div></div>`).join('')}</div>`:'';
+   :canEnable
+    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on">Turn on automatic naming for ${esc(p.name||p.member)}</button>`
+    :'';
+  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}">${r.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove>Remove name</button></div></div>`}).join('')}</div>`:'';
   return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
@@ -2346,21 +2356,33 @@ async function loadAutoName(){
 }
 async function toggleAutoName(member,enabled){
  $('#training-error').textContent='';
- const retry=trainingRetryFor('autoname',member,enabled?'on':'off');
+ const slot=`autoname:${member}`;
+ const retry=trainingRetryFor(slot);
  try{
   await api('/api/admin/people/auto-name/toggle',{member,enabled,revision:autoNameState?.revision??0,retry});
+  clearTrainingRetry(slot);
   toast(enabled?'Automatic naming turned on':'Automatic naming turned off');
   await loadAutoName();
- }catch(err){$('#training-error').textContent=err.message}
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
 }
 async function removeAutoName(face,photo,member){
  $('#training-error').textContent='';
- const retry=trainingRetryFor('autoname-remove',member,face);
+ const slot=`autoname-remove:${member}:${face}`;
+ const retry=trainingRetryFor(slot);
  try{
-  await api('/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0,retry});
-  toast('Name removed');
+  const r=await api('/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0,retry});
+  clearTrainingRetry(slot);
+  toast(r&&r.paused?'Name removed. Automatic naming paused for this person.':'Name removed');
   await loadAutoName();
- }catch(err){$('#training-error').textContent=err.message}
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadAutoName();
+  else $('#training-error').textContent=err.message;
+ }
 }
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
@@ -2375,10 +2397,14 @@ $('#training-cards')?.addEventListener('click',ev=>{
  else if(act==='runs')openTrainingRuns(mod);
 });
 $('#other-faces-list')?.addEventListener('click',ev=>{
+ const rev=ev.target.closest('[data-face-reveal]');
+ if(rev){const tile=rev.closest('.other-face-tile');const img=tile?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
  const b=ev.target.closest('[data-other-act]');if(!b)return;
  const card=b.closest('.other-face-card');if(card)decideOtherFace(card,b.dataset.otherAct);
 });
 $('#autoname-list')?.addEventListener('click',ev=>{
+ const rev=ev.target.closest('[data-face-reveal]');
+ if(rev){const row=rev.closest('.autoname-face');const img=row?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
  const toggle=ev.target.closest('[data-autoname-toggle]');
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
  const rem=ev.target.closest('[data-autoname-remove]');
