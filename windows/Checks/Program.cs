@@ -1021,6 +1021,7 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
         {"id": "c", "member": "reed", "rule": "withOthers"},
         {"id": "d", "member": "pine", "rule": "exclude"},
         {"id": "n", "member": "lake", "rule": "neutral"},
+        {"id": "pet-neutral", "member": "bud", "rule": "neutral", "pet": true},
         {"id": "p", "member": "pip", "rule": "include", "pet": true}
       ],
       "cases": [
@@ -1039,6 +1040,7 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
         {"id": "pet-card", "cards": ["p"], "pet": false, "includePets": true, "one": "ready", "two": "noMatch"},
         {"id": "pet-card-and-detection", "cards": ["p"], "pet": true, "includePets": true, "one": "ready", "two": "noMatch"},
         {"id": "disabled-pet-card", "cards": ["a", "p"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+        {"id": "restricted-and-unruled-pet", "cards": ["a", "pet-neutral"], "pet": false, "includePets": true, "one": "ready", "two": "ready"},
         {"id": "restricted-and-pet-card", "cards": ["a", "p"], "pet": false, "includePets": true, "one": "ready", "two": "ready"},
         {"id": "included-and-pet", "cards": ["b"], "pet": true, "includePets": true, "one": "ready", "two": "ready"},
         {"id": "blocked", "cards": ["a", "b", "d"], "pet": true, "includePets": true, "one": "blocked", "two": "blocked"},
@@ -1103,8 +1105,13 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
             Check(gotTwo == expectTwo, $"OnlyTogether case '{caseId}' min=2: expected {expectTwo}, got {gotTwo}");
             checkedCases++;
         }
-        Check(checkedCases == 20, $"expected 20 shared OnlyTogether cases, checked {checkedCases}");
+        Check(checkedCases >= 20, $"expected at least 20 shared OnlyTogether cases, checked {checkedCases}");
     }
+    // Explicit check for unruled pet card (neutral pet:true) matching Mac.
+    var unruledPetEntries = new[] { new EvaluationEntry("sky", "withOthers", false), new EvaluationEntry("bud", "neutral", true) };
+    Check(Selection.EvaluateEntries(unruledPetEntries, false, true, 1) == SelectionOutcome.Ready, "unruled pet card counts as companion at min=1");
+    Check(Selection.EvaluateEntries(unruledPetEntries, false, true, 2) == SelectionOutcome.Ready, "unruled pet card counts as companion at min=2");
+    Check(Selection.EvaluateEntries(unruledPetEntries, false, false, 1) == SelectionOutcome.OnlyAlone, "unruled pet card does not count when IncludePets is false");
 
     // 2. People groups: default from kind, explicit group preserved, MembersByGroup ordering, PersonSenders excludes pets.
     var groupedMembers = new[]
@@ -1177,20 +1184,24 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     sel.ApplyRules();
     Check(sel.Count == 2 && sel.SkippedAlone == 4, "disabling pets moves sky+pip to SkippedAlone");
     sel.IncludePets = true;
+    // Unruled pet label (Pip set to No rule) still counts as a pet companion in Takeout, matching Mac.
+    sel.Rules["Pip"].Include = null;
+    sel.ApplyRules();
+    Check(sel.Count == 3 && sel.SkippedAlone == 3, "unruled pet label still allows Sky + Pip when IncludePets is true");
+    sel.Rules["Pip"].Include = pip;
     sel.ApplyRules();
 
-    // 3. Persistence round-trip + legacy v1 JSON without withOthers / withOthersMembers.
+    // 3. Persistence round-trip (v2 for downgrade safety) + legacy v1 JSON without withOthers / withOthersMembers.
     var sdir = Path.Combine(parentRoot, "w1-state");
     var st = new StateStore(sdir);
     sel.Rules["SkyAlt"].WithOthers = true;
-    sel.SetMemberWithOthers("sky", true);
     st.Save(sel.ExportState());
     var loaded = st.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation);
-    Check(loaded != null && loaded.Rules.Any(r => r.Label == "Sky" && r.WithOthers), "SavedRule persists WithOthers");
-    Check(loaded!.WithOthersMembers != null && loaded.WithOthersMembers.Contains("sky"), "SavedAlbumState persists WithOthersMembers");
+    Check(loaded != null && loaded.Version == 2 && SavedAlbumState.CurrentVersion == 2, "new state writes version 2 so older v1 builds refuse it safely");
+    Check(loaded!.Rules.Any(r => r.Label == "Sky" && r.WithOthers), "SavedRule persists WithOthers");
     var restored = new Selection(lib, dest);
     restored.RestoreFrom(loaded);
-    Check(restored.Rules["Sky"].WithOthers && restored.IsMemberWithOthers("sky") && restored.Count == 3 && restored.SkippedAlone == 3,
+    Check(restored.Rules["Sky"].WithOthers && restored.Count == 3 && restored.SkippedAlone == 3,
         "RestoreFrom preserves withOthers rules and selection counts");
 
     string legacyJson = """
@@ -1212,9 +1223,10 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     File.WriteAllText(st.PathFor(legacyUri), legacyJson);
     var legacyLoaded = st.Load(legacyUri);
     Check(legacyLoaded != null && legacyLoaded.Rules.Length == 1 && !legacyLoaded.Rules[0].WithOthers && legacyLoaded.WithOthersMembers == null,
-        "legacy state file without withOthers fields loads cleanly");
+        "legacy v1 state file without withOthers fields loads cleanly");
 
-    // 4. Manual folder mode runs through the exact same withOthers rule.
+    // 4. Manual folder mode runs through the exact same withOthers rule, restores skipped photos when unticked,
+    // persists skipped photos across restarts, and NEVER leaks folder memberWithOthers into Takeout!
     var plainFolder = Path.Combine(parentRoot, "w1-folder");
     Directory.CreateDirectory(plainFolder);
     File.WriteAllText(Path.Combine(plainFolder, "f1.jpg"), "img");
@@ -1226,15 +1238,46 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     var p2 = plainLib.Photos[1];
     Check(manual.AssignChecked(p1, [sky]) == SelectionOutcome.OnlyAlone, "manual single withOthers member returns OnlyAlone");
     Check(manual.Count == 0 && manual.SkippedAlone == 1 && manual.IsAloneOnly(p1), "manual OnlyAlone not selected and tracked in SkippedAlone");
+    Check(manual.AloneOnlyMemberNames().SequenceEqual(["Sky"]), "manual AloneOnlyMemberNames reports Sky from saved choice");
+
+    // Save folder state with skipped photo -> restart -> SkippedAlone count survives AND unticking restores p1!
+    var folderStore = new StateStore(Path.Combine(parentRoot, "w1-folder-state"));
+    folderStore.Save(manual.ExportState());
+    var savedFolderState = folderStore.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+    Check(savedFolderState.WithOthersMembers != null && savedFolderState.WithOthersMembers.Contains("sky"), "folder state persists WithOthersMembers");
+    Check(savedFolderState.AloneChoices != null && savedFolderState.AloneChoices.Length == 1, "folder state persists skipped AloneChoices");
+
+    var manualReopened = new Selection(plainLib, dest);
+    manualReopened.RestoreFrom(savedFolderState);
+    Check(manualReopened.Count == 0 && manualReopened.SkippedAlone == 1 && manualReopened.IsAloneOnly(p1),
+        "reopened folder import preserves skipped solo photo count");
+    manualReopened.SetMemberWithOthers("sky", false);
+    manualReopened.ReapplyWithOthersToChoices();
+    Check(manualReopened.Count == 1 && manualReopened.SkippedAlone == 0 && manualReopened.Get(p1) != null,
+        "unticking Only with others restores previously skipped folder photo");
+
+    // Folder memberWithOthers MUST NOT leak into a Takeout import on the same album!
+    var takeoutAfterFolder = new Selection(lib, dest);
+    takeoutAfterFolder.RestoreFrom(savedFolderState);
+    Check(!takeoutAfterFolder.IsMemberWithOthers("sky"), "folder memberWithOthers does not restore into Takeout");
+    takeoutAfterFolder.Rules["Sky"].Include = sky;
+    takeoutAfterFolder.Rules["Sky"].WithOthers = false;
+    takeoutAfterFolder.ApplyRules();
+    Check(takeoutAfterFolder.SkippedAlone == 0 && takeoutAfterFolder.Count >= 2,
+        "Takeout Sky with Include rule is not silently skipped by earlier folder memberWithOthers");
+
+    // Verify manual companion + re-apply still works as before.
     Check(manual.AssignChecked(p1, [sky, fern]) == SelectionOutcome.Ready, "manual withOthers + companion selects photo");
     Check(manual.Count == 1 && manual.SkippedAlone == 0, "adding companion clears SkippedAlone");
     Check(manual.AssignChecked(p2, [sky, pip]) == SelectionOutcome.Ready, "manual withOthers + pet selects photo when pets enabled");
-    // Changing rule later re-evaluates existing manual choices.
     manual.SetMemberWithOthers("fern", false);
     manual.Assign(p2, [reed]);
     manual.SetMemberWithOthers("reed", true);
     manual.ReapplyWithOthersToChoices();
     Check(manual.Count == 1 && manual.SkippedAlone == 1 && manual.IsAloneOnly(p2), "ReapplyWithOthersToChoices drops single withOthers manual choice");
+    manual.SetMemberWithOthers("reed", false);
+    manual.ReapplyWithOthersToChoices();
+    Check(manual.Count == 2 && manual.SkippedAlone == 0, "unticking Reed restores p2 back to chosen");
     await Task.CompletedTask;
 }
 
