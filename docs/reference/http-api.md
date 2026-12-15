@@ -715,9 +715,11 @@ Request `{"revision": "<from the last answer>", "offset"?, "action": "pick", "ev
 
 These routes answer `{"available": false}` (state) or `404` (pictures) when no index exists. The index is made by the recognition worker.
 
-The input snapshot, changed-file worker and planning cache for the second reader are internal. They add no endpoint or response fields. File locations, birth dates and saved positions stay out of the recognition responses.
+The input snapshot and the changed-file worker for the second reader are internal. They add no endpoint or response fields. File locations, birth dates and saved positions stay out of the recognition responses.
 
 #### GET /api/admin/people
+The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
+
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
 #### POST /api/admin/people/decide
