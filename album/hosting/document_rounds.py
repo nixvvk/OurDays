@@ -240,9 +240,14 @@ class Documents:
     def ask_waiting(self, kind):
         return kind == 'border'
 
+    def read_rule(self, raw):
+        return scores.compatible(raw, self.model)
+
     def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)
-        rule = scores.compatible(raw, self.model)
+        rule = self.read_rule(raw)
+        if rule is None:
+            return version, []
         allowed = self.eligible(db)
         groups = self.admin.active_stacks(db)
         stacks = {p: key for group in groups.values() for key, (cover, rest) in group.items()

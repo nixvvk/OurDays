@@ -2843,6 +2843,37 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
    self.assertEqual(self.request(path)[1]['filtered'],0)
    self.assertEqual(self.state(ids[-1])[0],'document')
+ def test_privacy_close_uses_prepared_evidence_and_respects_the_learned_zone(self):
+  from hosting import screening as s,training,privacy_rounds
+  store=self.server.uploads
+  admin=self.server.admin
+  admin.actor.name='Fern'
+  store.close()
+  private=privacy_rounds.Privacy(admin)
+  values=dict.fromkeys(s.FIELDS,0.)
+  values[s.ZONES[0]]=.52
+  private.extract=lambda *_:values.copy()
+  private.index=admin.review_index()
+  private.score('photo-a',private.index['photo-a'][1])
+  values[s.ZONES[0]]=.34
+  private.score('photo-b',private.index['photo-b'][1])
+  with opened(admin.store.db) as db:
+   c=training.Card(('photo-a',),'border',1,'event')
+   with db:training.save_round(db,'nudity',1,'Fern',[(c,'border')])
+   q=training.pending(db,'nudity')[0][0]
+   prior=private.cache.all
+   def read(*args,**kwargs):
+    self.assertFalse(db.in_transaction)
+    return prior(*args,**kwargs)
+   with patch.object(private.cache,'all',read),db:
+    post=dict(retry='first',revision=0,answer='keep',question=q,reason='female')
+    self.assertTrue(training.request(admin,db,'nudity/answer',True,post)[1]['closed'])
+   self.assertEqual(private.admit(values)[0],'clear')
+   cards={c.photos[0]:c for c in private.candidates(db)[1]}
+   self.assertEqual(cards['photo-b'].kind,'sure-no')
+   with db:db.execute("UPDATE training_rule SET rule='broken' WHERE module='nudity' AND version=2")
+   self.assertEqual(private.admit(values),'unavailable')
+
  def test_privacy_round_on_held_upload_reuses_scores_without_publishing(self):
   from contextlib import closing
   from hosting import screening,processing

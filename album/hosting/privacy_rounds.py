@@ -76,9 +76,29 @@ class Privacy(document_rounds.Documents):
             raise ValueError('Invalid reply')
         return values
 
+    @classmethod
+    def read_rule(cls, raw):
+        try:
+            rule = json.loads(raw)
+            if rule == {}:
+                return rule
+            if (not isinstance(rule, dict) or rule.get('model') != cls.model or
+                    type(rule.get('misses')) is not int or rule['misses'] < 0):
+                return None
+            levels = rule.get('thresholds')
+            if (isinstance(levels, dict) and set(levels) == set(screening.ZONES)
+                    and all(type(v) in (float, int) and .20 <= v <= .70 for v in levels.values())):
+                return rule
+        except (ValueError, TypeError, RecursionError):
+            pass
+        return None
+
     def admit(self, features):
         with closing(self.store.connect()) as db:
-            rule = json.loads(journal.rule(db, self.module)[1])
+            saved = journal.rule(db, self.module)
+        rule = self.read_rule(saved[1]) if saved else None
+        if rule is None:
+            return 'unavailable'
         return screening.admission(features, rule.get('thresholds'))
 
     def learn(self, db, prior):
@@ -87,11 +107,14 @@ class Privacy(document_rounds.Documents):
             LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.answer IN ('keep','hide') ORDER BY a.id""",
                                (self.module,)))
-        saved = self.cached([p for p, _, _ in rows])
+        saved = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _, _ in rows])
         # Do not silently relax a confirmed ceiling during a cache rebuild.
         if any(p not in saved and reason for p, _, reason in rows):
             return prior
-        return fit((saved[p], answer, reason) for p, answer, reason in rows if p in saved) if saved else prior
+        if not saved:
+            return prior
+        return dict(fit((saved[p], answer, reason) for p, answer, reason in rows if p in saved),
+                    model=self.model)
 
     def rating(self, values, rule):
         thresholds = rule.get('thresholds', {})

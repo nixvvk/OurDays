@@ -119,8 +119,10 @@ def dashboard(db, admin=None):
                 from . import privacy_rounds
             except ImportError:
                 import privacy_rounds
-            modules[-1].update(privacy_rounds.summary(json.loads(journal.rule(db, m)[1])))
-            modules[-1]['enabled'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
+            saved = journal.rule(db, m)
+            privacy = privacy_rounds.Privacy.read_rule(saved[1]) if saved else None
+            modules[-1].update(privacy_rounds.summary(privacy or {}))
+            modules[-1]['enabled'] = privacy is not None and bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
                                                   'screening', None))
         if m == 'documents':
             owner = getattr(admin, 'training_snapshots', {}).get(m)
