@@ -2018,7 +2018,7 @@ function drawTrainingCards(){
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
-  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.</p>':'';
+  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — навчене правило не перевершило його на перевірених прикладах.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';

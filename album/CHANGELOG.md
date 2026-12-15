@@ -2,37 +2,42 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-16 — A filter must pass a check before it may hide anything itself
+## 2026-12-15 — Clearer note when the default series rule stays
+
+The Training card now says the learned series rule "did not beat" the default on checked examples. This is also true when they score the same. Checked: page tests in both languages. No deployment.
+
+Requested by the coding agent. Built and merged by the reviewer.
+## 2026-12-15 — A filter must pass a check before it may hide anything itself
 
 Before the documents or private content filter may hide photos without asking, an administrator checks 60 photos it has never learned from. One mistake, or one "not sure", and it stays in suggestion mode. If the reader software changes, the permission pauses until checked again. Photos the administrator marks for hiding during the check are hidden right away. Checked: the service tests, including restore of older backups. No deployment.
 
 Requested by the maintainer. Built by the coding agent and merged by the reviewer.
-## 2026-12-16 — Private content check learns from short reviews
+## 2026-12-15 — Private content check learns from short reviews
 
 Administrators can teach the private content check in short rounds. Each kind of private content is tuned separately, and the check never becomes looser than a photo someone already confirmed should be hidden — even if that photo is later deleted or an older setting is restored. Nothing changes for photos without a person's answer. Checked: the service tests. No deployment; scanning the existing album waits for the owner's approval.
 
 Requested by the maintainer. Built by the coding agent and merged by the reviewer.
-## 2026-12-16 — Review held documents in short rounds
+## 2026-12-15 — Review held documents in short rounds
 
 Photos that were held on upload because they looked like documents can now be reviewed in short rounds. Answering "ordinary photo" does not publish anything by itself: it puts the photo on a list an administrator can add to the album in one step. A photo with a passport line, bank account number or identity details is never put on that list. Checked: the service tests. No deployment.
 
 Requested by the maintainer. Built by the coding agent and merged by the reviewer.
-## 2026-12-16 — Training: "Start verification" only when a check can start
+## 2026-12-15 — Training: "Start verification" only when a check can start
 
 On the Training page, the "Start verification" button for documents and private content no longer appears when the album cannot start a new check. Instead the card says why: another learning round is needed first, or there are no new photos to check yet. Checked: the page tests in English and Ukrainian. No deployment.
 
 Requested by the maintainer. Built and merged by the reviewer.
-## 2026-12-16 — New uploads use what the family taught about documents
+## 2026-12-15 — New uploads use what the family taught about documents
 
 New photos are checked against what administrators taught in the document review rounds. A photo is let through only when the learned check is confident it is an ordinary photo; anything uncertain, and anything with a passport line, bank account number or identity details, waits for a person. If no text reader is installed, the album says the check is reduced. Checked: the service tests. No deployment.
 
 Requested by the maintainer. Built by the coding agent and merged by the reviewer.
-## 2026-12-16 — Stricter private photo check on upload
+## 2026-12-15 — Stricter private photo check on upload
 
 The private check that runs on new uploads now accepts only a complete, well-formed answer from its local reader. If the reader fails or answers anything unexpected, the photo waits for a person instead of being published. A photo held for privacy and also flagged as a document stays held until both are cleared. Checked: the service tests with old and new readers. No deployment.
 
 Requested by the maintainer. Built by the coding agent and merged by the reviewer.
-## 2026-12-16 — First review rounds for documents and screenshots
+## 2026-12-15 — First review rounds for documents and screenshots
 
 Administrators can now answer short review rounds about photos that look like documents or screenshots. A photo they mark as a document is kept out of the family album for that reason only; "keep" returns it unless something else still holds it. A photo that cannot be read is skipped instead of stopping the round. Nothing is hidden without a person's answer. Checked: the service tests, including restore and two administrators. No deployment.
 
