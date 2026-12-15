@@ -334,7 +334,9 @@ function uploadPage(lang,handlers,opts={}){
  }
  function node(key){
   if(!fields.has(key)){
-   const el={value:'',textContent:'',hidden:false,disabled:false,files:[],_html:'',_cards:[],_inputs:[]};
+   const el={value:'',textContent:'',hidden:false,disabled:false,files:[],_html:'',_cards:[],_inputs:[],_listeners:{}};
+   el.focus=()=>{document.activeElement=el};
+   el.addEventListener=(ev,fn)=>{(el._listeners[ev]||=[]).push(fn)};
    Object.defineProperty(el,'children',{get(){return el._cards}});
    el.append=child=>{if(child)el._cards.push(child)};
    Object.defineProperty(el,'innerHTML',{configurable:true,get(){return el._html},set(v){el._html=String(v);el.textContent=el._html.replace(/<[^>]+>/g,'');if(key==='#review-photos')el._cards=parseCards(el._html);if(key==='#batch-members .upload-members')el._inputs=parseInputs(el._html).map(x=>x.el)}});
@@ -665,10 +667,11 @@ for(const lang of ['en','uk']){
   assert.ok(cards().find(c=>c.dataset.id==='a2').querySelector('[data-select]'));
  });
 
- test(lang+' upload page discards an unfinished upload, clears it from history, and stays disabled while checking',async()=>{
+ test(lang+' upload page asks before discarding an unfinished upload, defaults to Keep, and stays disabled while checking',async()=>{
   const discarded=[];
   let batchState={id:'batchD',title:'Old Draft',created:'2026-06-01T10:00:00Z',published:false,files:[
-   {id:'d1',name:'d1.jpg',status:'processing',date:'2026-06-01T10:00:00Z',people:['Anna']}
+   {id:'d1',name:'d1.jpg',status:'processing',date:'2026-06-01T10:00:00Z',people:['Anna']},
+   {id:'d2',name:'d2.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}
   ]};
   const shared=new Map([['family-upload-batches',JSON.stringify([{id:'batchD',title:'Old Draft',created:'2026-06-01T10:00:00Z'}])]]);
   const page=uploadPage(lang,(path,opts)=>{
@@ -686,12 +689,27 @@ for(const lang of ['en','uk']){
   await page.node('#upload-history').onchange();
   // While processing, Discard must be disabled.
   assert.equal(page.node('#discard-upload').disabled,true);
-  // Once settled, Discard is enabled and sends POST {} to /discard.
-  batchState={...batchState,files:[{id:'d1',name:'d1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}]};
+  // Once settled, one click asks first without sending anything, focusing Keep as default.
+  batchState={...batchState,files:[
+   {id:'d1',name:'d1.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']},
+   {id:'d2',name:'d2.jpg',status:'ready',date:'2026-06-01T10:00:00Z',people:['Anna']}
+  ]};
   await page.tick();
   assert.equal(page.node('#discard-upload').disabled,false);
-  await page.node('#discard-upload').onclick();
+  page.node('#discard-upload').onclick();
+  assert.deepEqual(discarded,[]);
+  assert.equal(page.node('#discard-confirm').hidden,false);
+  assert.strictEqual(page.document.activeElement,page.node('#discard-keep'));
+  assert.match(page.node('#discard-confirm-text').textContent,lang==='uk'?/Скасувати це завантаження\?.*2 фото.*не буде додано/:/Discard this upload\?.*2 photos.*will not be added/);
+  // Clicking Keep cancels without sending anything.
+  page.node('#discard-keep').onclick();
+  assert.equal(page.node('#discard-confirm').hidden,true);
+  assert.deepEqual(discarded,[]);
+  // Confirming Discard sends POST {} to /discard and clears the batch.
+  page.node('#discard-upload').onclick();
+  await page.node('#discard-confirm-btn').onclick();
   assert.deepEqual(discarded,[{}]);
+  assert.equal(page.node('#discard-confirm').hidden,true);
   assert.equal(page.node('#upload-review').hidden,true);
   assert.deepEqual(JSON.parse(shared.get('family-upload-batches')),[]);
   assert.match(page.node('#transfer-status').textContent,lang==='uk'?/скасовано/i:/discarded/i);
