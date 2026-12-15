@@ -11,7 +11,7 @@ verified: f4e97d8
 
 The album service is one Python process that holds everything the family changes: edits to events, uploaded photos, favourites, administrators, backups and decisions. It answers the album pages, the upload page, import apps, the admin page and the TV view through an HTTP API on the home network.
 
-The service uses `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler), `album/hosting/import_update.py` (private comparison of existing imports) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
+The service uses `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
 
 ## What it does
 

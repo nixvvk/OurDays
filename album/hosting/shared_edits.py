@@ -1944,7 +1944,7 @@ class Admin:
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
-   if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+   if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   return live,old,prior,birthdays,members
  def _save_members(self,wanted):
@@ -3400,7 +3400,9 @@ class Handler(BaseHTTPRequestHandler):
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
   token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
-   if path.startswith('/api/admin/import/update/'):
+   name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
+                       '/api/admin/import/update/undo','/api/admin/import/update/history')
+   if name_route:
     if not isinstance(self.connection,ssl.SSLSocket) or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
@@ -3418,7 +3420,7 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
-   if method=='POST' and path in ('/api/admin/import/update/preview','/api/admin/import/update/apply','/api/admin/import/update/undo','/api/admin/import/update/history') and hasattr(self.server,'name_checks'):
+   if method=='POST' and name_route and hasattr(self.server,'name_checks'):
     verb=path.rsplit('/',1)[1]
     try:
      checks=self.server.name_checks

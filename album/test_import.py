@@ -618,5 +618,41 @@ class NameUpdateTests(unittest.TestCase):
   self.assertEqual(self.call('undo',dict(self.scope,operation='first'))[0],409)
   for route in ('history','undo','apply'):
    self.assertEqual(self.call(route,request,origin='http://example.invalid')[0],403)
+ def test_old_schema_and_private_receipt_survive_restart(self):
+  from hosting.shared_edits import Store,SCHEMA_VERSION
+  with self.server.store.connect() as db:
+   db.execute('DROP TABLE import_operations')
+   original=db.execute('SELECT count(*) FROM upload_hints').fetchone()
+  # A pre-extension database gains only a separate upload table.
+  reopened=UploadStore(self.server.store.webroot,self.server.store.db,NOT_A_DOCUMENT,False)
+  self.addCleanup(reopened.close)
+  with reopened.connect() as db:
+   self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+   self.assertEqual(tuple(db.execute('SELECT count(*) FROM upload_hints').fetchone()),original)
+  receipt=self.call('apply',self.approve())
+  self.assertEqual(receipt[0],200)
+  prior=Store(self.server.store.webroot,self.server.store.db)
+  with prior.connect() as db:
+   self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+   self.assertEqual(db.execute('SELECT count(*) FROM upload_hints').fetchone(),original)
+   self.assertEqual(db.execute('SELECT count(*) FROM import_operations').fetchone(),(1,))
+   self.assertEqual(db.execute('SELECT count(*) FROM person_choice').fetchone(),(0,))
+ def test_expiry_duplicate_targets_stale_family_and_missing_media(self):
+  from unittest.mock import patch
+  request=self.approve()
+  pages=self.server.name_checks.pages
+  pages[request['token']]=(0,*pages[request['token']][1:])
+  self.assertEqual(self.call('apply',request)[0],409)
+  request=self.approve()
+  with patch.object(self.server.uploads,'media',side_effect=LookupError):
+   self.assertEqual(self.call('apply',request)[0],409)
+  live=self.server.store.site_settings()['members']
+  self.server.admin.save_members([*live,{'name':{'en':'Rover'},'id':'rover'}])
+  self.assertEqual(self.call('apply',request)[0],409)
+  self.refresh()
+  rows=[dict(self.photo,id=key,sha=self.sha) for key in ('one','two')]
+  code,receipt=self.call('apply',self.approve(photos=rows))
+  self.assertEqual(code,200,receipt)
+  self.assertEqual([receipt[k] for k in ('photos','names','links')],[1,1,2])
 
 if __name__=='__main__':unittest.main()
