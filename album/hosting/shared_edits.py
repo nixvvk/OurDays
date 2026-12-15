@@ -3295,7 +3295,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     return self.reply(200,{**self.server.store.import_dates(),'contract':2,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
+     return self.reply(200,{**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

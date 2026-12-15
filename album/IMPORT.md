@@ -15,10 +15,12 @@ Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the reques
 ### 1. `GET /api/import/info`
 
 ```json
-{"contract": 2, "album": "Our Days",
+{"contract": 2, "album": "Our Days", "recordsSenders": true,
  "members": [{"id": "anna", "name": "Anna", "aliases": ["Anna", "Hanna"], "kind": "person"},
              {"id": "rex",  "name": "Rex",  "aliases": ["Rex"],          "kind": "pet"}]}
 ```
+
+Only when `recordsSenders` is true may an app ask who is sending. Offer people and an option to leave it blank. A choice is a private label for the administrator. It grants no permissions and has no bearing on the people in the photo or on duplicate checks.
 
 Two optional top-level fields help a returning importer offer a date range. For example, `"photos": 42, "newest": "2025-03-01"`. `photos` counts distinct visible photos, including expandable frames. `newest` is the latest visible capture day in the album, in YYYY-MM-DD format without a time or location. Neither field includes held, hidden or removed photos. An empty album sends `"photos": 0` and omits `newest`. A nonempty album with no usable dates also omits `newest`. Older services may omit both. Omission means unknown. A client must never use these fields as proof that any particular file was imported.
 
@@ -76,6 +78,8 @@ Answer: `{"known": ["A1B2…/L0/001"]}`: the photos of **that library** the albu
 ### 4. `POST /api/import/batches`
 
 `{"source": "apple-photos", "library": "8E1C6A0C-…"}` → `201 {"id": "<32 hex digits>"}`. A batch holds up to `maxBatch` files. The upload page does not list these batches.
+
+An app may include `"sender":"anna"` in the create request when advertised. Use a current member ID with kind `person`. Unknown, missing, malformed and pet IDs leave the field blank without interrupting the import. Only the ID is saved. The administrator sees the current name after a rename, or a removed-member indicator if the ID has gone away. The batch reply and viewer pages omit this label.
 
 ### 5. `POST /api/uploads/batches/<batch>/files`
 

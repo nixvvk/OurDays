@@ -316,6 +316,42 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(result['waiting'],1)
   self.assertEqual(summary(),(0,None))
 
+ def test_optional_sender_is_a_private_live_label(self):
+  _,info=self.get('/api/import/info')
+  self.assertIs(info['recordsSenders'],True)
+  self.assertEqual(info['contract'],2)
+  store=self.server.store
+  members=store.site_settings()['members']
+  person=members[-1]['id']
+  members.append({'id':'pup','name':{'en':'Scout'},'aliases':['Scout'],'kind':'pet'})
+  store.set_setting('members',members)
+  def create(**options):
+   status,result=self.get('/api/import/batches',{'source':'album','library':'sample',**options})
+   self.assertEqual(status,201,result)
+   self.assertEqual(list(result),['id'])
+   return result['id']
+  def label(batch):
+   return self.store.import_sender(self.store.batch(batch)['import'],store.site_settings()['members'])
+  for opts in ({},{'sender':'missing'},{'sender':'pup'},{'sender':[]},{'sender':True},{'sender':None}):
+   batch=create(**opts)
+   self.assertNotIn('sender',self.store.batch(batch)['import'])
+   self.assertIsNone(label(batch))
+  batch=create(sender=person)
+  self.assertEqual(self.store.batch(batch)['import']['sender'],person)
+  self.assertNotIn('sender',self.get('/api/uploads/batches/'+batch)[1]['import'])
+  self.assertEqual(self.put(batch,'sample',base.photo_at(15,'2016-03-08T10:00:00',self.HOME))[0],202)
+  finish={'photos':[{'id':'sample','members':[members[0]['id']],'pet':False}]}
+  status,result=self.get('/api/import/batches/'+batch+'/finish',finish)
+  self.assertEqual((status,result['added']),(200,1))
+  self.assertNotIn('sender',json.dumps(result))
+  self.assertEqual(label(batch),{'id':person,'name':members[-2]['name']})
+  members[-2]['name']={'en':'River','uk':'Рівер'}
+  store.set_setting('members',members)
+  self.assertEqual(label(batch)['name'],{'en':'River','uk':'Рівер'})
+  store.set_setting('members',members[:-2])
+  self.assertEqual(label(batch),{'removed':True})
+  self.assertEqual(self.get('/api/import/batches/'+batch+'/finish',finish),(200,result))
+  self.assertNotIn('sender',json.dumps(self.get('/api/library/year/2016')[1]))
  def test_the_exchange_an_import_app_has_with_the_album(self):
   status,info=self.get('/api/import/info');self.assertEqual((status,info['contract'],info['album']),(200,2,album_config.load().title['en']))
   self.assertEqual([sorted(m) for m in info['members']],[['aliases','id','kind','name']]*len(info['members']))
