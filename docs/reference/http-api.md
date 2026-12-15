@@ -529,6 +529,22 @@ Same body and result as the sender's discard. Administrators may also close olde
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
+#### GET /api/admin/imports
+Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.
+
+```json
+{"imports":[{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created":"2025-03-02T15:00:00+00:00","sender":{"id":"ren","name":{"en":"Ren","uk":"Рен"}},"photos":5,"undo":null}]}
+```
+
+#### POST /api/admin/imports/preview
+Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`. Example response `{"count":3,"shared":1,"ticket":"opaque"}`. Only visible published photos unique to this import can be hidden. Another finished delivery or approved link protects a shared picture. Pending photos, hidden pictures and files stay as they are.
+
+#### POST /api/admin/imports/hide
+After confirmation, send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ticket":"opaque"}`. Example response `{"count":3,"undo":"saved-key"}`. A stale preview or an outstanding hide returns 409. Refresh the list before trying again.
+
+#### POST /api/admin/imports/undo
+Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","undo":"saved-key"}`. Example response `{"count":3}`. The list retains the key across restarts. Undo affects only this action. An independent return or permanent deletion takes priority. An expired key returns 409.
+
 #### GET /api/admin/held-media/<file id>/<size>
 A JPEG of a held upload, for an administrator. `404` unless the file is `ready`, `similar` or `document`.
 
