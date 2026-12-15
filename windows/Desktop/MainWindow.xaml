@@ -89,7 +89,20 @@
                                 <TextBlock x:Name="SenderHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Text="Shown only to administrators for this import. Remembered for this album and changeable anytime."/>
                             </StackPanel>
                         </Border>
-                        <Border Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                        <Border x:Name="ScansPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <CheckBox x:Name="ScansCheck" Content="Are these scans of old photos?" FontWeight="SemiBold" Checked="ScansToggled" Unchecked="ScansToggled"/>
+                                <StackPanel x:Name="ScansOptions" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <TextBlock x:Name="ScansHint" FontSize="13" Foreground="{StaticResource Muted}" Margin="0,0,0,8" Text="Ignore the dates in the files and give this folder one year, or choose Year unknown."/>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <CheckBox x:Name="ScansUnknownCheck" Content="Year unknown" IsChecked="True" VerticalAlignment="Center" Margin="0,0,14,0" Checked="ScansToggled" Unchecked="ScansToggled"/>
+                                        <TextBlock x:Name="ScansYearLabel" Text="Year for this folder" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="ScansYearInput" Width="90" MaxLength="4" MinHeight="34" VerticalContentAlignment="Center" IsEnabled="False" AutomationProperties.Name="Year for this folder"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="StartDatePanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
                             <StackPanel>
                                 <WrapPanel VerticalAlignment="Center">
                                     <CheckBox x:Name="UseStartDate" Content="Only photos taken on or after" VerticalAlignment="Center" Checked="StartDateToggled" Unchecked="StartDateToggled"/>

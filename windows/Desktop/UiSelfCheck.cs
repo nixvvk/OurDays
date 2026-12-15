@@ -105,6 +105,17 @@ internal static class UiSelfCheck
             await WaitUntil(() => window.CurrentStep == 2 && !window.IsBusy, "Step 2 album connected");
             var activeSelection = window.CurrentSelection ?? throw new InvalidOperationException("Expected selection after connecting");
             steps.Add("step-2-connected");
+            if (activeSelection.Album.Info.Scans)
+            {
+                Check(window.ScansPanel.Visibility == Visibility.Visible, "Expected ScansPanel visible when album advertises scans:true");
+                steps.Add("step-2-scans-visible");
+            }
+            else
+            {
+                Check(window.ScansPanel.Visibility == Visibility.Collapsed, "Expected ScansPanel collapsed when album does not advertise scans");
+                Check(window.ScansCheck.IsChecked != true, "Expected ScansCheck unticked when ScansPanel is hidden");
+                steps.Add("step-2-scans-hidden");
+            }
 
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
             if (mode is "interrupt-after-1" or "full")

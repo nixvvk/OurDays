@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app can send scans of old photos
+
+When the album supports it, the Windows app asks "Are these scans of old photos?". If so, it ignores the dates the scanner put in the files and sends either one year for the folder or "Year unknown", with the folder's name. Albums that do not support scans never show the question. In English and Ukrainian. Checked: on GitHub's Windows computers, with and without album support, a year, an unknown year and an invalid year. Not checked: a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The TV follows the album's design
 
 The TV menus now follow the design chosen in Album settings: Light gives a calm light menu readable from the sofa, Dark keeps the dark menu, and Christmas adds gold touches, a fir branch and a still row of lights. Nothing on the TV moves, so slow TVs stay fast, and slideshows always stay plain black. The TV picks up a change when it opens, wakes or refreshes. Checked: page tests for contrast, motion, the slideshow and outside files, and a look in a browser with made-up settings. Not checked: a real TV. No deployment.

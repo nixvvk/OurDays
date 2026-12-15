@@ -331,9 +331,17 @@ public sealed class AlbumClient : IDisposable
 
     private async Task<Summary> FinishBatch(
         Uri url, string batch, IReadOnlyList<Item> items, CancellationToken stop,
-        IProgress<string>? progress = null, bool retry = false)
+        IProgress<string>? progress = null, bool retry = false, Selection? review = null)
     {
-        var photos = items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false });
+        object photos = review is { Scans: { } scanSettings }
+            ? items.Select(i => new
+            {
+                id = i.Id,
+                members = i.Choice.Members,
+                pet = false,
+                scans = new { year = scanSettings.Year, folder = review.ScanFolderFor(i.Choice.Photo) }
+            }).ToArray()
+            : items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false }).ToArray();
         var result = retry
             ? await WithRetry(() => Request<Summary>(new(url, $"api/import/batches/{batch}/finish"),
                 Body(new { photos }), HttpStatusCode.OK, stop), progress, stop).ConfigureAwait(false)
@@ -343,6 +351,20 @@ public sealed class AlbumClient : IDisposable
             (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Count)
             throw Unexpected();
         return result;
+    }
+
+    private static HttpContent BatchCreateBody(string src, string libKey, Selection sel)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["source"] = src,
+            ["library"] = libKey
+        };
+        if (sel.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(sel.SenderId))
+            payload["sender"] = sel.SenderId;
+        if (sel.Scans is { } scans && sel.Album.Info.Scans)
+            payload["scans"] = new { year = scans.Year, folder = scans.Folder };
+        return Body(payload);
     }
 
     private static (List<Item> Keep, ResumeReport Report) ReconcilePending(
@@ -514,7 +536,7 @@ public sealed class AlbumClient : IDisposable
                             progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
                             var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
                                 allowExtraFiles: false, stop, progress, retry: true);
-                            var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true);
+                            var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true, review: review);
                             total = total.Plus(result);
                             RecordReceipts(receipts, readyToFinish, settled);
                             foreach (var item in readyToFinish) handledInPending.Add(item.Id);
@@ -552,13 +574,6 @@ public sealed class AlbumClient : IDisposable
         int done = count - remaining.Count;
         total = total.Plus(new Summary(0, done, 0, 0));
 
-        static HttpContent BatchCreateBody(string src, string libKey, Selection sel)
-        {
-            if (sel.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(sel.SenderId))
-                return Body(new { source = src, library = libKey, sender = sel.SenderId });
-            return Body(new { source = src, library = libKey });
-        }
-
         foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();
@@ -588,7 +603,7 @@ public sealed class AlbumClient : IDisposable
                 progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
                 var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
                     allowExtraFiles: false, stop, progress, retry: true);
-                var result = await FinishBatch(url, batch, readyToFinish, stop, progress, retry: true);
+                var result = await FinishBatch(url, batch, readyToFinish, stop, progress, retry: true, review: review);
                 total = total.Plus(result);
                 RecordReceipts(receipts, readyToFinish, settled);
             }
@@ -612,11 +627,8 @@ public sealed class AlbumClient : IDisposable
             string signature = Library.Digest(url.AbsoluteUri + JsonSerializer.Serialize(items));
             if (!unfinished.TryGetValue(signature, out var batch))
             {
-                HttpContent createBody = review.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(review.SenderId)
-                    ? Body(new { source, library = key, sender = review.SenderId })
-                    : Body(new { source, library = key });
-                var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), createBody,
-                    HttpStatusCode.Created, stop);
+                var created = await CheckedRequest<Batch>(new(url, "api/import/batches"),
+                    BatchCreateBody(source, key, review), HttpStatusCode.Created, stop);
                 if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
                 batch = unfinished[signature] = created.Id;
             }
@@ -638,7 +650,7 @@ public sealed class AlbumClient : IDisposable
 
             progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
             await PollBatch(endpoint, items.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
-            var result = await FinishBatch(url, batch, items, stop);
+            var result = await FinishBatch(url, batch, items, stop, review: review);
             unfinished.Remove(signature);
             total = total.Plus(result);
         }

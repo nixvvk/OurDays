@@ -14,7 +14,8 @@ public sealed record AlbumInfo(
     string? Newest = null,
     bool RecordsSenders = false,
     string? AlbumId = null,
-    int? Generation = null)
+    int? Generation = null,
+    bool Scans = false)
 {
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
@@ -34,6 +35,7 @@ public sealed record LabelRule(string Label, int Count)
     public bool KeepOut { get; set; }
 }
 
+public sealed record ScanSettings(int? Year, string Folder);
 public sealed record Choice(Photo Photo, string[] Members, string? FallbackDate);
 public sealed class Selection
 {
@@ -48,6 +50,7 @@ public sealed class Selection
     public DateOnly? StartDate { get; private set; }
     public string? SenderId { get; private set; }
     public bool SenderChosen { get; private set; }
+    public ScanSettings? Scans { get; private set; }
     public Member[] PersonSenders => Album.Info.Members
         .Where(m => string.Equals(m.Kind, "person", StringComparison.OrdinalIgnoreCase))
         .ToArray();
@@ -66,6 +69,7 @@ public sealed class Selection
 
     public DateOnly? EffectiveDate(Photo photo)
     {
+        if (Scans != null) return null;
         if (photo.ExifDay is { } exif) return exif;
         if (photo.Data.TakenAt is { } instant)
         {
@@ -80,7 +84,53 @@ public sealed class Selection
     }
 
     public bool MatchesStartDate(Photo photo) =>
-        StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
+        Scans != null || StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
+
+    public static string SanitizeScanFolder(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Scans";
+        var chars = raw.Trim()
+            .Where(c => !char.IsControl(c) && c != '/' && c != '\\' && c != ':')
+            .ToArray();
+        var clean = new string(chars).Trim();
+        if (clean.Length > 160) clean = clean[..160].Trim();
+        return string.IsNullOrEmpty(clean) ? "Scans" : clean;
+    }
+
+    public void SetScans(bool enabled, int? year, string? folder = null)
+    {
+        ClearComparison();
+        if (!enabled)
+        {
+            Scans = null;
+            return;
+        }
+        if (!Album.Info.Scans)
+            throw new ImportProblem("This album does not support importing scans of old photos yet. Update the album service first.");
+        if (year is int y && (y < 1800 || y > 2100))
+            throw new ImportProblem("Enter a four-digit year, or choose Year unknown.");
+        string name = (folder ?? "").Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            var trimmed = Library.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            name = Path.GetFileName(trimmed);
+        }
+        Scans = new ScanSettings(year, SanitizeScanFolder(name));
+        StartDate = null;
+    }
+
+    public string ScanFolderFor(Photo photo)
+    {
+        if (Scans == null) return "";
+        var dir = Path.GetDirectoryName(photo.Relative);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            var trimmed = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var leaf = Path.GetFileName(trimmed);
+            if (!string.IsNullOrWhiteSpace(leaf)) return SanitizeScanFolder(leaf);
+        }
+        return Scans.Folder;
+    }
 
     public void SetStartDate(DateOnly? date)
     {
@@ -165,6 +215,7 @@ public sealed class Selection
 
     public string? DateHint(Photo photo)
     {
+        if (Scans != null) return null;
         if (photo.Data.TakenAt is not { } instant) return Get(photo)?.FallbackDate;
         var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
         // v2 preserves the wall clock in X-Taken-At. Keep the offset at capture time, including DST.

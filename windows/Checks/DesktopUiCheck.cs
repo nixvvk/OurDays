@@ -79,6 +79,7 @@ internal static class DesktopUiCheck
                 ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "interrupt-after-1"],
                 Path.Combine(parentRoot, "p4-result-1.json"));
             Assert(r1.Ok, $"P4 run 1 (interrupt) failed: {r1.Error}");
+            Assert(r1.Steps.Contains("step-2-scans-hidden"), "Expected ScansPanel hidden for an album without scans");
             Assert(server.BatchesCreated == 1, $"Expected 1 batch after interrupt, got {server.BatchesCreated}");
             Assert(server.ReceivedInFirstBatch == 1, $"Expected 1 received photo before close, got {server.ReceivedInFirstBatch}");
             Assert(server.PublishedCount == 0, $"Expected 0 published photos before resume, got {server.PublishedCount}");
@@ -102,18 +103,20 @@ internal static class DesktopUiCheck
                 ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "second-run"],
                 Path.Combine(parentRoot, "p4-result-3.json"));
             Assert(r3.Ok, $"P4 run 3 (second-run) failed: {r3.Error}");
+            Assert(r3.Steps.Contains("step-2-scans-hidden"), "Expected ScansPanel hidden on repeat run for an album without scans");
             Assert(server.BatchesCreated == 1 && server.PublishedCount == 3,
                 $"Second run should send nothing again (batches={server.BatchesCreated}, published={server.PublishedCount})");
         }
 
-        // 4. Ukrainian UI full 5-step run against a fresh disposable album.
+        // 4. Ukrainian UI full 5-step run against a fresh disposable album that advertises scans:true.
         string ukStateDir = Path.Combine(parentRoot, "p4-state-uk");
-        await using (var ukServer = new LoopbackAlbumServer())
+        await using (var ukServer = new LoopbackAlbumServer { SupportsScans = true })
         {
             var r4 = RunDesktop(exePath,
                 ["--verify-ui", "--url", ukServer.Url, "--folder", photoFolder, "--state-dir", ukStateDir, "--mode", "full", "--uk"],
                 Path.Combine(parentRoot, "p4-result-4.json"));
             Assert(r4.Ok, $"P4 run 4 (Ukrainian full) failed: {r4.Error}");
+            Assert(r4.Steps.Contains("step-2-scans-visible"), "Expected ScansPanel visible for an album advertising scans:true");
             Assert(ukServer.PublishedCount == 3, $"Expected 3 published photos in Ukrainian run, got {ukServer.PublishedCount}");
         }
     }
@@ -214,6 +217,7 @@ internal static class DesktopUiCheck
         }
 
         public bool HoldSecondUpload { get; set; }
+        public bool SupportsScans { get; set; }
         public int BatchesCreated { get { lock (gate) return batches.Count; } }
         public int ReceivedInFirstBatch { get { lock (gate) return batches.TryGetValue(1.ToString("x32"), out var b) ? b.Files.Count : 0; } }
         public int PublishedCount { get { lock (gate) return known.Count; } }
@@ -271,17 +275,16 @@ internal static class DesktopUiCheck
         {
             if (method == "GET" && path == "/api/import/info")
             {
-                return (200, "OK", new
+                var members = new object[]
                 {
-                    contract = 2,
-                    album = "Paper Coast",
-                    members = new object[]
-                    {
-                        new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
-                        new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
-                        new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
-                    }
-                });
+                    new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
+                    new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
+                    new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
+                };
+                object info = SupportsScans
+                    ? (object)new { contract = 2, album = "Paper Coast", members, scans = true }
+                    : new { contract = 2, album = "Paper Coast", members };
+                return (200, "OK", info);
             }
             if (method == "GET" && path == "/api/uploads/status")
             {
