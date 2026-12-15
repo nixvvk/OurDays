@@ -37,6 +37,6 @@ three PNGs carrying a scanner's EXIF date from `2026`, two with no EXIF date,
 and one with a real old EXIF date (`1994`). Run `node demo/test_scans.mjs` to
 check the generated fixture without dependencies, or
 `python3 -B demo/test_scans.py` with the album Python environment to verify
-that `uploads.metadata` reads each date and `uploads.similarity` keeps every
-scan distinct. End-to-end scan import assertions wait for undated-photo and
-scan-import support in the album service.
+that `uploads.metadata` reads each date, `uploads.similarity` keeps every
+scan distinct, and an end-to-end import lands all six scans in `1994` and
+`unknown` with none in the scan year (`2026`).
