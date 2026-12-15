@@ -959,7 +959,9 @@ class UploadStore:
    b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
    if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
    files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
-  for f in files:f.pop('fingerprint',None)
+  for f in files:
+   f.pop('fingerprint',None)
+   f.pop('documentRule',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
  def receive_slot(self,con,batch,client):
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
@@ -1189,9 +1191,17 @@ class UploadStore:
      clean=Image.new('RGB',resized.size);clean.paste(resized)
      clean.save(self.root/'images'/f'{ident}-{label}.jpg','JPEG',quality=84,optimize=True,exif=b'',icc_profile=None)
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
+    module=self.processing_handlers.get('documents')
+    full=self.root/'images'/f'{ident}-full.jpg'
+    features={'marker':int(screen),'ocr':int(self.ocr_function is None and not screen)}
+    if module:
+     observed=module.observation(full)
+     ratio=max(im.width,im.height)/min(im.width,im.height)
+     features.update(ratio=ratio,bar=int(im.height>im.width and 2.13<=ratio<=2.20 and bottom_bar(full)))
+    visual_scores=None
     if screen:doc=screenshot_hold()
     else:
-     try:doc=(self.ocr_function or (lambda p:ocr(p,self.languages)))(self.root/'images'/f'{ident}-full.jpg')
+     try:doc=self.ocr_function(full) if self.ocr_function else ocr(full,self.languages,features=features)
      except Exception:
       self.document_failed=True
       raise
@@ -1213,6 +1223,9 @@ class UploadStore:
      try:verdict=self.screening.check(self.root/'images'/f'{ident}-full.jpg')
      except Exception:verdict='unavailable'
      visual='clear'
+     if isinstance(verdict,protocol.Admission):
+      visual_scores=verdict.scores
+      features.update({k:visual_scores[k] for k in ('paper','screen')})
      if isinstance(verdict,tuple):verdict,visual=verdict
      elif verdict in ('document','screenshot'):visual,verdict=verdict,'clear'
      self.privacy_ok=verdict in ('clear','hold')
@@ -1226,13 +1239,32 @@ class UploadStore:
       status='ready' if data['privacy']=='clear' and capture_date(data.get('date')) else 'similar'
       if status=='ready' and candidates:
        data['renditions']=self.matching_renditions(ident,candidates,active)
-  except (subprocess.SubprocessError,OSError) as e:data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
-  except Exception as e:data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
+    if module and status in ('document','similar','ready'):
+     # A stand-in or an older worker can supply a hard verdict without raw evidence.
+     data['documentRule']=1
+     complete=(not screen and (not self.screening or visual_scores is not None)
+               and observed==module.observation(full))
+     if complete and not (self.ocr_function and doc['suspected']):
+      data['documentRule'],decision=module.admit(features)
+      if decision in ('document','screenshot'):
+       data['document']=screenshot_hold() if decision=='screenshot' else {'suspected':True,'reason':'Looks like a document or a photo of text'}
+       status='document'
+      elif decision=='clear' and status=='document' and data['documentRule']>1:
+       data['document']={'suspected':False,'reason':''}
+       if self.screening:status='ready' if data.get('privacy')=='clear' and capture_date(data.get('date')) else 'similar'
+       else:status='similar' if candidates else 'ready'
+  except (subprocess.SubprocessError,OSError) as e:
+   status='error';data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
+  except Exception as e:
+   status='error';data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
   retry=False
   if kind and status in ('ready','document','similar'):
    try:
     self.store_original(path,kind,row['sha'])
     data['original']=kind
+    if module and complete:
+     # Cache availability never grants admission or loses a saved original.
+     with suppress(sqlite3.Error,OSError,ValueError):module.remember(ident,features,observed)
    except OSError:
     retry=True;status='error'
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}

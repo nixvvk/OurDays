@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — New uploads use what the family taught about documents
+
+New photos are checked against what administrators taught in the document review rounds. A photo is let through only when the learned check is confident it is an ordinary photo; anything uncertain, and anything with a passport line, bank account number or identity details, waits for a person. If no text reader is installed, the album says the check is reduced. Checked: the service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-16 — Stricter private photo check on upload
 
 The private check that runs on new uploads now accepts only a complete, well-formed answer from its local reader. If the reader fails or answers anything unexpected, the photo waits for a person instead of being published. A photo held for privacy and also flagged as a document stays held until both are cleared. Checked: the service tests with old and new readers. No deployment.

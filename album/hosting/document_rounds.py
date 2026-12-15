@@ -36,7 +36,8 @@ class Documents:
 
     @property
     def model(self):
-        return 'v1:' + (self.uploads.languages + ':' + self.uploads.reader_version if self.ocr else 'no-ocr')
+        vision = ':vision1' if self.uploads and self.uploads.screening else ''
+        return 'v1:' + (self.uploads.languages + ':' + self.uploads.reader_version if self.ocr else 'no-ocr') + vision
 
     def eligible(self, db):
         own = {p for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=? AND released IS NULL',
@@ -79,10 +80,34 @@ class Documents:
                 self.uploads.reader_failed = True
                 raise
             self.uploads.reader_failed = False
-        return scores.extract(path, original, read if self.ocr else None)
+        def visual(p):
+            values = self.uploads.screening.exchange(p)
+            if not isinstance(values, dict):
+                raise ValueError('Invalid reply')
+            return values
+        return scores.extract(path, original, read if self.ocr else None,
+                              visual if self.uploads and self.uploads.screening else None)
+
+    def admit(self, features):
+        with closing(self.store.connect()) as db:
+            saved = journal.rule(db, self.module)
+        rule = scores.compatible(saved[1], self.model) if saved else {}
+        # Version 1 is the built-in rule, including fallback on invalid state.
+        return (saved[0] if rule else 1), scores.verdict(features, rule)
+
+    def observation(self, path):
+        return self.model, scores.stamp(path)
+
+    def remember(self, ident, features, observed):
+        path = self.uploads.root/'images'/f'{ident}-full.jpg'
+        source = self.uploads.scoring_original(ident)
+        stamp = scores.stamp(path, source)
+        if observed == self.observation(path):
+            self.cache.write('upload-'+ident, self.module, observed[0], stamp, features)
 
     def paths(self, photo, entry):
-        path = self.admin.file_of(entry, 'full')
+        path = (self.admin.file_of(entry, 'full') if entry is not None else
+                self.uploads.upload_media(photo[7:], 'full', admin=True, held=True))
         original = None
         if self.uploads and photo.startswith('upload-'):
             original = self.uploads.scoring_original(photo[7:])
@@ -96,10 +121,12 @@ class Documents:
             if index is None:
                 index = self.admin.review_index()
             item = index.get(photo)
-            if not item or item[0].get('deleted'):
+            if item and item[0].get('deleted'):
+                return None
+            if not item and not (self.uploads and photo.startswith('upload-')):
                 return None
             try:
-                return scores.stamp(*self.paths(photo, item[1]))
+                return scores.stamp(*self.paths(photo, item[1] if item else None))
             except (OSError, LookupError):
                 return None
         return self.cache.all(self.module, self.model, ids, current=current)
@@ -164,9 +191,7 @@ class Documents:
 
     def candidates(self, db):
         version, raw = journal.rule(db, self.module)
-        rule = json.loads(raw)
-        if self.module == 'documents' and rule.get('model') != self.model:
-            rule = {}
+        rule = scores.compatible(raw, self.model)
         allowed = self.eligible(db)
         groups = self.admin.active_stacks(db)
         stacks = {p: key for group in groups.values() for key, (cover, rest) in group.items()

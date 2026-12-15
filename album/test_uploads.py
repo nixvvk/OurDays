@@ -238,6 +238,30 @@ class DocumentScoreTests(unittest.TestCase):
     cache.path.symlink_to(target)
     with self.assertRaises(ValueError):cache.write('x','documents','v2','t',{})
     self.assertEqual(target.read_bytes(),b'leave alone')
+ def test_learned_document_admission_keeps_identity_and_bank_fields(self):
+  from hosting import document_scores as d
+  ordinary=d.fit([({'dense':1,'lines':12,'words':61},'ordinary')]*80)
+  strong=dict(count=600,document=[-20.]+[0.]*len(d.FIELDS))
+  self.assertEqual(d.verdict({'dense':1},strong),'clear')
+  for key in ('bank','mrz','identity'):
+   self.assertEqual(d.verdict({key:1,'dense':1},strong),'document')
+  # One-sided answers never activate a weaker model.
+  self.assertNotIn('document',ordinary)
+  self.assertEqual(d.verdict({'dense':1,'lines':12,'words':61},ordinary),'document')
+  self.assertEqual(d.verdict({'ocr':0,'paper':.7},{}),'document')
+  self.assertEqual(d.verdict({'ocr':0,'screen':.9},{}),'screenshot')
+  self.assertEqual(d.verdict({'ocr':0,'marker':1},ordinary),'screenshot')
+  self.assertEqual(d.verdict({'ocr':0,'ratio':1.5},{}),'clear')
+
+ def test_three_rounds_improve_held_out_numeric_predictions(self):
+  from hosting import document_scores as d
+  train=[({'ocr':0,'ratio':1.65,'paper':.34},'document'),({'ocr':0,'ratio':1.3,'paper':.2},'ordinary')]*15
+  held=[({'ocr':0,'ratio':1.7,'paper':.36},1),({'ocr':0,'ratio':1.35,'paper':.24},0)]
+  def loss(rule):return sum((d.probabilities(x,rule)[0]-y)**2 for x,y in held)
+  rounds=[d.fit(train[:n]) for n in (16,22,30)]
+  self.assertEqual([rule['count'] for rule in rounds],[16,22,30])
+  self.assertLess(loss(rounds[-1]),loss(rounds[0]))
+  self.assertLess(loss(rounds[0]),loss({}))
 
  def test_save_numbers_only_and_distinguish_missing_checks(self):
   from hosting import document_scores as d

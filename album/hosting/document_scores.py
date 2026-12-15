@@ -180,10 +180,33 @@ def fit(answers):
     return model
 
 
+def compatible(raw, model):
+    """Only apply a complete learned rule trained with these readers."""
+    try:
+        rule = json.loads(raw)
+        if not isinstance(rule, dict) or rule.get('model') != model:
+            return {}
+        if type(rule.get('count')) is not int or not 1 <= rule['count'] < 2**63:
+            return {}
+        outputs = {'document', 'screenshot'} & rule.keys()
+        if not outputs:
+            return {}
+        for label in outputs:
+            weights = rule[label]
+            if (not isinstance(weights, list) or len(weights) != 1+len(FIELDS) or
+                    any(type(x) not in (int, float) or not math.isfinite(x) or abs(x) > 1e6
+                        for x in weights)):
+                return {}
+        return rule
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        return {}
+
+
 def probabilities(s, model):
     # Missing OCR leaves uncertainty even when the other checks found nothing.
     page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
                .14 if s.get('ocr') == 0 else 0,
+               .88 if s.get('paper', 0) >= .5 else 0,
                .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
     floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
     capture = max(floor, .32 if s.get('clock') else 0, s.get('screen', 0))
@@ -193,5 +216,16 @@ def probabilities(s, model):
         if not n or label not in model:
             return starter
         return (40*starter+n*logistic(model[label], features(s)))/(40+n)
-    return (1. if s.get('mrz') or s.get('bank') else blend('document',page),
+    return (1. if s.get('mrz') or s.get('bank') or s.get('identity') else blend('document',page),
             max(floor, blend('screenshot',capture)))
+
+
+def verdict(values, rule):
+    if values.get('mrz') or values.get('bank') or values.get('identity'):
+        return 'document'
+    if values.get('marker'):
+        return 'screenshot'
+    page, capture = probabilities(values, rule)
+    if max(page, capture) >= .80:
+        return 'document' if page > capture else 'screenshot'
+    return 'question' if max(page, capture) >= .20 else 'clear'
