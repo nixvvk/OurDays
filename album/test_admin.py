@@ -362,6 +362,19 @@ class TrainingTests(AdminBase):
    self.assertFalse(audit.approved(db,'nudity',admin))
    self.assertEqual(audit.status(db,'nudity')['state'],'insufficient')
 
+ def test_check_minimum_and_equivalent_default_limits(self):
+  from hosting import filter_audit,privacy_rounds
+  self.login()
+  modules=self.request(self.root_url)[1]['modules']
+  for m in modules:
+   if m['module'] in ('documents','nudity'):
+    self.assertEqual(m['audit']['minimum'],60)
+  with opened(self.server.admin.store.db) as db:
+   old=filter_audit.policy(db,'nudity','example')
+   rule=privacy_rounds.fit([])
+   db.execute("UPDATE training_rule SET rule=? WHERE module='nudity'",(json.dumps(rule),))
+   self.assertEqual(filter_audit.policy(db,'nudity','example'),old)
+
  def test_verification_only_stats_possible_holds_and_rejects_stale_ones(self):
   from contextlib import closing
   from hosting import document_rounds

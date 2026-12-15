@@ -11,6 +11,7 @@ except ImportError:
     import training_journal as journal
 
 FILTERS = ('documents', 'nudity')
+MINIMUM = 60
 
 
 def migrate(db):
@@ -50,9 +51,9 @@ def policy(db, module, signature):
     try:
         rule = json.loads(raw)
         if module == 'nudity' and isinstance(rule, dict):
-            rule = rule.get('thresholds', {})
+            rule = {k:v for k,v in rule.get('thresholds', {}).items() if v != .25}
         encoded = json.dumps([signature, rule], sort_keys=True, separators=(',', ':'), allow_nan=False)
-    except (ValueError, RecursionError):
+    except (ValueError, RecursionError, AttributeError):
         return ''
     return hashlib.sha256(encoded.encode()).hexdigest()
 
@@ -85,8 +86,8 @@ def approved(db, module, admin):
     signature = reader(admin, module)
     key = policy(db, module, signature)
     row = db.execute("""SELECT candidates FROM training_audit JOIN training_module USING(module,version)
-        WHERE module=? AND state='passed' AND reader=? AND policy=? AND checked>=60 AND errors=0
-        AND bound<=.05""", (module, signature, key)).fetchone()
+        WHERE module=? AND state='passed' AND reader=? AND policy=? AND checked>=? AND errors=0
+        AND bound<=.05""", (module, signature, key, MINIMUM)).fetchone()
     return json.loads(row[0]) if row and key else {}
 
 
@@ -109,7 +110,7 @@ def prepare(admin, db, module):
         if scene not in scenes:
             pool[key] = kind
             scenes.add(scene)
-    sample = random.SystemRandom().sample(sorted(pool), min(len(pool), 60))
+    sample = random.SystemRandom().sample(sorted(pool), min(len(pool), MINIMUM))
     return stamp, json.dumps(pool), sample, before
 
 
@@ -162,7 +163,7 @@ def close(db, module, rid, actor, admin):
         page(db, audit, module, version, actor, sample[checked:])
     else:
         upper = bound(len(candidates), checked, wrong)
-        state = 'passed' if checked >= 60 and wrong == 0 and upper <= .05 else 'insufficient'
+        state = 'passed' if checked >= MINIMUM and wrong == 0 and upper <= .05 else 'insufficient'
     db.execute("UPDATE training_audit SET checked=?,errors=?,state=?,bound=? WHERE id=?",
                (checked, wrong, state, upper, audit))
     if state == 'passed':

@@ -106,6 +106,7 @@ def dashboard(db, admin=None):
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
         if m in filter_audit.FILTERS:
             audit = filter_audit.status(db, m, admin)
+            audit['minimum'] = filter_audit.MINIMUM
             provider = getattr(admin, 'training_candidates', {}).get(m)
             if provider and not audit['planned']:
                 pool, seen = provider(db)

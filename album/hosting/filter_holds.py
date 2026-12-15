@@ -85,7 +85,7 @@ def allowed(db, module, version, reader):
     key = filter_audit.policy(db, module, reader)
     return key and db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
         WHERE module=? AND version=? AND reader=? AND state='passed' AND policy=?
-        AND checked>=60 AND errors=0 AND bound<=.05""", (module, version, reader, key)).fetchone()
+        AND checked>=? AND errors=0 AND bound<=.05""", (module, version, reader, key, filter_audit.MINIMUM)).fetchone()
 
 
 def hide(worker, db, run, photo, event, kind, expected):
