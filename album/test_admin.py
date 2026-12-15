@@ -457,6 +457,10 @@ class TrainingTests(AdminBase):
                   VALUES('documents',2,1,'Sky','{}','[]','passed')""")
    self.assertTrue(filter_holds.allowed(db,'documents',2))
    self.assertFalse(filter_holds.allowed(db,'nudity',2))
+   # A previous score can never authorize a hold on a replacement file.
+   admin.file_of(worker.index['photo-a'][1],'full').write_bytes(album_jpeg('c'))
+   self.assertIsNone(filter_holds.prepare(worker,part))
+   worker.score('photo-a',worker.index['photo-a'][1])
    work=filter_holds.prepare(worker,part)
    self.assertIsNotNone(work)
    rev=self.request(api+'/runs')[1]['revision']

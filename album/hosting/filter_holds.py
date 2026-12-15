@@ -130,7 +130,7 @@ def prepare(worker, part):
         if part.kind == 'run' and part.version != str(version):
             return None
         stamps = {p: journal.latest(db, module, 'hold', p)[1] for p in part.photos}
-    saved = worker.cache.all(module, worker.model, list(part.photos))
+    saved = worker.cached(list(part.photos), worker.index)
     actions = []
     for photo, values in saved.items():
         item = worker.index.get(photo)
