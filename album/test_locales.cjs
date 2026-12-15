@@ -1800,7 +1800,10 @@ for(const lang of ['en','uk']){
   const roundNeeded=lang==='uk'?'потрібен ще один навчальний раунд':'Another learning round is needed';
   assert.ok(ctx.trainingAuditLine({state:'insufficient',planned:1,checked:1,candidates:0}).includes(roundNeeded));
   assert.ok(ctx.trainingAuditLine({state:'paused',errors:0,planned:60,candidates:40}).includes(roundNeeded));
-  assert.ok(ctx.trainingAuditLine({state:'failed',planned:60,checked:60,errors:4,bound:0.12,target:0.05}).includes(roundNeeded));
+  // Nothing drawn and nothing fresh: another learning round cannot help, only new photos can.
+  const noFresh=ctx.trainingAuditLine({state:'paused',errors:0,planned:0,candidates:0});
+  assert.ok(!noFresh.includes(roundNeeded),noFresh);
+  assert.ok(noFresh.includes(lang==='uk'?'Нових фото для перевірки поки немає':'No new photos to check yet'),noFresh);
   assert.ok(!ctx.trainingAuditLine({state:'insufficient',checked:12,candidates:100}).includes(roundNeeded));
   assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="nudity"/);
 

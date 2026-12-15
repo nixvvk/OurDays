@@ -1843,7 +1843,8 @@ function canStartTrainingAudit(audit){return (audit?.candidates||0)>0&&!audit?.p
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
  const total=audit.planned??audit.candidates??0;
- const exhausted=['insufficient','paused','failed'].includes(audit.state)&&!canStartTrainingAudit(audit)?' Another learning round is needed before a new check.':'';
+ // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
+ const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Another learning round is needed before a new check.':' No new photos to check yet.';
  if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`+exhausted;
  if(audit.state==='paused')return ((audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';

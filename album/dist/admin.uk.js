@@ -1843,7 +1843,8 @@ function canStartTrainingAudit(audit){return (audit?.candidates||0)>0&&!audit?.p
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Ще не перевірено — лише підказки.';
  const total=audit.planned??audit.candidates??0;
- const exhausted=['insufficient','paused','failed'].includes(audit.state)&&!canStartTrainingAudit(audit)?' Перед новою перевіркою потрібен ще один навчальний раунд.':'';
+ // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
+ const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':' Нових фото для перевірки поки немає.';
  if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`+exhausted;
  if(audit.state==='paused')return ((audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}) — лише підказки.`:'Перевірку призупинено — лише підказки до нової перевірки.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
