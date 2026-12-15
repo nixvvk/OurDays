@@ -13,6 +13,33 @@ from home_service.manager import Manager, SOURCE, probe
 from home_service.native import LABEL
 
 
+def answer_setup(command, *, timeout=90):
+    # Wait until the second process is reading stdin. Otherwise the first
+    # interpreter can buffer the password while reading the account name.
+    with subprocess.Popen(command, env={**os.environ, "LANGUAGE": "en"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, start_new_session=True) as proc:
+        try:
+            password = secrets.token_hex(24).encode()
+            for prompt, answer in ((b"administrator name: ", b"Demo"),
+                                   (b"Reading the password from standard input.", password + b"\n" + password)):
+                seen = b""
+                while prompt not in seen:
+                    if not select.select([proc.stdout], [], [], timeout)[0]:
+                        raise RuntimeError("Installer prompt timed out")
+                    chunk = os.read(proc.stdout.fileno(), 4096)
+                    if not chunk:
+                        raise RuntimeError("Installer stopped before the next prompt")
+                    seen = (seen + chunk)[-2048:]
+                proc.stdin.write(answer + b"\n")
+                proc.stdin.flush()
+            proc.communicate(timeout=270)
+            if proc.returncode:
+                raise RuntimeError("Installer failed after account creation")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def rehearse():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
             or sys.platform not in ("darwin", "linux") or os.getuid() == 0):
@@ -29,29 +56,7 @@ def rehearse():
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
     install = [*cli, "install", "--family", str(SOURCE / "album/fixtures/lantern-bay-family.json"), "--port", port]
-    # Answer prompts separately. The administrator command uses a new process.
-    with subprocess.Popen(install, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, start_new_session=True) as proc:
-        try:
-            password = secrets.token_hex(24).encode()
-            for prompt, answer in ((b"administrator name: ", b"Demo"), (b"password: ", password),
-                                   (b"password: ", password)):
-                seen = b""
-                while prompt not in seen:
-                    if not select.select([proc.stdout], [], [], 90)[0]:
-                        raise RuntimeError("Installer prompt timed out")
-                    chunk = os.read(proc.stdout.fileno(), 4096)
-                    if not chunk:
-                        raise RuntimeError("Installer stopped before the next prompt")
-                    seen = (seen + chunk)[-2048:]
-                proc.stdin.write(answer + b"\n")
-                proc.stdin.flush()
-            proc.communicate(timeout=270)
-            if proc.returncode:
-                raise RuntimeError("Installer failed after account creation")
-        finally:
-            if proc.poll() is None:
-                proc.kill()
+    answer_setup(install)
     manager = Manager(root)
     release = manager.active()
     def check():
