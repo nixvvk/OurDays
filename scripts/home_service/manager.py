@@ -33,8 +33,8 @@ def exclusive(root):
 
 
 def check_python():
-    if sys.version_info < (3, 11) or sys.implementation.name != "cpython":
-        raise RuntimeError("The service installer needs CPython 3.11 or newer for its pinned image packages")
+    if sys.version_info < (3, 12) or sys.implementation.name != "cpython":
+        raise RuntimeError("The service installer needs CPython 3.12 or newer / Потрібен CPython 3.12 або новіший")
 
 
 def install_images(python, release):

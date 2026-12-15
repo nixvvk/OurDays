@@ -37,9 +37,10 @@ class ServiceTests(unittest.TestCase):
                            address=None, this_computer_only=True)
 
     def test_installer_requires_supported_python_before_writing(self):
-        with patch.object(manager.sys, "version_info", (3, 10, 0)):
-            with self.assertRaisesRegex(RuntimeError, "CPython 3.11"):
-                manager.install(self.root, self.config, FAMILY, False)
+        with patch.object(manager.sys, "version_info", (3, 11, 0)), patch.object(manager, "stage") as prepare:
+            with self.assertRaisesRegex(RuntimeError, "CPython 3.12"):
+                manager.install(self.root, self.config, FAMILY, False, prepare, Mock())
+        prepare.assert_not_called()
         self.assertFalse(self.root.exists())
         self.assertFalse(self.folder.exists())
 
@@ -166,14 +167,14 @@ def build(*args, **kwargs):
                     self.fail("Supervisor failed to exit")
         self.addCleanup(stop)
 
-    @unittest.skipIf(sys.version_info < (3, 11), "Standalone service requires 3.11")
+    @unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
     @unittest.skipUnless((ROOT / "album/home_tls.py").is_file() and shutil.which("openssl"),
                          "Requires the optional built-in HTTPS module and OpenSSL")
     def test_verified_https_rollback(self):
         self.config["https"] = True
         self.exercise()
 
-    @unittest.skipIf(sys.version_info < (3, 11), "Standalone service requires 3.11")
+    @unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
     def test_healthy_update_then_failed_upgrade(self):
         self.exercise()
 

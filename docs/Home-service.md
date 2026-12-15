@@ -1,10 +1,19 @@
+---
+title: Start the album automatically
+summary: Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
+type: part
+audience: [family, developer, agent]
+sources: [scripts/album-service.py, scripts/home_service/manager.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py]
+verified: 17b0ddd
+---
+
 # Start Our Days automatically
 
 Preview for a **new album on one computer**. One installation per operating-system account. Start with a fictional family and an empty private folder. Keep an existing managed server on its own deployment procedure. This command refuses an existing data folder. It does not convert an older installation.
 
 ## First install
 
-1. Use a regular user account with private local storage. Install Git and CPython 3.11+ with venv and pip. Use a reviewed checkout. Run commands from the repository root. Check `git status --short --branch` and `git rev-parse --short HEAD`. Prepare [your family settings](../album/SETUP.md#2-describe-your-family) locally. Keep a separate copy of the settings and a separate backup disk.
+1. Use a regular user account with private local storage. Install Git and CPython 3.12+ with venv and pip. Use a reviewed checkout. Run commands from the repository root. Check `git status --short --branch` and `git rev-parse --short HEAD`. Prepare [your family settings](../album/SETUP.md#2-describe-your-family) locally. Keep a separate copy of the settings and a separate backup disk.
 2. Select a startup mode below. This changes persistent settings on this computer. Get the owner's permission before registering a job, downloading packages or changing certificate trust.
 3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer asks the owner to set an administrator name and password privately in the terminal.
 
@@ -22,7 +31,7 @@ python3 scripts/album-service.py install --lan --https --address https://picture
 
 Use a private IPv4 address or a local name. Match the port to `--port`. Without the HTTPS module this option stops. There is no fallback to plain HTTP on Wi-Fi. By default the settings come from `album/config/family.json` and the album is created in `OurDaysAlbum` under the owner's home directory. Choose other locations with `--family FILE` and `--folder DIR`. Keep both out of synced folders and restrict filesystem access to the owner, including Windows permissions. Never forward this port.
 
-The installer stages committed files in `~/.ourdays-service/releases` and installs [the two pinned image dependencies](../scripts/home_service/requirements.lock) into an isolated environment. The installer and the service test matrix use identical versions and [require matching hashes](https://pip.pypa.io/en/stable/topics/secure-installs/). If a compatible wheel is missing or its SHA-256 digest differs, stop. Check the Python version, processor architecture and package index. Keep the existing service running while resolving the problem. The [Pillow](https://pypi.org/project/pillow/13.0.0/) and [pillow-heif](https://pypi.org/project/pillow-heif/1.9.0/) versions in this release require Python 3.11 or later. Keep the system Python in place. The service runs the same `home_album.py` code as the foreground setup. It reads the album's private copy of `family.json` on restart. Check OCR availability from the service account. Optional screening models are separate.
+The installer stages committed files in `~/.ourdays-service/releases` and installs [the two pinned image dependencies](../scripts/home_service/requirements.lock) into an isolated environment. The installer and the service test matrix use identical versions and [require matching hashes](https://pip.pypa.io/en/stable/topics/secure-installs/). If a compatible wheel is missing or its SHA-256 digest differs, stop. Check the Python version, processor architecture and package index. Keep the existing service running while resolving the problem. The [Pillow](https://pypi.org/project/pillow/13.0.0/) and [pillow-heif](https://pypi.org/project/pillow-heif/1.9.0/) wheels are pinned for the installer. Our Days requires CPython 3.12 or later. Keep the system Python in place. The service runs the same `home_album.py` code as the foreground setup. It reads the album's private copy of `family.json` on restart. Check OCR availability from the service account. Optional screening models are separate.
 
 ### Sign-in or boot
 
@@ -35,6 +44,8 @@ The default job starts at sign-in. Append `--boot` at install time for an always
 ## Verify
 
 Run `python3 scripts/album-service.py status`. Open the printed address, sign in privately and check a fictional upload and the TV page. Verify a restart in the chosen startup mode. On HTTPS, follow [the certificate steps](../album/SETUP.md) including the fingerprint check. Transfer only the public `https/ca.crt` from the album folder using a trusted method. Never trust a certificate sent in chat. Check on a second home device. Set a private off-computer backup destination and verify a restore before importing a real library.
+
+The [service rehearsal](reference/checks.md) on GitHub checks the per-user job on a disposable Mac and Linux runner. It reloads the job through the operating system. Still verify a real reboot, sign-in or pre-login mode, drive access and device trust on the computer that will host the album.
 
 ## Update
 

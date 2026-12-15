@@ -9,7 +9,7 @@ verified: f4e97d8
 
 # Checks reference
 
-The repository has four GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. After a merge they run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
+The repository has five GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. After a merge they run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
 
 ## Local run expected before a merge
 
@@ -32,16 +32,17 @@ To repeat the Linux documentation checks locally, use a checkout with full Git h
 
 ## Workflows
 
-All four workflows have read-only permissions (`contents: read`) and can be started by hand. Their pull request triggers use path filters that exclude Markdown files (`!**/*.md`). The table shows when each runs.
+All five workflows have read-only permissions (`contents: read`) and can be started by hand. Their pull request triggers use path filters that exclude Markdown files (`!**/*.md`). The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
-| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
+| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
+| "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
 
-Changes to `importers.yml` itself run on `main` and by hand, not on a pull request. A change in `album/**` alone does not start the weekend check on a pull request, and a change in `scripts/check-weekend-service.py` or `scripts/check-journey.sh` starts none of the four on a pull request.
+Changes to `importers.yml` itself run on `main` and by hand, not on a pull request. A change in `album/**` alone does not start the weekend check on a pull request, and a change in `scripts/check-weekend-service.py` or `scripts/check-journey.sh` starts none of the five on a pull request.
 
 ### Matrices
 
@@ -51,6 +52,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 |---|---|---|
 | `test` (`album.yml`) | `ubuntu-latest` with Python 3.12 and 3.15; `windows-latest` with Python 3.15. (`windows-latest` with 3.12 is excluded.) 3 jobs. | `ubuntu-latest`, `macos-latest`, `windows-latest`, each with 3.12 and 3.15. 6 jobs. |
 | `recognition` (`album.yml`) | `ubuntu-latest`, `windows-latest`, Python 3.12. | Those two and `macos-latest`. |
+| `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
@@ -62,7 +64,8 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Job | Steps |
 |---|---|
-| `test` | Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
+| `native` | With the example family on a fresh hosted machine, register the sign-in job, stop and reload it through the OS, check a rejected update returns to the original release, then remove the job. A full machine reboot and pre-login boot mode are separate device checks. |
+| `test` | Run `test-album-service.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
 | `mac` | Install the requirements. `swift run ImportChecks`. `bash scripts/build-app.sh`. `python3 scripts/check-resume.py`. |
