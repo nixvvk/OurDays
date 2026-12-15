@@ -404,7 +404,7 @@ Breast zone	Зона грудей
 High sensitivity	Висока чутливість
 Medium sensitivity	Середня чутливість
 Low sensitivity	Низька чутливість
-Using the default series rule — it matched more checked examples.	Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.
+Using the default series rule — the learned rule did not beat it on checked examples.	Використовується стандартне правило серій — навчене правило не перевершило його на перевірених прикладах.
 Other faces	Інші обличчя
 Automatic naming	Автоназивання
 Agreement with library labels (not an auto-name audit):	Збіг із підписами бібліотеки (не перевірка автоназивання):

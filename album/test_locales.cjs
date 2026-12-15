@@ -1267,7 +1267,7 @@ for(const lang of ['en','uk']){
       {module:'documents',revision:2,version:1,rounds:1,answers:10,pending:2,state:'ready',audit:{state:'passed',checked:100,candidates:500,errors:0,bound:2.8,target:5.0},running:false},
       {module:'nudity',revision:5,version:1,rounds:1,answers:8,pending:2,state:'ready',audit:{state:'none',checked:0,candidates:0,errors:0,bound:null,target:5.0},running:false},
       {module:'faces',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false},
-      {module:'series',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false},
+      {module:'series',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',fallback:true,audit:{state:'none'},running:false},
       {module:'covers',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',audit:{state:'none'},running:false}
      ],
      jobs:{ready:50,waiting:2,background:0,failed:0}
@@ -1302,6 +1302,8 @@ for(const lang of ['en','uk']){
   assert.equal(nodes['#admin-training'].hidden,false);
   assert.match(nodes['#training-cards'].innerHTML,/data-training-module="documents"/);
   assert.match(nodes['#training-cards'].innerHTML,/data-training-module="nudity"/);
+  // The series fallback note covers a tie too: the learned rule did not beat the default.
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'навчене правило не перевершило його на перевірених прикладах':'the learned rule did not beat it on checked examples'));
 
   // GET /round is strictly read-only (no POST /more).
   calls.length=0;

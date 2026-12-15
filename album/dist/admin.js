@@ -2018,7 +2018,7 @@ function drawTrainingCards(){
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
-  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — it matched more checked examples.</p>':'';
+  const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — the learned rule did not beat it on checked examples.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
