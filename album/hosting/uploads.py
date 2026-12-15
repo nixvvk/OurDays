@@ -769,6 +769,7 @@ class UploadStore:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
   self.processing_handlers={}
+  self.processing_commit=threading.RLock()
   self.processing_error=False;self.processing_thread=None
   if start_worker:
    self.clear_old_transfers()
@@ -849,7 +850,7 @@ class UploadStore:
     # Editing service snapshots use tuples for optimistic version comparisons.
     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
     with closing(connect()) as db:
-     more=self.index_ready and processing.work(db,self.processing_handlers,admission=self.available)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available)
      self.processing_error=False
      if more:continue
    except Exception:

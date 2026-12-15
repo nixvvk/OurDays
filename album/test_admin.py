@@ -2412,7 +2412,7 @@ class HeldInboxTests(AdminBase):
   body={'batch':batch}
   preview=self.request(api+'preview',body)[1]
   store=self.server.store;original=store.events
-  pending=[True]
+  pending=[True,True,True]
   def events():
    result=original()
    if pending:
@@ -2431,7 +2431,8 @@ class HeldInboxTests(AdminBase):
   def change(action,**more):
    return self.request('/api/admin/imports/'+action,{'batch':batch,**more})
   preview=change('preview')[1]
-  result=change('hide',ticket=preview['ticket'])[1]
+  status,result=change('hide',ticket=preview['ticket'])
+  self.assertEqual(status,200,result)
   self.assertEqual(result['count'],3)
   for kind,photo in zip(('sensitive','document'),ids):
    code,review=self.request('/api/admin/review/decide',{'kind':kind,'photos':[photo],'action':'hide'})
@@ -2481,6 +2482,7 @@ class HeldInboxTests(AdminBase):
  def test_previews_during_continuous_quality_writes(self):
   from hosting import home_rules
   self.login()
+  self.assertIs(self.server.admin.import_review_lock,self.server.uploads.processing_commit)
   batch,ids=self.finished_import([held_scene(31)])
   store=self.server.store
   def preview(page,body,target,method):
@@ -2520,6 +2522,33 @@ class HeldInboxTests(AdminBase):
    code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
   self.assertFalse(pending)
   self.assertEqual(code,200,receipt)
+ def test_pending_checkpoints_do_not_starve_home_apply(self):
+  from hosting import home_rules
+  import threading
+  self.login()
+  body={'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  preview=self.request('/api/admin/homes/preview',body)[1]
+  original=home_rules.regroup
+  attempts=[]
+  def checkpoint():
+   guard=self.server.admin.import_review_lock
+   acquired=guard.acquire(blocking=False)
+   attempts.append(acquired)
+   if acquired:
+    try:
+     with opened(self.server.store.db) as db:
+      db.execute("INSERT OR REPLACE INTO photo_quality VALUES('other',?)",(len(attempts)/10,))
+    finally:guard.release()
+  def regroup(*args):
+   result=original(*args)
+   worker=threading.Thread(target=checkpoint)
+   worker.start();worker.join(3)
+   return result
+  with patch.object(home_rules,'regroup',side_effect=regroup):
+   code,receipt=self.request('/api/admin/homes/apply',dict(body,ticket=preview['ticket']))
+  self.assertEqual(code,200,receipt)
+  self.assertEqual(attempts,[False])
+
  def test_private_homes_preview_apply_undo(self):
   api='/api/admin/homes';u=self.server.uploads
   for path in ('','/preview','/apply','/undo'):
