@@ -17,6 +17,9 @@ final class Wizard: ObservableObject {
     @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
     @Published var source: SourceLibrary?
+    @Published var takeoutZone = TimeZone.current.identifier
+    @Published var readingExport = ""
+    var exportTask: Task<TakeoutLibrary, Error>?
     @Published var policy = Policy() {
         didSet { plan = policy.plan(library) }
     }
@@ -215,7 +218,61 @@ final class Wizard: ObservableObject {
         await load()
     }
 
+    func chooseTakeout() async {
+        guard !busy, !exporting else { return }
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.message = previewText("Choose one extracted Takeout folder containing photos and their JSON files.",
+                                     "Виберіть одну розпаковану папку Takeout із фотографіями та файлами JSON.")
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        reset()
+        do {
+            let storage = try HistoryFile(package: url, takeout: true)
+            history = try storage.load()
+            store = storage
+            address = history.address
+            policy = history.policy
+            expected = history.includedCards ?? [:]
+            await readExport(.folder(url), at: url)
+        } catch { message = error.localizedDescription }
+    }
+
+    private func readExport(_ input: TakeoutSource, at url: URL) async {
+        guard let zone = TimeZone(identifier: takeoutZone) else { return }
+        busy = true
+        readingExport = previewText("Reading Takeout…", "Читаємо Takeout…")
+        defer { busy = false; readingExport = ""; exportTask = nil }
+        let saved = history
+        do {
+            let update: @Sendable (Int,Int) -> Void = { [weak self] done, total in
+                Task { @MainActor in
+                    guard let self, self.exportTask != nil else { return }
+                    self.readingExport = previewText("Checking copies", "Перевіряємо копії") + " \(done) / \(total)"
+                }
+            }
+            let task = Task.detached(priority: .userInitiated) {
+                try TakeoutLibrary.read(input, history: saved, zone: zone, progress: update)
+            }
+            exportTask = task
+            let result = try await task.value
+            guard !task.isCancelled else { throw CancellationError() }
+            source = SourceLibrary(package: url, takeout: result)
+            acceptScan(result.catalog)
+        } catch {
+            policy.indexAvailable = false
+            if !(error is CancellationError) {
+                message = previewText("Couldn’t read this export. Check the folder, photo sizes and JSON files, then try again.",
+                                      "Не вдалося прочитати експорт. Перевірте папку, розміри фото й файли JSON та повторіть спробу.")
+            }
+        }
+    }
+
     func refresh() async {
+        if let source, let input = source.takeout?.source {
+            await readExport(input, at: source.package)
+            return
+        }
         busy = true
         defer { busy = false }
         await load()

@@ -78,6 +78,13 @@ public struct TakeoutLibrary: Sendable {
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.calendar = Calendar(identifier: .gregorian)
+        clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        clock.timeZone = .current
+        let trip = clock.copy() as! DateFormatter
+        trip.timeZone = zone
         for (i, entry) in entries.enumerated() {
             try Task.checkCancellation()
             if i.isMultiple(of: 10) { progress(i,entries.count) }
@@ -86,7 +93,7 @@ public struct TakeoutLibrary: Sendable {
                 let id = key(data, secret)
                 let meta = index.match(entry.path)
                 var item = shots[id] ?? Shot(id: id, cards: [])
-                let taken = localTime(data, fallback: meta.taken, zone: zone)
+                let taken = localTime(data, fallback: meta.taken, formatter: clock, trip: trip)
                 if let prior = item.date, let taken, prior != taken { conflicts.insert(id) }
                 item.date = item.date ?? taken
                 // The source id already changes with the bytes. File mtimes are not revisions.
@@ -123,22 +130,26 @@ public struct TakeoutLibrary: Sendable {
     }
 
     /// Embedded capture dates are camera wall times. For a Takeout instant, use the chosen zone.
-    private static func localTime(_ bytes: Data, fallback: Date?, zone: TimeZone) -> Date? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
-        formatter.timeZone = .current
+    private static func localTime(_ bytes: Data, fallback: Date?, formatter: DateFormatter, trip: DateFormatter) -> Date? {
         if let source = CGImageSourceCreateWithData(bytes as CFData, nil),
            let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
            let exif = fields[kCGImagePropertyExifDictionary as String] as? [String:Any],
            let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
            let date = formatter.date(from: text) { return date }
         guard let fallback else { return nil }
-        formatter.timeZone = zone
-        let local = formatter.string(from: fallback)
-        formatter.timeZone = .current
-        return formatter.date(from: local)
+        return formatter.date(from: trip.string(from: fallback))
+    }
+
+    public func thumbnail(_ id: String, size: Int) throws -> CGImage? {
+        guard let file = files[id] else { throw ImportProblem.changed }
+        let bytes = try file.load()
+        guard Self.key(bytes, secret) == id,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: size
+        ] as CFDictionary)
     }
 
     public func image(_ shot: Shot) throws -> CurrentFile {

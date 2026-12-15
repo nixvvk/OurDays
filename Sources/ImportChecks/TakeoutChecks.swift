@@ -34,7 +34,7 @@ func checkTakeout(_ root: URL) throws {
     print("Takeout shared fixture, optional flags, local date and ambiguity checks passed")
 }
 
-func checkTakeoutFolder() throws {
+func checkTakeoutFolder() async throws {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: root, withIntermediateDirectories: false)
@@ -63,6 +63,20 @@ func checkTakeoutFolder() throws {
     precondition(policy.evaluate(shot) == .blocked)
     policy.rules[catalog.people[1].id] = .include
     precondition(policy.evaluate(shot) == .ready)
+    var approved = reopened
+    approved.connect("https://album.invalid")
+    policy.aliases = [catalog.people[0].id:"fern", catalog.people[1].id:"sky"]
+    approved.policy = policy
+    let probe = try AlbumClient(approved.address) { request in
+        precondition(request.url?.path == "/api/import/known")
+        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! Dict
+        precondition(body["source"] as? String == "google-takeout")
+        let photos = body["photos"] as! [[String: String]]
+        precondition(photos.count == 1 && photos[0]["id"] == shot.id)
+        return (try JSONEncoder().encode(["known":[shot.id]]), 200)
+    }
+    let comparison = try await LibraryComparison.check([shot], history: approved, client: probe)
+    precondition(comparison.count(at: approved.address) == 1)
     precondition(!shot.id.contains("First") && !shot.id.contains("Sky"))
     let reloaded = try TakeoutLibrary.read(.folder(dir), history: reopened, zone: .init(identifier:"Europe/Helsinki")!)
     precondition(reloaded.catalog.shots == catalog.shots)

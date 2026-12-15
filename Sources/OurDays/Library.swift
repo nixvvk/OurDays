@@ -4,11 +4,13 @@ import Photos
 
 struct SourceLibrary: Sendable {
     let package: URL
+    var takeout: TakeoutLibrary?
 
     // PhotoKit identifiers are opaque. Support only libraries whose asset
     // UUIDs can actually be matched to the local identifiers on this Mac.
     func scan(savedCards: Set<String> = []) throws -> Catalog {
-        try scan(namedCards: [:], savedCards: savedCards).catalog
+        if let takeout { return takeout.catalog }
+        return try scan(namedCards: [:], savedCards: savedCards).catalog
     }
 
     private func scan(namedCards: [String: Set<String>], savedCards: Set<String> = []) throws
@@ -71,6 +73,7 @@ struct SourceLibrary: Sendable {
     }
 
     func image(_ shot: Shot, network: Bool) throws -> CurrentFile {
+        if let takeout { return try takeout.image(shot) }
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
@@ -116,8 +119,15 @@ struct SourceLibrary: Sendable {
                 requests[key] = cards
             }
         }
-        let scan = try scan(namedCards: requests)
-        var fresh = linked == nil ? history.applying(to: scan.catalog) : history.markingReceipts(in: scan.catalog)
+        let scan = try takeout == nil ? scan(namedCards: requests) : nil
+        let catalog: Catalog
+        if let takeout {
+            guard album == nil, linked == nil else { throw ImportProblem.changed }
+            catalog = try TakeoutLibrary.read(takeout.source, history: history, zone: takeout.zone).catalog
+        } else if let scan {
+            catalog = scan.catalog
+        } else { throw ImportProblem.changed }
+        var fresh = linked == nil ? history.applying(to: catalog) : history.markingReceipts(in: catalog)
         let recognized = Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         for i in fresh.shots.indices {
             if let approved = recognized[fresh.shots[i].id], approved.revision == fresh.shots[i].revision {
@@ -129,7 +139,7 @@ struct SourceLibrary: Sendable {
               Dictionary(uniqueKeysWithValues: current.ready.map { ($0.id, $0) })
                 == Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         else { throw ImportProblem.changed }
-        guard let album else { return [:] }
+        guard let album, let scan else { return [:] }
         var positions = linked?.positions(in: fresh, index: scan.index, adjusted: scan.adjusted,
                                           history: history, policy: policy, album: album) ?? [:]
         for shot in current.ready where !scan.adjusted.contains(shot.id) {
