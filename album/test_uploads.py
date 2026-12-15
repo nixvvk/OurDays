@@ -106,6 +106,54 @@ def rgb_profile(adobe=False):
    struct.pack_into('>I',raw,index+8,14)
  return bytes(raw)
 
+class DocumentScoreTests(unittest.TestCase):
+ def test_save_numbers_only_and_distinguish_missing_checks(self):
+  from hosting import document_scores as d
+  from hosting.uploads import read_document
+  with tempfile.TemporaryDirectory() as folder:
+   panel=Path(folder)/'scene.jpg';Image.new('RGB',(960,650),'navy').save(panel)
+   def fields(path,features):
+    lines=['header','1\t1\t0\t0\t0\t0\t0\t0\t960\t650\t-1\t']
+    for n in range(72):
+     lines.append(f'5\t1\t1\t1\t{n//4}\t{n}\t240\t{30+n//4*22}\t80\t20\t88\tfictional{n}')
+    return read_document('\n'.join(lines),path,features=features)
+   scores=d.extract(panel,reader=fields)
+   self.assertEqual((scores['lines'],scores['words'],scores['unique'],scores['dense']),(18,72,72,1))
+   self.assertNotIn('marker',scores)
+   self.assertTrue(all(type(v) in (float,int) for v in scores.values()))
+   no_ocr=d.extract(panel)
+   self.assertEqual(no_ocr['ocr'],0);self.assertNotIn('mrz',no_ocr)
+   self.assertNotIn('fictional',str(scores))
+   cache=d.Cache(Path(folder)/'state.db')
+   stamp=d.stamp(panel,None)
+   cache.write('photo-a','documents','v1',stamp,scores)
+   self.assertEqual(cache.read('photo-a','documents','v1',stamp),scores)
+   self.assertIsNone(cache.read('photo-a','documents','v2',stamp))
+   self.assertNotIn(b'fictional',cache.path.read_bytes())
+   for value in ('sample',float('nan'),{'text':'secret'}):
+    with self.assertRaises(ValueError):cache.write('photo-a','documents','v1',stamp,{'words':value})
+   with self.assertRaises(ValueError):cache.write('photo-a','documents','v1',stamp,{'unknown':1})
+   Image.new('RGB',(600,960),'red').save(panel)
+   self.assertIsNone(cache.read('photo-a','documents','v1',d.stamp(panel,None)))
+   if __import__('os').name!='nt':self.assertEqual(cache.path.stat().st_mode&0o777,0o600)
+ def test_field_flags_and_two_independent_outputs(self):
+  from hosting import document_scores as d
+  for word,flag in [('TESTCODE<<EXAMPLE','mrz'),('IBAN AB12 3456 7890 1234 56','bank')]:
+   scores={};document_signals(word,features=scores)
+   self.assertEqual(scores[flag],1)
+   self.assertEqual(d.probabilities(scores,{})[0],1)
+  samples=[({'lines':10,'words':45,'unique':21,'height':.3,'ocr':1},'document'),
+           ({'lines':1,'words':4,'unique':4,'height':.1,'ocr':1},'ordinary'),
+           ({'ratio':2.05,'clock':1,'ocr':1},'screenshot')]
+  learned=d.fit(samples*10)
+  for n,(x,label) in enumerate(samples):
+   if label=='ordinary':continue
+   index=0 if label=='document' else 1
+   self.assertGreater(d.probabilities(x,learned)[index],d.probabilities(x,{})[index])
+   self.assertGreater(d.probabilities(x,learned)[index],d.probabilities(x,learned)[1-index])
+  self.assertEqual(d.fit([({},'unsure')]),{})
+  self.assertEqual(d.probabilities({'bank':1},learned)[0],1)
+
 class UploadTests(unittest.TestCase):
  def test_worker_start_forgets_old_incomplete_transfers_only(self):
   import os
