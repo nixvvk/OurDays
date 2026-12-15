@@ -25,7 +25,8 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
  $('#sign-in-hint').open=false;
@@ -206,13 +207,44 @@ function updateHeld(){
   card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]');
  }
 }
+let heldDrafts=[];
+function renderHeldDrafts(){
+ const section=$('#held-drafts'),list=$('#held-drafts-list');
+ if(!section||!list)return;
+ list.replaceChildren();
+ const open=(heldDrafts||[]).filter(b=>b&&!b.published);
+ if(!open.length){section.hidden=true;return}
+ for(const b of open){
+  const row=document.createElement('div');
+  row.className='held-group';
+  const info=document.createElement('div');
+  const title=document.createElement('p');
+  title.textContent=Locale.content(b.title||'Additional event photos');
+  const meta=document.createElement('small');
+  const parts=[];
+  if(b.place)parts.push(Locale.content(b.place));
+  if(b.created&&!Number.isNaN(Date.parse(b.created)))parts.push(new Date(b.created).toLocaleString(Locale.locale,{dateStyle:'medium',timeStyle:'short'}));
+  meta.textContent=parts.join(' · ');
+  info.append(title,meta);
+  const btn=document.createElement('button');
+  btn.type='button';
+  btn.className='text-button held-discard-btn';
+  btn.dataset.discardBatch=b.id;
+  btn.textContent='Discard upload';
+  row.append(info,btn);
+  list.append(row);
+ }
+ section.hidden=false;
+}
 async function loadHeld(){
- try{held=await api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+heldKind)}
- catch(err){if(err.status!==404)throw err;held={available:false}}
+ const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches');return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
+ try{[held,heldDrafts]=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+heldKind),loadDrafts()])}
+ catch(err){if(err.status!==404)throw err;held={available:false};heldDrafts=await loadDrafts()}
  heldOffset=held.offset||0;
  const visible=new Set((held.unsure||[]).filter(p=>!p.private).map(p=>p.id));
  for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
  renderHeld();
+ renderHeldDrafts();
  if(visible.size)updateHeld();
 }
 async function heldRun(fn){
@@ -273,6 +305,14 @@ $('#admin-held').addEventListener('change',ev=>{
  updateHeld();
 });
 $('#admin-held').addEventListener('click',async ev=>{
+ const discard=ev.target.closest('[data-discard-batch]');
+ if(discard){
+  const batchId=discard.dataset.discardBatch;
+  if(!await askAdmin('held','Discard this unfinished upload?','Discard upload',
+   'Its pictures are set aside privately and any waiting files from this upload are removed.',
+   {danger:true,submit:()=>api('/api/admin/uploads/batches/'+encodeURIComponent(batchId)+'/discard',{})})){return}
+  toast('Upload discarded');await load();return;
+ }
  const category=ev.target.closest('[data-import]');
  if(category)return heldPage(0,heldLimit,category.dataset.import);
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);

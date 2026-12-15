@@ -611,3 +611,10 @@ Failed	Помилка
 Unverified	Не перевірено
 Keep the original album. Check the backup before restoring.	Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.
 Restore check failed	Помилка перевірки відновлення
+Unfinished browser uploads	Незавершені завантаження з браузера
+Uploads started in a browser that were not added to the album yet. Discarding sets their pictures aside privately and clears waiting files.	Завантаження, розпочаті в браузері, які ще не додано до альбому. Скасування приватно відкладає їхні фото й прибирає файли, що очікують.
+Discard upload	Скасувати завантаження
+Discard this unfinished upload?	Скасувати це незавершене завантаження?
+Its pictures are set aside privately and any waiting files from this upload are removed.	Його фото буде приватно відкладено, а файли, що очікують із цього завантаження, видалено.
+Upload discarded	Завантаження скасовано
+Additional event photos	Додаткові фото події

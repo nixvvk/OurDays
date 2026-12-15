@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — An unfinished browser upload can be discarded
+
+The upload page has "Discard this upload" for a batch that is not yet in the album. It first asks, with the number of photos, and "Keep" is the default. Administrators see older unfinished browser uploads under Sort imports and can discard them after the usual confirmation. Both pages are in English and Ukrainian. Checked: page tests for both languages, including that one tap without confirming sends nothing. Not checked: a phone browser. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app goes on past a bad file or a short disconnection, in English and Ukrainian
 
 A locked, vanished or changed file, or one too large for the album, no longer stops a Windows import: it is left out and listed with its reason at the end. A lost connection or a restarting album is tried again a few times before the app asks to resume. A missing photo folder, a full album disk or any other refusal stops with a clear message and keeps the place to resume from. Every text of the window is now also in Ukrainian. Checked: on GitHub's Windows computers with a made-up album, for a locked, vanished and too-large file, a missing folder and a dropped connection. Not checked: the window in Ukrainian on a real PC. No deployment.

@@ -631,3 +631,7 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .experimental-tools p.muted{margin-top:4px}
 #screen-capability,#people-capability{font-weight:600;color:var(--warn-cap-ink)}
 #care-tools [hidden]{display:none!important}
+.held-drafts{margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
+.held-drafts h3{font:normal 22px/1.3 var(--serif);margin:0 0 6px}
+.held-drafts>p{margin:0 0 12px}
+.held-discard-btn{background:var(--danger-hide-bg);color:var(--danger-hide-ink);font-weight:600}
