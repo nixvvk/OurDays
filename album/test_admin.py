@@ -2631,6 +2631,8 @@ class HeldInboxTests(AdminBase):
   self.assertNotIn('erotic',saved)
   full=store.media(ident,'full')
   observed=docs.observation(full)
+  with patch.object(Path,'glob',side_effect=AssertionError('unexpected full directory scan')):
+   docs.remember(ident,saved,observed)
   full.write_bytes(album_jpeg('c'))
   docs.remember(ident,saved,observed)
   self.assertNotIn('upload-'+ident,docs.cached())

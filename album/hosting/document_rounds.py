@@ -95,7 +95,7 @@ class Documents:
 
     def remember(self, ident, features, observed):
         path = self.uploads.root/'images'/f'{ident}-full.jpg'
-        source = self.uploads.original(ident)
+        source = self.uploads.scoring_original(ident)
         stamp = scores.stamp(path, source)
         if observed == self.observation(path):
             self.cache.write('upload-'+ident, self.module, observed[0], stamp, features)
