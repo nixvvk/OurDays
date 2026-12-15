@@ -14,6 +14,7 @@ private final class NameForm: ObservableObject {
     @Published var receipts: [NameReview.Receipt] = []
     @Published var task: Task<Void,Never>?
     @Published var offset = 0
+    @Published var undoID: String?
 
 }
 
@@ -25,6 +26,12 @@ struct NameReviewSheet: View {
     let shots: [Shot]
     @Environment(\.dismiss) private var dismiss
     @StateObject private var form = NameForm()
+
+    static func checkTitle(offset: Int, limit: Int, total: Int) -> String? {
+        guard offset >= 0, offset < total, limit > 0 else { return nil }
+        let end = min(offset+limit, total)
+        return previewText("Check \(offset+1)–\(end) of \(total)", "Перевірити \(offset+1)–\(end) з \(total)")
+    }
 
     private var limit: Int { min(2000, album.pageSize ?? 0) }
     private var end: Int { min(form.offset+limit, shots.count) }
@@ -54,7 +61,10 @@ struct NameReviewSheet: View {
                         LazyVStack(alignment:.leading,spacing:10) {
                             if let page = form.page { choices(page,session:session) }
                             if !form.receipts.isEmpty {
-                                Text(previewText("Your recent approvals","Ваші останні підтвердження")).font(.headline)
+                                Divider()
+                                Text(previewText("Recent album approvals","Останні підтвердження в альбомі")).font(.headline)
+                                Text(previewText("This list includes other administrators’ changes. Undo removes only the names and links from that approval.",
+                                                 "Тут є також зміни інших адміністраторів. Скасування прибере лише імена й зв’язки, додані цим підтвердженням.")).foregroundStyle(.secondary)
                                 ForEach(form.receipts,id:\.operation) { receipt in
                                     HStack {
                                         Text("\(receipt.operation.prefix(8)) · " +
@@ -63,14 +73,7 @@ struct NameReviewSheet: View {
                                         Spacer()
                                         if receipt.undone == true { Text(previewText("Undone","Скасовано")) }
                                         else {
-                                            Button(previewText("Undo","Скасувати")) {
-                                                run {
-                                                    try await session.undo(receipt.operation)
-                                                    clear()
-                                                    form.notice = previewText("Approval undone.","Підтвердження скасовано.")
-                                                    form.receipts = try await session.history()
-                                                }
-                                            }
+                                            Button(previewText("Undo…","Скасувати…")) { form.undoID = receipt.operation }
                                         }
                                     }
                                 }
@@ -95,6 +98,23 @@ struct NameReviewSheet: View {
         }
         .padding(24).frame(width:610,height:540,alignment:.topLeading)
         .interactiveDismissDisabled(form.task != nil)
+        .alert(previewText("Undo this approval?", "Скасувати це підтвердження?"),
+               isPresented:Binding(get:{ form.undoID != nil },set:{ if !$0 { form.undoID = nil } }),
+               presenting:form.undoID) { id in
+            Button(previewText("Keep","Залишити"),role:.cancel) {}
+            Button(previewText("Undo","Скасувати"),role:.destructive) {
+                guard let session = form.session else { return }
+                run {
+                    try await session.undo(id)
+                    clear()
+                    form.notice = previewText("Approval undone.","Підтвердження скасовано.")
+                    form.receipts = try await session.history()
+                }
+            }
+        } message: { id in
+            Text(previewText("Remove the names and links added by \(id.prefix(8)) for everyone? The photos stay in the album.",
+                             "Вилучити для всіх імена й зв’язки, додані під час підтвердження \(id.prefix(8))? Фото залишаться в альбомі."))
+        }
         .onDisappear {
             form.task?.cancel()
             form.password = ""
@@ -109,6 +129,9 @@ struct NameReviewSheet: View {
                             try source.verify(selection:shots,people:people,policy:history.policy,history:history)
                         }),session) }
             }
+        } else if shots.isEmpty {
+            Text(previewText("No photos match these rules. You can still review recent approvals below.",
+                             "Жодне фото не відповідає цим правилам. Нижче можна переглянути останні підтвердження."))
         } else {
             Text(previewText("Shares photo and library IDs, edit dates and the names you matched. Keep out applies first.",
                              "Спочатку виключаємо позначені фото. Надсилаємо ідентифікатори фото й медіатеки, дати змін і зіставлені імена."))
@@ -118,7 +141,7 @@ struct NameReviewSheet: View {
                        isOn:$form.exact).onChange(of:form.exact) { _,_ in clear() }
             }
             HStack {
-                Button(previewText("Check \(form.offset+1)–\(end) of \(shots.count)", "Перевірити \(form.offset+1)–\(end) з \(shots.count)")) {
+                Button(Self.checkTitle(offset:form.offset,limit:limit,total:shots.count) ?? "—") {
                     run {
                         clear()
                         form.checking = true
@@ -185,7 +208,7 @@ struct NameReviewSheet: View {
     private func saved(_ receipt: NameReview.Receipt, _ session: NameReview) async throws {
         clear()
         form.notice = receipt.undone == true ? previewText("Already undone.","Уже скасовано.") :
-            previewText("Saved \(receipt.names) names and \(receipt.links) matches.","Збережено імен — \(receipt.names), збігів — \(receipt.links).")
+            previewText("Saved \(receipt.names) names and \(receipt.links) matches.","Збережено імен — \(receipt.names), збігів — \(receipt.links).") + " · \(receipt.operation.prefix(8))"
         form.receipts = try await session.history()
     }
 
@@ -199,8 +222,8 @@ struct NameReviewSheet: View {
             catch {
                 if form.retry {
                     form.page = nil
-                    form.notice = previewText("Result unknown. Retry or reopen History before checking again.",
-                                         "Результат невідомий. Повторіть або відкрийте історію перед новою перевіркою.")
+                    form.notice = previewText("Result unknown. Retry this approval or close and reopen Check for changes to see the latest approvals.",
+                                         "Результат невідомий. Повторіть дію або знову відкрийте «Перевірити зміни», щоб побачити останні підтвердження.")
                     if let session = form.session, let latest = try? await session.history() { form.receipts = latest }
                 } else {
                     form.notice = previewText("Check your sign-in and connection. If the selection changed, reconnect in Rules.",

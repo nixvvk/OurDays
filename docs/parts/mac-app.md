@@ -46,7 +46,7 @@ A run goes through these steps. The sidebar names them: Library, People, Privacy
 
 **Check for changes** in Preview is a separate choice for mapped members on a compatible HTTPS album. Sign in as an administrator. A check sends library and photo IDs, revisions and chosen member IDs after rechecking the local rules. On a replacement Mac you can also compare exact file hashes. The app reads available copies locally and leaves unavailable originals in iCloud. No pictures are sent. The server may be unable to verify earlier exports.
 
-Review one page at a time. Select the proposals you want and approve the displayed names and links together. History lists your recent approvals and lets you undo a page. After an interrupted reply, retry the same approval or check History before trying again. Closing the sheet ends the private session. Use Send separately for new photos.
+Review one page at a time. Select the proposals you want and approve the displayed names and links together. History lists the album’s recent approvals, including those by other administrators. Match the approval code before confirming Undo. The photos stay in place. After an interrupted reply, retry the same approval or check History before trying again. Closing the sheet ends the private session. Use Send separately for new photos.
 
 Then it sends. For each batch the app checks the album, creates a batch, uploads one file per request, waits for the album's checks, and calls finish. The [import flow](../flows/import.md) describes what the album does with the files.
 

@@ -14,6 +14,8 @@ func verifyDemo(_ wizard: Wizard) async {
     let login = NSHostingView(rootView:NameReviewSheet(source:SourceLibrary(package:package),history:History(),
                                                        album:reviewAlbum,people:[],shots:[]))
     precondition(login.fittingSize == NSSize(width:610,height:540))
+    precondition(NameReviewSheet.checkTitle(offset:0,limit:10,total:0) == nil)
+    precondition(NameReviewSheet.checkTitle(offset:10,limit:10,total:11) == previewText("Check 11–11 of 11","Перевірити 11–11 з 11"))
 
     try! FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
     precondition(!LibraryChoice.readable(package))
