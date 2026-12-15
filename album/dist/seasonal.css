@@ -1,11 +1,13 @@
-/* One switch, site.festive in config/family.json, removes the seasonal layer. */
+/* One switch, site.design (with site.festive fallback), controls the seasonal layer. Printing always uses Light. */
 .seasonal-sprig{display:none}
-html[data-festive="christmas"]{--paper:#fcfaf5;--line:#e4dfd3}
-html[data-festive="christmas"] .intro{position:relative}
-html[data-festive="christmas"] .seasonal-sprig{display:block;position:absolute;right:4px;top:7px;width:154px;height:58px;pointer-events:none;opacity:.85}
-html[data-festive="christmas"] .seasonal-sprig svg{width:100%;height:100%}
-html[data-festive="christmas"] .brand-icon{box-shadow:0 0 0 3px #fcfaf5,0 0 0 4px #b69a62}
-html[data-festive="christmas"] .eyebrow:after{content:' ✧';color:#af8c4e;font-size:17px;margin-left:10px;vertical-align:-1px}
-html[data-festive="christmas"] .topbar{border-bottom-color:#d6c6a5}
-html[data-festive="christmas"] .brand-small:before{content:'✧';font-size:20px;color:#b49458;margin-right:12px}
-@media(max-width:580px){html[data-festive="christmas"] .seasonal-sprig{width:92px;height:39px;top:-3px;right:0}html[data-festive="christmas"] .eyebrow:after{font-size:12px;margin-left:5px}}
+@media not print{
+ html[data-festive="christmas"],html[data-design="christmas"]{--paper:#fcfaf5;--line:#e4dfd3}
+ html[data-festive="christmas"] .intro,html[data-design="christmas"] .intro{position:relative}
+ html[data-festive="christmas"] .seasonal-sprig,html[data-design="christmas"] .seasonal-sprig{display:block;position:absolute;right:4px;top:7px;width:154px;height:58px;pointer-events:none;opacity:.85}
+ html[data-festive="christmas"] .seasonal-sprig svg,html[data-design="christmas"] .seasonal-sprig svg{width:100%;height:100%}
+ html[data-festive="christmas"] .brand-icon,html[data-design="christmas"] .brand-icon{box-shadow:0 0 0 3px #fcfaf5,0 0 0 4px #b69a62}
+ html[data-festive="christmas"] .eyebrow:after,html[data-design="christmas"] .eyebrow:after{content:' ✧';color:#af8c4e;font-size:17px;margin-left:10px;vertical-align:-1px}
+ html[data-festive="christmas"] .topbar,html[data-design="christmas"] .topbar{border-bottom-color:#d6c6a5}
+ html[data-festive="christmas"] .brand-small:before,html[data-design="christmas"] .brand-small:before{content:'✧';font-size:20px;color:#b49458;margin-right:12px}
+}
+@media not print and (max-width:580px){html[data-festive="christmas"] .seasonal-sprig,html[data-design="christmas"] .seasonal-sprig{width:92px;height:39px;top:-3px;right:0}html[data-festive="christmas"] .eyebrow:after,html[data-design="christmas"] .eyebrow:after{font-size:12px;margin-left:5px}}
