@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs]
 verified: f4e97d8
 ---
 
@@ -155,6 +155,7 @@ English is the base language. Ukrainian pages are generated from the English one
 - Service messages (errors) are looked up in `locales/messages.tsv`. Counts use the plural rules of the language. Dates use the page language.
 - Family member names come from the album settings (an English and a Ukrainian name for each person).
 - The festive decoration is one switch on the admin page ("Festive decoration of the pages"). When on, the page root gets `data-festive="christmas"` and `seasonal.css` adds a sprig drawing, gold accents on the logo and headings, and a paper colour. It removes nothing when off. The admin label also mentions snowflakes; the style sheet contains no snow.
+- Every colour in `album/dist/style.css` is defined once as a named CSS custom property in `:root` so design templates can swap the palette without changing layout rules.
 - The album's name, caption and icon letter are set on the admin page and applied to every page at load.
 
 ### How the pages are built and translated
@@ -237,5 +238,6 @@ For the translation rules and the other word lists, see [album/locales/README.md
 - `album/test_album_core.js`: address round trip, year counts, card titles, place fallback, stacks, crop position.
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.
+- `album/test_theme_tokens.cjs`: no hardcoded colours outside `:root` in `style.css` and `tv.css`, every colour variable defined, and default text/background pairs meet 4.5:1 contrast.
 - `album/test_shared_edits.py` and `album/test_admin.py`: edit rules, conflicts, favourites, downloads and what public edits may not do.
 - `album/test_local_album.py`: the pages are served by the real service with a made-up family.

@@ -3,7 +3,7 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, docs/TV-platforms.md, docs/TV-testing.md]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, docs/TV-platforms.md, docs/TV-testing.md]
 verified: f4e97d8
 ---
 
@@ -176,6 +176,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 ## Tests that cover it
 
 - `album/test_tv.cjs`: removed events and hidden photos never shown, newest first, grid movement, date ranges, key mapping, trips and people filters, filter before stacking, untagged photos.
+- `album/test_theme_tokens.cjs`: every colour in `album/dist/tv.css` comes from a named `:root` custom property with at least 4.5:1 contrast for normal text.
 - `scripts/test-tv-stage.py`: the accepted and refused origins, the single origin in the package, only widget files.
 - `scripts/test-tv-launch.cjs`: the launcher's navigation, retry, failure message and Back.
 - `scripts/check-tv-browser.py`: a browser run of the launcher and the TV page against a fictional album (see [TV testing](../TV-testing.md)).
