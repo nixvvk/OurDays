@@ -1,4 +1,4 @@
-import json,ssl,subprocess,tempfile,threading,unittest,urllib.error
+import json,ssl,sys,subprocess,tempfile,threading,unittest,urllib.error
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from hosting.agent_upload import Client
@@ -22,4 +22,41 @@ class HTTPSClientTests(unittest.TestCase):
   with self.assertRaises(urllib.error.URLError):Client(f'https://127.0.0.1:{self.port}',self.ca).request('/api/health')
  def test_external_host_rejected(self):
   with self.assertRaises(ValueError):Client('https://outside.example')
+
+class UploadCommandTests(unittest.TestCase):
+    def test_downloaded_helper_ignores_nearby_settings(self):
+        import album_config, refresh_static_frontend as r
+        ROOT = Path(__file__).resolve().parent
+        cfg = album_config.load(ROOT / 'fixtures/small-family.json')
+        source = (ROOT / 'hosting/agent_upload.py').read_text(encoding='utf-8')
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            root = Path(tmp)
+            (root / 'hosting').mkdir()
+            (root / 'config').mkdir()
+            (root / 'album_config.py').touch()
+            tool = root / 'hosting/agent_upload.py'
+            tool.write_text(r.agent_upload_for(cfg, source), encoding='utf-8')
+            for name in ('family.example.json', 'family.json'):
+                (root / 'config' / name).write_text(json.dumps({'server': {'url': 'http://127.0.0.1:8123'}}), encoding='utf-8')
+                out = subprocess.run([sys.executable, '-B', '-c', 'import agent_upload as a;print(a.SERVER,*sorted(a.HOSTS))'],
+                                     cwd=tool.parent, capture_output=True, encoding='utf-8', check=True)
+                self.assertEqual(out.stdout.split(), [cfg.server_url, *cfg.server_hosts])
+
+    def test_upload_connection_error_identifies_the_address(self):
+        import os, socket, album_config, refresh_static_frontend as r
+        ROOT = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, socket.socket() as reserved:
+            reserved.bind(('127.0.0.1', 0))  # intentionally no listener
+            server = 'http://127.0.0.1:' + str(reserved.getsockname()[1])
+            downloaded = Path(tmp) / 'agent_upload.py'
+            source = ROOT / 'hosting/agent_upload.py'
+            cfg = album_config.load(ROOT / 'fixtures/small-family.json')
+            downloaded.write_text(r.agent_upload_for(cfg, source.read_text(encoding='utf-8')), encoding='utf-8')
+            for tool, lang, phrase in [(source, 'en', 'Cannot connect'), (downloaded, 'uk', 'Не вдалося')]:
+                run = subprocess.run([sys.executable, '-X', 'utf8', str(tool), 'upload', tmp, '--server', server],
+                                     env=dict(os.environ, LANGUAGE=lang), capture_output=True, encoding='utf-8', timeout=20)
+                self.assertEqual(run.returncode, 1)
+                self.assertEqual(len(run.stderr.splitlines()), 1)
+                for part in (phrase, server, '--server'): self.assertIn(part, run.stderr)
+
 if __name__=='__main__':unittest.main()

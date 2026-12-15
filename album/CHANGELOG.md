@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The upload helper keeps the album's address
+
+The upload helper downloaded from the album could connect to a different address when a settings file sat in a folder next to it. It now uses the address the album wrote into it, and a failed connection prints one short line with the address and how to pass another one. Found by a rehearsal install with a made-up family. Checked: tests with settings files beside the downloaded copy and with an address that does not answer, and the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — A test proves scans land in their chosen year
 
 A new end-to-end test makes a temporary album with made-up scans, imports one folder as 1994 and the rest as an unknown year, and checks that every scan lands where it was sent and none in the year it was scanned. Checked: the test on its own and in the full run. No deployment.

@@ -3,17 +3,21 @@
 First stage: python3 agent_upload.py upload /path/to/exported/photos
 After reviewing the generated plan: python3 agent_upload.py publish /path/to/plan.json
 """
-import argparse,hashlib,json,time,urllib.request,urllib.error,urllib.parse,http.client,socket,ssl
+import argparse,os,hashlib,json,time,urllib.request,urllib.error,urllib.parse,http.client,socket,ssl
 from pathlib import Path
 # Where the home album is, and every name it answers to. The copy published on the album site carries the family's own
 # values (written by the site build from the family settings); in a checkout they are read from config/family.json,
 # or from the example family when that file does not exist yet.
 SERVER,HOSTS='http://album.local',{'album.local'}
-try:
- _c=Path(__file__).resolve().parent.parent/'config'
- _s=json.loads((_c/'family.json' if (_c/'family.json').is_file() else _c/'family.example.json').read_text(encoding='utf-8'))['server']
- SERVER=_s['url'];HOSTS={urllib.parse.urlsplit(SERVER).hostname,_s.get('host','').split(':')[0],*_s.get('otherHosts',[])}-{''}
-except (OSError,KeyError,ValueError):pass
+UPLOAD_TEXT=None
+_here=Path(__file__).resolve().parent
+if UPLOAD_TEXT is None and _here.name=='hosting' and (_here.parent/'album_config.py').is_file():
+ UPLOAD_TEXT=json.loads((_here.parent/'locales/upload-helper.json').read_text(encoding='utf-8'))
+ try:
+  _c=_here.parent/'config'
+  _s=json.loads((_c/'family.json' if (_c/'family.json').is_file() else _c/'family.example.json').read_text(encoding='utf-8'))['server']
+  SERVER=_s['url'];HOSTS={urllib.parse.urlsplit(SERVER).hostname,_s.get('host','').split(':')[0],*_s.get('otherHosts',[])}-{''}
+ except (OSError,KeyError,ValueError):pass
 FORMATS={'.jpg','.jpeg','.png','.heic','.heif','.webp'}
 
 def signature(content):
@@ -74,6 +78,12 @@ class Client:
      if answer.get('tripDoubt'):message+='. Photos: '+', '.join(f'{k} ({v})' for k,v in answer['tripDoubt'].items())
     except ValueError:message=str(e)
    raise RuntimeError(message) from None
+  except (OSError,http.client.HTTPException):
+   if __name__!='__main__':raise  # callers can still inspect the original TLS or connection error
+   language=next((os.environ[k] for k in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)),'en')
+   lang='uk' if language.lower().startswith('uk') else 'en'
+   hint=UPLOAD_TEXT[lang] if UPLOAD_TEXT else 'Cannot connect to {}. Check the address and port for upload --server.'
+   raise SystemExit(hint.format(self.url)) from None
 
 def save(path,data):
  tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8');tmp.replace(path)

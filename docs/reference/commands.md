@@ -268,7 +268,7 @@ The helper an assistant runs on a family member's computer. Standard library onl
 | `publish PLAN` | Publishes a reviewed plan. The plan must contain `"approved": true`. Writes `PLAN.result.json`. |
 
 - Changes data: yes (uploads; publishing adds events). Dry run: `upload` publishes nothing. Undo: none in the helper; the admin page hides or deletes.
-- The address must be the album's own host or loopback. Errors raise a Python exception (exit 1).
+- The downloaded copy keeps the address and allowed hosts from the album that supplied it. Only a source checkout reads the local family settings. The address must be an allowed host or loopback. A failed connection exits with code 1 and shows the address to check, including the port. Use `--server` with `upload` to choose another allowed address.
 
 ### album/privacy_worker.py
 
