@@ -2504,6 +2504,20 @@ class BackupTests(AdminBase):
   self.assertEqual(self.server.store.events(),original)
   self.assertEqual(admin.favourites()['photo-a'],'2020')
   with opened(self.server.store.db) as db:self.assertIn('stack',admin.active_stacks(db)['event'])
+ def test_date_apply_checks_affected_rows_while_index_writes(self):
+  from hosting import date_edits
+  self.login();api='/api/admin/dates';body={'event':'event','date':'1978'}
+  def apply(query):
+   ticket=self.request(api+'/preview',body)[1]['ticket']
+   original=date_edits.plan
+   def concurrent(*args):
+    result=original(*args)
+    with opened(self.server.store.db) as db:db.execute(query)
+    return result
+   with patch.object(date_edits,'plan',side_effect=concurrent):
+    return self.request(api+'/apply',dict(body,ticket=ticket))[0]
+  self.assertEqual(apply("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',0.5)"),200)
+  self.assertEqual(apply("INSERT OR REPLACE INTO edits VALUES('event','{}',1,'later')"),409)
  def test_correct_hidden_photo_and_entire_event(self):
   self.login();admin=self.server.admin;api='/api/admin/dates'
   self.hide(['photo-a']);original=self.server.store.events()

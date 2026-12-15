@@ -48,10 +48,10 @@ def project(db, events):
 
 
 def guard(db, keys):
-    state = []
+    state = [db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()]
     for key in keys:
         for query in ('SELECT * FROM edits WHERE id=?','SELECT * FROM photo_stacks WHERE event=? ORDER BY id',
-                      'SELECT * FROM upload_timeline WHERE id=?','SELECT * FROM event_cover_vote WHERE event=?',
+                      'SELECT * FROM upload_timeline WHERE id=?','SELECT * FROM archive_events WHERE id=?','SELECT * FROM event_cover_vote WHERE event=?',
                       'SELECT * FROM photo_dates WHERE source=? ORDER BY photo'):
             state.append(list(db.execute(query,(key,))))
     state.append(db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone())
@@ -89,9 +89,9 @@ def plan(admin, db, body):
     target = source if ids==all_ids else 'dated-'+digest([source,sorted(ids),day])[:32]
     keys = sorted({base,source,target})
     info = dict(count=len(ids),extra=len(ids)-len(selected),year=day[:4] or 'unknown',event=target)
-    gen = db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
-    ticket = digest([gen,event,guard(db,keys),sorted(ids),day,target])
-    return info,ticket,base,keys,sorted(ids),stacks
+    snapshot = guard(db,keys)
+    ticket = digest([event,snapshot,sorted(ids),day,target])
+    return info,ticket,base,keys,sorted(ids),stacks,snapshot
 
 
 def change(admin, db, action, body, stamp):
@@ -115,12 +115,12 @@ def change(admin, db, action, body, stamp):
         db.execute('DELETE FROM date_undo')
         response = {'ok':True}
     else:
-        version = db.execute('PRAGMA data_version').fetchone()
-        info,ticket,base,keys,ids,stacks = plan(admin,db,body)
+        info,ticket,base,keys,ids,stacks,snapshot = plan(admin,db,body)
         if action=='preview':
             return dict(info,ticket=ticket)
         db.execute('BEGIN IMMEDIATE')
-        if version!=db.execute('PRAGMA data_version').fetchone() or ticket!=body.get('ticket'):
+        # Background index updates are unrelated. Recheck the affected rows under the lock.
+        if snapshot!=guard(db,keys) or ticket!=body.get('ticket'):
             raise FileExistsError
         source, target = body['event'],info['event']
         selected = set(ids)
