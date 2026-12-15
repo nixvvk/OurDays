@@ -119,7 +119,7 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 | "Show private photos on this page", "Show private photo" | Loads the pictures of sensitive proposals. They stay covered until pressed. | n/a |
 | "Select all shown" | Selects the shown cards. | n/a |
 | "Hide selected" / "Hide from the album" / "Keep it hidden" | Hides the photos in the album. Asks first when several are selected. Closes the proposal for good. | Return it on "Hidden photos". The proposal does not reopen. |
-| "Keep selected" / "Keep in the album" / "Put back in the album" | Keeps the photos visible, or returns hidden ones. Asks first when it returns hidden photos. Closes the proposal for good. | Hide it again (administrator or the event edit window). The proposal does not reopen. |
+| "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos" for a global restore. Closes the proposal for good. | Hide it again (administrator or the event edit window). The proposal does not reopen. |
 | "Open larger" | Opens the larger picture in a new tab. | n/a |
 
 #### Confirm people (`?people=1`) and Find a relative (`?people=discover`)

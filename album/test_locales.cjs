@@ -1530,4 +1530,35 @@ for(const lang of ['en','uk']){
   assert.equal(runPosts[2].body.version,1);
   assert.equal(restoreBtn.disabled,false);
  });
+
+ test(lang+' admin privacy check uses Keep for this check and reports stillHidden directing to Hidden photos',async()=>{
+  const {ctx}=adminPage(lang);
+  const reviewSec={hidden:true},listEl={innerHTML:'',children:[]},toastEl={textContent:'',classList:{add(){},remove(){}}};
+  const prevQuery=ctx.document.querySelector,prevQueryAll=ctx.document.querySelectorAll;
+  ctx.document.querySelector=sel=>sel==='#admin-review'?reviewSec:sel==='#admin-review-list'?listEl:sel==='#toast'?toastEl:prevQuery(sel);
+  ctx.document.querySelectorAll=sel=>sel==='.admin-review-kind[open]'?[]:prevQueryAll(sel);
+  vm.runInContext(`review={kinds:{document:{total:2,items:[
+   {photo:'p1',date:'2026-07-01',eventTitle:'Trip',thumb:'/t1',preview:'/p1',hidden:true,score:0.9},
+   {photo:'p2',date:'2026-07-01',eventTitle:'Trip',thumb:'/t2',preview:'/p2',hidden:false,score:0.7}
+  ]}}}`,ctx);
+  ctx.renderReview();
+  const keepLabel=lang==='uk'?'Залишити за цією перевіркою':'Keep for this check';
+  assert.ok(listEl.innerHTML.includes(keepLabel),`missing "${keepLabel}"`);
+  assert.ok(!listEl.innerHTML.includes(lang==='uk'?'Повернути в альбом':'Put back in the album'));
+
+  let reply={decided:2,stillHidden:1};
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  ctx.askAdmin=async()=>true;
+  ctx.load=async()=>{};
+  ctx.fetch=async()=>({ok:true,status:200,json:async()=>reply});
+  await ctx.decideReview('document',['p1','p2'],'keep');
+  assert.match(toastEl.textContent,/2/);
+  assert.match(toastEl.textContent,/1/);
+  assert.ok(toastEl.textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),toastEl.textContent);
+
+  reply={decided:1,stillHidden:0};
+  await ctx.decideReview('document',['p2'],'keep');
+  assert.match(toastEl.textContent,/1/);
+  assert.ok(!toastEl.textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),toastEl.textContent);
+ });
 }

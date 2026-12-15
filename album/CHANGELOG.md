@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Privacy check: "Keep for this check"
+
+The Privacy check on the admin page now matches how hiding works since schema 3. Keeping a photo clears only that check, and the page says how many photos stay hidden for another reason. To return a photo completely, use Hidden photos. Checked: page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Background work resumes safely
 
 The album now has a queue for the work it does after an upload (filters, faces, series, covers). If the computer restarts or the album is restored from a backup, the work continues where it stopped, without doing anything twice, and nothing computed before a restore is applied afterwards. If a photo is hidden, moved or changed while it is being processed, that result is not published. The admin page shows any stage that failed or is waiting. Nothing uses the queue yet; the checks that will use it come next. The database moves to version 4, and the previous release refuses it. To go back, restore the backup taken before the update. Checked: 238 service tests, including restart, restore, and deleting a photo mid-run. No deployment.
