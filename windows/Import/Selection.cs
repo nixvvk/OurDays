@@ -120,6 +120,7 @@ public sealed class Selection
         var receipts = existing?.Receipts != null
             ? new Dictionary<string, SavedReceipt>(existing.Receipts, StringComparer.Ordinal)
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
+        var knownFiles = Library.Photos.Select(p => p.Relative).ToArray();
         return new SavedAlbumState(
             SavedAlbumState.CurrentVersion,
             Album.Address.AbsoluteUri,
@@ -130,7 +131,8 @@ public sealed class Selection
             choices,
             zones,
             existing?.Pending,
-            receipts);
+            receipts,
+            knownFiles);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
@@ -152,7 +154,17 @@ public sealed class Selection
         if (!sameLibrary) return;
 
         var photosByRelative = Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
-        chosen.Clear();
+        // Keep rule-derived choices for newly added files; replay saved choices for files seen at the last save.
+        if (saved.KnownFiles != null)
+        {
+            var seen = saved.KnownFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var photo in chosen.Keys.Where(p => seen.Contains(p.Relative)).ToArray())
+                chosen.Remove(photo);
+        }
+        else
+        {
+            chosen.Clear();
+        }
         foreach (var savedChoice in saved.Choices)
         {
             if (!photosByRelative.TryGetValue(savedChoice.Relative, out var photo)) continue;

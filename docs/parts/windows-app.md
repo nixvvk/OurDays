@@ -142,15 +142,16 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 ### What it remembers on the PC
 
 - `%LOCALAPPDATA%\OurDays\import.key`: 32 random bytes created on the first album comparison or send, restricted to the current Windows user. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
-- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, Takeout time zone choices, any unfinished batch checkpoint (batch ID, items, acknowledged upload IDs), and earlier per-photo receipts. It holds no photo bytes or passwords.
+- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
 
 ### Pause and resume
 
 - "Stop" cancels the running scan, connect or send. A connection loss or closing the app leaves the last saved batch checkpoint on disk.
-- Reopening the app offers **"Resume import"** on Step 1 when an unfinished batch exists, or on Step 5 after reconnecting to that album. Resume reuses the same batch ID and upload IDs, skips files the album already received, and reconciles the waiting batch against the current folder and choices:
+- Reopening the app offers **"Resume import"** on Step 1 when an unfinished batch exists, or on Step 5 after reconnecting to that album. Resume asks the album which files it already received, skips those files, and reconciles the waiting batch against the current folder and choices:
   - files that disappeared from the folder, or no longer match the current choices, are left out of the old batch;
   - files that were edited on disk are left out of the old batch and sent in the next batch with their new revision;
-  - a photo that is now set to **Keep out** is never sent — and if the album had already received it in the unfinished batch, the app reports the count and does not finish the batch with it;
+  - if the album already received any file in the old batch that no longer fits (edited, changed member, or now set to **Keep out**), the old batch is left unfinished so that file is never closed or published with it, and all current choices go into a new batch;
+  - a photo that is now set to **Keep out** is never sent — and if the album had already received it in the unfinished batch, the app reports the count and leaves that batch unfinished;
   - if no waiting photos remain for the old batch, the old batch is not finished and earlier import receipts stay intact.
 - Completed batches stay in the album and may be visible to the family at once. "Stop" cannot undo them.
 

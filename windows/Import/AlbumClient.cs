@@ -320,30 +320,27 @@ public sealed class AlbumClient : IDisposable
                     var received = remote.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
                     var (keepItems, report) = ReconcilePending(pending, review, received);
                     resumeReport = report;
-                    if (keepItems.Count == 0)
+                    var keepIds = keepItems.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+                    bool foreignReceived = received.Except(keepIds).Any();
+                    if (keepItems.Count == 0 || foreignReceived)
                     {
-                        // Leave the old batch unfinished so removed or now-blocked photos are never published.
+                        // Finishing closes the whole batch on the server; if the album already received any file
+                        // that no longer fits, leave the old batch unfinished and send all current choices in a new batch.
                         SaveCheckpoint(null);
                     }
                     else
                     {
-                        var ack = pending.Acknowledged.ToHashSet(StringComparer.Ordinal);
-                        ack.UnionWith(received);
                         int sent = 0;
                         foreach (var item in keepItems)
                         {
                             stop.ThrowIfCancellationRequested();
                             progress?.Report($"Resuming batch · photo {++sent:N0} of {keepItems.Count:N0}…");
                             if (!received.Contains(item.Id))
-                            {
                                 await Upload(endpoint, item, stop);
-                                ack.Add(item.Id);
-                                SaveCheckpoint(pending with { Acknowledged = [.. ack] });
-                            }
                         }
 
                         progress?.Report($"Album checking resumed batch · {keepItems.Count:N0} photos");
-                        var settled = await PollBatch(endpoint, keepItems.Select(i => i.Id).ToArray(), allowExtraFiles: true, stop);
+                        var settled = await PollBatch(endpoint, keepItems.Select(i => i.Id).ToArray(), allowExtraFiles: false, stop);
                         var result = await FinishBatch(url, pending.BatchId, keepItems, stop);
                         total = total.Plus(result);
                         RecordReceipts(receipts, keepItems, settled);
@@ -380,8 +377,6 @@ public sealed class AlbumClient : IDisposable
                 stop.ThrowIfCancellationRequested();
                 progress?.Report($"Sending photo {++done:N0} of {count:N0}…");
                 await Upload(endpoint, item, stop);
-                ack.Add(item.Id);
-                SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, ack));
             }
 
             progress?.Report($"Album checking photos · {done:N0} of {count:N0}");

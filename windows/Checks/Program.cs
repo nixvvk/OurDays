@@ -297,16 +297,18 @@ static async Task CheckPersistentResume(string parentRoot)
         catch (OperationCanceledException) { }
 
         var saved = st.Load(dest.Address);
-        Check(saved?.Pending != null && saved.Pending.Acknowledged.Length == 1 && saved.Pending.Items.Length == 3,
+        Check(saved?.Pending != null && saved.Pending.Items.Length == 3,
             name + ": pending batch persisted after interrupt");
         server.OnHitUpload = null;
         return (folder, sdir, server, saved!.Pending!.Items.Select(i => i.Id).ToArray());
     }
 
     // 1. Nothing changed: new AlbumClient reuses exact same batch & upload IDs without resending p1.
+    // Also verify StateStore is written only at batch start and batch end (not after every photo).
     {
         var (folder, sdir, server, ids) = await StartInterrupted("unchanged");
-        var st = new StateStore(sdir);
+        int writes = 0;
+        var st = new StateStore(sdir, protectFile: _ => writes++);
         Check(st.LoadLatestPending()?.Pending != null, "unchanged: LoadLatestPending finds batch");
         using var reopened = new AlbumClient(server);
         var dest = await reopened.Connect("https://resume.test");
@@ -316,6 +318,7 @@ static async Task CheckPersistentResume(string parentRoot)
         Check(outcome.Summary == new Summary(3, 0, 0, 0) && !outcome.Resume.HasChanges, "unchanged summary");
         Check(server.BatchesCreated == 1 && server.TotalUploads == 3, "unchanged reuses batch and skips received file");
         Check(server.FinishedIds.SetEquals(ids), "unchanged finished exact IDs");
+        Check(!OperatingSystem.IsWindows() || writes <= 2, "resumed batch writes state only on batch end");
         var after = st.Load(dest.Address)!;
         Check(after.Pending == null && after.Receipts.ContainsKey("earlier-photo") && after.Receipts.Count == 4,
             "unchanged cleared pending and kept history");
@@ -367,7 +370,7 @@ static async Task CheckPersistentResume(string parentRoot)
         Check(outcome.Summary == new Summary(2, 0, 0, 0) && !server.FinishedIds.Contains(ids[1]), "unselected omitted");
     }
 
-    // 5. Person now kept out (already received in unfinished batch!): never finished, notice reported.
+    // 5. Person now kept out (already received in unfinished batch!): old batch left unfinished, safe photos sent in new batch.
     {
         var (folder, sdir, server, ids) = await StartInterrupted("blocked", takeout: true);
         var st = new StateStore(sdir);
@@ -381,8 +384,84 @@ static async Task CheckPersistentResume(string parentRoot)
         var outcome = await reopened.SendWithState(sel, "win-key", st, null, default);
         Check(outcome.Resume.DroppedBlocked == 1 && outcome.Resume.BlockedAlreadyReceived == 1, "blocked already received");
         Check(outcome.Resume.Note().Contains("Keep out") && outcome.Resume.Note().Contains("not finished"), "blocked note");
-        Check(!server.FinishedIds.Contains(ids[0]) && outcome.Summary == new Summary(2, 0, 0, 0),
-            "blocked photo excluded from finish while safe photos finish");
+        Check(!server.FinishedBatches.Contains(1.ToString("x32")), "old batch left unfinished when it holds a now-blocked file");
+        Check(server.BatchesCreated == 2 && !server.FinishedIds.Contains(ids[0]) && outcome.Summary == new Summary(2, 0, 0, 0),
+            "safe photos sent in new batch while blocked photo is never finished");
+    }
+
+    // 5b. Similar photo already received in old batch, person corrected before resuming:
+    // old batch stays unfinished so the server never marks the old copy known; new batch sends both with corrected members.
+    {
+        var folder = Path.Combine(parentRoot, "p1-similar-changed");
+        var sdir = Path.Combine(parentRoot, "p1-state-similar-changed");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "p1.jpg"), "img-1");
+        File.WriteAllText(Path.Combine(folder, "p2.jpg"), "img-2");
+        var server = new ResumeSimulated();
+        var st = new StateStore(sdir);
+        using var firstClient = new AlbumClient(server);
+        var dest = await firstClient.Connect("https://resume.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        var ivy = dest.Info.Members[0];
+        var kit = dest.Info.Members[1];
+        foreach (var p in lib.Photos) sel.Assign(p, [ivy]);
+        st.Save(sel.ExportState());
+
+        // Interrupt after BOTH photos are received, with p2 in status "similar".
+        string p2Id = Library.Digest(lib.LibraryId("win-key") + "\np2.jpg");
+        server.FileStatusOverrides[p2Id] = "similar";
+        using var cts = new CancellationTokenSource();
+        server.AfterUploads = 2;
+        server.OnHitUpload = cts.Cancel;
+        try { await firstClient.SendWithState(sel, "win-key", st, null, cts.Token); throw new Exception("interrupt missed"); }
+        catch (OperationCanceledException) { }
+        server.OnHitUpload = null;
+
+        // Reopen, correct p2's person to kit, and resume.
+        using var reopened = new AlbumClient(server);
+        var dest2 = await reopened.Connect("https://resume.test");
+        var lib2 = Library.Scan(folder, false);
+        var sel2 = new Selection(lib2, dest2);
+        sel2.RestoreFrom(st.Load(dest2.Address)!);
+        sel2.Assign(lib2.Photos.Single(p => p.Relative == "p2.jpg"), [kit]);
+        var outcome = await reopened.SendWithState(sel2, "win-key", st, null, default);
+
+        Check(!server.FinishedBatches.Contains(1.ToString("x32")), "old batch with changed similar file left unfinished");
+        Check(server.BatchesCreated == 2 && outcome.Summary == new Summary(2, 0, 0, 0), "both photos finished in new batch");
+        Check(server.FinishedMembers.TryGetValue(p2Id, out var members) && members.SequenceEqual(["kit"]),
+            "corrected person arrived for similar photo instead of being skipped as known");
+    }
+
+    // 7. New photo added to the same folder follows saved rules while earlier manual choices stay intact.
+    {
+        var folder = Path.Combine(parentRoot, "p1-new-photo");
+        var sdir = Path.Combine(parentRoot, "p1-state-new-photo");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "img-a");
+        File.WriteAllText(Path.Combine(folder, "a.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "img-b");
+        File.WriteAllText(Path.Combine(folder, "b.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+        var server = new ResumeSimulated();
+        using var client = new AlbumClient(server);
+        var dest = await client.Connect("https://resume.test");
+        var lib1 = Library.Scan(folder, true);
+        var sel1 = new Selection(lib1, dest);
+        sel1.Rules["Sky"].Include = dest.Info.Members[0];
+        sel1.ApplyRules();
+        sel1.Remove(lib1.Photos.Single(p => p.Relative == "a.jpg")); // user manually excluded a.jpg
+        var st = new StateStore(sdir);
+        st.Save(sel1.ExportState());
+
+        // Later, a new photo c.jpg matching the saved rule is added to the same folder.
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "img-c");
+        File.WriteAllText(Path.Combine(folder, "c.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+        var lib2 = Library.Scan(folder, true);
+        var sel2 = new Selection(lib2, dest);
+        sel2.RestoreFrom(st.Load(dest.Address)!);
+        Check(sel2.Get(lib2.Photos.Single(p => p.Relative == "a.jpg")) == null, "manual unselect preserved for old photo");
+        Check(sel2.Get(lib2.Photos.Single(p => p.Relative == "b.jpg")) != null, "saved selection preserved for old photo");
+        Check(sel2.Get(lib2.Photos.Single(p => p.Relative == "c.jpg")) != null, "newly added photo selected by saved rules");
     }
 
     // 6. All waiting photos gone: old batch not finished, pending cleared, earlier receipts preserved.
@@ -419,6 +498,9 @@ sealed class ResumeSimulated : HttpMessageHandler
     public Action? OnHitUpload;
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
+    public readonly HashSet<string> FinishedBatches = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, string[]> FinishedMembers = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, string> FileStatusOverrides = new(StringComparer.Ordinal);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken stop)
     {
@@ -430,7 +512,10 @@ sealed class ResumeSimulated : HttpMessageHandler
         switch (path)
         {
             case "/api/import/info":
-                return Reply(new AlbumInfo(2, "Resume Demo", [new Member("ivy", "Ivy", [], "person")]));
+                return Reply(new AlbumInfo(2, "Resume Demo", [
+                    new Member("ivy", "Ivy", [], "person"),
+                    new Member("kit", "Kit", [], "person")
+                ]));
             case "/api/uploads/status":
                 return Reply(new Limits(true, true, true, 5000, 3, ["JPEG", "PNG"]));
             case "/api/import/known":
@@ -468,21 +553,25 @@ sealed class ResumeSimulated : HttpMessageHandler
         {
             FinishCalls++;
             batch.Published = true;
+            FinishedBatches.Add(batchId);
+            // Match the real service: once a batch is published, every file received in that batch counts as known.
+            foreach (var (recId, recRev) in batch.Received) known[recId] = recRev;
             using var doc = JsonDocument.Parse(body);
-            var ids = doc.RootElement.GetProperty("photos").EnumerateArray()
-                .Select(p => p.GetProperty("id").GetString()!).ToArray();
-            foreach (var id in ids)
+            var photoItems = doc.RootElement.GetProperty("photos").EnumerateArray().ToArray();
+            foreach (var photoItem in photoItems)
             {
+                string id = photoItem.GetProperty("id").GetString()!;
+                string[] members = photoItem.GetProperty("members").EnumerateArray().Select(m => m.GetString()!).ToArray();
                 FinishedIds.Add(id);
+                FinishedMembers[id] = members;
                 if (FinishCalls == 1) FirstBatchFinishedIds.Add(id);
-                if (batch.Received.TryGetValue(id, out var rev)) known[id] = rev;
             }
-            return Reply(new Summary(ids.Length, 0, 0, 0));
+            return Reply(new Summary(photoItems.Length, 0, 0, 0));
         }
         return Reply(new
         {
             published = batch.Published,
-            files = batch.Received.Keys.Select(id => new { id, status = "ready" })
+            files = batch.Received.Keys.Select(id => new { id, status = FileStatusOverrides.GetValueOrDefault(id, "ready") })
         });
     }
 }
