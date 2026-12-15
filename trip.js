@@ -60,7 +60,11 @@ function previewOnTV(ids) {
   byId('tv').dispatchEvent(new CustomEvent('sample-trip', {detail:[...ids, 'family']}))
 }
 watchPicks.onclick = () => previewOnTV(selected)
-const photo = id => '<img src="trip/'+id+'.jpg" alt="'+labels[id]+'" decoding="async">'
+const sizes = {family:[1250,833]}
+const photo = id => {
+  const [w,h] = sizes[id] || [688,456]
+  return '<img src="trip/'+id+'.jpg" alt="'+labels[id]+'" width="'+w+'" height="'+h+'" loading="lazy" decoding="async">'
+}
 const countText = count => count + (ukrainian ? ' фото' : count === 1 ? ' photo' : ' photos')
 const steps = ukrainian ? [
   ['Виберіть людину.', 'Бабуся хоче побачити, як Лія провела день на пляжі. Мама й тато вибирають Лію кожен у своїй медіатеці. Our Days знаходить фото за наявними позначками.', 'Знайти фото Лії', 'Усі фото вигадані. Встановлювати застосунок чи входити в обліковий запис не потрібно.'],
@@ -115,7 +119,7 @@ function render(moveFocus=false) {
     const message = ukrainian ? 'А в мене є фото, де ви всі троє!' : 'Got one of all three of you!'
     board.innerHTML = '<div class="event"><h3>'+place+' <span>'+date+' · '+countText(total)+'</span></h3>'+
       '<div class="gallery stage'+step+' n'+picks.length+'">'+(step===3?photo('family'):'')+picks.map(photo).join('')+'</div>'+
-      (step === 2 ? '<div class="message"><img alt="" src="trip/maya.jpg"><div><strong>'+sender+'</strong><br>'+message+'</div>'+photo('family')+'</div>' : '')+'</div>'
+      (step === 2 ? '<div class="message"><img alt="" src="trip/maya.jpg" width="132" height="88" loading="lazy" decoding="async"><div><strong>'+sender+'</strong><br>'+message+'</div>'+photo('family')+'</div>' : '')+'</div>'
   }
   if (moveFocus) {
     byId('step-title').focus({preventScroll:true})

@@ -14,19 +14,20 @@
   <meta property="og:description" content="Виберіть рідних за іменами, а Our Days збере фото в альбом за подіями й подорожами. Переглядайте його разом на телевізорі. Спробуйте на прикладі однієї родини.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Мама, тато й донька сміються на березі моря">
-  <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
+  <link rel="alternate" type="text/plain" title="Налаштування для ШІ-помічників" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=family4">
+  <link rel="stylesheet" href="style.css?v=family5">
   <link rel="canonical" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/">
   <script src="language.js?v=1"></script>
-  <script src="tv-demo.js?v=2" defer></script>
-  <script src="trip.js?v=4" defer></script>
+  <script src="tv-demo.js?v=3" defer></script>
+  <script src="trip.js?v=5" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Перейти до змісту</a>
   <header class="wrap">
     <a class="brand" href="uk.html"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Головне меню">
@@ -44,7 +45,7 @@
       <a lang="uk" hreflang="uk" href="uk.html" aria-current="page" aria-label="Українська" title="Українська">УКР</a>
     </div>
   </header>
-  <main>
+  <main id="main">
     <section class="hero wrap" aria-labelledby="headline">
       <div>
         <p class="kicker">Родинний альбом з відкритим кодом</p>
@@ -72,9 +73,9 @@
     </section>
     <a class="wrap era" href="#timeline">
       <span class="prints-row" aria-hidden="true">
-        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy">
-        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy">
-        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy">
+        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
+        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
+        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
       </span>
       <span class="era-copy"><strong>А якщо фото збиралися 20 років?</strong>Дві медіатеки й старий диск стають однією родинною хронікою.</span>
       <span class="textlink">До і після <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l15 15M6 20h13V7"/></svg></span>
@@ -98,9 +99,9 @@
         </div>
         <div class="tv-preview" aria-label="Приклад слайд-шоу з родинної поїздки до Кашкайша" role="group">
           <div class="tv-room">
-            <img class="room-photo" src="trip/living-room.webp" alt="Родина на дивані разом переглядає фото з відпочинку на морі" width="1536" height="1024" loading="lazy">
+            <img class="room-photo" src="trip/living-room.webp" alt="Родина на дивані разом переглядає фото з відпочинку на морі" width="1536" height="1024" loading="lazy" decoding="async">
             <div class="tv-slides" id="tv-slides">
-              <img src="trip/spin.jpg" alt="Мама й Лія танцюють біля моря" width="960" height="640">
+              <img src="trip/spin.jpg" alt="Мама й Лія танцюють біля моря" width="688" height="456" loading="lazy" decoding="async">
             </div>
           </div>
           <div class="remote" id="remote" hidden>
@@ -141,7 +142,7 @@
           </div>
           <div id="board" class="board"></div>
           <div class="demo-controls">
-            <div class="actions"><button class="primary" id="next"></button><button class="quiet" id="back" hidden>Назад</button></div>
+            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Назад</button></div>
             <p class="hint" id="hint" role="status"></p>
             <a class="textlink" href="#tv" id="watch-picks" hidden>Переглянути ці фото в режимі ТБ <span aria-hidden="true">↑</span></a>
           </div>
@@ -171,33 +172,33 @@
       </div>
       <div id="sources" class="archive-sources" hidden>
         <figure>
-          <div><img loading="lazy" src="trip/ride.jpg" alt="Тато катає Лію на спині"><img loading="lazy" src="trip/coffee.jpg" alt="Дві чашки кави в кав’ярні"><img loading="lazy" src="trip/birthday.webp" alt="Перший день народження Лії"></div>
+          <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Тато катає Лію на спині"><img loading="lazy" decoding="async" width="688" height="456" src="trip/coffee.jpg" alt="Дві чашки кави в кав’ярні"><img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Перший день народження Лії"></div>
           <figcaption>Мамина медіатека <small>Apple Photos</small></figcaption>
         </figure>
         <figure>
-          <div><img loading="lazy" src="trip/spin.jpg" alt="Танці на пляжі"><img loading="lazy" src="trip/tiles.jpg" alt="Блакитна кахля з візерунком"><img loading="lazy" src="trip/canal.webp" alt="Мама й тато біля каналу"></div>
+          <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/spin.jpg" alt="Танці на пляжі"><img loading="lazy" decoding="async" width="688" height="456" src="trip/tiles.jpg" alt="Блакитна кахля з візерунком"><img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Мама й тато біля каналу"></div>
           <figcaption>Татова медіатека <small>Експорт із Google Фото</small></figcaption>
         </figure>
         <figure>
-          <div><img loading="lazy" src="trip/canoe.webp" alt="Каное на заході сонця"><img loading="lazy" src="trip/lake.webp" alt="Бабуся й дідусь у поході"></div>
+          <div><img loading="lazy" decoding="async" width="760" height="504" src="trip/canoe.webp" alt="Каное на заході сонця"><img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Бабуся й дідусь у поході"></div>
           <figcaption>Диск бабусі й дідуся <small>Старі папки з фотоапарата</small></figcaption>
         </figure>
       </div>
       <ol class="archive-years" id="years" aria-label="Приклад родинної хроніки від найновіших подій до найдавніших">
         <li><time datetime="2026-06">2026</time>
-          <img loading="lazy" src="trip/ride.jpg" alt="Лія з татом на пляжі">
+          <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Лія з татом на пляжі">
           <div>Кашкайш <small>Червень · Сімейна подорож</small></div>
         </li>
         <li><time datetime="2020-03">2020</time>
-          <img loading="lazy" src="trip/birthday.webp" alt="Мама й Лія зі святковим тортом">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Мама й Лія зі святковим тортом">
           <div>Лії один рік <small>Березень · Удома</small></div>
         </li>
         <li><time datetime="2013-11">2013</time>
-          <img loading="lazy" src="trip/canal.webp" alt="Мама й тато на мосту через канал">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Мама й тато на мосту через канал">
           <div>Амстердам <small>Листопад · Поїздка на вихідні</small></div>
         </li>
         <li><time datetime="2004-07">2004</time>
-          <img loading="lazy" src="trip/lake.webp" alt="Бабуся й дідусь ставлять намет біля озера">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Бабуся й дідусь ставлять намет біля озера">
           <div>З наметом в Альпах <small>Липень · Сімейна подорож</small></div>
         </li>
       </ol>
@@ -206,7 +207,7 @@
         <article><h3>Почніть із наявних позначок</h3>
         <p>Скористайтеся позначками людей з Apple Photos або Google Takeout. У старих папках без позначок застосунок для Windows дає змогу вказати людей одразу для кількох фото. Перегляньте добірку перед надсиланням.</p></article>
         <article><h3>Одна обкладинка на всю серію</h3>
-        <p>Десять знімків тієї самої усмішки? Об’єднайте схожі кадри в серію та виберіть обкладинку. Відкрийте серію, щоб переглянути решту й змінити свій вибір.</p>
+        <p>Десять знімків тієї самої усмішки? Об’єднайте схожі кадри в серію та виберіть обкладинку. Відкрийте серію, щоб переглянути решту й змінити свій вибір.</p></article>
         <article><h3>Тільки ви вдвох</h3>
         <p>На телевізорі виберіть два імені й увімкніть <strong>«Тільки разом»</strong>. Побачите спільні фото, де не позначено інших членів родини. Або натисніть <strong>«Здивуй мене»</strong>, і альбом сам вибере спогад.</p></article>
       </div>
@@ -231,7 +232,7 @@
             </div>
             <span id="copy-status" role="status"></span>
             <details id="setup-details"><summary>Прочитати запит</summary>
-              <blockquote id="setup-prompt">Допоможи мені налаштувати Our Days удома. Прочитай https://ourdays.dev/llms.txt та інструкцію на GitHub за посиланням. Спочатку перевір, чи вже є альбом. Якщо немає, покажи демонстрацію з вигаданими даними. Став запитання по одному. Паролі й вибір фото залиш мені. Перевір резервну копію, перезапуск, невеликий імпорт за моєю згодою та доступ із ТБ. Скажи, що вдалося перевірити і що залишилося.</blockquote>
+              <blockquote id="setup-prompt">Допоможи мені налаштувати Our Days удома. Прочитай https://ourdays.dev/llms.txt та інструкцію на GitHub за посиланням. Спочатку перевір, чи вже є альбом. Якщо немає, покажи демонстрацію з вигаданими даними. Став запитання по одному. Паролі, підпис і вибір фото залиш мені. Збережи альбом приватним. Перевір резервну копію, перезапуск, невеликий імпорт за моєю згодою та доступ із ТБ. Скажи, що вдалося перевірити, що не перевірено і що потребує моєї участі.</blockquote>
             </details>
           </div>
           <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Налаштувати самостійно ↗</a>
@@ -261,8 +262,8 @@
         </div>
       </div>
     </section>
-    <section class="faq wrap" id="questions">
-      <div><p class="kicker">Корисно знати</p><h2>Запитання</h2></div>
+    <section class="faq wrap" id="questions" aria-labelledby="questions-heading">
+      <div><p class="kicker">Корисно знати</p><h2 id="questions-heading">Запитання</h2></div>
       <div>
         <details id="tv-setup">
           <summary>Як дивитися фото на телевізорі?</summary>

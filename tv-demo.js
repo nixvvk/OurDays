@@ -12,15 +12,19 @@
   const uk = document.documentElement.lang === 'uk'
   const playLabel = play.querySelector('span').textContent
   const frames = [
-    {id:'spin', mum:true, alt:screen.firstElementChild.alt},
-    {id:'ride', dad:true, alt:uk ? 'Тато катає Лію на спині' : 'Lia riding on Dad’s back'},
-    {id:'shell', alt:uk ? 'Лія показує мушлю' : 'Lia showing a seashell'},
-    {id:'ice', alt:uk ? 'Лія їсть морозиво' : 'Lia eating ice cream'},
-    {id:'family', mum:true, dad:true, alt:uk ? 'Лія з мамою й татом на пляжі' : 'Lia with both parents on the beach'}
+    {id:'spin', mum:true, w:688, h:456, alt:screen.firstElementChild.alt},
+    {id:'ride', dad:true, w:688, h:456, alt:uk ? 'Тато катає Лію на спині' : 'Lia riding on Dad’s back'},
+    {id:'shell', w:688, h:456, alt:uk ? 'Лія показує мушлю' : 'Lia showing a seashell'},
+    {id:'ice', w:688, h:456, alt:uk ? 'Лія їсть морозиво' : 'Lia eating ice cream'},
+    {id:'family', mum:true, dad:true, w:1250, h:833, alt:uk ? 'Лія з мамою й татом на пляжі' : 'Lia with both parents on the beach'}
   ]
   for (const [i, frame] of frames.entries()) {
     const img = i === 0 ? screen.firstElementChild : new Image()
     if (i) {
+      img.loading = 'lazy'
+      img.decoding = 'async'
+      img.width = frame.w
+      img.height = frame.h
       img.src = 'trip/' + frame.id + '.jpg'
       img.alt = frame.alt
       screen.append(img)
@@ -71,10 +75,15 @@
   play.onclick = () => playback(!timer)
   remote.querySelector('.rewind').onclick = () => stepBy(-1)
   remote.querySelector('.forward').onclick = () => stepBy(1)
-  remote.addEventListener('keydown', event => {
+  function stepKeys(event) {
     if (!['ArrowRight','ArrowLeft'].includes(event.key)) return
     event.preventDefault()
     stepBy(event.key === 'ArrowRight' ? 1 : -1)
+  }
+  remote.addEventListener('keydown', stepKeys)
+  zoom.addEventListener('keydown', event => {
+    if (remote.contains(event.target)) return
+    stepKeys(event)
   })
   expand.hidden = !zoom.showModal
   expand.onclick = () => {
