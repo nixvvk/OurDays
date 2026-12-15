@@ -1,0 +1,176 @@
+"""One album queue. Inference runs between transactions. Only finish may commit results."""
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+
+STAGES = ('documents', 'nudity', 'faces', 'series', 'covers')
+LEASE = 120
+LIMIT = 32
+
+
+def migrate(db):
+    db.execute("CREATE TABLE processing_epoch(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
+    db.execute("INSERT INTO processing_epoch VALUES(1,?)", (secrets.token_hex(16),))
+    db.execute("""CREATE TABLE processing_job(
+        id INTEGER PRIMARY KEY, kind TEXT NOT NULL, module TEXT NOT NULL, retry TEXT UNIQUE NOT NULL,
+        version TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued',
+        cursor INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        token TEXT, expiry REAL, predecessor INTEGER)""")
+    db.execute("CREATE INDEX processing_state ON processing_job(state,id)")
+    db.execute("""CREATE TABLE processing_item(job INTEGER, position INTEGER, photo TEXT NOT NULL,
+                  PRIMARY KEY(job,position)) WITHOUT ROWID""")
+    db.execute("CREATE INDEX processing_photo ON processing_item(photo,job)")
+
+
+def restored(db):
+    db.execute("UPDATE processing_epoch SET value=?", (secrets.token_hex(16),))
+    db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=0 WHERE state='working'")
+
+
+def epoch(db):
+    if db.execute("SELECT 1 FROM settings WHERE key='restore.pending'").fetchone():
+        return None
+    return db.execute("SELECT value FROM processing_epoch").fetchone()[0]
+
+
+def enqueue(db, kind, module, retry, version, photos, predecessor=None):
+    """The transaction that triggered the work also owns its retry key."""
+    if not db.in_transaction or kind not in ('index-new', 'rescore-all', 'run') or module not in STAGES:
+        raise ValueError('Invalid request')
+    if any(not isinstance(value, str) or not 1 <= len(value) <= 256 for value in (retry, version)):
+        raise ValueError('Invalid request')
+    ids = sorted(set(photos))
+    if not ids or not all(re.fullmatch(r'[A-Za-z0-9_-]{1,160}', p) for p in ids):
+        raise ValueError('Invalid photo list')
+    digest = hashlib.sha256(json.dumps([kind, module, version, ids, predecessor]).encode()).hexdigest()
+    prior = db.execute("SELECT id,digest FROM processing_job WHERE retry=?", (retry,)).fetchone()
+    if prior:
+        if prior[1] != digest:
+            raise ValueError('Invalid request')
+        return prior[0]
+    job = db.execute("""INSERT INTO processing_job(kind,module,retry,version,digest,total,predecessor)
+                        VALUES(?,?,?,?,?,?,?)""", (kind, module, retry, version, digest, len(ids), predecessor)).lastrowid
+    db.executemany("INSERT INTO processing_item VALUES(?,?,?)", ((job, n, p) for n, p in enumerate(ids)))
+    return job
+
+
+def published(db, photos):
+    # A standalone upload store can also be used without the editing service.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
+        return
+    ids = sorted('upload-' + photo for photo in photos)
+    # A previous publication can have been undone before this one.
+    prior_count = db.execute("""SELECT coalesce(max(job),0) FROM processing_item
+        JOIN processing_job ON job=id WHERE photo IN (SELECT value FROM json_each(?))
+        AND state='stale'""", (json.dumps(ids),)).fetchone()[0]
+    version = hashlib.sha256(json.dumps([ids, prior_count]).encode()).hexdigest()
+    prior = None
+    for module in STAGES:
+        prior = enqueue(db, 'index-new', module, 'publish:' + module + ':' + version, version, ids, prior)
+
+
+def invalidate(db, photos):
+    # Invalidate the affected plans, never unrelated jobs or caption-only changes.
+    db.executemany("""UPDATE processing_job SET state='stale',token=NULL,expiry=NULL
+        WHERE state IN ('working','queued') AND id IN (SELECT job FROM processing_item WHERE photo=?)""",
+        ((p,) for p in photos))
+
+
+def progress(db):
+    return dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
+
+
+@dataclass(frozen=True)
+class Portion:
+    job: int
+    module: str
+    version: str
+    cursor: int
+    photos: tuple
+    epoch: str
+    token: str
+
+
+def take(db, handlers, *, clock=None, limit=LIMIT):
+    if not handlers or not 1 <= limit <= LIMIT:
+        return None
+    if not db.execute("SELECT 1 FROM processing_job WHERE state IN ('working','queued') LIMIT 1").fetchone():
+        return None
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        current = epoch(db)
+        moment = time.time() if clock is None else clock
+        if not current:
+            return None
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone() and
+                db.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing') LIMIT 1").fetchone()):
+            return None
+        if db.execute("SELECT 1 FROM processing_job WHERE state='working' AND expiry>?", (moment,)).fetchone():
+            return None
+        db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
+                      token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
+        placeholders = ','.join('?' for _ in handlers)
+        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor FROM processing_job j
+                    LEFT JOIN processing_job prev ON prev.id=j.predecessor
+                    WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
+                    AND j.module IN ({placeholders}) ORDER BY j.id LIMIT 1""", tuple(handlers)).fetchone()
+        if not row:
+            return None
+        job, module, version, cursor = row
+        photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
+            AND position>=? ORDER BY position LIMIT ?""", (job, cursor, limit)))
+        token = secrets.token_hex(16)
+        db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
+                      WHERE id=?""", (token, moment + LEASE, job))
+        return Portion(job, module, version, cursor, photos, current, token)
+
+
+def finish(db, part, apply, *, clock=None):
+    """Publish a bounded result and its checkpoint together, or neither."""
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        moment = time.time() if clock is None else clock
+        if epoch(db) != part.epoch:
+            return False
+        row = db.execute("""SELECT total,attempts FROM processing_job WHERE id=? AND token=? AND state='working'
+                            AND expiry>? AND cursor=? AND version=?""",
+                         (part.job, part.token, moment, part.cursor, part.version)).fetchone()
+        if not row:
+            return False
+        if apply is None:
+            state = 'failed' if row[1] >= 3 else 'queued'
+            db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state=? WHERE id=?", (state, part.job))
+            return False
+        if any(db.execute("SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone() for p in part.photos):
+            invalidate(db, part.photos)
+            return False
+        apply(db)
+        cursor = part.cursor + len(part.photos)
+        db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state=?,cursor=? WHERE id=?""",
+                   ('done' if cursor == row[0] else 'queued', cursor, part.job))
+        return True
+
+
+def work(db, handlers):
+    """Each handler computes outside the lock and returns a small database callback."""
+    part = take(db, handlers)
+    if not part:
+        return False
+    try:
+        apply = handlers[part.module](part)
+        return finish(db, part, apply)
+    except Exception:
+        # Never persist paths, model output or exception details in the album.
+        return finish(db, part, None)
+
+
+def worker_command(args):
+    """Lower child priority only. Never change the foreground service priority."""
+    if os.name == 'nt':
+        return list(args), {'creationflags': subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+    return ['nice', '-n', '10', *args], {}

@@ -750,6 +750,7 @@ class UploadStore:
    if start_worker:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
+  self.processing_handlers={}
   if start_worker:
    self.clear_old_transfers()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
@@ -825,6 +826,11 @@ class UploadStore:
     self._base_events()
     if not self.index_ready:self.rebuild_index()
     if self.available and self.index_ready and self.process_one():continue
+    if self.processing_handlers and self.index_ready:
+     try:from . import processing
+     except ImportError:import processing
+     with closing(self.connect()) as db:
+      if processing.work(db,self.processing_handlers):continue
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()
  def create(self,payload):
@@ -1288,6 +1294,10 @@ class UploadStore:
     else:events[event_id]=e
   if len(assigned)!=len(seen) or set(assigned)!=seen:raise ValueError('Each selected photo must belong to exactly one event')
   for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
+  if seen:
+   try:from . import processing
+   except ImportError:import processing
+   processing.published(con,seen)
   info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
   spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
   con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
@@ -1632,6 +1642,7 @@ class UploadStore:
     return False
    try:con.execute('SELECT 1 FROM photo_stacks LIMIT 1');stacking=True
    except sqlite3.OperationalError:stacking=False  # a database the album service has not opened yet has no stacks table
+   published_ids=[]
    for ident,twin in pairs:
     r=con.execute("SELECT sha,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not r or twin not in home:skipped+=1;continue
@@ -1658,11 +1669,15 @@ class UploadStore:
     if e['id'] not in rows:
      existing=con.execute('SELECT payload FROM upload_events WHERE id=?',(e['id'],)).fetchone()
      rows[e['id']]=json.loads(existing[0]) if existing else {'id':e['id'],'title':e.get('title',''),'place':e.get('place',''),'notes':'','kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
-    rows[e['id']]['photos'].append(p);added+=1
+    rows[e['id']]['photos'].append(p);added+=1;published_ids.append(ident)
     con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)),status='published' WHERE id=?",(json.dumps({'as':r['status'],'batch':batch,'behind':twin}),ident))
    for ident,e in rows.items():
     e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',e['photos'][0]['id'])
     con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(ident,json.dumps(e)))
+   if published_ids:
+    try:from . import processing
+    except ImportError:import processing
+    processing.published(con,published_ids)
    for ident,(event,twin,members) in fresh.items():
     con.execute('INSERT OR REPLACE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',(ident,event,twin,members[1],batch,json.dumps(members),0.0,stamp,twin))
    for ident,members in grown.items():con.execute('UPDATE photo_stacks SET members=? WHERE id=?',(json.dumps(members),ident))
@@ -1675,6 +1690,10 @@ class UploadStore:
    back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
    if ids:
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
+     try:from . import processing
+     except ImportError:import processing
+     processing.invalidate(con,ids)
     for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
      e=json.loads(payload)
      if not any(p['id'] in ids for p in e['photos']):continue

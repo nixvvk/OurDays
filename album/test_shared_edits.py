@@ -2,6 +2,92 @@ import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,Store
+class ProcessingQueueTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import processing
+  from contextlib import closing
+  root=self.enterContext(tempfile.TemporaryDirectory())
+  self.store=Store(root,Path(root)/'test.db')
+  self.db=self.enterContext(closing(self.store.connect()))
+  self.queue=processing
+
+ def submit(self,key='one',version='1',ids=('p1','p2','p3')):
+  with self.db:
+   self.db.execute('BEGIN IMMEDIATE')
+   return self.queue.enqueue(self.db,'run','documents',key,version,ids)
+
+ def test_retry_expiry_restart_and_atomic_progress(self):
+  job=self.submit()
+  self.assertEqual(self.submit(),job)
+  with self.assertRaises(ValueError):self.submit(ids=('p4',))
+  q=self.queue
+  first=q.take(self.db,{'documents'},limit=2,clock=1)
+  self.assertEqual(first.photos,('p1','p2'))
+  self.assertIsNone(q.take(self.db,{'documents'},clock=2))
+  replacement=q.take(self.db,{'documents'},limit=2,clock=400)
+  self.assertFalse(q.finish(self.db,first,self.fail,clock=401))
+  def apply(db):
+   self.assertTrue(db.in_transaction)
+   db.execute("INSERT INTO settings VALUES('result','1','now')")
+  self.assertTrue(q.finish(self.db,replacement,apply,clock=401))
+  self.assertFalse(q.finish(self.db,replacement,self.fail,clock=402))
+  from contextlib import closing
+  with closing(Store(self.store.webroot,self.store.db).connect()) as db:
+   last=q.take(db,{'documents'},clock=403)
+   self.assertEqual(last.photos,('p3',))
+   self.assertTrue(q.finish(db,last,lambda db:None,clock=404))
+   self.assertIsNone(q.take(db,{'documents'},clock=405))
+   self.assertEqual(q.progress(db),{'done':1})
+  self.assertEqual(self.submit(),job)
+
+ def test_restore_fences_snapshot_and_expired_worker(self):
+  q=self.queue
+  self.submit()
+  task=q.take(self.db,{'documents'},clock=1)
+  with self.db:self.db.execute("INSERT INTO settings VALUES('restore.pending','true','now')")
+  self.assertFalse(q.finish(self.db,task,self.fail,clock=2))
+  self.assertIsNone(q.take(self.db,{'documents'},clock=3))
+  from hosting.shared_edits import Backup
+  Backup(self.store).initialize_generation()
+  self.assertFalse(q.finish(self.db,task,self.fail,clock=4))
+  fresh=q.take(self.db,{'documents'},clock=4)
+  self.assertNotEqual(fresh.epoch,task.epoch)
+  self.assertEqual(fresh.photos,task.photos)
+
+ def test_priority_and_input_version(self):
+  self.submit()
+  q=self.queue
+  with self.db:
+   self.db.execute("CREATE TABLE upload_files(status TEXT)")
+   self.db.execute("INSERT INTO upload_files VALUES('queued')")
+  self.assertIsNone(q.take(self.db,{'documents'}))
+  with self.db:self.db.execute("UPDATE upload_files SET status='published'")
+  task=q.take(self.db,{'documents'})
+  with self.db:q.invalidate(self.db,('other',))
+  with self.db:q.invalidate(self.db,('p2',))
+  self.assertFalse(q.finish(self.db,task,self.fail))
+  self.assertEqual(q.progress(self.db),{'stale':1})
+  self.assertIsNone(q.take(self.db,{'documents'}))
+
+ def test_child_priority_never_changes_the_parent(self):
+  import os
+  argv,kwargs=self.queue.worker_command(['worker','--check'])
+  self.assertEqual(argv[-2:],['worker','--check'])
+  if os.name=='nt':self.assertIn('creationflags',kwargs)
+  else:self.assertEqual(argv[:3],['nice','-n','10'])
+
+ def test_failure_rolls_back_result_and_retries_portion(self):
+  self.submit()
+  def compute(part):
+   self.assertFalse(self.db.in_transaction)
+   def bad(db):
+    db.execute("INSERT INTO settings VALUES('mistake','1','now')")
+    raise RuntimeError('private detail')
+   return bad
+  for _ in range(3):self.queue.work(self.db,{'documents':compute})
+  self.assertEqual(self.queue.progress(self.db),{'failed':1})
+  self.assertIsNone(self.db.execute("SELECT value FROM settings WHERE key='mistake'").fetchone())
+
 class VersionTests(unittest.TestCase):
  def test_both_steps_and_reopen(self):
   from hosting.shared_edits import opened,SCHEMA_VERSION

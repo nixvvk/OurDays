@@ -1597,6 +1597,19 @@ class AdminUploadTests(AdminBase):
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
   b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   store.rebuild_index();checked(store,b);store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
+ def test_published_upload_queues_ordered_work_once(self):
+  from hosting import processing
+  ident=self.publish_upload()
+  with self.server.store.connect() as db:
+   self.assertEqual(processing.progress(db),{'queued':5})
+   db.execute('BEGIN IMMEDIATE')
+   processing.published(db,[ident])
+   db.commit()
+   for stage in processing.STAGES:
+    part=processing.take(db,processing.STAGES)
+    self.assertEqual((part.module,part.photos),(stage,('upload-'+ident,)))
+    self.assertTrue(processing.finish(db,part,lambda db:None))
+   self.assertEqual(processing.progress(db),{'done':5})
  def test_hidden_upload_kept_out_of_public_and_deleted_for_good(self):
   i=self.publish_upload();pid='upload-'+i
   self.assertEqual(self.request(f'/api/upload-media/{i}/thumb',raw=True)[0],200)
