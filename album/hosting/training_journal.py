@@ -188,7 +188,7 @@ def recalculate(admin, db, module, restore=None, *, view=None):
             encoded = json.dumps(protected, allow_nan=False)
     else:
         count = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
-            AND undone IS NULL AND answer!='unsure'""", (module,)).fetchone()[0]
+            AND undone IS NULL AND answer!='unsure' AND sample_role!='audit'""", (module,)).fetchone()[0]
         if not count:
             return None
         learn = view.learn if view else getattr(admin, 'training_learners', {}).get(module)

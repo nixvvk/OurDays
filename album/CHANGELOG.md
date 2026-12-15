@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — A filter must pass a check before it may hide anything itself
+
+Before the documents or private content filter may hide photos without asking, an administrator checks 60 photos it has never learned from. One mistake, or one "not sure", and it stays in suggestion mode. If the reader software changes, the permission pauses until checked again. Photos the administrator marks for hiding during the check are hidden right away. Checked: the service tests, including restore of older backups. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-16 — Private content check learns from short reviews
 
 Administrators can teach the private content check in short rounds. Each kind of private content is tuned separately, and the check never becomes looser than a photo someone already confirmed should be hidden — even if that photo is later deleted or an older setting is restored. Nothing changes for photos without a person's answer. Checked: the service tests. No deployment; scanning the existing album waits for the owner's approval.

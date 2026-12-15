@@ -216,6 +216,152 @@ class TrainingTests(AdminBase):
   self.assertFalse(t.should_continue(2,[False]*7+[True]))
   self.assertTrue(t.should_continue(4,[False]*8+[True]*2))
   self.assertFalse(t.should_continue(5,[True]*10))
+ def test_audit_sample_does_not_block_an_edit_and_discards_the_stale_pool(self):
+  self.login()
+  admin=self.server.admin
+  url=self.root_url+'/documents/audit'
+  def source(db):
+   with opened(admin.store.db,timeout=.15) as second:
+    second.execute("INSERT INTO admin_purged VALUES('removed','day','admin','now')")
+   return {'removed':('document','moment')},set()
+  admin.training_candidates={'documents':source}
+  body=dict(retry='audit-edit',revision=0)
+  self.assertEqual(self.request(url,body)[0],409)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM training_audit').fetchone()[0],0)
+  admin.training_candidates={'documents':lambda db:({'sample':('document','moment')},set())}
+  self.assertEqual(self.request(url,body)[0],200)
+
+ def test_audit_freezes_independent_cases_and_never_uses_partial_results(self):
+  from contextlib import closing
+  from hosting import filter_audit as audit,training
+  from recognition.evaluation import _upper_count
+  self.login()
+  api=self.root_url+'/documents'
+  admin=self.server.admin
+  fixtures={f'item-{i}':('document',f'scene-{i}') for i in range(1000)}
+  fixtures.update({'sibling':('document','scene-3'),'related':('document','seen')})
+  admin.training_candidates={'documents':lambda db: (fixtures,{'seen'})}
+  with closing(admin.store.connect()) as db:
+   for wrong in (0,1,7,60):
+    self.assertEqual(audit.bound(1000,60,wrong),_upper_count(1000,60,wrong)/1000)
+   start=dict(retry='first-audit',revision=0)
+   result=self.request(api+'/audit',start)
+   self.assertEqual(result[0],200,result)
+   self.assertEqual(result,self.request(api+'/audit',start))
+   self.assertEqual(self.request(api+'/audit',dict(start,retry='again',revision=1))[0],409)
+   fixtures['late']=('document','late')
+   saved=[]
+   for n in range(60):
+    row=self.request(api+'/round')[1]
+    q=row['question']
+    self.assertLessEqual(row['total'],10)
+    self.assertEqual(q['kind'],'audit')
+    saved.extend(q['photos'])
+    state=training.dashboard(db,admin)['modules'][0]['audit']
+    self.assertEqual((state['state'],state['checked'],state['bound']),('running',n,None))
+    self.assertFalse(audit.approved(db,'documents',admin))
+    body=dict(retry='vote-'+str(n),revision=row['revision'],question=q['id'],answer='document')
+    self.assertEqual(self.request(api+'/answer',body)[0],200)
+   self.assertEqual(len(set(saved)),60)
+   allowed=audit.approved(db,'documents',admin)
+   self.assertEqual(len(allowed),1000)
+   from types import SimpleNamespace
+   with patch.dict(vars(admin),training_snapshots={'documents':SimpleNamespace(model='changed')}):
+    self.assertFalse(audit.approved(db,'documents',admin))
+    self.assertEqual(audit.status(db,'documents',admin)['state'],'paused')
+   self.assertFalse({'late','related'}.intersection(allowed))
+   self.assertFalse({'item-3','sibling'}.issubset(allowed))
+   self.assertEqual(audit.approved(db,'nudity',admin),{})
+   item=training.dashboard(db,admin)['modules'][0]
+   self.assertEqual((item['audit']['state'],item['audit']['bound']),('passed',.047))
+   self.assertEqual((item['rounds'],item['answers'],item['version']),(0,0,1))
+   with db:db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
+   self.assertFalse(audit.approved(db,'documents',admin))
+
+ def test_small_verification_applies_hides_without_a_pass_and_binds_restored_rules(self):
+  from hosting import document_rounds,filter_audit,processing_backup,training_journal
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda *_:dict(dense=1)
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  api=self.root_url+'/documents'
+  self.assertEqual(self.request(api+'/audit',dict(retry='first',revision=0))[0],200)
+  q=self.request(api+'/round')[1]['question']
+  self.assertEqual(self.request(api+'/answer',dict(retry='once',revision=1,question=q['id'],answer='document'))[0],200)
+  self.assertIn('photo-a',admin.hidden_ids())
+  with opened(admin.store.db) as db:
+   self.assertEqual(filter_audit.status(db,'documents',admin)['state'],'insufficient')
+   self.assertFalse(filter_audit.approved(db,'documents',admin))
+   before=processing_backup.proof(db)['decisionsSHA256']
+   db.execute("UPDATE training_audit SET policy='tampered'")
+   self.assertNotEqual(before,processing_backup.proof(db)['decisionsSHA256'])
+   db.rollback()
+   db.execute("INSERT INTO training_rule VALUES('documents',2,'{}',1,'answers',1)")
+   db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
+   training_journal.recalculate(admin,db,'documents',1)
+   self.assertEqual(filter_audit.status(db,'documents',admin)['state'],'paused')
+   self.assertEqual(filter_audit.status(db,'documents',admin)['planned'],1)
+   db.execute("UPDATE training_run SET state='done'")
+  self.assertEqual(self.request(api+'/audit',dict(retry='again',revision=2))[0],409)
+
+ def test_wrong_answer_fails_without_training_and_preserves_a_manual_hold(self):
+  from hosting import document_rounds,filter_audit
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  admin.training_candidates={'documents':lambda db:({f'photo-{x}':('document',x) for x in 'abc'},set())}
+  api=self.root_url+'/documents'
+  self.assertEqual(self.request(api+'/audit',dict(retry='test',revision=0))[0],200)
+  for _ in range(3):
+   row=self.request(api+'/round')[1]
+   q=row['question']
+   vote={'photo-a':'ordinary','photo-b':'unsure','photo-c':'screenshot'}[q['photos'][0]]
+   if vote=='ordinary':
+    with opened(admin.store.db) as db:
+     admin.decide_holds(db,admin.store.events(),'manual',{'photo-a'},set(),'Sky')
+   self.assertEqual(self.request(api+'/answer',dict(retry=str(q['id']),revision=row['revision'],question=q['id'],answer=vote))[0],200)
+  self.assertEqual(admin.hidden_ids(),{'photo-a','photo-c'})
+  with opened(admin.store.db) as db:
+   audit=filter_audit.status(db,'documents',admin)
+   self.assertEqual((audit['errors'],audit['unsure'],audit['state']),(3,1,'insufficient'))
+   self.assertEqual(worker.learn(db,{}),{})
+
+ def test_changed_reader_cannot_inherit_a_filter_audit(self):
+  from hosting import document_rounds,filter_audit
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda *_:dict(dense=1)
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  api=self.root_url+'/documents'
+  self.assertEqual(self.request(api+'/audit',dict(retry='start',revision=0))[0],200)
+  q=self.request(api+'/round')[1]['question']
+  with patch.object(document_rounds.Documents,'model','changed'):
+   post=dict(retry='last',revision=1,question=q['id'],answer='document')
+   result=self.request(api+'/answer',post)
+   self.assertEqual(result[0],200)
+   self.assertIsNone(result[1]['run'])
+   with opened(admin.store.db) as db:
+    self.assertFalse(filter_audit.approved(db,'documents',admin))
+    self.assertEqual(filter_audit.status(db,'documents')['state'],'paused')
+
+ def test_unsure_does_not_pass_a_complete_sample_or_allow_rerolling(self):
+  from contextlib import closing
+  from hosting import filter_audit as audit
+  self.login()
+  api=self.root_url+'/nudity'
+  admin=self.server.admin
+  admin.training_candidates={'nudity':lambda db: ({'sample':('sensitive','test-day')},set())}
+  self.assertEqual(self.request(api+'/audit',dict(retry='begin',revision=0))[0],200)
+  q=self.request(api+'/round')[1]['question']
+  self.assertEqual(self.request(api+'/answer',dict(retry='one',revision=1,question=q['id'],answer='unsure'))[0],200)
+  self.assertEqual(self.request(api+'/audit',dict(retry='restart',revision=2))[0],409)
+  with closing(admin.store.connect()) as db:
+   self.assertFalse(audit.approved(db,'nudity',admin))
+   self.assertEqual(audit.status(db,'nudity')['state'],'insufficient')
+
  def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
   api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
   self.assertEqual(self.request(api)[0],401)
@@ -4100,6 +4246,23 @@ class BackupTests(AdminBase):
      before=pb.proof(db)['decisionsSHA256']
      db.execute(change)
      self.assertNotEqual(pb.proof(db)['decisionsSHA256'],before)
+
+ def test_processing_proof_stays_bound_to_the_source_schema_after_an_upgrade(self):
+  from hosting import processing_backup as pb,shared_edits
+  import restore_check as rc
+  from contextlib import closing
+  for source in range(pb.FIRST_SCHEMA,shared_edits.SCHEMA_VERSION):
+   with self.subTest(source=source),closing(sqlite3.connect(':memory:')) as db:
+    with patch.object(shared_edits,'SCHEMA_VERSION',source),db:
+     Store.upgrade(db)
+     db.execute("INSERT INTO person_choice VALUES(1,'photo-a','confirm','member',1,'','now','{}')")
+    saved={'processing':pb.proof(db)}
+    self.assertEqual(rc.verify_processing(db,saved),saved['processing'])
+    with db:Store.upgrade(db)
+    self.assertEqual(rc.verify_processing(db,saved,source),saved['processing'])
+    db.execute("UPDATE person_choice SET photo='photo-b'")
+    with self.assertRaises(rc.Mismatch):rc.verify_processing(db,saved,source)
+
  def test_decision_identity_changes_with_constant_totals_and_old_source_is_allowed(self):
   import restore_check as rc
   from hosting import processing_backup as pb

@@ -7,9 +7,9 @@ import re
 import time
 
 try:
-    from . import processing, training_journal as journal
+    from . import filter_audit, processing, training_journal as journal
 except ImportError:
-    import processing, training_journal as journal
+    import filter_audit, processing, training_journal as journal
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -104,9 +104,13 @@ def dashboard(db, admin=None):
         count = len(pending(db, m))
         audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
-        rounds = db.execute('SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL', (m,)).fetchone()[0]
+        if m in filter_audit.FILTERS:
+            audit = filter_audit.status(db, m, admin)
+        rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
+            AND NOT EXISTS(SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')""",
+                            (m,)).fetchone()[0]
         answers = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
-            AND undone IS NULL AND answer!='unsure'""", (m,)).fetchone()[0]
+            AND undone IS NULL AND answer!='unsure' AND sample_role!='audit'""", (m,)).fetchone()[0]
         running = bool(db.execute("SELECT 1 FROM training_run WHERE module=? AND state='running'", (m,)).fetchone())
         job = db.execute("""SELECT cursor,total FROM processing_job WHERE module=? AND
             state IN ('queued','working') AND retry LIKE 'round:%' ORDER BY id LIMIT 1""", (m,)).fetchone()
@@ -317,7 +321,8 @@ def lock_decision(admin, db, module, action, actor, retry, digest):
         # the album writer and retry if a publisher committed in between.
         for _ in range(4):
             marker = db.execute('PRAGMA data_version').fetchone()
-            closing = action == 'restore' or len(pending(db, module)) == 1
+            rows = pending(db, module)
+            closing = action == 'restore' or len(rows) == 1
             view = provider.snapshot(db) if closing and replay(db, actor, retry, digest) is None else None
             db.execute('BEGIN IMMEDIATE')
             if db.execute('PRAGMA data_version').fetchone() == marker:
@@ -343,7 +348,7 @@ def request(admin, db, route, post, data):
     if not isinstance(retry, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', retry) or type(data.get('revision')) is not int:
         raise ValueError('Invalid request')
     digest = hashlib.sha256(json.dumps([route, data], sort_keys=True).encode()).hexdigest()
-    preparing = action == 'more'
+    preparing = action in ('more', 'audit')
     if preparing:
         # A concurrent duplicate can win while preparing. Recheck its receipt
         # first under the lock, even if the module revision has advanced.
@@ -352,7 +357,8 @@ def request(admin, db, route, post, data):
         if (stamp and before[0] == data['revision'] and not pending(db, module)
                 and replay(db, actor, retry, digest) is None):
             decisions = preparation_state(db)
-            prepared = prepare_more(admin, db, module)
+            prepared = (filter_audit.prepare(admin, db, module) if action == 'audit'
+                        else prepare_more(admin, db, module))
         else:
             stamp = None
     view = lock_decision(admin, db, module, action, actor, retry, digest)
@@ -374,7 +380,11 @@ def request(admin, db, route, post, data):
     if rev != data['revision']:
         raise FileExistsError
     result = dict(ok=True, revision=rev+1)
-    if action == 'more':
+    if action == 'audit':
+        if pending(db, module):
+            raise FileExistsError
+        result['round'] = filter_audit.start(db, module, version, actor, prepared)
+    elif action == 'more':
         if pending(db, module):
             raise FileExistsError
         result['round'] = commit_more(db, module, version, actor, rev, prepared)
@@ -382,9 +392,14 @@ def request(admin, db, route, post, data):
             result['running'] = bool(db.execute("""SELECT 1 FROM processing_job WHERE module=?
                 AND state IN ('queued','working') AND retry LIKE 'round:%'""", (module,)).fetchone())
     elif action == 'answer':
-        rid = current(db, module, rev)['round']
+        row = current(db, module, rev)
+        rid = row['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
-        if result['closed']:
+        if result['closed'] and row['question']['kind'] == 'audit':
+            if view:
+                view.decide(db, rid, actor, audit=True)
+            result['run'] = filter_audit.close(db, module, rid, actor, admin)
+        elif result['closed']:
             decision = view.decide if view else getattr(admin, 'training_decisions', {}).get(module)
             if decision:
                 decision(db, rid, actor)

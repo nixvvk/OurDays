@@ -134,7 +134,7 @@ class Privacy(document_rounds.Documents):
         rows = list(db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),
             a.answer,json_extract(q.subject,'$.reason') FROM training_answer a
             LEFT JOIN training_question q ON a.question=q.id
-            WHERE a.module=? AND a.undone IS NULL AND a.answer IN ('keep','hide') ORDER BY a.id""",
+            WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer IN ('keep','hide') ORDER BY a.id""",
                                (self.module,)))
         saved = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _, _ in rows])
         protected = self.protected(db, json.dumps(prior))
@@ -144,6 +144,11 @@ class Privacy(document_rounds.Documents):
             return protected
         examples = ((saved[p], answer, reason) for p, answer, reason in rows if p in saved)
         return dict(fit(examples, protected), model=self.model)
+
+    def auto_kind(self, values, rule):
+        if self.uploads.screening and screening.classify(values, rule.get('thresholds')) == 'hold':
+            return 'sensitive'
+        return None
 
     def rating(self, values, rule):
         thresholds = rule.get('thresholds', {})

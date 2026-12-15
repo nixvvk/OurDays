@@ -33,7 +33,7 @@ class Documents:
         self.failures = set()
         self.cache = scores.Cache(self.store.db)
         for group, method in [('snapshots', self), ('sources', self.request), ('learners', self.learn),
-                              ('targets', self.targets), ('decisions', self.decide)]:
+                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool)]:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     @property
@@ -190,13 +190,13 @@ class Documents:
     def learn(self, db, prior):
         rows = db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
             FROM training_answer a JOIN training_question q ON a.question=q.id
-            WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
+            WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
         labels = list(rows)
         values = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _ in labels])
         fitted = scores.fit((values[p], answer) for p, answer in labels if p in values)
         return dict(fitted, model=getattr(self, 'reader_id', self.model)) if fitted else prior
 
-    def decide(self, db, rid, actor):
+    def decide(self, db, rid, actor, *, audit=False):
         # Apply the whole round together so Back never releases or hides anything.
         events, index = self.events, self.index
         keep, hide = set(), set()
@@ -206,6 +206,8 @@ class Documents:
                 json_extract(q.subject,'$.held'),a.id
                 FROM training_question q JOIN training_answer a ON a.question=q.id
                 WHERE q.round=? AND a.undone IS NULL AND a.answer!='unsure'""", (rid,)):
+            if audit and (answer == self.allow or photo not in self.scope):
+                continue  # Verification never clears a hold or overrides a withdrawal.
             if held or photo in waiting:
                 # A decision belongs to the held copy. A later placement or
                 # dismissal wins, and undoing it can make the card eligible again.
@@ -242,6 +244,36 @@ class Documents:
 
     def read_rule(self, raw):
         return scores.compatible(raw, self.model)
+
+    def auto_kind(self, values, rule):
+        decision = scores.verdict(values, rule)
+        return decision if decision in ('document', 'screenshot') else None
+
+    def audit_pool(self, db):
+        """Use visible, scored photos only. Any answered sibling blocks its repeat group."""
+        saved = journal.rule(db, self.module)
+        current = self.read_rule(saved[1]) if saved else None
+        if current is None or (not current and saved[1] != '{}'):
+            return {}, set()
+        self.admin.hidden_ids()
+        groups = self.admin.active_stacks(db)
+        stacks = {p: 'stack:'+str(key) for group in groups.values() for key, (cover, rest) in group.items()
+                  for p in [cover, *rest]}
+        def scene(p):
+            return stacks.get(p, 'file:'+p)
+        seen = {scene(p) for p, in db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]'))
+            FROM training_answer a LEFT JOIN training_question q ON q.id=a.question
+            WHERE a.module=? AND a.undone IS NULL""", (self.module,)) if p}
+        seen.update(scene(p) for p, in db.execute(
+            "SELECT photo FROM review_items WHERE kind=? AND state!='open'", (self.review_kind,)))
+        seen.update(scene(p) for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=?', (self.module,)))
+        pool = {}
+        for photo, values in self.cached().items():
+            if photo in self.admin.live_photos:
+                kind = self.auto_kind(values, current)
+                if kind:
+                    pool[photo] = (kind, scene(photo))
+        return pool, seen
 
     def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)

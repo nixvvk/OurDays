@@ -518,7 +518,7 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 ### Training
 
 #### GET /api/admin/training
-Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Answers exclude unsure and undone responses. Audit includes `state, checked, candidates, errors, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
+Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
@@ -532,6 +532,12 @@ When preparing documents takes background work, the response has a null round an
 Read the dashboard for `running`, optional `progress: {done, total}` and `ocr` on the documents module.
 Read the round again after the worker finishes. An ordinary answer releases only the document hold once the round closes.
 A separate manual or privacy hold still protects the picture.
+
+#### POST /api/admin/training/<module>/audit
+For documents and private content, send `revision` and `retry` to check a fixed random sample of eligible groups. Read the resulting `round` through the usual round route. An empty pool returns a null round. A stale selection or an existing check for the same rule and reader returns 409. Refresh before trying again.
+
+The states are `none`, `running`, `insufficient`, `passed` and `paused`. A new check requires fresh candidates and no planned sample. Results remain private to administrators. Each page closes after at most ten answers. Confirmed hides take effect then, even if the check fails. The answers do not teach the filter.
+While running, errors and the upper bound are withheld. An unsure answer counts as an error and is also counted separately. A pass requires 60 checked groups, zero errors and a one-sided 95% upper error bound of at most 5% for the frozen population. A changed reader or a restored copy of a checked rule cannot inherit permission.
 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.

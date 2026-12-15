@@ -142,7 +142,7 @@ def check_digests(block, actual):
         raise Mismatch(failed)
 
 
-def verify_processing(db, record):
+def verify_processing(db, record, source_schema=None):
     """Use the source schema before any upgrades. No names or object ids in reports."""
     from hosting import processing_backup
     schema = db.execute('PRAGMA user_version').fetchone()[0]
@@ -157,7 +157,7 @@ def verify_processing(db, record):
     if not isinstance(block, dict) or type(block.get('version')) is not int or block['version'] != 1:
         raise BackupFault('Missing or unsupported processing checks.')
     try:
-        actual = processing_backup.proof(db)
+        actual = processing_backup.proof(db, source_schema)
     except (sqlite3.Error, TypeError, ValueError):
         raise BackupFault('Unreadable processing decisions.') from None
     check_digests(block, actual)
