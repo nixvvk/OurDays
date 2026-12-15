@@ -798,6 +798,8 @@ $('#relative-start').onclick=()=>loadPeople('focus',$('#relative-pick').value);
 $('#relative-add').onsubmit=async ev=>{
  ev.preventDefault();
  const form=ev.target,name=form.elements.relative.value.trim(),before=peopleState;
+ const rawGroup=form.elements.group?form.elements.group.value:'relatives';
+ const group=['family','relatives','friends'].includes(rawGroup)?rawGroup:'relatives';
  if(!name||peopleBusy||before.view!=='discover')return;
  if(!await askAdmin('discover',`Add “${name}” to the family?`,'Add to family',
   'This name will appear on all devices. You will check the faces separately.'))return;
@@ -805,7 +807,7 @@ $('#relative-add').onsubmit=async ev=>{
  const selected=new Set([...document.querySelectorAll('#people-grid input:checked')].map(b=>b.value));
  peopleBusy=true;peopleWork.inert=true;
  try{
-  const result=await api(peoplePath+'/relative',{name});
+  const result=await api(peoplePath+'/relative',{name,group});
   if(peopleSession!==session)return;
   relativeNames.set(result.id,result.name);
   form.reset();
@@ -1316,6 +1318,13 @@ $('#settings-reset').onclick=async()=>{
   'The album name, captions and decoration will return to their original settings.',{danger:true}))return;
  try{await api('/api/admin/settings/reset',{});toast('Settings reset to the original');await load()}catch(err){$('#settings-error').textContent=err.message}};
 let family=null;
+const MEMBER_GROUPS=['family','relatives','friends','pets'];
+const MEMBER_GROUP_LABELS={family:'Family',relatives:'Relatives',friends:'Friends',pets:'Pets'};
+function resolveMemberGroup(m){
+ if(m&&m.kind==='pet')return 'pets';
+ if(m&&['family','relatives','friends'].includes(m.group))return m.group;
+ return 'family';
+}
 // Keep existing import keys stable. Offer a readable, unique suggestion
 // when a new name is entered, including a fallback for non-Latin names.
 function suggestedCode(name, taken){
@@ -1326,17 +1335,35 @@ function suggestedCode(name, taken){
  return code;
 }
 function memberBlock(m,isNew){
+ const isPet=m.kind==='pet';
+ const group=resolveMemberGroup(m);
  const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0);
  const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${l}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
- return `<fieldset class="settings-language member" data-member="${esc(m.id)}">
- <legend>${isNew?'New person':esc(m.name[family.sourceLanguage]||m.id)}</legend>
+ const groupField=isPet
+  ?`<label class="member-group-field">Group<select name="group" disabled><option value="pets" selected>Pets</option></select></label>`
+  :`<label class="member-group-field">Group<select name="group">${['family','relatives','friends'].map(g=>`<option value="${g}"${g===group?' selected':''}>${MEMBER_GROUP_LABELS[g]}</option>`).join('')}</select></label>`;
+ return `<fieldset class="settings-language member" data-member="${esc(m.id)}" data-member-kind="${isPet?'pet':'person'}" data-member-group="${group}">
+ <legend>${isNew?(isPet?'New pet':'New person'):esc(m.name[family.sourceLanguage]||m.id)}</legend>
+ <div class="member-top-row">${groupField}<div class="member-order-controls"><button type="button" class="text-button" data-member-move="-1" aria-label="Move up">↑</button><button type="button" class="text-button" data-member-move="1" aria-label="Move down">↓</button></div></div>
  ${names}
  <label class="care-alias">Names in the photo library, separated by commas<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
- ${m.kind==='pet'?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
+ ${isPet?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
  <details><summary>Advanced options</summary>
  <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
  <p>This code links imports to the right person. It stays the same after saving.</p></details>
  <p class="muted member-use">${isNew?'No photos yet.':used?'Tagged on: '+photoWord(used)+'.':'No photos with this person yet.'} ${used?'':'<button type="button" class="text-button" data-member-remove>Remove from the family</button>'}</p></fieldset>`;
+}
+function syncMemberGroups(){
+ for(const section of document.querySelectorAll('#members-list .member-group')){
+  const items=[...section.querySelectorAll('.member-group-items > .member')];
+  const empty=section.querySelector('.member-group-empty');
+  if(empty)empty.hidden=items.length>0;
+  items.forEach((card,i)=>{
+   const up=card.querySelector('[data-member-move="-1"]'),down=card.querySelector('[data-member-move="1"]');
+   if(up)up.disabled=i===0;
+   if(down)down.disabled=i===items.length-1;
+  });
+ }
 }
 function fillCodes(){
  const taken=new Set(family.members.map(m=>m.id));
@@ -1353,31 +1380,68 @@ function fillCodes(){
  }
 }
 function renderMembers(){
- $('#members-list').innerHTML=family.members.map(m=>memberBlock(m,false)).join('');
+ const buckets=Object.fromEntries(MEMBER_GROUPS.map(g=>[g,[]]));
+ for(const m of family.members)buckets[resolveMemberGroup(m)].push(m);
+ $('#members-list').innerHTML=MEMBER_GROUPS.map(g=>`<section class="member-group" data-group="${g}"><h3>${MEMBER_GROUP_LABELS[g]}</h3><p class="muted member-group-empty"${buckets[g].length?' hidden':''}>No one in this group yet.</p><div class="member-group-items">${buckets[g].map(m=>memberBlock(m,false)).join('')}</div></section>`).join('');
+ syncMemberGroups();
  $('#members-error').textContent='';
 }
 async function loadMembers(){family=await api('/api/admin/members');renderMembers()}
-$('#member-add').onclick=()=>{
- $('#members-list').insertAdjacentHTML('beforeend',memberBlock({id:'',name:{},aliases:[],use:{}},true));
+function addMemberRow(kind){
+ const isPet=kind==='pet';
+ const group=isPet?'pets':'relatives';
+ const container=$(`#members-list .member-group[data-group="${group}"] .member-group-items`);
+ if(!container)return;
+ container.insertAdjacentHTML('beforeend',memberBlock({id:'',name:{},aliases:[],use:{},kind:isPet?'pet':'person',group},true));
  fillCodes();
- $('#members-list').lastElementChild.querySelector('[data-main-name]').focus();
-};
+ syncMemberGroups();
+ container.lastElementChild?.querySelector('[data-main-name]')?.focus();
+}
+$('#member-add').onclick=()=>addMemberRow('person');
+$('#pet-add')?.addEventListener('click',()=>addMemberRow('pet'));
 $('#members-list').addEventListener('input',ev=>{
  if(ev.target.name==='id')ev.target.dataset.custom='1';
  if(ev.target.hasAttribute('data-main-name'))fillCodes();
 });
+$('#members-list').addEventListener('change',ev=>{
+ if(ev.target.name!=='group')return;
+ const card=ev.target.closest('.member');
+ if(!card||card.dataset.memberKind==='pet')return;
+ const nextGroup=['family','relatives','friends'].includes(ev.target.value)?ev.target.value:'family';
+ card.dataset.memberGroup=nextGroup;
+ const dest=$(`#members-list .member-group[data-group="${nextGroup}"] .member-group-items`);
+ if(dest&&card.parentElement!==dest)dest.append(card);
+ syncMemberGroups();
+ ev.target.focus();
+});
 $('#members-list').addEventListener('click',ev=>{
+ const move=ev.target.closest('[data-member-move]');
+ if(move){
+  const card=move.closest('.member'),dir=Number(move.dataset.memberMove);
+  const sibling=dir<0?card?.previousElementSibling:card?.nextElementSibling;
+  if(card&&sibling&&sibling.classList.contains('member')){
+   if(dir<0)sibling.before(card);else sibling.after(card);
+   syncMemberGroups();
+   move.focus();
+  }
+  return;
+ }
  const b=ev.target.closest('[data-member-remove]');
- if(b)b.closest('.member').remove();
+ if(b){b.closest('.member').remove();syncMemberGroups()}
 });
 $('#members-form').onsubmit=async ev=>{
  ev.preventDefault();
  fillCodes();
  const members=[...document.querySelectorAll('#members-list .member')].map(f=>{
+  const isPet=f.dataset.memberKind==='pet';
+  const groupSel=f.querySelector('[name=group]');
+  const group=isPet?'pets':(['family','relatives','friends'].includes(groupSel?.value)?groupSel.value:'family');
   const birth=f.querySelector('[name=birthday]');
   return {id:f.querySelector('[name=id]').value.trim(),
    name:Object.fromEntries(family.languages.map(l=>[l,f.querySelector(`[name="name.${l}"]`).value])),
    aliases:f.querySelector('[name=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean),
+   group,
+   ...(isPet?{kind:'pet'}:{}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
  try{const r=await api('/api/admin/members',{members});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.message}

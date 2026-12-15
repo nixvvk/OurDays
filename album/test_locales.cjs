@@ -1123,4 +1123,44 @@ for(const lang of ['en','uk']){
   ctx.restoreSavedDesign();
   assert.equal(ctx.document.documentElement.dataset.design,'christmas');
  });
+
+ test(lang+' admin family groups lay out all four groups, default new people to relatives, and lock pets to Pets',()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="relative-add"[\s\S]*name="group"[\s\S]*value="relatives" selected/);
+  assert.doesNotMatch(html,/id="relative-add"[\s\S]*value="pets"[\s\S]*<\/form>/);
+  assert.match(html,/id="pet-add"/);
+  const listEl={innerHTML:'',querySelectorAll:()=>[]},errEl={textContent:''};
+  const prevQuery=ctx.document.querySelector;
+  const prevQueryAll=ctx.document.querySelectorAll;
+  ctx.document.querySelector=sel=>sel==='#members-list'?listEl:sel==='#members-error'?errEl:prevQuery(sel);
+  ctx.document.querySelectorAll=sel=>sel==='#members-list .member-group'?[]:prevQueryAll(sel);
+  vm.runInContext(`family={languages:['en'],sourceLanguage:'en',members:[
+   {id:'anna',name:{en:'Anna'},aliases:['Anna'],use:{}},
+   {id:'nana',name:{en:'Nana'},aliases:['Nana'],group:'relatives',use:{}},
+   {id:'sam',name:{en:'Sam'},aliases:['Sam'],group:'friends',use:{}},
+   {id:'rex',name:{en:'Rex'},aliases:['Rex'],kind:'pet',use:{}}
+  ]}`,ctx);
+  ctx.renderMembers();
+  for(const g of ['family','relatives','friends','pets'])
+   assert.ok(listEl.innerHTML.includes(`data-group="${g}"`),`missing group section ${g}`);
+  // Human cards have family/relatives/friends choices and move buttons, never pets.
+  const humanCard=ctx.memberBlock({id:'anna',name:{en:'Anna'},aliases:['Anna'],use:{}},false);
+  assert.match(humanCard,/data-member-group="family"/);
+  assert.match(humanCard,/value="relatives"/);
+  assert.match(humanCard,/value="friends"/);
+  assert.doesNotMatch(humanCard,/value="pets"/);
+  assert.match(humanCard,/data-member-move="-1"/);
+  // Pet cards are locked to Pets (disabled select) and omit birthday.
+  const petCard=ctx.memberBlock({id:'rex',name:{en:'Rex'},aliases:['Rex'],kind:'pet',use:{}},false);
+  assert.match(petCard,/data-member-kind="pet"/);
+  assert.match(petCard,/data-member-group="pets"/);
+  assert.match(petCard,/<select name="group" disabled><option value="pets" selected>/);
+  assert.doesNotMatch(petCard,/name="birthday"/);
+  // New person defaults to relatives; new pet is locked to pets.
+  const newPet=ctx.memberBlock({id:'',name:{},aliases:[],use:{},kind:'pet',group:'pets'},true);
+  assert.ok(newPet.includes(lang==='uk'?'Новий улюбленець':'New pet'));
+  assert.equal(ctx.resolveMemberGroup({kind:'pet',group:'family'}),'pets');
+  assert.equal(ctx.resolveMemberGroup({kind:'person'}),'family');
+  assert.equal(ctx.resolveMemberGroup({kind:'person',group:'friends'}),'friends');
+ });
 }

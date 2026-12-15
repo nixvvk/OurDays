@@ -703,3 +703,12 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .design-swatch-christmas .swatch-bar i{background:var(--swatch-christmas-accent)}
 .design-swatch-christmas .swatch-grid span{background:var(--swatch-christmas-card)}
 @media(max-width:700px){.design-cards{grid-template-columns:1fr}}
+.member-group{margin:18px 0 24px}
+.member-group>h3{margin:0 0 8px;font-size:15px;letter-spacing:.4px;color:var(--muted)}
+.member-group-empty{margin:4px 0 12px;font-size:13px}
+.member-top-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:8px}
+.member-group-field{flex:1 1 180px;margin:0}
+.member-group-field select{width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);color:var(--ink)}
+.member-order-controls{display:flex;gap:6px}
+.member-order-controls button{min-width:38px;min-height:38px;padding:4px 10px;border:1px solid var(--line);border-radius:6px}
+.member-order-controls button:disabled{opacity:.4;cursor:default}
