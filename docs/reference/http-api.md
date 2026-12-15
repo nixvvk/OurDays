@@ -763,6 +763,14 @@ Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign
 
 The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Respect the privacy flag before requesting the crop. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
 
+#### GET /api/admin/people/auto-name/forget
+
+Request `member`. The response contains `member, revision, examples, confirmations, automatic, prints`. Counts may overlap. The preview changes nothing.
+
+#### POST /api/admin/people/auto-name/forget
+
+Send the preview's `member` and `revision`, a unique `retry` and `confirm: true`. Returns `ok` and the four counts. A changed set requires a fresh preview. Repeating the same successful request returns the original receipt.
+
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 

@@ -68,6 +68,10 @@ An administrator starts the check in People and answers ten at a time. Come back
 
 Check up to five randomly selected additions after a pass. One confirmed mistake pauses automatic naming for this person. An unavailable item during qualification cannot be replaced with an easier case.
 
+### Forget a person
+
+Review the counts first. Confirming removes the person's examples, confirmations, system names and stored face prints. It leaves the original photos, birthdays and names supplied by the library in place. The service remembers the affected face locations so those examples cannot be learned again after a rebuild. A different photograph may still show this person as an unfamiliar face.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

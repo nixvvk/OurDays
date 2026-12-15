@@ -62,6 +62,15 @@ def request(admin, action, member, payload=None, *, offset=0):
     if not isinstance(member,str) or not member and action:
         raise ValueError('Invalid member')
     people,actor = admin.people,admin.actor.name
+    if action=='forget':
+        if __package__:
+            from . import forget
+        else:
+            import forget
+        if payload is not None and (not isinstance(payload.get('retry'),str)
+                                    or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}',payload['retry'])):
+            raise ValueError('Invalid retry')
+        return forget.request(admin,member,payload,actor)
     commit = admin.import_review_lock if payload is not None else nullcontext()
     with commit, people.lock, closing(admin.store.connect()) as db:
         if payload is not None:

@@ -145,7 +145,11 @@ class Reader:
                 if (w, h, faces) != (None, None, '[]'):  # failed decode, tied to this revision
                     check_readings(faces, w, h)
             with guard(missing) if guard else nullcontext():
-                self.save(rows)
+                if __package__:
+                    from .forget import mask
+                else:
+                    from forget import mask
+                self.save(mask(rows, getattr(snapshot,'refusals',{})))
 
     def prune(self, snapshot):
         """Drop readings for photos no longer included in recognition."""
