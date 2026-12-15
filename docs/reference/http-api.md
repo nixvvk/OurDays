@@ -351,7 +351,7 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "recordsSenders": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "recordsSenders": true, "scans": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
@@ -388,9 +388,12 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 - Request: `{"source": "[a-z][a-z0-9-]{0,30}", "library": "[A-Za-z0-9._:-]{1,100}"}`.
 - Response `201`: `{"id": "<32 hex digits>"}`.
 - When `recordsSenders` is true on discovery, an app can add `"sender":"anna"` to the request. Only current people are recorded. An unknown ID, pet, invalid value or omission leaves the import unattributed. Administrators can resolve the stored ID to the current name or a removed-member indicator. The label grants no access.
+- If `scans` is true on discovery, include `"scans":{"year":1975,"folder":"Rainy days"}` to ignore scanner dates. The year is an integer from 1000 to 9999 or null for unknown. Optional folder titles default to Old photos. Use 1–160 printable characters without slashes, backslashes or colons.
 - These batches do not appear in `GET /api/uploads/batches`.
 
 ### POST /api/import/batches/<batch>/finish
+
+Each photo may carry its own `scans` object replacing the batch choice, for example `{"id":"print","members":["ren"],"scans":{"year":null,"folder":"Loose prints"}}`. Omitting both options leaves the usual metadata handling in place.
 
 - Who: anyone. The id is 32 hex digits.
 - Request: `{"photos": [{"id": "<X-Upload-Id>", "members": ["<member id>", ...], "pet": false}]}`, at most 300. Each photo needs a member or `pet: true`. An unknown member id is refused: "The list of family members has changed. Connect to the album again".

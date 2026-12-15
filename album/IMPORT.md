@@ -136,6 +136,8 @@ The four counts are about the photos named in this call and always add up to the
 - `waiting`: on the parents' list on the admin page ("Held at upload"), with the people the app named.
 - `failed` includes unreadable files, originals the service could not verify and missing uploads.
 
+When discovery advertises `"scans":true`, an app can send `"scans":{"year":1975,"folder":"Rainy days"}` in the create request or on an individual finish photo. Use `"year":null` for an unknown year. A photo choice replaces the entire batch choice. Each overrides both the scanner date and any sender time. With neither option, the existing capture-date rules apply. Send just a short title, never a path. Photos still pass all the checks. The chosen year also applies if an administrator later admits a held file. Repeating finish cannot change a published date.
+
 An app import without a capture day keeps its original and passes the same privacy, document, duplicate and membership checks. A year-only picture joins its folder in that year. A picture without a year appears under **Old photos**. The service never invents January 1. Earlier versions could reject files without dates.
 
 `events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
