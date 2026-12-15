@@ -159,7 +159,11 @@ class Store:
   self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock()
   self.db.parent.mkdir(parents=True,exist_ok=True)
   self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[]
-  with opened(self.db,timeout=10) as db:self.upgrade(db)
+  with opened(self.db,timeout=10) as db:
+   self.upgrade(db)
+   try:from . import people_generation
+   except ImportError:import people_generation
+   people_generation.observe(db)
  @classmethod
  def upgrade(cls,db):
   # Refuse future formats before any writes. Recheck under lock after a concurrent first start.
@@ -1392,6 +1396,7 @@ class PeopleReview:
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
     tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
   tables.append(db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo')").fetchone())
+  tables.append(db.execute('SELECT revision,ready,active FROM people_generation').fetchone())
   return tuple(tables)
 
  def version(self):
@@ -1662,7 +1667,10 @@ class PeopleReview:
    occasions=len({self.context[i][0] for i in unknown})
    recurring.append(((occasions,len(unknown),-unknown[0]),'',unknown,False))
   self.cards['discover']=sorted(recurring,reverse=True)
-  self.token=hashlib.sha256(repr((base,revision,self.generation)).encode()).hexdigest()[:32]
+  # Both queues refresh on plan changes. A background link migration does
+  # not change the legacy card already on screen, which has no plan proposals.
+  visible_revision=revision if self.second else revision[:-1]
+  self.token=hashlib.sha256(repr((base,visible_revision,self.generation)).encode()).hexdigest()[:32]
   self.queue_key=(base,revision)
 
  def check_state(self):

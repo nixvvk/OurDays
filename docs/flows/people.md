@@ -32,7 +32,7 @@ The offline reader is still disconnected from live album requests. It works in a
 
 The planner can reuse the readings after a correction to a name, event or date. It compares new queries with the updated examples and drops cache entries that no longer belong to the plan. Each saved decision must appear exactly once, either on its original photo at the position returned by the reader or explicitly marked unplaced. A conflicting result stops the update. The service rechecks the readings after planning. Birth dates restrict who can be suggested before a round is filled. A plan returns suggestions for review and cannot publish names.
 
-A completed review index has its own file. The queue checks it before starting a database write and switches the pointer only if the underlying decisions are current. Readers already in progress finish on the earlier file. If the new file is incomplete or linked elsewhere, the last working index remains available. The original index stays in place for rollback.
+A completed review index has its own file. Album edits, uploaded events, visibility changes and revised face links invalidate old suggestions. A refreshed queue can show an unnamed group while it waits for the current plan. Adding a favourite alone leaves the suggestions intact. The queue checks it before starting a database write and switches the pointer only if the underlying decisions are current. Readers already in progress finish on the earlier file. If the new file is incomplete or linked elsewhere, the last working index remains available. The original index stays in place for rollback.
 
 ## Which source of a name wins
 

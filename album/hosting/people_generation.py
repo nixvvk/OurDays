@@ -24,9 +24,14 @@ def migrate(db):
 
 
 def observe(db):
+    # The upload store and the album can be initialized in either order.
+    tables = {t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'people_generation' not in tables:
+        return
     for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
-                  'import_operations','settings','admin_log'):
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                  'person_face','person_face_link','edits','upload_events','upload_folders',
+                  'photo_dates','import_hidden','import_operations','settings','admin_log'):
+        if table not in tables:
             continue
         for op in ('INSERT','UPDATE','DELETE'):
             alias = 'OLD' if op == 'DELETE' else 'NEW'
@@ -131,6 +136,8 @@ def build(db, database, readings, source, output, token):
                     continue
                 x,y,w,h = (item[k] for k in ('x','y','width','height'))
                 if row['saved']:
+                    if row['saved'] not in saved:
+                        raise FileExistsError
                     ident = saved[row['saved']]
                 else:
                     # An id from an open page must never drift to a different box.

@@ -1152,6 +1152,29 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_generation_observes_late_tables_and_fences_old_plans(self):
+  from hosting import people_generation as gen
+  from hosting.uploads import UploadStore
+  store=self.people.store
+  uploads=UploadStore(self.root,store.db,start_worker=False)
+  self.addCleanup(uploads.close)
+  with opened(store.db) as db:
+   for table,values in [
+     ('edits',('event',json.dumps({'deleted':True}),1,'now')),
+     ('upload_events',('trip',json.dumps({'photos':[{'id':'photo-a'}]}))),
+     ('upload_folders',('day',json.dumps({'photos':[{'id':'photo-c'}]}))),
+     ('import_operations',(1,'op','user','sum','{}','local','test','[]','[]',0)),
+     ('person_face',('pos','photo-a',.45,.5,.4,300,200,'v','upright-center-long-v1','now')),
+     ('person_face_link',(1,'photo-a','pos',None))]:
+    with self.subTest(table=table):
+     before=gen.revision(db)
+     draft=gen.Generation('a'*32,self.root,before,())
+     db.execute('INSERT INTO '+table+' VALUES('+','.join('?'*len(values))+')',values)
+     with self.assertRaises(FileExistsError):draft(db)
+   before=gen.revision(db)
+   db.execute("INSERT INTO favourites VALUES('photo-c','now')")
+   self.assertEqual(gen.revision(db),before)
+
  def test_switch_immutable_face_generations(self):
   from hosting import people_generation as gen
   from hosting.people_input import snapshot
@@ -1184,6 +1207,14 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(legacy.execute('SELECT generation FROM meta').fetchone()[0],'test')
    self.assertEqual(self.request(self.route+'?view=done')[1]['examples']['anna'],1)
    self.assertEqual(self.request(self.route)[1]['card']['member'],'anna')
+   with db:db.execute("INSERT INTO photo_hold VALUES('unrelated','manual','admin','now',NULL)")
+   people.queue()
+   # The unnamed group remains reviewable, only the stale name disappears.
+   self.assertFalse(any(row[1] for row in people.cards['next']))
+   with db:db.execute("UPDATE people_generation SET ready=revision")
+   people.queue()
+   self.assertEqual([row[1] for row in people.cards['next']],['anna'])
+   revision=gen.revision(db)
    with opened(people.path) as old:
     self.assertEqual(old.execute('SELECT photo FROM face WHERE id=1').fetchone()[0],'photo-a')
     retry=gen.prepare(store.db,readings,source,output,revision)
@@ -1215,6 +1246,10 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(people.path,draft.path)
    gen.activate(people,legacy=True)
    self.assertEqual(people.path,original)
+  with opened(store.db) as db:
+   db.execute('DELETE FROM person_face_link WHERE face=1')
+  with self.assertRaises(FileExistsError):
+   gen.prepare(store.db,readings,source,output,revision)
   bad=dict(output,names=['unapproved'])
   with self.assertRaises(ValueError):gen.prepare(store.db,readings,source,bad,revision)
 
