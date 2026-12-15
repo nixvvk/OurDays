@@ -61,6 +61,13 @@ internal static class DesktopUiCheck
                 Encoding.UTF8);
         }
 
+        // 0. Non-loopback address must be refused immediately with exit code 2.
+        var (refusedExit, refusedResult) = RunDesktopWithExit(exePath,
+            ["--verify-ui", "--url", "https://album.example.test/", "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-refused"), "--mode", "full"],
+            Path.Combine(parentRoot, "p4-result-refused.json"));
+        Assert(refusedExit == 2 && !refusedResult.Ok && (refusedResult.Error?.Contains("loopback", StringComparison.OrdinalIgnoreCase) ?? false),
+            $"Expected exit 2 loopback refusal, got exit={refusedExit}, ok={refusedResult.Ok}, error={refusedResult.Error}");
+
         // English run: walk all 5 steps, close window mid-import after photo 1, reopen & click Resume import, then second run sends 0.
         string stateDir = Path.Combine(parentRoot, "p4-state-en");
         await using (var server = new LoopbackAlbumServer { HoldSecondUpload = true })
@@ -146,7 +153,10 @@ internal static class DesktopUiCheck
         return exe;
     }
 
-    private static UiResult RunDesktop(string exePath, string[] args, string resultFile)
+    private static UiResult RunDesktop(string exePath, string[] args, string resultFile) =>
+        RunDesktopWithExit(exePath, args, resultFile).Result;
+
+    private static (int ExitCode, UiResult Result) RunDesktopWithExit(string exePath, string[] args, string resultFile)
     {
         var psi = new ProcessStartInfo(exePath)
         {
@@ -174,12 +184,12 @@ internal static class DesktopUiCheck
             if (parsed != null)
             {
                 if (proc.ExitCode != 0 && parsed.Ok)
-                    return parsed with { Ok = false, Error = $"Non-zero exit {proc.ExitCode}: {stderr}" };
-                return parsed;
+                    return (proc.ExitCode, parsed with { Ok = false, Error = $"Non-zero exit {proc.ExitCode}: {stderr}" });
+                return (proc.ExitCode, parsed);
             }
         }
-        return new UiResult(false, "", [], null,
-            $"OurDays.exe exited {proc.ExitCode} without writing result file.\nstdout: {stdout}\nstderr: {stderr}");
+        return (proc.ExitCode, new UiResult(false, "", [], null,
+            $"OurDays.exe exited {proc.ExitCode} without writing result file.\nstdout: {stdout}\nstderr: {stderr}"));
     }
 
     private static void Assert(bool condition, string message)

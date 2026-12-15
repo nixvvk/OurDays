@@ -28,6 +28,13 @@ internal static class UiSelfCheck
             string stateDir = Require(opts, "state-dir");
             mode = Require(opts, "mode");
             resultFile = opts.GetValueOrDefault("result-file");
+            if (!IsLoopbackUrl(url))
+            {
+                const string refused = "UI verification only connects to a loopback address (127.0.0.1, ::1, or localhost).";
+                Console.Error.WriteLine(refused);
+                WriteResult(resultFile, new CheckResult(false, mode, [], null, refused));
+                return 2;
+            }
             bool takeout = !opts.TryGetValue("takeout", out var takeoutVal) || !string.Equals(takeoutVal, "false", StringComparison.OrdinalIgnoreCase);
             bool ukrainian = opts.ContainsKey("uk");
             string? keepOutLabel = opts.GetValueOrDefault("keep-out");
@@ -288,6 +295,15 @@ internal static class UiSelfCheck
                 map[key] = "true";
         }
         return map;
+    }
+
+    private static bool IsLoopbackUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        string host = uri.DnsSafeHost;
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
     }
 
     private static string Require(Dictionary<string, string> opts, string key) =>
