@@ -4,7 +4,7 @@ summary: What the read-only TV page shows, how the remote works, what never appe
 type: part
 audience: [family, developer, agent]
 sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
-verified: a408428
+verified: cff8d0b
 ---
 
 # TV page and Samsung launcher
@@ -14,7 +14,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 ## What it does
 
 - Lists events as cards, newest first, for one year or for all years.
-- Filters to trips only, and to one or more family members, with "Any selected" or "Only together".
+- Filters to trips only, and by people groups (Family, Relatives, Friends, Pets) as the album does: Friends start off, photos without people stay in, and Down on a group opens its people for the remote. A mode button switches between "By groups", "Only selected" and "Only together". The choice is saved on that TV and shared with the album page opened in a browser on the same TV.
 - Plays a slideshow of an event and the events after it, with a title card at the start of each event.
 - Offers "Surprise me", which picks an event and plays it.
 - Reloads the album when the person presses "Refresh" or when the TV wakes, applying the family's chosen design template (`Light` calm light menus, `Dark` dark menus, or `Christmas` dark menus with gold accents, a fir branch and a still row of warm lights; slideshows always stay black with no decoration and zero running animations).
@@ -64,7 +64,7 @@ Photos behind a series' shown photo are not played. The slideshow shows one phot
 
 The page has two screens. The browse screen has three zones, from top to bottom: the filter row, the year row, and the event grid. The slideshow screen covers everything.
 
-- Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per family member, and "Any selected" or "Only together".
+- Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per non-empty people group, and the mode button. Down on a group shows a row with its people; Up or Back returns to the groups, and Down goes on to the years.
 - Year row: "★ Surprise me", "All years", then one button per year, with the unknown-year section (`unknown`, labelled from `site.oldPhotosTitle` or "Old photos") always last. Events with only a year show the year alone without a day, and events with no date omit the date from cards, captions and title cards.
 - A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
 - A hint bar shows the keys that work in the current zone.

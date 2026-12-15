@@ -4,16 +4,16 @@ summary: What the Windows app "Our Days" reads from a Google Takeout export or a
 type: part
 audience: [family, developer, agent]
 sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
-verified: a408428
+verified: cff8d0b
 ---
 
 # Windows import app
 
-The Windows app is a window with five steps. It scans a folder on the PC, either an extracted Google Photos Takeout export or an ordinary photo folder, lets a person choose which photos to share and who is in them, and sends the original files to the family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). It is a Windows x64 preview built with WPF and .NET 10 and has no third-party packages.
+The Windows app is a window with five steps. It scans a folder on the PC — either multi-part `takeout-*.zip` Google Photos archives read directly without unpacking, an extracted Google Photos Takeout export, or an ordinary photo folder — lets a person choose which photos to share and who is in them, and sends the original files to the family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). It is a Windows x64 preview built with WPF and .NET 10 and has no third-party packages.
 
 ## What it does
 
-- Scans a local folder and its subfolders for photos. For a Takeout export it also reads the JSON sidecar files beside the photos.
+- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (off by default with an explicit opt-in switch), and `favorited` (kept as ordinary photos; album favourites stay separate).
 - Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
 - Connects to the album, reads its name, members and limits.
 - For Takeout: maps Google people labels to album members, or marks a label "Keep out".
@@ -40,10 +40,10 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Choose a specific System Photo Library package / iCloud download toggle | Not needed | Windows scans local folders directly and skips offline cloud placeholders. |
 | Library check (`--library-check`) & copy/save counts | Has | Step 2 shows counts and "Copy counts only" without contacting an album. |
 | Demo mode (`--demo` / `--verify-demo`) | Has (P4) | Automated WPF window UI check (`--verify-ui`, driven by `windows/Checks` on GitHub's Windows runner and `windows/check_ui.py` against a live disposable album): walks all 5 steps, closes mid-import once, clicks "Resume import", and verifies a repeat run sends nothing again. |
-| People rules: Include / No rule / Keep out (Keep out vetoes whole photo) | Has | Takeout labels map to Include / No rule / Keep out; ordinary folders tag by hand. |
+| People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
-| Minimum included people & Favorites filter | Not needed | Takeout sidecars and ordinary folders do not reliably carry Photos favorites; manual review covers subsetting. |
+| Minimum included people & Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
 | Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG/PNG EXIF dates and Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
@@ -72,11 +72,14 @@ The app has three projects. `windows/Import` is the engine (scan, Takeout reader
 - The scan is read-only. Files are read in place and never moved.
 - The scan reads JPEG (`APP1`) and PNG (`eXIf`) EXIF capture dates from file headers before sending so the start-date filter can skip older photos locally; the album still reads full EXIF timestamps after receiving each file.
 
-For Takeout the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
+For Takeout archives (`takeout-*.zip` in the chosen folder), the engine reads entries directly from the ZIP parts without extracting them to disk, matching photos and sidecars across parts by full relative folder path. Unsafe archive paths (absolute paths, drive prefixes, `..` traversal, symlinks) are rejected, total sidecar JSON reading is capped at 256 MiB, a corrupted entry is skipped without stopping the rest of the import, and missing numbered parts (`001`, `003` without `002`) show a warning and block sending unless the person explicitly chooses to continue with an incomplete export. When a folder contains both `takeout-*.zip` parts and loose photos, the app reads the Takeout archives and notes the skipped loose files.
+
+For Takeout (both ZIP parts and extracted folders), the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, or an archive part is missing, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
 
 - `people[].name`, trimmed, unique ignoring case;
 - `photoTakenTime.timestamp`, as an instant;
-- `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range.
+- `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range;
+- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (excluded by default unless "Include archived photos" is turned on), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
 
 The report on the Album page lists these counts: photos found, files skipped, Matched, Missing, Ambiguous and Invalid sidecars, photos with labels, photos with sidecar dates, photos with sidecar locations. It contains no names or paths.
 
@@ -86,9 +89,9 @@ The Selection object holds the choices of one review.
 
 - Available photos. A photo is available when its size is within the album's `maxFileBytes` and its format is in the album's format list. Other photos count under "over limits or unsupported" and can never be selected.
 - Nothing starts selected.
-- Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", or "Include · member". A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. Any other photo with at least one label that is mapped to a member is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
+- Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", "Include · member", or "Only together with others · member" (members are grouped by `group`: Family, Relatives, Friends, Pets, defaulting from `kind` on older servers). A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. A photo whose only included people are marked "Only together with others" is kept out unless another distinct included member (including a named pet) is also on the photo. Any other photo with at least one mapped label is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
 - Applying rules (pressing "Review photos" after a change) clears every earlier choice, including manual tagging on the Review step. The page says "Changing rules resets manual edits."
-- Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member. Excluded photos cannot be tagged. "Remove checked" unselects them.
+- Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member, and manual folders pass through the same "Only together with others" rule (if a photo has only one person marked "Only together with others", it is skipped until another member is added or the rule is changed). Excluded photos cannot be tagged. "Remove checked" unselects them.
 - Each page shows 24 photos. Checks apply to the current page only. "Check page" ticks all on the page and "Clear checks" clears them. "Review import" is refused while any check mark is set ("Apply or clear the checkmarks on this page first.").
 - Filter: "All available", "Selected only", "Not selected". The search box matches the relative path.
 - Double-click on a photo opens a larger preview.
@@ -126,6 +129,8 @@ Until every page of the reply arrives, previous imports stay "Not checked yet". 
 | `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
 | `GET /api/uploads/batches/<batch>` | Batch state |
 | `POST /api/import/batches/<batch>/finish` | For each photo: opaque ID, member IDs, `pet: false` |
+
+Identical copies inside one export (the same bytes in an album folder and a year folder, for example) are found by size and then SHA-256 of the original bytes and sent once; the kept copy carries the people from every copy, and a Keep out label on any copy blocks them all. On a second computer an administrator can sign in and compare the export with the album by SHA-256. Photos the album already has are linked without sending their bytes, new names are added only after the administrator approves the preview, and sending files stays a separate step. The password is typed into the app, used for that comparison and never saved. Pages are previewed and applied one at a time against the album's current revision.
 
 The opaque ID is a SHA-256 of the library key and the photo's path relative to the chosen folder. The library ID is a SHA-256 of the random key, the source type and the full folder path. These values reveal no path.
 

@@ -4,7 +4,7 @@ summary: The index of all product documentation, by question and by role.
 type: index
 audience: [family, developer, agent]
 sources: [README.md, AGENTS.md]
-verified: f4e97d8
+verified: f3f2cd9
 ---
 
 # Our Days documentation
@@ -36,6 +36,7 @@ What people do from beginning to end.
 8. [Importing again](flows/import-again.md)
 9. [Hide, restore and delete](flows/hide-restore-delete.md)
 10. [Backup and restore](flows/backup-and-restore.md)
+11. [Training and post-import processing](flows/training.md)
 
 ## Parts
 

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Training guide and updated stage pages
+
+The documentation now has a guide to the Training tab that says plainly what works today and what is still to come. The pages for the album filter, the TV, the admin page, hiding and the Windows app match what is on main. Checked: the documentation check, 35 pages. No deployment.
+
+Requested by the maintainer. Built by the coding agents and merged by the reviewer.
 ## 2026-12-15 — Hidden by filter list on the admin page
 
 The Training tab can now list photos that a filter hid, once the album service offers that list. Private photos stay closed until an administrator taps Show. Returning a photo removes only that filter's reason, so a photo hidden for another reason stays hidden, and the filter stops hiding on its own until it is checked again. Checked: 124 page tests, in English and Ukrainian. No deployment.

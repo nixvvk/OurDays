@@ -4,7 +4,7 @@ summary: What the family sees and can do on the album website (timeline, filters
 type: part
 audience: [family, developer, agent]
 sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
-verified: a408428
+verified: 6aa58bb
 ---
 
 # Album pages
@@ -69,12 +69,12 @@ Photos load only when they come near the screen. Each image picks a thumbnail, p
 | "Favourites" chip | Shows only photos with a heart. Appears only when the service answers `/api/favourites`. |
 | Search box ("Find a place or a memory") | Matches, ignoring case, the event title, place, description, and each photo's place, country, people names and selection names. Applies 180 ms after typing stops. |
 | "Where we have been" list | Filters by country or place name. The list covers every year and shows photo counts. "All places" clears it. |
-| "Who is in the photo" buttons | Toggle family members. "Select everyone" selects all. |
-| "Any selected person" / "All selected together" | Any: a photo matches if at least one selected person is in it. All together: the people in the photo must be exactly the selected ones, with no other family member. Based on the tags from the photo library. |
+| "Who is in the photo" groups and members | People are grouped into Family, Relatives, Friends and Pets (derived from `group`, or from `kind` when `group` is absent). By default Friends are off and everyone else is on; untagged photos stay visible, and a photo with both a friend and a family member stays visible. Exclusions are stored in the browser so newly added members appear automatically without resetting the filter. Clicking a group toggles that group; expanding it selects individuals. "Select everyone" selects all. |
+| "By groups" / "Only selected" / "All together" | By groups: a photo is hidden only when everyone tagged on it is switched off; untagged photos stay. Only selected: at least one selected person is in it; other people may be present. All together: all selected people are in it, with no other tagged family member. Based on the tags from the photo library. |
 
-With nobody selected nothing matches, and the page says "Select at least one family member." The filter summary line shows the active choices. "Reset filters" clears everything, including the kind and the search.
+With nobody selected nothing matches, and the page says "Select the people you want to see in the photo." The filter summary line shows the active choices. "Reset filters" clears everything, including the kind and the search.
 
-Filtering works per photo. An event shows only the photos that match, and an event with no matching photo disappears. The cover is the chosen cover if it matches, otherwise the first matching photo.
+Filtering works per photo. An event shows only the photos that match, and an event with no matching photo disappears. The cover is the chosen cover if it matches, otherwise the first matching photo. When someone publishes photos on `/upload.html` that would be hidden by the browser's current group filter (for example a photo of Friends only or an unnamed pet when Pets are off), the publish summary offers a "Show added photos" link that opens the album with those people or groups included.
 
 ### Places view
 

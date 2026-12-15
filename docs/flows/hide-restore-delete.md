@@ -4,7 +4,7 @@ summary: What happens, and who may do it, when a photo is hidden, an event is re
 type: flow
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/tv.js, album/dist/album-core.js, album/test_admin.py, album/test_shared_edits.py, album/test_tv.cjs]
-verified: f4e97d8
+verified: 17fe3e5
 ---
 
 # Hide, restore and delete
@@ -55,8 +55,10 @@ An administrator can also hide photos through "Privacy check" ("Hide selected"),
 ### Restore
 
 1. **Administrator:** opens "Hidden photos" and presses "Return to album" on a photo, "Return all (N)" on an event, or ticks photos and presses "Return selected". Each asks first.
-2. **System:** takes the photo out of the hidden list of every event that hid it, and shows it again for everyone.
-3. For an event: opens "Removed events", "Restore event" (asks first). The event returns for everyone. Photos hidden inside it stay hidden.
+2. **System:** clears every active hold reason for the photo (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`), takes it out of the hidden list of every event that hid it, and shows it again for everyone.
+3. By contrast, choosing "Keep" on one review check (such as a document check or privacy check) releases only that check's reason. If another independent reason still holds the photo hidden, it stays hidden and the reply reports `stillHidden`; global Restore lives only in "Hidden photos".
+4. For an event: opens "Removed events", "Restore event" (asks first). The event returns for everyone. Photos hidden inside it stay hidden.
+5. A photo deleted for good never returns to the album, even if a late background check arrives afterwards.
 
 ### Delete for good
 
