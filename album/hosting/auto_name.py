@@ -47,6 +47,16 @@ def stamp(people, db):
 
 
 def request(admin, action, member, payload=None):
+    if action=='recover' or getattr(admin.store,'recognition_block',None):
+        if __package__:
+            from . import forget_history
+        else:
+            import forget_history
+        if action=='recover':
+            return forget_history.recover(admin,payload)
+        if action:
+            raise FileExistsError
+        return forget_history.view(admin)
     if not isinstance(member,str) or not member and action:
         raise ValueError('Invalid member')
     people,actor = admin.people,admin.actor.name

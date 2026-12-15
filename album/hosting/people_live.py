@@ -75,7 +75,7 @@ class Live:
 
     def poll(self, db):
         """Detect label-only changes even without an import. Do no work in a request."""
-        if not self.reader or not processing.epoch(db):
+        if not self.reader or getattr(self.admin.store,'recognition_block',None) or not processing.epoch(db):
             return
         revision, active, previous = db.execute('SELECT revision,active,previous FROM people_generation').fetchone()
         if self.seen == (revision,active):
@@ -110,7 +110,7 @@ class Live:
                                    source.version,self.reader.dirty(source) or list(source.files)[:1])
 
     def __call__(self, part):
-        if not self.reader:
+        if not self.reader or getattr(self.admin.store,'recognition_block',None):
             # Optional stage. No weights means no guesses, and later stages still run.
             return lambda db: None
         with closing(self.admin.store.connect()) as db:

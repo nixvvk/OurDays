@@ -28,6 +28,8 @@ def proof(db):
             decisions.append((name, 'SELECT * FROM '+name+' ORDER BY rowid'))
     if db.execute('PRAGMA user_version').fetchone()[0] >= 12:
         decisions.append(('forgotten','SELECT * FROM person_forgotten ORDER BY face'))
+    if db.execute('PRAGMA user_version').fetchone()[0] >= 13:
+        decisions.append(('history','SELECT * FROM forget_history ORDER BY token'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
