@@ -1449,6 +1449,72 @@ class PersonalNamingTests(AdminBase):
   with opened(Path(str(admin.store.db)+'.readings-v2.sqlite3')) as cache:
    self.assertEqual(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-a'").fetchone()[0]),[])
    self.assertTrue(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-b'").fetchone()[0]))
+ def test_restore_cannot_resurrect_a_forgotten_person(self):
+  from hosting import forget_history as history
+  self.index()
+  self.login()
+  admin=self.server.admin
+  self.server.backup.album_id()
+  original=self.root/'before.sqlite3'
+  with opened(admin.people.path) as index,opened(admin.store.db) as db, opened(original) as copy:
+   i=index.execute("SELECT id FROM face WHERE photo='photo-a'").fetchone()[0]
+   db.execute("INSERT INTO person_choice VALUES(?,'photo-a','confirm','anna',1,'user','time','')",(i,))
+   db.execute("INSERT INTO person_choice VALUES(2,'photo-c','confirm','ben',2,'user','time','')")
+   db.execute("INSERT INTO person_audit VALUES('ben','rule',0,100,100,'passed',1)")
+   db.commit()
+   db.backup(copy)
+  path=self.api+'/forget'
+  rev=self.request(path+'?member=anna')[1]['revision']
+  self.assertEqual(self.request(path,dict(member='anna',retry='forget-2',revision=rev,confirm=True))[0],200)
+  with opened(admin.store.db) as db,opened(original) as copy:copy.backup(db)
+  history.inspect(admin,restored=True)
+  result=self.request(self.api)[1]
+  self.assertEqual(result['recovery']['count'],1)
+  self.assertEqual(result['people'],[])
+  self.assertEqual(self.request('/api/admin/people')[0],409)
+  self.assertEqual(self.server.backup.status()['recovery'],result['recovery'])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT enabled FROM person_audit').fetchone()[0],0)
+  data=dict(action='reapply',retry='protect',revision=result['revision'],confirm=True)
+  phases=[]
+  attach,targets=history.forget.attach,history.forget.targets
+  def observe(db,path,alias):
+   phases.append(db.in_transaction)
+   return attach(db,path,alias)
+  def inspect_targets(people,db,member):
+   phases.append(db.in_transaction)
+   return targets(people,db,member)
+  with patch.object(history.forget,'attach',observe),patch.object(history.forget,'targets',inspect_targets):
+   self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  self.assertTrue(phases)
+  self.assertFalse(any(phases))
+  history.inspect(admin)
+  self.assertNotIn('recovery',self.request(self.api)[1])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT member FROM person_choice').fetchall(),[('ben',)])
+   self.assertEqual(db.execute('SELECT face FROM person_forgotten').fetchall(),[(i,)])
+  # A new computer without the current ledger cannot certify the old examples.
+  history.path(admin.store).rename(self.root/'away.sqlite3')
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO settings VALUES('restore.pending','true','2030-07-14')")
+  self.server.backup.initialize_generation()
+  history.inspect(admin)
+  self.assertEqual(self.server.backup.status()['recovery']['at'],'2030-07-14')
+  self.assertTrue(self.server.backup.status()['recovery']['missing'])
+  self.assertNotIn('recovery',self.request(self.api)[1])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT member FROM person_choice').fetchall(),[('ben',)])
+   self.assertTrue(db.execute('SELECT * FROM person_birthday').fetchall())
+  with opened(history.path(admin.store)) as ledger:
+   self.assertEqual(ledger.execute("SELECT member FROM request").fetchall(),[('anna',)])
+  with opened(admin.store.db) as db,opened(original) as copy:copy.backup(db)
+  history.inspect(admin,restored=True)
+  result=self.request(self.api)[1]
+  data.update(retry='clear-history',revision=result['revision'],action='clear')
+  self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  with opened(admin.store.db) as db:
+   self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+   self.assertTrue(db.execute('SELECT * FROM person_birthday').fetchall())
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)

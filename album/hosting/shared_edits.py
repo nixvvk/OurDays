@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=12
+SCHEMA_VERSION=13
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_13(db):
+  try:from . import forget_history
+  except ImportError:import forget_history
+  forget_history.migrate(db)
  @staticmethod
  def _schema_12(db):
   try:from . import forget
@@ -340,9 +345,11 @@ class Store:
   # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
-   try:from . import face_audit
-   except ImportError:import face_audit
-   rows.extend(face_audit.visible_assignments(db,events,rows))
+   if getattr(self,'recognition_block',None):rows=[]
+   else:
+    try:from . import face_audit
+    except ImportError:import face_audit
+    rows.extend(face_audit.visible_assignments(db,events,rows))
    approved=self.approved_names(db)
    if approved:
     approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
@@ -923,6 +930,8 @@ class Backup:
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    row=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
+   db.execute("""INSERT OR REPLACE INTO settings SELECT 'recognition.restore',value,updated_at
+               FROM settings WHERE key='restore.pending'""")
    pending=db.execute("DELETE FROM settings WHERE key='restore.pending'").rowcount
    prior=json.loads(row[0]) if row else 0
    if type(prior) is not int or not 0<=prior<2**53-1:raise ValueError('Invalid request')
@@ -1029,7 +1038,8 @@ class Backup:
   # mount can block that call just as long as it blocks the copy.
   folder=self.folder();current=self.activity;last=self.read('backup.last')
   proof=last.pop('drillProof',None) if last else None
-  return {'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
+  note=getattr(self.store,'recognition_block',None) or getattr(self.store,'recognition_note',None)
+  return {**({'recovery':note} if note else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
           'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
           'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
@@ -3965,7 +3975,9 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover))?',path)
+   if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
+    raise FileExistsError
    if automatic:
     try:from . import auto_name
     except ImportError:import auto_name
@@ -4191,6 +4203,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    try:from . import processing_backup
    except ImportError:import processing_backup
    server.backup.initialize_generation()
+   try:from . import forget_history
+   except ImportError:import forget_history
+   forget_history.inspect(server.admin)
    processing_backup.rebuild(server.admin)
    try:from . import document_rounds, privacy_rounds
    except ImportError:import document_rounds, privacy_rounds

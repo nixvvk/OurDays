@@ -72,6 +72,10 @@ Check up to five randomly selected additions after a pass. One confirmed mistake
 
 Review the counts first. Confirming removes the person's examples, confirmations, system names and stored face prints. It leaves the original photos, birthdays and names supplied by the library in place. The service remembers the affected face locations so those examples cannot be learned again after a rebuild. A different photograph may still show this person as an unfamiliar face.
 
+### Restore after a forget request
+
+Keep the separate private history with the album. If a restored database predates a request to forget someone, recognition stays paused. Review the warning and either reapply outstanding requests or clear the recognition data. Both choices keep the source pictures. A missing history file on another computer means the service cannot verify later requests. In this case recognition remains available. Check the original installation for any later requests before continuing your review.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

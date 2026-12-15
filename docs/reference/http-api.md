@@ -771,6 +771,10 @@ Request `member`. The response contains `member, revision, examples, confirmatio
 
 Send the preview's `member` and `revision`, a unique `retry` and `confirm: true`. Returns `ok` and the four counts. A changed set requires a fresh preview. Repeating the same successful request returns the original receipt.
 
+#### POST /api/admin/people/auto-name/recover
+
+While recovery is pending the automatic names overview returns an empty `people` list, `recovery.count` and `revision`. Send that revision, `action` of `reapply` or `clear`, a unique `retry` and `confirm: true`. Success returns `{"ok":true}`. A changed request list requires reloading. The backup status can report `recovery.missing` and `recovery.at` if no independent history survived.
+
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 
