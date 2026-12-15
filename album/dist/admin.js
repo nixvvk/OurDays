@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
 const actions={'event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
-const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
+const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
 const logWords=['Added: ','Removed: ','Changed: ','Order of people'];
@@ -25,9 +25,10 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-log','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
+ restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
  $('#sign-in-hint').open=false;
@@ -888,17 +889,61 @@ document.addEventListener('keydown',ev=>{
  const box=$('#series-current').getBoundingClientRect();if(!box.height||box.bottom<0||box.top>innerHeight)return;
  const how={Enter:'confirm',a:'all',A:'all',s:'skip',S:'skip'}[ev.key];if(how){ev.preventDefault();decideSeries(how)}
 });
-let settings=null;
+let settings=null,chosenDesign='light';
+const designCards={
+ light:{name:'Light',note:'Warm paper and forest ink'},
+ dark:{name:'Dark',note:'Deep night surface, untinted photos'},
+ christmas:{name:'Christmas',note:'Fir branch, gold accents and warm lights'}
+};
+function designList(){return window.SiteSettings?.DESIGNS||['light','dark','christmas']}
+function resolveSiteDesign(site){
+ if(window.SiteSettings?.resolveDesign)return window.SiteSettings.resolveDesign(site);
+ if(site&&typeof site.design==='string'&&designList().includes(site.design))return site.design;
+ return site&&site.festive?'christmas':'light';
+}
+function applyPreviewDesign(design){
+ const valid=designList().includes(design)?design:'light';
+ chosenDesign=valid;
+ if(window.SiteSettings?.applyDesign)window.SiteSettings.applyDesign(document,valid);
+ else{
+  document.documentElement.dataset.design=valid;
+  if(valid==='christmas')document.documentElement.dataset.festive='christmas';
+  else delete document.documentElement.dataset.festive;
+ }
+ const box=$('#settings-designs');
+ if(box)for(const card of box.querySelectorAll('.design-card'))card.classList.toggle('is-selected',card.dataset.designCard===valid);
+}
+function restoreSavedDesign(){
+ const saved=settings?.site||window.AlbumSettings?.site;
+ if(saved)applyPreviewDesign(resolveSiteDesign(saved));
+}
 function renderSettings(){
- const f=$('#settings-form'),site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${lang}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
+ const site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${lang}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
  $('#settings-languages').innerHTML=site.languages.map(l=>`<fieldset class="settings-language"><legend>${esc(languageNames[l]||l)}${l===site.sourceLanguage?' · main language':''}</legend>${field(l,'title','Album name',60)}${field(l,'caption','Caption under the name',80)}${field(l,'uploadNote','Note on the upload page (may be left empty)',300)}</fieldset>`).join('');
- f.elements.festive.checked=site.festive;$('#settings-error').textContent='';
- // Show the new name on this page too, without a reload.
+ const active=resolveSiteDesign(site);
+ chosenDesign=active;
+ const designsBox=$('#settings-designs');
+ if(designsBox){
+  designsBox.innerHTML=designList().map(id=>{
+   const info=designCards[id]||{name:id,note:''};
+   return `<label class="design-card${id===active?' is-selected':''}" data-design-card="${esc(id)}"><input type="radio" name="design" value="${esc(id)}"${id===active?' checked':''}><span class="design-swatch design-swatch-${esc(id)}" aria-hidden="true"><span class="swatch-bar"><i></i></span><span class="swatch-grid"><span></span><span></span></span></span><strong>${esc(info.name)}</strong><small>${esc(info.note)}</small></label>`;
+  }).join('');
+  designsBox.onchange=ev=>{
+   const input=ev.target?.closest?.('input[name="design"]')||(ev.target?.name==='design'?ev.target:null);
+   if(input)applyPreviewDesign(input.value);
+  };
+ }
+ $('#settings-error').textContent='';
+ // Show the new name and design on this page too, without a reload.
  if(window.AlbumSettings&&window.SiteSettings){Object.assign(window.AlbumSettings.site,site);window.SiteSettings.apply(document,window.AlbumSettings)}
+ else applyPreviewDesign(active);
 }
 async function loadSettings(){settings=await api('/api/admin/settings');renderSettings()}
 $('#settings-form').onsubmit=async ev=>{
- ev.preventDefault();const f=ev.target,body={festive:f.elements.festive.checked};
+ ev.preventDefault();const f=ev.target;
+ const pickedDesign=f.elements.design?.value||chosenDesign||'light';
+ const validDesign=designList().includes(pickedDesign)?pickedDesign:'light';
+ const body={design:validDesign,festive:validDesign==='christmas'};
  for(const key of ['title','caption','uploadNote']){body[key]={};for(const l of settings.site.languages)body[key][l]=f.elements[key+'.'+l].value}
  try{const r=await api('/api/admin/settings',body);toast(r.changed.length?'Settings saved':'Nothing changed');await load()}catch(err){$('#settings-error').textContent=err.message}
 };
@@ -1382,6 +1427,7 @@ async function openTool(move=false){
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
+ if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
  activeTool=key;
  toggleTools(false);

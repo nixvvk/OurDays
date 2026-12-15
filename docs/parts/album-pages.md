@@ -154,8 +154,8 @@ English is the base language. Ukrainian pages are generated from the English one
 - An event title the family typed is shown literally. An automatic title carries a ready Ukrainian wording (`titleUk`).
 - Service messages (errors) are looked up in `locales/messages.tsv`. Counts use the plural rules of the language. Dates use the page language.
 - Family member names come from the album settings (an English and a Ukrainian name for each person).
-- The festive decoration is one switch on the admin page ("Festive decoration of the pages"). When on, the page root gets `data-festive="christmas"` and `seasonal.css` adds a sprig drawing, gold accents on the logo and headings, and a paper colour. It removes nothing when off. The admin label also mentions snowflakes; the style sheet contains no snow.
 - Every colour in `album/dist/style.css` is defined once as a named CSS custom property in `:root` so design templates can swap the palette without changing layout rules.
+- The album design (`site.design`: `light`, `dark` or `christmas`, chosen in Album settings) applies to the album, upload, admin and TV pages for the whole family. `site-settings.js` runs in `<head>` to set `data-design` before first paint (avoiding a flash of another template), falls back to `site.festive` when `design` is absent, coerces unknown names to `light`, and keeps `data-festive` in sync for rollback. Printing always uses Light.
 - The album's name, caption and icon letter are set on the admin page and applied to every page at load.
 
 ### How the pages are built and translated

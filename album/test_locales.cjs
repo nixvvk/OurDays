@@ -827,4 +827,48 @@ for(const lang of ['en','uk']){
   assert.equal(origRow.dataset.readyState,'unknown');
   assert.equal(origRow.children[1].children[0].textContent,lang==='uk'?'Невідомо':'Unknown');
  });
+
+ test(lang+' design template resolver falls back to festive, ignores unknown names, and admin picker live-previews and saves',()=>{
+  const SiteSettings=require('./dist/site-settings.js');
+  assert.deepEqual(SiteSettings.DESIGNS,['light','dark','christmas']);
+  assert.equal(SiteSettings.resolveDesign({festive:true}),'christmas');
+  assert.equal(SiteSettings.resolveDesign({festive:false}),'light');
+  assert.equal(SiteSettings.resolveDesign({design:'dark',festive:false}),'dark');
+  assert.equal(SiteSettings.resolveDesign({design:'unknown-name',festive:true}),'light');
+  assert.equal(SiteSettings.resolveDesign(null),'light');
+
+  const meta={attrs:{},setAttribute(k,v){this.attrs[k]=v}};
+  const fakeDoc={documentElement:{lang,dataset:{}},querySelector:s=>s==='meta[name="theme-color"]'?meta:null,querySelectorAll:()=>[]};
+  SiteSettings.applyDesign(fakeDoc,'dark');
+  assert.equal(fakeDoc.documentElement.dataset.design,'dark');
+  assert.equal(fakeDoc.documentElement.dataset.festive,undefined);
+  assert.equal(meta.attrs.content,'#101614');
+  SiteSettings.applyDesign(fakeDoc,'christmas');
+  assert.equal(fakeDoc.documentElement.dataset.design,'christmas');
+  assert.equal(fakeDoc.documentElement.dataset.festive,'christmas');
+
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="settings-designs"/);
+  assert.doesNotMatch(html,/name="festive"/);
+  const designsBox={innerHTML:'',onchange:null,querySelectorAll:()=>[]};
+  const langsBox={innerHTML:''},errBox={textContent:''};
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>sel==='#settings-designs'?designsBox:sel==='#settings-languages'?langsBox:sel==='#settings-error'?errBox:prevQuery(sel);
+  ctx.document.documentElement={lang,dataset:{}};
+  ctx.SiteSettings=SiteSettings;
+  ctx.window.SiteSettings=SiteSettings;
+  vm.runInContext(`settings={site:{languages:['en'],sourceLanguage:'en',title:{en:'Our Days'},caption:{en:'Family'},uploadNote:{en:''},festive:true}}`,ctx);
+  ctx.renderSettings();
+  assert.match(designsBox.innerHTML,/value="light"/);
+  assert.match(designsBox.innerHTML,/value="dark"/);
+  assert.match(designsBox.innerHTML,/value="christmas"/);
+  assert.equal(ctx.document.documentElement.dataset.design,'christmas');
+  // Clicking Dark live-previews immediately on the admin page.
+  designsBox.onchange({target:{name:'design',value:'dark'}});
+  assert.equal(ctx.document.documentElement.dataset.design,'dark');
+  assert.equal(ctx.document.documentElement.dataset.festive,undefined);
+  // Restoring saved design reverts back to christmas when leaving without saving.
+  ctx.restoreSavedDesign();
+  assert.equal(ctx.document.documentElement.dataset.design,'christmas');
+ });
 }
