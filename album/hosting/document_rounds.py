@@ -10,6 +10,11 @@ except ImportError:
 
 class Documents:
     module = 'documents'
+    allow = 'ordinary'
+    review_kind = 'document'
+
+    def group(self, values, rule):
+        return ''
     portion = 1
 
     def __init__(self, admin):
@@ -134,12 +139,12 @@ class Documents:
             if photo in waiting:
                 self.decide_waiting(db, photo, answer)
             elif photo in index and not index[photo][0].get('deleted'):
-                (keep if answer == 'ordinary' else hide).add(photo)
+                (keep if answer == self.allow else hide).add(photo)
         self.admin.decide_holds(db, events, self.module, hide, keep, actor)
         for photo in keep | hide:
             journal.record(db, self.module, 'hold', photo, 'decision', index[photo][2], photo in hide, admin=actor)
-            db.execute("UPDATE review_items SET state=? WHERE kind='document' AND photo=? AND state='open'",
-                       ('hidden' if photo in hide else 'kept', photo))
+            db.execute("UPDATE review_items SET state=? WHERE kind=? AND photo=? AND state='open'",
+                       ('hidden' if photo in hide else 'kept', self.review_kind, photo))
 
     def rating(self, values, rule):
         score = max(scores.probabilities(values, rule))
@@ -171,7 +176,10 @@ class Documents:
                 event = self.index[p][0]['id']
             else:
                 continue
-            cards.append(training.Card((p,), kind, score, event, stacks.get(p, '')))
+            if self.module == 'nudity' and p in waiting:
+                kind = 'border'
+            cards.append(training.Card((p,), kind, score, event, stacks.get(p, ''),
+                                       group=self.group(values, rule)))
         return version, cards
 
     def __call__(self, part):

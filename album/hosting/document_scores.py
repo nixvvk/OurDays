@@ -10,9 +10,9 @@ import sqlite3
 from PIL import Image
 
 try:
-    from . import uploads
+    from . import uploads, screening
 except ImportError:
-    import uploads
+    import uploads, screening
 
 
 FIELDS = ('ocr', 'lines', 'words', 'unique', 'height', 'mrz', 'bank', 'identity', 'billing',
@@ -59,8 +59,12 @@ class Cache:
                 (module, model) if ids is None else (module, model, json.dumps(ids)))}
 
     def write(self, photo, module, model, fingerprint, scores):
-        if module != 'documents' or any(k not in FIELDS or type(v) not in (int, float)
-                                         or not math.isfinite(v) for k, v in scores.items()):
+        fields = FIELDS if module == 'documents' else screening.FIELDS
+        if module not in ('documents', 'nudity') or any(
+                k not in fields or type(v) not in (int, float) or not math.isfinite(v)
+                for k, v in scores.items()):
+            raise ValueError('Invalid request')
+        if module == 'nudity' and (set(scores) != set(fields) or not all(0 <= v <= 1 for v in scores.values())):
             raise ValueError('Invalid request')
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('INSERT OR REPLACE INTO photo_score VALUES(?,?,?,?,?)',

@@ -42,6 +42,7 @@ class Card:
     event: str
     stack: str = ''
     face: str = ''
+    group: str = ''
 
     def subject(self):
         return dict(photos=self.photos, face=self.face)
@@ -51,10 +52,17 @@ def select(cards, seen):
     pool = list(cards)
     rng = random.SystemRandom()
     rng.shuffle(pool)
+    if any(c.group for c in pool):
+        # Interleave zones separately within each confidence class, preserving random ties.
+        groups = {}
+        for card in pool:
+            groups.setdefault((card.kind, card.group), []).append(card)
+        pool = [bucket[i] for i in range(max(map(len, groups.values())))
+                for bucket in groups.values() if i < len(bucket)]
     events, stacks = {}, set()
     for kind, count in [('random', 1), ('sure-yes', 2), ('border', 5), ('sure-no', 2)]:
         for c in pool:
-            if kind != 'random' and (c.kind != kind or kind == 'sure-no' and not c.score):
+            if kind != 'random' and (c.kind != kind or kind == 'sure-no' and not (c.score or c.group)):
                 continue
             keys = {(p, c.face) for p in c.photos}
             if not keys or seen & keys or events.get(c.event, 0) >= 2 or c.stack and c.stack in stacks:
@@ -105,6 +113,14 @@ def dashboard(db, admin=None):
                             pending=count, state='review' if count else 'idle', audit=audit, running=running or bool(job)))
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
+        if m == 'nudity':
+            try:
+                from . import privacy_rounds
+            except ImportError:
+                import privacy_rounds
+            modules[-1].update(privacy_rounds.summary(json.loads(journal.rule(db, m)[1])))
+            modules[-1]['enabled'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
+                                                  'screening', None))
         if m == 'documents':
             modules[-1]['ocr'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
                                                'checking_documents', False))
@@ -181,6 +197,12 @@ def answer(db, module, revision, version, actor, payload):
         raise FileExistsError
     if payload.get('answer') not in q['choices']:
         raise ValueError('Invalid request')
+    if module == 'nudity':
+        reason = payload.get('reason')
+        if reason not in (None, 'female', 'male', 'breast'):
+            raise ValueError('Invalid request')
+        db.execute("UPDATE training_question SET subject=json_set(subject,'$.reason',?) WHERE id=?",
+                   (reason, q['id']))
     db.execute("""INSERT INTO training_answer(module,question,answer,admin,at,shown_version,sample_role,rule_version,retry)
         VALUES(?,?,?,?,?,?,?,?,?)""", (module, q['id'], payload['answer'], actor, time.time(), revision,
                                        q['kind'], version, payload['retry']))
