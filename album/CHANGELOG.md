@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Adding an administrator from a script says what it reads
+
+Adding an administrator without a terminal printed a Python warning about the password being shown. It now prints one plain line and reads the password twice from input. Found by a rehearsal install with a made-up family. Checked: a test through the real command and the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Backups are readable only by their owner
 
 New backup folders and files are created so only the account running the album can read them, because the backup holds the administrator sign-in data. Folders and unchanged files from older backups keep their access until they are rewritten. Found by a rehearsal install with a made-up family. Checked: a test of access on a fresh and a repeated backup, and the full run. No deployment.

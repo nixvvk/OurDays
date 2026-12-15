@@ -115,7 +115,7 @@ Runs the service on 127.0.0.1, default port 8767, with the daily backup check. `
 
 ### shared_edits.py add-admin NAME [--db FILE]
 
-Creates an administrator, or sets a new password for the name. Asks twice for the password in the terminal. Without a terminal, give it twice on standard input, one per line. Password: at least 10 characters. Name: up to 30 characters, letters, digits, space, `.`, `'`, `-`. The running service sees the change at once.
+Creates an administrator, or sets a new password for the name. Asks twice for the password in the terminal. When standard input is redirected, the command prints a notice on standard error and reads two lines from standard input. Supply the same password on both lines. Password: at least 10 characters. Name: up to 30 characters, letters, digits, space, `.`, `'`, `-`. The running service sees the change at once.
 
 - Changes data: yes. Dry run: none. Undo: `remove-admin`.
 - Exit codes: 0 done; 1 message (no database, bad name, passwords differ or too short, no password given).

@@ -702,11 +702,29 @@ class AdminAlbumTests(AdminBase):
    for _ in range(5):self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 1','current':'wrong'})[0],403)
    self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 1','current':PASSWORD})[0],429)
   self.assertEqual(self.request('/api/admin/accounts')[1]['accounts'],[])
+ def test_admin_terminal_uses_two_hidden_prompts(self):
+  from hosting.shared_edits import administrator_passwords
+  with patch('sys.stdin') as stream,patch('getpass.getpass',side_effect=['first','second']) as prompt:
+   stream.isatty.return_value=True
+   self.assertEqual(administrator_passwords(),('first','second'))
+   self.assertEqual(prompt.call_count,2)
+   stream.readline.assert_not_called()
  def test_setup_commands_create_and_remove_administrators(self):
   import subprocess,sys
-  run=lambda *args,text='':subprocess.run([sys.executable,'-X','utf8','-c',"import getpass,sys;answers=iter(sys.stdin.read().splitlines());getpass.getpass=lambda prompt='':next(answers);sys.argv=['shared_edits.py',*sys.argv[1:]];import runpy;runpy.run_module('hosting.shared_edits',run_name='__main__')",*args,'--db',str(self.root/'edits.sqlite3')],input=text,capture_output=True,text=True,encoding='utf-8',errors='replace',cwd=Path(__file__).parent)
+  import os
+  def run(*args,text='',language='en'):
+   cmd=[sys.executable,'-B','-X','utf8','hosting/shared_edits.py',*args,'--db',str(self.root/'edits.sqlite3')]
+   return subprocess.run(cmd,input=text,capture_output=True,encoding='utf-8',cwd=Path(__file__).parent,
+                         env=dict(os.environ,LANGUAGE=language),timeout=20)
+  missing=run('add-admin','Test',text='incomplete example\n')
+  self.assertNotEqual(missing.returncode,0)
+  self.assertIn('Reading the password from standard input',missing.stderr)
+  self.assertNotIn('incomplete example',missing.stdout+missing.stderr)
+  self.assertNotIn('GetPassWarning',missing.stderr)
+  self.assertIn('Зчитуємо пароль',run('add-admin','Test',language='uk').stderr)
   self.assertNotEqual(run('add-admin','Бабуся',text='short\nshort\n').returncode,0);self.assertNotEqual(run('add-admin','Бабуся',text='long enough 1\nlong enough 2\n').returncode,0)
   done=run('add-admin','Бабуся',text='long enough 1\nlong enough 1\n');self.assertEqual(done.returncode,0,done.stderr);self.assertNotIn('long enough',done.stdout+done.stderr)
+  self.assertEqual(done.stderr.strip(),'Reading the password from standard input. Supply it twice, one line at a time.')
   self.assertEqual(run('list-admins').stdout.strip(),'Бабуся')
   # the running service sees the new administrator at once; the same command sets a new password
   self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Бабуся','password':'long enough 1'})[0],200)

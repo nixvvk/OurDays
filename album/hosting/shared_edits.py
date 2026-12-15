@@ -3774,6 +3774,19 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   server.backup.initialize_generation()
   server.name_checks=Checks(server.admin)
  return server
+def administrator_passwords():
+ if sys.stdin is None:raise EOFError
+ if sys.stdin.isatty():
+  return getpass.getpass('New administrator password: '),getpass.getpass('Repeat the password: ')
+ notice='Reading the password from standard input. Supply it twice, one line at a time.'
+ language=next((os.environ[k] for k in ('LANGUAGE','LC_ALL','LC_MESSAGES','LANG') if os.environ.get(k)),'en')
+ if language.lower().startswith('uk'):
+  # Older standalone service installations may lack the locale file.
+  with contextlib.suppress(OSError,ValueError,KeyError):
+   notice=json.loads((Path(__file__).resolve().parents[1]/'locales/admin-command.json').read_text(encoding='utf-8'))['uk']
+ print(notice,file=sys.stderr,flush=True)
+ return input(),input()
+
 if __name__=='__main__':
  for stream in (sys.stdout,sys.stderr):  # a letter the console cannot show is printed as \\uXXXX instead of stopping the command
   if hasattr(stream,'reconfigure'):stream.reconfigure(errors='backslashreplace')
@@ -3843,7 +3856,7 @@ if __name__=='__main__':
    sys.exit(0 if removed else 'Administrator not found')
   name=' '.join(a.name.split())
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
-  try:first=getpass.getpass('New administrator password: ');second=getpass.getpass('Repeat the password: ')
+  try:first,second=administrator_passwords()
   except EOFError:sys.exit('No password was given. Run this in a terminal, or give the password twice on standard input, one per line')
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
   moment=now()
