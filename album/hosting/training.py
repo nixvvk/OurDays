@@ -322,16 +322,24 @@ def replay(db, actor, retry, digest):
         return json.loads(receipt[1])
 
 
-def lock_decision(admin, db, module, action, actor, retry, digest):
+def lock_decision(admin, db, module, action, actor, retry, digest, returning=()):
     provider = getattr(admin, 'training_snapshots', {}).get(module)
-    if provider and action in ('answer', 'restore'):
+    undo = action.startswith('runs/') and action.endswith('/undo')
+    if returning or (provider and (undo or action in ('answer', 'restore'))):
         # The catalogue takes the upload mutex. Order all such reads before
         # the album writer and retry if a publisher committed in between.
         for _ in range(4):
             marker = db.execute('PRAGMA data_version').fetchone()
             rows = pending(db, module)
-            closing = action == 'restore' or len(rows) == 1
-            view = provider.snapshot(db) if closing and replay(db, actor, retry, digest) is None else None
+            closing = returning or undo or action == 'restore' or len(rows) == 1
+            view = None
+            if closing and replay(db, actor, retry, digest) is None:
+                if provider:
+                    view = provider.snapshot(db, returning)
+                else:
+                    # Administrators can still return a hold after disabling its worker.
+                    from types import SimpleNamespace
+                    view = SimpleNamespace(events=admin.store.events(), scope=set(), learn=None)
             db.execute('BEGIN IMMEDIATE')
             if db.execute('PRAGMA data_version').fetchone() == marker:
                 return view
@@ -374,7 +382,12 @@ def request(admin, db, route, post, data):
                         else prepare_more(admin, db, module))
         else:
             stamp = None
-    view = lock_decision(admin, db, module, action, actor, retry, digest)
+    if returning:
+        photos = data.get('photos')
+        if (not isinstance(photos, list) or not 1 <= len(photos) <= 96
+                or not all(isinstance(p, str) for p in photos) or len(photos) != len(set(photos))):
+            raise ValueError('Invalid photo list')
+    view = lock_decision(admin, db, module, action, actor, retry, digest, photos if returning else ())
     previous = replay(db, actor, retry, digest)
     if previous is not None:
         return 200, previous
@@ -396,11 +409,7 @@ def request(admin, db, route, post, data):
         raise FileExistsError
     result = dict(ok=True, revision=rev+1)
     if returning:
-        photos = data.get('photos')
-        if (not isinstance(photos, list) or not 1 <= len(photos) <= 96
-                or not all(isinstance(p, str) for p in photos) or len(photos) != len(set(photos))):
-            raise ValueError('Invalid photo list')
-        result.update(filter_holds.release(admin, db, module, photos, actor))
+        result.update(filter_holds.release(admin, db, module, photos, actor, view))
     elif action == 'audit':
         if pending(db, module):
             raise FileExistsError
@@ -432,7 +441,7 @@ def request(admin, db, route, post, data):
             raise ValueError('Invalid request')
         result['run'] = journal.recalculate(admin, db, module, data['version'], view=view)
     elif re.fullmatch(r'runs/[1-9][0-9]{0,17}/undo', action):
-        result.update(journal.undo(admin, db, module, int(action.split('/')[1]), actor))
+        result.update(journal.undo(admin, db, module, int(action.split('/')[1]), actor, view=view))
     elif action == 'back':
         back(db, module, actor, question)
     else:

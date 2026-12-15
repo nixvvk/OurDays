@@ -84,7 +84,7 @@ class Documents:
         # stale-input and failed-job checks. It need not lease every cache hit.
         return training.Rescore(tuple(sorted(missing)) or tuple(sorted(ids)[:1]))
 
-    def snapshot(self, db):
+    def snapshot(self, db, extra=()):
         # A request-local copy. Never replace the worker's catalogue, or a
         # concurrent administrator's inputs, while waiting for the writer.
         view = copy(self)
@@ -96,6 +96,7 @@ class Documents:
             FROM training_answer a LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure'""", (self.module,))}
         ids.update(json.loads(row[3])['photos'][0] for row in training.pending(db, self.module))
+        ids.update(extra)
         view.evidence = self.cached(list(ids), view.index)
         if self.model != view.reader_id:
             raise FileExistsError

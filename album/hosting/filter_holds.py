@@ -51,38 +51,39 @@ def pause(db, module):
                (module,))
 
 
-def release(admin, db, module, photos, actor, undo=False):
+def release(admin, db, module, photos, actor, view, undo=False):
     items = active(db)
     if any((module, p) not in items for p in photos):
         raise FileExistsError
-    events = admin.store.events()
+    events = view.events
     # An undo can restore several photos from one event in a single transaction.
     for event in events:
         row = db.execute("SELECT payload FROM edits WHERE id=?", (event['id'],)).fetchone()
         if row:
             event['hiddenPhotos'] = json.loads(row[0]).get('hiddenPhotos', event.get('hiddenPhotos', []))
-    _, _, still = admin.decide_holds(db, events, module, set(), set(photos), actor)
+    _, back, still = admin.decide_holds(db, events, module, set(), set(photos), actor)
+    view.scope.difference_update(set(photos) - back)
     db.executemany("UPDATE review_items SET state='kept',admin=? WHERE source=? AND photo=? AND state='hidden'",
                    ((actor, 'filter-'+module, p) for p in photos))
     if not undo:
         pause(db, module)
         for p in photos:
-            journal.record(db, module, 'hold', p, 'return', True, False, admin=actor)
+            journal.record(db, module, 'hold', p, 'return', True, p not in back, admin=actor)
             journal.signal(admin, db, module, p, 'ordinary' if module == 'documents' else 'keep',
-                           actor, 'return:'+str(items[module, p][0])+':'+p)
+                           actor, 'return:'+str(items[module, p][0])+':'+p, view=view)
     return dict(returned=len(photos), stillHidden=still, revision=revision(active(db)))
 
 
 def restore(worker, db, kind, key, current, previous):
     if (kind != 'hold' or not current or previous or (worker.module, key) not in active(db)):
         return False
-    release(worker.admin, db, worker.module, [key], worker.admin.actor.name, True)
+    release(worker.admin, db, worker.module, [key], worker.admin.actor.name, worker, True)
     return True
 
 
-def allowed(db, module, version):
+def allowed(db, module, version, reader):
     return db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
-        WHERE module=? AND version=? AND state='passed'""", (module, version)).fetchone()
+        WHERE module=? AND version=? AND reader=? AND state='passed'""", (module, version, reader)).fetchone()
 
 
 def hide(worker, db, run, photo, event, kind, expected):
@@ -125,23 +126,26 @@ def prepare(worker, part):
     from contextlib import closing
     with closing(worker.store.connect()) as db:
         version, raw = journal.rule(db, module)
-        if not allowed(db, module, version):
+        if not allowed(db, module, version, worker.model):
             return None
         if part.kind == 'run' and part.version != str(version):
             return None
         stamps = {p: journal.latest(db, module, 'hold', p)[1] for p in part.photos}
+    rule = worker.read_rule(raw)
+    if rule is None or (not rule and raw != '{}'):
+        return None
     saved = worker.cached(list(part.photos), worker.index)
     actions = []
     for photo, values in saved.items():
         item = worker.index.get(photo)
-        kind = worker.auto_kind(values, json.loads(raw))
+        kind = worker.auto_kind(values, rule)
         if item and kind and not item[0].get('deleted'):
             actions.append((photo, item[0], kind, stamps[photo]))
     if not actions:
         return None
 
     def apply(db):
-        if not allowed(db, module, version):
+        if not allowed(db, module, version, worker.model):
             return
         if part.kind == 'run':
             rid = int(part.retry.removeprefix('run:'))

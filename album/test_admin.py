@@ -393,13 +393,19 @@ class TrainingTests(AdminBase):
     db.execute('BEGIN IMMEDIATE')
     admin.decide_holds(db,admin.store.events(),'manual',{'photo-a'},set(),'Sky')
    req=dict(module='documents',photos=['photo-a'],revision=page['revision'],retry='return')
-   received=self.request(hidden+'/return',req)
+   previous=admin.store.events
+   def verify_writer_free():
+    with opened(admin.store.db,timeout=.1) as peer:peer.execute('BEGIN IMMEDIATE')
+    return previous()
+   with patch.object(admin.store,'events',verify_writer_free):
+    received=self.request(hidden+'/return',req)
    self.assertEqual(received,self.request(hidden+'/return',req))
    self.assertEqual((received[1]['returned'],received[1]['stillHidden']),(1,1))
    self.assertEqual(self.request(hidden+'/return',dict(req,retry='other'))[0],409)
    item=self.request(self.root_url)[1]['modules'][0]
    self.assertEqual((item['audit']['state'],item['hiddenCount']),('paused',2))
-   undo=self.request(api+'/runs/'+str(result['run'])+'/undo',dict(revision=item['revision'],retry='undo'))[1]
+   with patch.object(admin.store,'events',verify_writer_free):
+    undo=self.request(api+'/runs/'+str(result['run'])+'/undo',dict(revision=item['revision'],retry='undo'))[1]
    self.assertEqual((undo['restored'],len(undo['skipped'])),(2,1))
    self.assertEqual(set(admin.hidden_ids()),{'photo-a'})
    self.assertEqual(self.request(hidden)[1]['total'],0)
@@ -419,8 +425,8 @@ class TrainingTests(AdminBase):
   with closing(admin.store.connect()) as db,closing(admin.store.connect()) as writer:
    with db:
     db.execute("BEGIN IMMEDIATE")
-    db.execute('''INSERT INTO training_audit(module,version,created,admin,candidates,sample,state)
-                  VALUES('documents',1,1,'Sky','{}','[]','passed')''')
+    db.execute('''INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,reader)
+                  VALUES('documents',1,1,'Sky','{}','[]','passed',?)''',(worker.model,))
     run=j.start(db,'documents',photos)
    part=processing.take(db,handlers)
    apply=worker(part)
@@ -453,22 +459,25 @@ class TrainingTests(AdminBase):
    self.assertIsNone(filter_holds.prepare(worker,part))
    with db:
     db.execute("UPDATE training_run SET state='done'")
-    db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state)
-                  VALUES('documents',2,1,'Sky','{}','[]','passed')""")
-   self.assertTrue(filter_holds.allowed(db,'documents',2))
-   self.assertFalse(filter_holds.allowed(db,'nudity',2))
+    db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,reader)
+                  VALUES('documents',2,1,'Sky','{}','[]','passed',?)""",(worker.model,))
+   self.assertTrue(filter_holds.allowed(db,'documents',2,worker.model))
+   self.assertFalse(filter_holds.allowed(db,'nudity',2,worker.model))
    # A previous score can never authorize a hold on a replacement file.
    admin.file_of(worker.index['photo-a'][1],'full').write_bytes(album_jpeg('c'))
    self.assertIsNone(filter_holds.prepare(worker,part))
    worker.score('photo-a',worker.index['photo-a'][1])
    work=filter_holds.prepare(worker,part)
    self.assertIsNotNone(work)
+   with patch.object(document_rounds.Documents,'model','changed'),db:
+    work(db)
+   self.assertFalse(admin.hidden_ids())
    rev=self.request(api+'/runs')[1]['revision']
    result=self.request(api+'/restore',dict(version=1,revision=rev,retry='restore'))
    self.assertEqual(result[0],200,result)
    self.assertEqual(j.rule(db,'documents')[0],3)
-   self.assertFalse(filter_holds.allowed(db,'documents',2))
-   self.assertFalse(filter_holds.allowed(db,'documents',3))
+   self.assertFalse(filter_holds.allowed(db,'documents',2,worker.model))
+   self.assertFalse(filter_holds.allowed(db,'documents',3,worker.model))
    with db:
     db.execute('BEGIN IMMEDIATE')
     work(db)
