@@ -70,6 +70,19 @@ struct AlbumConnection: View {
                     Label("HTTP sends files and locations unencrypted on your network.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(Color(red: 0.6, green: 0.23, blue: 0.08))
                 }
+                if album.recordsSenders == true {
+                    Picker(previewText("Who is sending these photos?", "Хто надсилає ці фото?"), selection: Binding(
+                        get: { model.history.sender(for: album) ?? "" },
+                        set: { model.history.chooseSender($0, for: album) })) {
+                        Text(previewText("Rather not say", "Не вказувати")).tag("")
+                        ForEach(album.senderOptions) { member in
+                            Text(member.name).tag(member.id)
+                        }
+                    }
+                    Text(previewText("Only administrators see the sender. This applies to new batches.",
+                                     "Відправника бачать лише адміністратори. Вибір діє для нових партій."))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 ForEach(model.selectedCards) { card in
                     HStack {
                         if card.unnamed, let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {

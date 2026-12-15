@@ -47,6 +47,7 @@ extension Wizard {
             let client = try AlbumClient(reviewed.address)
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address,
+                  saved.sender(for: album) == reviewed.sender(for: album),
                   saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()

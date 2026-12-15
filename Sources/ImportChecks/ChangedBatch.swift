@@ -9,6 +9,7 @@ private actor ResumeAlbum {
     var receipts: [String: Set<String>]
     var sent = [String]()
     var finished = [String]()
+    var batchBodies = [[String:String]]()
 
     init(_ batch: String, _ serverIDs: Set<String>, _ info: Data, _ limits: Data) {
         original = batch
@@ -23,7 +24,9 @@ private actor ResumeAlbum {
         case "/api/import/info": return (info, 200)
         case "/api/uploads/status": return (limits, 200)
         case "/api/import/known": return (Data(#"{"known":[]}"#.utf8), 200)
-        case "/api/import/batches": return (try JSONEncoder().encode(["id": fresh]), 201)
+        case "/api/import/batches":
+            batchBodies.append(try JSONDecoder().decode([String:String].self, from: request.httpBody!))
+            return (try JSONEncoder().encode(["id": fresh]), 201)
         default: break
         }
         let batch = path.contains(original) ? original : fresh
@@ -119,4 +122,44 @@ func checkChangedBatch(_ saved: History, store: HistoryFile, shots: [Shot], file
     catch TransferError.changed {}
     try store.save(saved)
     print("Edited, removed, excluded, missing and set-aside imports passed")
+}
+
+func checkSenders(_ history: History, store: HistoryFile, shots: [Shot], file: CurrentFile,
+                  info: Data, limits: Data) async throws {
+    func album(_ key: String, records: Bool?) throws -> AlbumInfo {
+        var object = try JSONSerialization.jsonObject(with: info) as! [String: Any]
+        object["albumId"] = key
+        object["recordsSenders"] = records
+        return try JSONDecoder().decode(AlbumInfo.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+    var state = history
+    let first = try album("first", records: true)
+    let other = try album("other", records: true)
+    precondition(first.senderOptions.map(\.id) == ["a","b"])
+    precondition(state.sender(for: first) == nil)
+    state.chooseSender("p", for: first)
+    precondition(state.sender(for: first) == nil)
+    state.chooseSender("b", for: first)
+    state.chooseSender("a", for: other)
+    try store.save(state)
+    state = try store.load()
+    precondition(state.sender(for: first) == "b" && state.sender(for: other) == "a")
+    func send(_ album: AlbumInfo, expecting id: String?) async throws {
+        let wire = ResumeAlbum("previous", [], try JSONEncoder().encode(album), limits)
+        let client = try AlbumClient(state.address) { try await wire.reply($0) }
+        var task = Transfer(client: client, store: store, history: state, read: { _ in file }, update: { _ in })
+        _ = try await task.run(Array(shots.prefix(1)), expected: album)
+        let payloads = await wire.batchBodies
+        var expected = ["library":state.library,"source":"apple-photos"]
+        expected["sender"] = id
+        precondition(payloads == [expected])
+    }
+    try await send(first, expecting: "b")
+    try await send(album("first", records: nil), expecting: nil)
+    try await send(album("first", records: false), expecting: nil)
+    state.chooseSender("", for: first)
+    try await send(first, expecting: nil)
+    precondition(state.sender(for: other) == "a")
+    try store.save(history)
+    print("Sender opt-out, album isolation and older servers passed")
 }

@@ -10,6 +10,24 @@ public struct History: Codable, Sendable {
 
     public private(set) var library = UUID().uuidString
     public var pending: PendingBatch?
+    private var senders: [String: String]?
+
+    private func senderKey(_ album: AlbumInfo) -> String {
+        if let id = album.albumId, !id.isEmpty { return "album:" + id }
+        return "address:" + address
+    }
+
+    public func sender(for album: AlbumInfo) -> String? {
+        guard let id = senders?[senderKey(album)] else { return nil }
+        return album.senderOptions.first { $0.id == id }?.id
+    }
+
+    public mutating func chooseSender(_ id: String, for album: AlbumInfo) {
+        guard album.recordsSenders == true else { return }
+        let key = senderKey(album)
+        if senders == nil { senders = [:] }
+        senders?[key] = album.senderOptions.first { $0.id == id }?.id
+    }
     public var policy = Policy()
     // Older histories contain IDs only. These display hints are local and
     // limited to included cards. Never retain excluded names or face crops.
