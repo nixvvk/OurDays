@@ -28,7 +28,7 @@ func checkTogether(_ root: URL) throws {
     let pets = Set(table.cards.filter { $0.pet == true }.map(\.id))
     let outcomes: [String: Outcome] = ["ready": .ready, "noMatch": .noMatch,
                                         "onlyAlone": .onlyAlone, "blocked": .blocked]
-    precondition(table.cases.count >= 20)
+    precondition(table.cases.count >= 21)
     for row in table.cases {
         var shot = Shot(id: row.id, cards: Set(row.cards))
         shot.petCards = shot.cards.intersection(pets)

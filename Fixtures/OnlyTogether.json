@@ -7,6 +7,7 @@
     {"id": "c", "member": "reed", "rule": "withOthers"},
     {"id": "d", "member": "pine", "rule": "exclude"},
     {"id": "n", "member": "lake", "rule": "neutral"},
+    {"id": "pet-neutral", "member": "bud", "rule": "neutral", "pet": true},
     {"id": "p", "member": "pip", "rule": "include", "pet": true}
   ],
   "cases": [
@@ -25,6 +26,7 @@
     {"id": "pet-card", "cards": ["p"], "pet": false, "includePets": true, "one": "ready", "two": "noMatch"},
     {"id": "pet-card-and-detection", "cards": ["p"], "pet": true, "includePets": true, "one": "ready", "two": "noMatch"},
     {"id": "disabled-pet-card", "cards": ["a", "p"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "restricted-and-unruled-pet", "cards": ["a", "pet-neutral"], "pet": false, "includePets": true, "one": "ready", "two": "ready"},
     {"id": "restricted-and-pet-card", "cards": ["a", "p"], "pet": false, "includePets": true, "one": "ready", "two": "ready"},
     {"id": "included-and-pet", "cards": ["b"], "pet": true, "includePets": true, "one": "ready", "two": "ready"},
     {"id": "blocked", "cards": ["a", "b", "d"], "pet": true, "includePets": true, "one": "blocked", "two": "blocked"},
