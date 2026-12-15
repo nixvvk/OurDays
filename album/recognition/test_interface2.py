@@ -82,6 +82,13 @@ class InterfaceTests(unittest.TestCase):
                     files[p] = (folder/p, 'same')
             def view():
                 return reader.plan(Snapshot('demo', self.data, files))
+            # A rejected request must finish, remove its scratch and release the
+            # cache so that a corrected request succeeds through a new worker.
+            self.data['saved'] = [saved(), saved()]
+            with self.assertRaises(RuntimeError):
+                view()
+            self.assertEqual(list(folder.glob('.face-*')), [])
+            self.data['saved'] = []
             first = view()
             self.assertEqual(len([r for r in first['faces'] if r['suggestion']]),80)
             self.assertEqual(len(first['faces']),180)
