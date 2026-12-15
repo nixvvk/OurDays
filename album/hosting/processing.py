@@ -350,6 +350,8 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
         if not row:
             return None
         job, module, version, cursor, kind, retry, total, attempts = row
+        if isinstance(handlers, dict):
+            limit = min(limit, getattr(handlers[module], 'portion', LIMIT))
         # The attempt number is already durable. A retry works on a smaller prefix.
         limit = max(1, limit >> min(2, attempts))
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
@@ -421,6 +423,7 @@ def apply_result(db, apply):
             raise RuntimeError('Processing handler ended its transaction')
     finally:
         db.set_authorizer(None)
+
 
 
 def finish(db, part, apply, *, clock=None):

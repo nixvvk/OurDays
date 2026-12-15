@@ -105,6 +105,9 @@ def dashboard(db, admin=None):
                             pending=count, state='review' if count else 'idle', audit=audit, running=running or bool(job)))
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
+        if m == 'documents':
+            modules[-1]['ocr'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
+                                               'checking_documents', False))
     counts = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone():
         counts = dict(db.execute('SELECT status,count(*) FROM upload_files GROUP BY status'))
@@ -296,8 +299,12 @@ def request(admin, db, route, post, data):
             result['running'] = bool(db.execute("""SELECT 1 FROM processing_job WHERE module=?
                 AND state IN ('queued','working') AND retry LIKE 'round:%'""", (module,)).fetchone())
     elif action == 'answer':
+        rid = current(db, module, rev)['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed']:
+            decision = getattr(admin, 'training_decisions', {}).get(module)
+            if decision:
+                decision(db, rid, actor)
             result['run'] = journal.recalculate(admin, db, module)
     elif action == 'restore':
         if pending(db, module):
