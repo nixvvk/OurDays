@@ -38,15 +38,7 @@ class Documents:
         return own | self.admin.live_photos
 
     def request(self, db):
-        if db.execute("""SELECT 1 FROM processing_job WHERE module=? AND state IN ('working','queued')
-                          AND (kind='run' OR retry LIKE 'round:%')""", (self.module,)).fetchone():
-            raise FileExistsError
-        photos = self.eligible(db)
-        if photos:
-            rev, version = db.execute('SELECT revision,version FROM training_module WHERE module=?',
-                                      (self.module,)).fetchone()
-            processing.enqueue(db, 'rescore-all', self.module, f'round:{self.module}:{rev}', str(version), photos)
-        return ()
+        return training.Rescore(tuple(self.eligible(db)))
 
     def targets(self, db):
         return self.eligible(db)
@@ -127,12 +119,13 @@ class Documents:
         self.job = None
         with closing(self.store.connect()) as db:
             version, cards = self.candidates(db) if part.retry.startswith('round:') else (None, ())
+            chosen = training.choose(db, self.module, cards) if cards else ()
         self.index = None
 
         def apply(db):
             if part.kind == 'run':
                 journal.complete(db, int(part.retry.removeprefix('run:')))
             if version and version == journal.rule(db, self.module)[0] and not training.pending(db, self.module):
-                if training.open_round(db, self.module, version, '', cards):
+                if training.save_round(db, self.module, version, '', chosen):
                     db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (self.module,))
         return apply

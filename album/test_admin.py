@@ -3380,7 +3380,16 @@ class BackupTests(AdminBase):
    self.assertTrue(self.request(api+'/more',dict(revision=0,retry='start'))[1]['running'])
    module=self.request('/api/admin/training')[1]['modules'][0]
    self.assertEqual((module['running'],module['progress']),(True,dict(done=0,total=3)))
-   while processing.work(db,handlers):pass
+   selected=[]
+   sampler=training.select
+   def while_sampling(cards, seen):
+    with opened(admin.store.db,timeout=.15) as second:
+     second.execute('BEGIN IMMEDIATE')
+     selected.append(True)
+    yield from sampler(cards,seen)
+   with patch.object(training,'select',side_effect=while_sampling):
+    while processing.work(db,handlers):pass
+   self.assertTrue(selected)
    card=self.request(api+'/round')[1]
    self.assertEqual(card['total'],2)
    self.assertTrue(card['question']['private'])
