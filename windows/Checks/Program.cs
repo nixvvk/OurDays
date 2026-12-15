@@ -907,8 +907,18 @@ static async Task CheckScansMode(string parentRoot)
     File.WriteAllText(Path.Combine(folder, "top.jpg.json"), """{"photoTakenTime":{"timestamp":"1780000000"}}""");
     File.WriteAllText(Path.Combine(sub, "sub.jpg"), "scan-2");
 
-    // Case 1: Scans with a single year (1975) ignores file/sidecar dates, omits X-Taken-At, and sends scans on batch & finish.
-    var s1 = new ResumeSimulated();
+    // Case 1: Album without scans:true refuses scan mode.
+    var s0 = new ResumeSimulated { SupportsScans = false };
+    using (var c0 = new AlbumClient(s0))
+    {
+        var dest = await c0.Connect("https://old-scans.home.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        await Refused(() => { sel.SetScans(true, 1975); return Task.CompletedTask; }, "scan mode refused when album lacks scans:true");
+    }
+
+    // Case 2: Scans with a single year (1975) ignores file/sidecar dates, omits X-Taken-At, and sends scans on batch & finish.
+    var s1 = new ResumeSimulated { SupportsScans = true };
     using (var c1 = new AlbumClient(s1))
     {
         var dest = await c1.Connect("https://scans.home.test");
@@ -917,6 +927,8 @@ static async Task CheckScansMode(string parentRoot)
         sel.SetStartDate(new DateOnly(2026, 1, 1));
         sel.SetScans(true, 1975);
         Check(sel.StartDate == null, "scan mode clears start-date filter");
+        Check(Selection.SanitizeScanFolder("A:B/C\\D\t1975") == "ABCD1975", "scan folder strips slashes, colons and control chars");
+        Check(Selection.SanitizeScanFolder(new string('x', 200)).Length == 160, "scan folder capped at 160 chars");
         foreach (var p in lib.Photos)
         {
             Check(sel.DateHint(p) == null && sel.EffectiveDate(p) == null, "scan mode ignores file and sidecar dates");
@@ -932,8 +944,8 @@ static async Task CheckScansMode(string parentRoot)
         Check(s1.FinishScans[subId] == (1975, "CoastBox"), "subfolder scan carries subfolder name");
     }
 
-    // Case 2: Scans with year unknown sends year: null explicitly, and invalid year is rejected.
-    var s2 = new ResumeSimulated();
+    // Case 3: Scans with year unknown sends year: null explicitly, and invalid year is rejected.
+    var s2 = new ResumeSimulated { SupportsScans = true };
     using (var c2 = new AlbumClient(s2))
     {
         var dest = await c2.Connect("https://scans.home.test");
@@ -975,6 +987,7 @@ sealed class ResumeSimulated : HttpMessageHandler
     public int BatchesCreated, TotalUploads, FinishCalls;
     public int AfterUploads;
     public bool RecordsSenders;
+    public bool SupportsScans;
     public string? AlbumId;
     public int? Generation;
     public string? RejectBody;
@@ -1012,7 +1025,7 @@ sealed class ResumeSimulated : HttpMessageHandler
                     new Member("ivy", "Ivy", [], "person"),
                     new Member("kit", "Kit", [], "person"),
                     new Member("pip", "Pip", [], "pet")
-                ], RecordsSenders: RecordsSenders, AlbumId: AlbumId, Generation: Generation));
+                ], RecordsSenders: RecordsSenders, AlbumId: AlbumId, Generation: Generation, Scans: SupportsScans));
             case "/api/uploads/status":
                 return Reply(new Limits(true, true, true, 5000, 3, ["JPEG", "PNG"]));
             case "/api/import/known":

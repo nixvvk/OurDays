@@ -69,6 +69,8 @@ internal static class Strings
                 "Локальний ключ імпорту пошкоджений або неповний.",
             "Enter a four-digit year, or choose Year unknown." =>
                 "Введіть чотиризначний рік або виберіть «Рік невідомий».",
+            "This album does not support importing scans of old photos yet. Update the album service first." =>
+                "Цей альбом ще не підтримує імпорт сканів старих фото. Спочатку оновіть сервіс альбому.",
             _ => message
         };
     }

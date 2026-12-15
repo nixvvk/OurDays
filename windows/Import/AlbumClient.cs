@@ -362,7 +362,7 @@ public sealed class AlbumClient : IDisposable
         };
         if (sel.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(sel.SenderId))
             payload["sender"] = sel.SenderId;
-        if (sel.Scans is { } scans)
+        if (sel.Scans is { } scans && sel.Album.Info.Scans)
             payload["scans"] = new { year = scans.Year, folder = scans.Folder };
         return Body(payload);
     }

@@ -14,7 +14,8 @@ public sealed record AlbumInfo(
     string? Newest = null,
     bool RecordsSenders = false,
     string? AlbumId = null,
-    int? Generation = null)
+    int? Generation = null,
+    bool Scans = false)
 {
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
@@ -85,6 +86,17 @@ public sealed class Selection
     public bool MatchesStartDate(Photo photo) =>
         Scans != null || StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
 
+    public static string SanitizeScanFolder(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "Scans";
+        var chars = raw.Trim()
+            .Where(c => !char.IsControl(c) && c != '/' && c != '\\' && c != ':')
+            .ToArray();
+        var clean = new string(chars).Trim();
+        if (clean.Length > 160) clean = clean[..160].Trim();
+        return string.IsNullOrEmpty(clean) ? "Scans" : clean;
+    }
+
     public void SetScans(bool enabled, int? year, string? folder = null)
     {
         ClearComparison();
@@ -93,6 +105,8 @@ public sealed class Selection
             Scans = null;
             return;
         }
+        if (!Album.Info.Scans)
+            throw new ImportProblem("This album does not support importing scans of old photos yet. Update the album service first.");
         if (year is int y && (y < 1800 || y > 2100))
             throw new ImportProblem("Enter a four-digit year, or choose Year unknown.");
         string name = (folder ?? "").Trim();
@@ -101,8 +115,7 @@ public sealed class Selection
             var trimmed = Library.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             name = Path.GetFileName(trimmed);
         }
-        if (string.IsNullOrEmpty(name)) name = "Scans";
-        Scans = new ScanSettings(year, name);
+        Scans = new ScanSettings(year, SanitizeScanFolder(name));
         StartDate = null;
     }
 
@@ -114,7 +127,7 @@ public sealed class Selection
         {
             var trimmed = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var leaf = Path.GetFileName(trimmed);
-            if (!string.IsNullOrWhiteSpace(leaf)) return leaf;
+            if (!string.IsNullOrWhiteSpace(leaf)) return SanitizeScanFolder(leaf);
         }
         return Scans.Folder;
     }
