@@ -87,15 +87,16 @@ internal static class UiSelfCheck
             window.FolderRadio.IsChecked = !takeout;
             Click(window.Next);
             await WaitUntil(() => window.CurrentStep == 1 && !window.IsBusy, "Step 1 library scan complete");
-            Check(window.CurrentLibrary != null && window.CurrentLibrary.Photos.Count > 0, "Expected scanned photos on Step 1");
+            var scannedLibrary = window.CurrentLibrary ?? throw new InvalidOperationException("Expected scanned library on Step 1");
+            Check(scannedLibrary.Photos.Count > 0, "Expected scanned photos on Step 1");
             Check(!string.IsNullOrWhiteSpace(window.Report.Text), "Expected non-empty scan report on Step 1");
-            steps.Add($"step-1-scanned-{window.CurrentLibrary.Photos.Count}");
+            steps.Add($"step-1-scanned-{scannedLibrary.Photos.Count}");
 
             // Step 1 -> Step 2: enter address and connect.
             window.Address.Text = url;
             Click(window.Next);
             await WaitUntil(() => window.CurrentStep == 2 && !window.IsBusy, "Step 2 album connected");
-            Check(window.CurrentSelection != null, "Expected selection after connecting");
+            var activeSelection = window.CurrentSelection ?? throw new InvalidOperationException("Expected selection after connecting");
             steps.Add("step-2-connected");
 
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
@@ -117,7 +118,7 @@ internal static class UiSelfCheck
                 ApplyManualTag(window, tagFile, tagMember, tagDate);
                 steps.Add($"step-3-tagged-{tagFile}");
             }
-            else if (window.CurrentSelection.Count == 0 && window.MarkedPhotos.Count > 0)
+            else if (activeSelection.Count == 0 && window.MarkedPhotos.Count > 0)
             {
                 var first = window.MarkedPhotos.First();
                 first.Value.IsChecked = true;
@@ -128,7 +129,7 @@ internal static class UiSelfCheck
                 steps.Add("step-3-manual-tagged");
             }
 
-            Check(window.CurrentSelection.Count > 0, "Expected at least one selected photo before Step 4");
+            Check(activeSelection.Count > 0, "Expected at least one selected photo before Step 4");
 
             // Step 3 -> Step 4: review destination.
             Click(window.Next);
@@ -143,9 +144,9 @@ internal static class UiSelfCheck
 
             if (mode == "second-run")
             {
-                int selectedCount = window.CurrentSelection.Count;
-                Check(window.CurrentSelection.Known == selectedCount,
-                    $"Expected all {selectedCount} photos known on second run, got {window.CurrentSelection.Known?.ToString() ?? "null"}");
+                int selectedCount = activeSelection.Count;
+                Check(activeSelection.Known == selectedCount,
+                    $"Expected all {selectedCount} photos known on second run, got {activeSelection.Known?.ToString() ?? "null"}");
                 Click(window.Next);
                 await WaitUntil(() => window.IsFinished && !window.IsBusy, "Second-run send finished", TimeSpan.FromSeconds(60));
                 string details = window.Details.Text;
