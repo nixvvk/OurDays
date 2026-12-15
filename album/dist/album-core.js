@@ -66,20 +66,35 @@
  }
  const photoPlace=(photo,event)=>photo.place&&photo.place!=='Location on the map'?photo.place:photo.country||event.place||'Location not yet set';
  const photoCountry=(photo,event)=>photo.country||photoPlace(photo,event);
- function visible(event,family,place='all',match='any'){
-  return FamilyFilter.visible(event,family,match).filter(p=>place==='all'||photoCountry(p,event)===place);
+ function visible(event,family,place='all',match='any',prefs=null){
+  return FamilyFilter.visible(event,family,match,prefs).filter(p=>place==='all'||photoCountry(p,event)===place);
  }
- function urlState(search,years){
+ function urlState(search,years,savedPrefs=null){
   const p=new URLSearchParams(search),available=years.map(y=>String(y.year));
   const year=available.includes(p.get('year'))?p.get('year'):available[0]||'2026';
-  const family=p.has('people')?p.get('people').split(',').filter(id=>FamilyFilter.all().includes(id)):FamilyFilter.all();
-  return {year,family,match:p.get('match')==='all'?'all':'any',place:p.get('place')||'all',query:p.get('q')||'',kind:['all','trip','day'].includes(p.get('kind'))?p.get('kind'):'all',mode:p.get('view')==='places'?'places':'album',fav:p.get('fav')==='1'};
+  const hasPeople=p.has('people'),rawMatch=p.get('match');
+  const fromLink=hasPeople||rawMatch==='any'||rawMatch==='all';
+  let match,family;
+  if(fromLink){
+   match=rawMatch==='all'?'all':rawMatch==='groups'?'groups':'any';
+   family=hasPeople?p.get('people').split(',').filter(id=>FamilyFilter.all().includes(id)):FamilyFilter.all();
+  }else{
+   match='groups';
+   const prefs=savedPrefs||FamilyFilter.defaultPrefs();
+   family=FamilyFilter.selectedFromPrefs(prefs);
+  }
+  return {year,family,match,fromLink,place:p.get('place')||'all',query:p.get('q')||'',kind:['all','trip','day'].includes(p.get('kind'))?p.get('kind'):'all',mode:p.get('view')==='places'?'places':'album',fav:p.get('fav')==='1'};
  }
  function searchState(state){
   const p=new URLSearchParams({year:state.year});
-  if(state.match==='all')p.set('match','all');
+  if(state.match==='all'||state.match==='any'){
+   p.set('match',state.match);
+   p.set('people',FamilyFilter.all().filter(id=>state.family.includes(id)).join(','));
+  }else if(state.fromLink){
+   p.set('match','groups');
+   p.set('people',FamilyFilter.all().filter(id=>state.family.includes(id)).join(','));
+  }
   if(state.place!=='all')p.set('place',state.place);
-  if(state.family.length!==FamilyFilter.all().length)p.set('people',FamilyFilter.all().filter(id=>state.family.includes(id)).join(','));
   if(state.query)p.set('q',state.query);
   if(state.kind!=='all')p.set('kind',state.kind);
   if(state.mode==='places')p.set('view','places');
@@ -87,6 +102,10 @@
   return '?'+p.toString();
  }
  function countYear(year,family,place='all',match='any'){
+  if(match==='groups'){
+   const selected=new Set(family);
+   return Object.entries(year.facets||{}).reduce((n,[country,groups])=>n+(place==='all'||place===country?Object.entries(groups).reduce((sum,[people,count])=>sum+((!people||people.split(',').some(id=>selected.has(id)))?count:0),0):0),0);
+  }
   if(!family.length)return 0;
   const selected=new Set(family),key=[...selected].sort().join(',');
   return Object.entries(year.facets||{}).reduce((n,[country,groups])=>n+(place==='all'||place===country?Object.entries(groups).reduce((sum,[people,count])=>sum+((match==='all'?people===key:people.split(',').some(id=>selected.has(id)))?count:0),0):0),0);

@@ -1,9 +1,22 @@
 const test=require('node:test'),assert=require('node:assert/strict'),C=require('./dist/album-core'),F=require('./dist/family-filter');
-test('URL roundtrip preserves mode, family, place and year',()=>{const s={year:'2018',place:'Portugal',family:['anna','ben'],match:'all',query:'sea',kind:'trip',mode:'places',fav:true};assert.deepEqual(C.urlState(C.searchState(s),[{year:'2026'},{year:'2018'}]),s);assert.equal(C.urlState('?year=2018',[{year:'2018'}]).fav,false);assert.ok(!C.searchState({...s,fav:false}).includes('fav'))});
-test('default mode is any and empty family stays empty',()=>{assert.equal(C.urlState('',[{year:'2020'}]).match,'any');assert.deepEqual(C.urlState('?people=',[{year:'2020'}]).family,[]);assert.deepEqual(C.urlState('',[{year:'2020'}]).family,F.all())});
+test('URL roundtrip preserves mode, family, place and year',()=>{const s={year:'2018',place:'Portugal',family:['anna','ben'],match:'all',fromLink:true,query:'sea',kind:'trip',mode:'places',fav:true};assert.deepEqual(C.urlState(C.searchState(s),[{year:'2026'},{year:'2018'}]),s);assert.equal(C.urlState('?year=2018',[{year:'2018'}]).fav,false);assert.ok(!C.searchState({...s,fav:false}).includes('fav'))});
+test('default mode is groups with saved prefs, while link people param overrides without mutating saved prefs',()=>{
+ const saved={excludedGroups:['friends'],members:{ben:false}};
+ const def=C.urlState('',[{year:'2020'}],saved);
+ assert.equal(def.match,'groups');
+ assert.equal(def.fromLink,false);
+ assert.deepEqual(def.family,['anna','mia','leo','zoe']);
+ const linked=C.urlState('?people=anna,ben',[{year:'2020'}],saved);
+ assert.equal(linked.match,'any');
+ assert.equal(linked.fromLink,true);
+ assert.deepEqual(linked.family,['anna','ben']);
+ assert.deepEqual(saved,{excludedGroups:['friends'],members:{ben:false}});
+ assert.deepEqual(C.urlState('?people=',[{year:'2020'}]).family,[]);
+ assert.equal(C.searchState({year:'2020',match:'groups',fromLink:false,family:['anna'],place:'all',query:'',kind:'all',mode:'album',fav:false}),'?year=2020');
+});
 test('unknown year falls back to newest',()=>assert.equal(C.urlState('?year=1999',[{year:'2026'}]).year,'2026'));
 test('place and exact family apply together',()=>{const e={photos:[{id:'a',people:['Anna','Бенджамін Сміт'],country:'Spain'},{id:'b',people:['Anna','Бенджамін Сміт','Mia'],country:'Spain'},{id:'c',people:['Anna','Бенджамін Сміт'],country:'Португалія'}]};assert.deepEqual(C.visible(e,['anna','ben'],'Spain','all').map(p=>p.id),['a']);assert.equal(C.visible(e,['anna'],'Spain','any').length,2)});
-test('year facets reflect either mode and place',()=>{const year={facets:{A:{'anna,ben':5,'anna,ben,mia':4},B:{'anna,ben':3}}};assert.equal(C.countYear(year,['anna','ben'],'all','all'),8);assert.equal(C.countYear(year,['anna','ben'],'A','all'),5);assert.equal(C.countYear(year,['anna','ben'],'A','any'),9);assert.equal(C.countYear(year,F.all(),'all','all'),0);assert.equal(C.countYear(year,[]),0)});
+test('year facets reflect either mode and place',()=>{const year={facets:{A:{'anna,ben':5,'anna,ben,mia':4,'':2,'sam':3},B:{'anna,ben':3}}};assert.equal(C.countYear(year,['anna','ben'],'all','all'),8);assert.equal(C.countYear(year,['anna','ben'],'A','all'),5);assert.equal(C.countYear(year,['anna','ben'],'A','any'),9);assert.equal(C.countYear(year,['anna','ben'],'A','groups'),11);assert.equal(C.countYear(year,[],'A','groups'),2);assert.equal(C.countYear(year,F.all(),'all','all'),0);assert.equal(C.countYear(year,[]),0)});
 test('card titles drop the repeated year and report their own dates',()=>{const en=['January','October','December'],uk=['січня','листопада','грудня'];assert.deepEqual(C.cardTitle('Porto · 7–13 December 2026','2026',en),{title:'Porto · 7–13 December',dated:true});assert.deepEqual(C.cardTitle('Порту · 30 листопада — 6 грудня 2026','2026',uk),{title:'Порту · 30 листопада — 6 грудня',dated:true});assert.deepEqual(C.cardTitle('December in Braga','2026',en),{title:'December in Braga',dated:false});assert.deepEqual(C.cardTitle('New Year 2025','2026',en),{title:'New Year 2025',dated:false});assert.deepEqual(C.cardTitle('2026','2026',en),{title:'2026',dated:false});assert.deepEqual(C.cardTitle('Trip','2026',[]),{title:'Trip',dated:false})});
 test('a photo without its own place falls back to country, event place, then the English marker',()=>{assert.equal(C.photoPlace({place:'Braga'},{}),'Braga');assert.equal(C.photoPlace({place:'Location on the map',country:'Portugal'},{}),'Portugal');assert.equal(C.photoPlace({},{place:'Porto'}),'Porto');assert.equal(C.photoPlace({},{}),'Location not yet set');assert.equal(C.photoCountry({country:'Spain',place:'Girona'},{}),'Spain')});
 test('stack covers preserve order and stay grouped when the shown photo is filtered out or hidden',()=>{

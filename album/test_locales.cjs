@@ -1163,4 +1163,30 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.resolveMemberGroup({kind:'person'}),'family');
   assert.equal(ctx.resolveMemberGroup({kind:'person',group:'friends'}),'friends');
  });
+
+ test(lang+' upload page shows Show added photos link when published photos are hidden by default group filter',async()=>{
+  const batches={
+   batchF:{id:'batchF',title:'Friends picnic',created:'2026-07-01T10:00:00Z',published:false,files:[
+    {id:'f1',name:'picnic.jpg',status:'ready',date:'2026-07-01T10:00:00Z',people:['Anna']}
+   ]}
+  };
+  const server=(path,opts={})=>{
+   if(path==='/api/uploads/status')return {status:200,body:{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024}};
+   if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+   if(path==='/api/uploads/batches/batchF'&&!opts.method)return {status:200,body:batches.batchF};
+   if(path==='/api/uploads/batches/batchF/publish'){batches.batchF.published=true;return {status:200,body:{photos:1,year:'2026',eventId:'ev-friends'}}}
+   return {status:404,body:{error:'Not found'}};
+  };
+  // Saved filter excludes the family group so Anna is hidden by the active group filter.
+  const page=uploadPage(lang,server,{storage:{'family-upload-batches':JSON.stringify([{id:'batchF',title:'Friends picnic',created:'2026-07-01T10:00:00Z'}]),'ourdays-people-filter':JSON.stringify({excludedGroups:['family','friends'],members:{}})}});
+  await page.flush();
+  page.node('#upload-history').value='batchF';
+  await page.node('#upload-history').onchange();
+  await page.node('#publish-upload').onclick();
+  const out=page.node('#publish-result').innerHTML;
+  const expectedText=lang==='uk'?'Показати додані фото':'Show added photos';
+  const expectedPath=lang==='uk'?'/uk.html?year=2026&people=anna&match=any#event=ev-friends':'/?year=2026&people=anna&match=any#event=ev-friends';
+  assert.ok(out.includes(expectedText),`missing "${expectedText}" in ${out}`);
+  assert.ok(out.includes(expectedPath),`missing "${expectedPath}" in ${out}`);
+ });
 }
