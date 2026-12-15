@@ -173,13 +173,17 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 
 #### Event covers (`#admin-covers`)
 
-Runs cover rounds through the shared Training `covers` mechanism when `/api/admin/training/covers/round` is available, preserving earlier choices. Choices train the cover rule for events without a manual cover, automatic runs report how many covers changed (`Covers changed: N`), and every run can be undone. Falls back to `/api/admin/event-covers` on older servers.
+Two screens. The page reads `GET /api/admin/training` first and runs cover rounds through the shared Training `covers` routes only when the module entry with `module` `covers` has `questions: true`. Otherwise (the field is missing, the summary fails or answers 404, or `GET /api/admin/training/covers/round` answers 404) it shows the event-covers screen from `/api/admin/event-covers` exactly as before, with its own lead text. In rounds, earlier choices count as saved choices; choices train the cover rule for events without a manual cover; automatic runs report how many covers changed (`Covers changed: N`), and every run can be undone. Logout or an expired session forgets the round, its Back target and the run history, and drops replies that arrive later. Each write keeps one retry key per intent (`covers:answer:<question>:<answer>`, `covers:back:<question>`, `covers:more:<revision>`), so a repeat after a lost connection replays and a different answer is a new request.
 
 | Control | What it does | Undo |
 |---|---|---|
-| "Keep current cover", "Use this cover", "Not sure" (`1–4` hotkeys) | Records the choice in the active cover round (`POST /api/admin/training/covers/answer`, or legacy `/api/admin/event-covers` on older servers). | "Back" inside the round / "Undo last choice" |
+| "Use cover 1", "Use cover 2", "Use cover 3", "Keep current cover" (keys `1–4`) | One card per choice the question offers, in the service's order: `first`, `second` and `third` show that photo and carry its number, `current` keeps the cover. Sends exactly that code (`POST /api/admin/training/covers/answer`). A private question keeps photos closed until "Show photo". | "Back" |
+| "Not sure" | Answers `unsure`. | "Back" |
+| "Back" | Shown when the round says `canBack` (or, without it, after your own answer here). Retracts your latest answer: sends the round's `lastQuestion`, else the question you last answered on this page. | Answer again |
+| "Later", "Finish for today" | Pause the round: "Round paused. Your answers are saved." with "Continue round". The questions stay open. | "Continue round" |
 | "Start next round" / "Another round" | Opens a new cover round (`POST /api/admin/training/covers/more`). | "Back" inside the round |
-| "Run history" | Lists cover runs with `Covers changed: N`, `"Undo this run"`, and `"Restore previous rule"`. | "Undo this run" |
+| "Run history" | Lists cover runs with `Covers changed: N`, "Undo this run" and "Restore previous rule". Both ask first under the Event covers header. | "Undo this run" |
+| "Keep current cover", "Use this cover" (event-covers screen) | Records the choice as the event's cover for everyone. Asks first. | "Undo last choice" |
 | "Skip this event" | Shows the next close call. Records nothing. | n/a |
 | "Undo last choice" | Takes back your last choice. | None |
 | "Start next round", "Review five more" | Continue. | n/a |
