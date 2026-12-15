@@ -114,7 +114,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><a class="care-add" href="/upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button></div></div>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -173,6 +173,7 @@
   <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Спробувати ще раз</button>
+  <button type="button" class="text-button" id="training-jobs-retry" hidden>Повторити невдалі завдання</button>
   <div id="training-cards" class="training-cards"></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Назад</button><button type="button" class="text-button" id="training-round-later">На потім</button><button type="button" class="text-button" id="training-round-done">Завершити на сьогодні</button></div></div>
@@ -181,6 +182,11 @@
    <div id="training-choices" class="training-choices"></div>
   </div>
   <div id="training-runs" class="training-runs" hidden></div>
+  <div id="training-hidden" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Приховано фільтром</h3><div class="people-tabs" id="training-hidden-tabs"><button type="button" class="text-button" data-hidden-tab="all" aria-pressed="true">Усі</button><button type="button" class="text-button" data-hidden-tab="documents" aria-pressed="false">Документи й знімки екрана</button><button type="button" class="text-button" data-hidden-tab="nudity" aria-pressed="false">Приватний вміст</button></div><button type="button" class="admin-restore" id="training-hidden-return-many" hidden>Повернути вибрані</button></div>
+   <p id="training-hidden-status" class="muted" role="status"></p>
+   <div id="training-hidden-list" class="admin-grid"></div>
+  </div>
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2><p class="muted">На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.</p>

@@ -344,6 +344,13 @@ Checking the rest in the background	Решту перевіряємо у фон�
 Held files:	Затримані файли:
 Optional improvements:	Необов’язкові покращення:
 Technical failures:	Технічні збої:
+Blocked stages (	Заблоковані етапи (
+Blocked stages:	Заблоковані етапи:
+Retry failed jobs	Повторити невдалі завдання
+Queued 	Поставлено в чергу на повтор: 
+ failed jobs for retry.	 невдалих завдань.
+No failed jobs left to retry.	Не залишилось невдалих завдань для повтору.
+The album changed. Showing the latest processing status.	Альбом змінився. Показуємо актуальний стан обробки.
 Open training	Відкрити навчання
 Review	Перевірити
 rounds	раундів
@@ -361,6 +368,35 @@ Run #	Прогін №
 Rule v	Правило v
 Photo for review	Фото для перевірки
 Face for review	Обличчя для перевірки
+Hidden by filter	Приховано фільтром
+Hidden by filter:	Приховано фільтром:
+Auto-hide active	Автоприховування активне
+Suggestions only	Лише підказки
+Text recognition is not installed — documents are found less reliably.	Розпізнавання тексту не встановлено — документи знаходяться гірше.
+Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this module until the next check.	Повернення знімає лише цей фільтр, доповнює правило й призупиняє автоприховування для цього модуля до наступної перевірки.
+No photos are hidden by automatic filters.	Немає фото, прихованих автоматичними фільтрами.
+Return selected photos (	Повернути вибрані фото (
+Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише цей фільтр і вчить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
+Returned from filter:	Повернуто з фільтра:
+Still hidden for another reason:	Досі приховано з іншої причини:
+Use Hidden photos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото».
+All	Усі
+Select this photo	Вибрати це фото
+Likely ordinary photos	Імовірно звичайні фото
+Start verification	Почати перевірку
+Verification paused — suggestions only until verified again.	Перевірку призупинено — лише пропозиції до нової перевірки.
+Private screening is turned off on this computer.	Перевірка приватних фото вимкнена на цьому комп’ютері.
+Scoring in the background (	Оцінювання у фоні (
+Verification	Перевірка
+Some photos could not be checked by the model.	Деякі фото модель не змогла перевірити.
+Reason when hiding (optional)	Причина приховування (необов’язково)
+No specific reason (hide this photo only)	Без конкретної причини (приховати лише це фото)
+Female zone	Жіноча зона
+Male zone	Чоловіча зона
+Breast zone	Зона грудей
+High sensitivity	Висока чутливість
+Medium sensitivity	Середня чутливість
+Low sensitivity	Низька чутливість
 No groups here	Тут немає груп
 Your decision	Ваше рішення
 Based on your confirmations	За вашими підтвердженнями

@@ -27,6 +27,7 @@ function showLogin(message=''){
  $('#toast').classList.remove('show');
  for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs','training-cards','training-stage','training-choices','training-runs'])$('#'+id)?.replaceChildren();
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
+ const trainingJobsRetry=$('#training-jobs-retry');if(trainingJobsRetry)trainingJobsRetry.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
  trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();trainingLastQuestions.clear();
@@ -508,7 +509,7 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
- const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots'};
+ const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots',...(held.totals?.ordinary>0?{ordinary:'Likely ordinary photos'}:{})};
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -1792,8 +1793,9 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Keep current cover',
  unsure:'Not sure'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all';
 const trainingLastQuestions=new Map();
+const trainingHiddenPicked=new Set();
 const trainingRetryKeys=new Map();
 let trainingRetrySeq=0;
 function trainingRetryFor(slot){
@@ -1804,11 +1806,22 @@ function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
- if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${audit.candidates||0} — not enough data yet.`;
- if(audit.state==='paused')return `Paused after a confirmed error (${audit.errors||1}) — suggestions only.`;
- const pct=v=>Number.isFinite(v)?`${Number(v).toFixed(1)}%`:'—';
+ const total=audit.planned??audit.candidates??0;
+ if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`;
+ if(audit.state==='paused')return (audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.';
+ const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
- return `Checked ${audit.checked||0} of ${audit.candidates||0}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
+ return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
+}
+function nuditySensitivityLine(m){
+ const s=m&&m.sensitivity;
+ if(!s||typeof s!=='object')return '';
+ const level=v=>v==='high'?'High sensitivity':v==='low'?'Low sensitivity':'Medium sensitivity';
+ const parts=[];
+ if(s.female)parts.push(`Female zone: ${level(s.female)}`);
+ if(s.male)parts.push(`Male zone: ${level(s.male)}`);
+ if(s.breast)parts.push(`Breast zone: ${level(s.breast)}`);
+ return parts.length?parts.join(' · '):'';
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
@@ -1817,16 +1830,22 @@ function drawTrainingSummary(data){
  const box=$('#training-summary');
  if(!box)return;
  const jobs=data&&data.jobs;
- if(!jobs||!['ready','waiting','background','failed'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)){
-  box.hidden=true;return;
+ const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
+ const trainingJobsRetry=$('#training-jobs-retry');
+ if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length)){
+  box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;return;
  }
- const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0;
+ const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  $('#training-summary-lead').textContent=`Ready to view: ${photoWord(ready)}. ${waiting?`${waiting} waiting for your decision.`:'Nothing waiting for review.'}${bg?` Checking the rest in the background (${bg}).`:''}`;
  const parts=[];
  if(waiting)parts.push(`Held files: ${waiting}`);
  const optionalPending=(data.modules||[]).reduce((n,m)=>n+(m.pending||0),0);
  if(optionalPending)parts.push(`Optional improvements: ${optionalPending}`);
  if(failed)parts.push(`Technical failures: ${failed}`);
+ if(blocked||blockedMods.length){
+  const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
+  parts.push(names?`Blocked stages (${blocked||blockedMods.length}): ${names}`:`Blocked stages: ${blocked}`);
+ }
  $('#training-summary-detail').textContent=parts.join(' · ');
  const btn=$('#training-summary-review');
  if(btn){
@@ -1844,7 +1863,32 @@ function drawTrainingSummary(data){
    else location.hash='#admin-training';
   };
  }
+ const retryBtn=$('#training-summary-retry');
+ const canRetry=failed>0&&jobs.revision!==undefined&&jobs.revision!==null;
+ if(retryBtn){retryBtn.hidden=!canRetry;retryBtn.onclick=()=>retryProcessingJobs(jobs.revision)}
+ if(trainingJobsRetry){trainingJobsRetry.hidden=!canRetry;trainingJobsRetry.onclick=()=>retryProcessingJobs(jobs.revision)}
  box.hidden=false;
+}
+async function retryProcessingJobs(revision){
+ if(trainingBusy||revision===undefined||revision===null)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`proc-retry:${revision}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const res=await api('/api/admin/processing/retry',{revision,retry});
+  clearTrainingRetry(slot);
+  const n=Number(res&&res.retried)||0;
+  toast(n>0?`Queued ${n} failed jobs for retry.`:'No failed jobs left to retry.');
+  await loadTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   toast('The album changed. Showing the latest processing status.');
+   await loadTraining();
+  }else{
+   $('#training-error').textContent=err.message;
+  }
+ }finally{trainingBusy=false}
 }
 function drawTrainingCards(){
  const container=$('#training-cards');
@@ -1856,19 +1900,40 @@ function drawTrainingCards(){
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
-  const status=m.running?'Scoring in the background…':m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
+  const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Scoring in the background (${m.progress.done||0} of ${m.progress.total})…`:'Scoring in the background…';
+  const status=m.running?progressText:m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
   const primaryLabel=m.pending>0?'Start round':'Another round';
   const primaryAct=m.pending>0?'round':'more';
+  const isFilterMod=id==='documents'||id==='nudity';
+  const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'?'Auto-hide active':'Suggestions only'}</span>`:'';
+  const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>':'';
+  const sensText=id==='nudity'?nuditySensitivityLine(m):'';
+  const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
+  const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
+  const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
+  const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
+  const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
+  const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
+   ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
+   ${ocrNote}${disabledNote}${sensNote}${missNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
+    ${auditBtn}${hiddenBtn}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Run history</button>
    </div>
   </article>`;
  }).join('');
+}
+function canStepBackTraining(r){
+ if(!r)return false;
+ if(typeof r.canBack==='boolean')return r.canBack;
+ if(r.question)return !!(r.lastQuestion||r.answered>0);
+ const lastStack=trainingLastQuestions.get(r.module);
+ return !!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
 }
 function drawTrainingRound(conflictNote=''){
  const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
@@ -1885,7 +1950,7 @@ function drawTrainingRound(conflictNote=''){
    $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
    $('#training-round-progress').textContent='Round finished';
    const backBtn=$('#training-round-back');
-   if(backBtn)backBtn.hidden=false;
+   if(backBtn)backBtn.hidden=!canStepBackTraining(r);
    if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
    stage.innerHTML='<p class="muted">Round finished. You can step back to your last answer or start another round.</p>';
    choicesBox.innerHTML=`<button type="button" class="primary" data-training-more="${esc(r.module)}">Another round</button>`;
@@ -1895,12 +1960,13 @@ function drawTrainingRound(conflictNote=''){
   if(conflict){conflict.textContent='';conflict.hidden=true}
   return;
  }
- const q=r.question,isPrivate=q.private===true;
+ const q=r.question,isPrivate=q.private===true||r.module==='documents'||r.module==='nudity';
  box.hidden=false;
- $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
+ const modLabel=TRAINING_LABELS[r.module]||r.module;
+ $('#training-round-title').textContent=q.kind==='audit'?`${modLabel} · Verification`:modLabel;
  $('#training-round-progress').textContent=`Question ${q.position||((r.answered||0)+1)} of ${r.total||10}`;
  const backBtn=$('#training-round-back');
- if(backBtn)backBtn.hidden=!(r.answered>0);
+ if(backBtn)backBtn.hidden=!canStepBackTraining(r);
  if(conflict){
   conflict.textContent=conflictNote;
   conflict.hidden=!conflictNote;
@@ -1924,7 +1990,10 @@ function drawTrainingRound(conflictNote=''){
   }).join('');
  }
  const choices=Array.isArray(q.choices)?q.choices:[];
- choicesBox.innerHTML=choices.map((code,i)=>{
+ const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
+  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason (hide this photo only)</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
+  :'';
+ choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';
   return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
  }).join('');
@@ -2006,6 +2075,7 @@ async function openTrainingRound(module,createMore=false){
    // GET only reads; never creates a new round as a side effect.
    data=await api(`/api/admin/training/${encodeURIComponent(module)}/round`);
   }
+  if(!(data.answered>0))trainingLastQuestions.delete(module);
   trainingRound=data;
   if(!data.question){
    drawTrainingRound();
@@ -2026,15 +2096,23 @@ async function openTrainingRound(module,createMore=false){
 async function submitTrainingAnswer(answer){
  if(trainingBusy||!trainingRound||!trainingRound.question)return;
  const mod=trainingRound.module,q=trainingRound.question;
- if(q.private===true&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
+ const isPrivate=q.private===true||mod==='documents'||mod==='nudity';
+ if(isPrivate&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
- const slot=`answer:${mod}:${q.id}:${answer}`;
+ const reason=mod==='nudity'&&answer==='hide'?($('#nudity-hide-reason')?.value||''):'';
+ const validReason=reason==='female'||reason==='male'||reason==='breast'?reason:'';
+ const slot=`answer:${mod}:${q.id}:${answer}:${validReason}`;
  const retry=trainingRetryFor(slot);
+ const payload={revision:trainingRound.revision,retry,question:q.id,answer};
+ if(validReason)payload.reason=validReason;
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,payload);
   clearTrainingRetry(slot);
-  trainingLastQuestions.set(mod,q.id);
+  const stack=trainingLastQuestions.get(mod)||[];
+  if(!stack.length||stack[stack.length-1]!==q.id)stack.push(q.id);
+  trainingLastQuestions.set(mod,stack);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  if(!next||!(next.answered>0))trainingLastQuestions.delete(mod);
   trainingRound=next;
   drawTrainingRound();
   await loadTraining();
@@ -2051,16 +2129,19 @@ async function submitTrainingAnswer(answer){
  }finally{trainingBusy=false}
 }
 async function undoTrainingBack(){
- if(trainingBusy||!trainingRound)return;
+ if(trainingBusy||!trainingRound||!canStepBackTraining(trainingRound))return;
  const mod=trainingRound.module;
- const qid=trainingRound.question?.id||trainingRound.lastQuestion||trainingLastQuestions.get(mod)||'';
- if(!qid&&!(trainingRound.answered>0))return;
+ const stack=trainingLastQuestions.get(mod)||[];
+ const qid=trainingRound.lastQuestion||(stack.length?stack[stack.length-1]:null)||trainingRound.question?.id||null;
+ if(!qid)return;
  trainingBusy=true;$('#training-error').textContent='';
- const slot=`back:${mod}`;
+ const slot=`back:${mod}:${qid}`;
  const retry=trainingRetryFor(slot);
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:qid||''});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:qid});
   clearTrainingRetry(slot);
+  if(stack.length&&stack[stack.length-1]===qid)stack.pop();
+  if(!stack.length)trainingLastQuestions.delete(mod);
   trainingRound=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
   drawTrainingRound();
   await loadTraining();
@@ -2086,13 +2167,140 @@ async function openTrainingRuns(module){
   box.hidden=false;
  }catch(err){$('#training-error').textContent=err.message}
 }
+function hiddenFilterKindLabel(item){
+ if(item.kind==='screenshot')return 'Screenshot';
+ if(item.kind==='document'||item.module==='documents')return 'Document';
+ return 'Private content';
+}
+function drawTrainingHidden(){
+ const box=$('#training-hidden'),list=$('#training-hidden-list'),status=$('#training-hidden-status'),bulkBtn=$('#training-hidden-return-many');
+ if(!box||!list)return;
+ for(const btn of document.querySelectorAll('[data-hidden-tab]'))
+  btn.setAttribute('aria-pressed',String(btn.dataset.hiddenTab===trainingHiddenFilter));
+ if(!trainingHidden||!Array.isArray(trainingHidden.items)){
+  box.hidden=true;list.replaceChildren();return;
+ }
+ const items=trainingHidden.items;
+ const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
+ for(const k of [...trainingHiddenPicked])if(!validKeys.has(k))trainingHiddenPicked.delete(k);
+ if(status)status.textContent=items.length?`Hidden by filter: ${trainingHidden.total||items.length}. Returning removes only this filter’s hold, feeds the rule, and pauses auto-hide for this module until the next check.`:'No photos are hidden by automatic filters.';
+ if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
+ list.innerHTML=items.map(it=>{
+  const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);
+  const url=`/api/admin/training/photo/${encodeURIComponent(it.photo)}/preview`;
+  const returnLabel=it.module==='documents'?'This is an ordinary photo':'Return to the family album';
+  const blurred=it.module==='nudity'?' is-blurred':'';
+  return `<article class="admin-photo training-hidden-card${picked?' picked':''}${blurred}" data-hidden-photo="${esc(it.photo)}" data-hidden-module="${esc(it.module)}">
+   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''}${it.module==='nudity'?' disabled':''} aria-label="Select this photo"></label>
+   <button type="button" class="private-reveal" data-hidden-reveal>Show photo</button>
+   <img class="training-hidden-img" hidden data-src="${esc(url)}" alt="Photo for review">
+   <div class="admin-photo-body">
+    <small>${esc(hiddenFilterKindLabel(it))}</small>
+    <small>${esc(fmt(it.date||''))}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
+    <button type="button" class="admin-restore" data-hidden-return>${returnLabel}</button>
+   </div>
+  </article>`;
+ }).join('');
+ box.hidden=false;
+}
+async function loadTrainingHidden(module='all',offset=0){
+ trainingHiddenFilter=module;
+ $('#training-error').textContent='';
+ try{
+  trainingHidden=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
+  drawTrainingHidden();
+ }catch(err){
+  if(err.status===404){trainingHidden=null;$('#training-hidden').hidden=true;return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function returnHiddenFilter(module,photos){
+ if(!photos.length)return;
+ if(photos.length>1&&!await askAdmin('training',`Return selected photos (${photos.length})?`,'Return selected',
+  'Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.'))return;
+ $('#training-error').textContent='';
+ const slot=`return:${module}:${photos.join(',')}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const r=await api('/api/admin/training/hidden/return',{module,photos,revision:trainingHidden?.revision??0,retry});
+  clearTrainingRetry(slot);
+  for(const id of photos)trainingHiddenPicked.delete(module+' '+id);
+  const done=r.returned??photos.length;
+  toast(r.stillHidden>0
+   ?`Returned from filter: ${done}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos to restore everywhere.`
+   :`Returned from filter: ${done}`);
+  await loadTrainingHidden(trainingHiddenFilter);
+  await loadTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadTrainingHidden(trainingHiddenFilter);await loadTraining()}
+  else $('#training-error').textContent=err.message;
+ }
+}
+async function startTrainingAudit(module){
+ if(trainingBusy)return;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`audit:${module}`;
+ try{
+  const mod=trainingState?.modules?.find(m=>m.module===module);
+  const retry=trainingRetryFor(slot);
+  await api(`/api/admin/training/${encodeURIComponent(module)}/audit`,{revision:mod?.revision??0,retry});
+  clearTrainingRetry(slot);
+  trainingBusy=false;
+  await loadTraining();
+  await openTrainingRound(module,false);
+  return;
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadTraining();toast(err.message||'The album changed. Showing the latest round.')}
+  else $('#training-error').textContent=err.message;
+ }finally{trainingBusy=false}
+}
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
  const act=b.dataset.trainingAct,mod=b.dataset.module;
  if(act==='round')openTrainingRound(mod,false);
  else if(act==='more')openTrainingRound(mod,true);
+ else if(act==='audit')startTrainingAudit(mod);
+ else if(act==='hidden')loadTrainingHidden(mod);
  else if(act==='runs')openTrainingRuns(mod);
+});
+$('#training-hidden-tabs')?.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-hidden-tab]');if(!b)return;
+ loadTrainingHidden(b.dataset.hiddenTab);
+});
+$('#training-hidden-list')?.addEventListener('click',ev=>{
+ const card=ev.target.closest('.training-hidden-card');if(!card)return;
+ if(ev.target.closest('[data-hidden-reveal]')){
+  const img=card.querySelector('img[data-src]');
+  if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
+  card.querySelector('[data-hidden-reveal]')?.remove();
+  card.classList.remove('is-blurred');
+  const cb=card.querySelector('[data-hidden-pick]');if(cb)cb.disabled=false;
+  return;
+ }
+ if(ev.target.closest('[data-hidden-return]')){
+  returnHiddenFilter(card.dataset.hiddenModule,[card.dataset.hiddenPhoto]);
+  return;
+ }
+ const cb=ev.target.closest('[data-hidden-pick]');
+ if(cb&&!cb.disabled){
+  const key=card.dataset.hiddenModule+' '+card.dataset.hiddenPhoto;
+  if(cb.checked)trainingHiddenPicked.add(key);else trainingHiddenPicked.delete(key);
+  card.classList.toggle('picked',cb.checked);
+  const bulkBtn=$('#training-hidden-return-many');if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
+ }
+});
+$('#training-hidden-return-many')?.addEventListener('click',async()=>{
+ const byMod=new Map();
+ for(const key of trainingHiddenPicked){
+  const sp=key.indexOf(' ');
+  const mod=key.slice(0,sp),id=key.slice(sp+1);
+  if(!byMod.has(mod))byMod.set(mod,[]);
+  byMod.get(mod).push(id);
+ }
+ for(const [mod,ids] of byMod)await returnHiddenFilter(mod,ids);
 });
 $('#training-stage')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
