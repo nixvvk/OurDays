@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The admin page lists imports and can hide one with Undo
+
+The admin page shows each import with who sent it, when and how many photos it brought. An administrator can hide everything from one import after a question that says how many photos will be hidden and how many stay visible because someone else sent them too, and can undo it later. Held photos also show who sent them. In English and Ukrainian. Checked: page and language tests and the service tests. Not checked: a real album. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app connects to albums with a real generation number
 
 An album's generation is a large number taken from the clock, and the Windows app kept it in a field too small for it, so it could not connect to a real album at all. It now uses a large enough number, and its saved state and the import history follow. Checked: on GitHub's Windows computers with realistic values, and a run of the real Windows import library against a temporary album. Not checked: a real PC. No deployment.
