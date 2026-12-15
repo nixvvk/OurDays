@@ -2898,7 +2898,7 @@ class BackupTests(AdminBase):
     db.execute('BEGIN IMMEDIATE')
     run=j.start(db,'documents',['photo-a','photo-b'])
    first=q.take(db,{'documents'},limit=1)
-   def save(con,key):j.record(con,'documents','hold',key,'suggest',False,True,run=run)
+   def save(con,key):j.record(con,'documents','hold',key,'suggest',False,True,run=run,expected=0)
    self.assertTrue(q.finish(db,first,lambda con:save(con,'photo-a')))
    old=q.take(db,{'documents'},limit=1)
   self.keeper.set_folder(str(self.folder))
@@ -2927,7 +2927,8 @@ class BackupTests(AdminBase):
    self.assertEqual(part.photos,('photo-b',))
    self.assertTrue(q.finish(db,part,lambda con:save(con,'photo-b')))
    self.assertIsNone(q.take(db,{'documents'}))
-   self.assertEqual(db.execute('SELECT count(*) FROM training_action').fetchone()[0],2)
+   self.assertEqual(db.execute('SELECT count(*) FROM training_action WHERE run=?',(run,)).fetchone()[0],2)
+   self.assertEqual(db.execute("SELECT state FROM training_run WHERE id=?",(run,)).fetchone()[0],'done')
    from hosting import processing_backup as pb
    from hosting.shared_edits import Admin
    fresh=Admin(store,None)
