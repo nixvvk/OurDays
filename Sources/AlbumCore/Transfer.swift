@@ -14,7 +14,7 @@ public struct ImportItem: Codable, Equatable, Sendable {
     let pet: Bool
 
     init(_ shot: Shot, policy: Policy) throws {
-        guard policy.evaluate(shot) == .ready, let date = shot.revision,
+        guard policy.conflicts.isEmpty, policy.evaluate(shot) == .ready, let date = shot.revision,
               shot.id.utf8.allSatisfy({ (33...126).contains($0) }) else { throw TransferError.changed }
         let prefix = String(shot.id.prefix(while: { $0 != "/" }))
         guard (1...100).contains(prefix.count),
@@ -24,7 +24,7 @@ public struct ImportItem: Codable, Equatable, Sendable {
         id = prefix
         revision = date
         pet = policy.viaPet(shot)
-        let cards = shot.cards.intersection(policy.included)
+        let cards = policy.selectedCards(in: shot)
         let mapped = cards.compactMap { policy.aliases[$0] }
         guard cards.count == mapped.count, pet || !mapped.isEmpty else { throw TransferError.changed }
         members = Set(mapped).sorted()

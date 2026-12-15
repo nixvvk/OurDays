@@ -15,6 +15,7 @@ availability.record(.local)
 availability.record(.unknown)
 availability.record(.requiresNetwork)
 precondition(availability.checkedStills == 3 && availability.notOnMac == 1 && availability.availabilityUnknown == 1)
+try checkTogether(root)
 let file = root.appendingPathComponent("Fixtures/Import-Cases.json")
 let tests = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! Dict
 let cases = tests["cases"] as! [Dict]
@@ -280,10 +281,11 @@ for savedChoice in [true, false] {
     previous.policy.includePets = savedChoice
     let restored = try JSONDecoder().decode(History.self, from: JSONEncoder().encode(previous))
     precondition(restored.policy.includePets == savedChoice)
-    precondition(restored.policy.needsPetCheck(petOnly) == savedChoice)
+    precondition(!restored.policy.needsPetCheck(petOnly))
+    precondition(restored.policy.evaluate(petOnly) == (savedChoice ? .ready : .noMatch))
 }
 pets.includePets = true
-precondition(pets.needsPetCheck(petOnly))
+precondition(!pets.needsPetCheck(petOnly))
 petOnly.animal = true
 let petPlan = pets.plan(Catalog(people: cards + [dog], shots: [petOnly]))
 precondition(petPlan.pets == 1 && petPlan.ready.count == 1)

@@ -30,7 +30,7 @@ extension Policy {
             guard catalog.people.contains(replacement),
                   replacement.id == issue.id || rules[replacement.id, default: .neutral] == .neutral
             else { return false }
-        } else if issue.rule != .include && !(confirmedRemoval && issue.rule == .exclude && issue.now == nil) {
+        } else if !issue.rule.selected && !(confirmedRemoval && issue.rule == .exclude && issue.now == nil) {
             return false
         }
         rules[issue.id] = nil

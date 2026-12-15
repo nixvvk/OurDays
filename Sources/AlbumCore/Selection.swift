@@ -15,6 +15,9 @@ public struct Person: Identifiable, Hashable, Sendable, Codable {
 
 public enum Rule: String, CaseIterable, Codable, Sendable {
     case include = "Include"
+    case withOthers = "Only together"
+
+    public var selected: Bool { self == .include || self == .withOthers }
     case neutral = "No rule"
     case exclude = "Keep out"
 }
@@ -101,7 +104,7 @@ public struct Catalog: Sendable {
 }
 
 public enum Outcome: String, CaseIterable, Sendable {
-    case pause, hidden, blocked, noMatch = "no_match", skip, hold = "hold_local"
+    case pause, hidden, blocked, onlyAlone, noMatch = "no_match", skip, hold = "hold_local"
     case known = "already_present", ready
 }
 
@@ -115,31 +118,57 @@ public struct Policy: Codable, Sendable, Equatable {
     public var favoritesOnly = false
     public init() {}
 
-    public var included: Set<String> { Set(rules.compactMap { $1 == .include ? $0 : nil }) }
+    public var included: Set<String> { Set(rules.compactMap { $1.selected ? $0 : nil }) }
     public var blocked: Set<String> { Set(rules.compactMap { $1 == .exclude ? $0 : nil }) }
+
+    public var conflicts: Set<String> {
+        let linked = Dictionary(grouping: aliases.keys, by: { aliases[$0]! })
+        return Set(linked.values.filter { Set($0.map { rules[$0] ?? .neutral }).count > 1 }.flatMap { $0 })
+    }
+
+    /// Keep a veto across aliases. The wizard also requires resolving differences before send.
+    private func effectiveRule(_ card: String) -> Rule {
+        let own = rules[card] ?? .neutral
+        guard let member = aliases[card] else { return own }
+        let choices = Set(aliases.compactMap { $0.value == member ? rules[$0.key] ?? .neutral : nil })
+        return [.exclude, .neutral, .withOthers, .include].first(where: choices.contains) ?? own
+    }
+
+    private func hasPet(_ shot: Shot) -> Bool {
+        includePets && (!shot.petCards.isEmpty || shot.animal == true)
+    }
+
+    public func selectedCards(in shot: Shot) -> Set<String> {
+        shot.cards.filter { effectiveRule($0).selected && (includePets || !shot.petCards.contains($0)) }
+    }
+
     public func viaPet(_ shot: Shot) -> Bool {
-        includePets && shot.animal == true && shot.cards.subtracting(shot.petCards).isDisjoint(with: included)
+        hasPet(shot) && selectedCards(in: shot).subtracting(shot.petCards).isEmpty
     }
 
     public func needsPetCheck(_ item: Shot) -> Bool {
-        guard includePets, item.animal == nil, !item.screenshot, item.revision != nil else { return false }
+        guard includePets, item.animal == nil, item.petCards.isEmpty, item.revision != nil else { return false }
         var candidate = item
         candidate.animal = true
-        return viaPet(candidate) && evaluate(candidate) == .ready
+        return evaluate(item) != .ready && evaluate(candidate) == .ready
     }
 
     public func evaluate(_ shot: Shot) -> Outcome {
         guard indexAvailable else { return .pause }
         if shot.hidden { return .hidden }
         var matches = Set<String>()
+        var restricted = false
         for card in shot.cards {
-            switch rules[card] {
-            case .exclude: return .blocked
-            case .include: if !shot.petCards.contains(card) { matches.insert(aliases[card] ?? card) }
-            default: break
+            let rule = effectiveRule(card)
+            if rule == .exclude { return .blocked }
+            if rule.selected && !shot.petCards.contains(card) {
+                matches.insert(aliases[card] ?? card)
+                restricted = restricted || rule == .withOthers
             }
         }
-        guard matches.count >= max(1, minimum) || viaPet(shot) else { return .noMatch }
+        let count = matches.count + (hasPet(shot) ? 1 : 0)
+        if restricted && count == 1 { return .onlyAlone }
+        guard count >= max(1, minimum) else { return .noMatch }
         if !includesDate(shot.date) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot
             || (favoritesOnly && !shot.favorite) { return .skip }
@@ -156,6 +185,11 @@ public struct Policy: Codable, Sendable, Equatable {
         for item in library.shots {
             let reason = checked.evaluate(item)
             result.counts[reason, default: 0] += 1
+            if reason == .onlyAlone {
+                let position = Int.random(in: 0..<result.counts[reason, default: 1])
+                if result.alone.count < 12 { result.alone.append(item) }
+                else if position < 12 { result.alone[position] = item }
+            }
             if reason == .ready {
                 result.ready.append(item)
                 if checked.viaPet(item) { result.pets += 1 }
@@ -169,6 +203,7 @@ public struct Policy: Codable, Sendable, Equatable {
 public struct Plan: Sendable {
     public var paused = false
     public var ready = [Shot]()
+    public var alone = [Shot]()
     public var pets = 0
     public var unnamed = 0
     public var counts = [Outcome: Int]()

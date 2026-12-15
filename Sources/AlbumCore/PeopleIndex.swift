@@ -172,7 +172,7 @@ public struct PeopleIndex {
         let key = shot.id.prefix(while: { $0 != "/" }).uppercased()
         guard let observations = named[key], membership[key] == shot.cards,
               shot.revision != nil, policy.evaluate(shot) == .ready else { return [:] }
-        let cards = shot.cards.intersection(policy.included)
+        let cards = policy.selectedCards(in: shot)
         let mapped = cards.compactMap { policy.aliases[$0] }
         guard mapped.count == cards.count else { return [:] }
         let memberCounts = Dictionary(grouping: mapped, by: { $0 })
