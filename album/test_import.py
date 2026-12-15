@@ -463,4 +463,92 @@ class SettingsTests(unittest.TestCase):
    data['members'][-1]['kind']='robot';path.write_text(json.dumps(data),encoding='utf-8')
    with self.assertRaises(Exception):album_config.load(path)
 
+class NameUpdateTests(unittest.TestCase):
+ """A new computer on the same fictional album. Only setup uses the file route."""
+ def setUp(self):
+  import ssl,http.client,home_album,home_tls,hashlib
+  from hosting import shared_edits
+  ImportHTTPTests.setUp(self)
+  self.addCleanup(ImportHTTPTests.tearDown,self)
+  self.get=ImportHTTPTests.get.__get__(self)
+  self.req=ImportHTTPTests.req.__get__(self)
+  self.checked=ImportHTTPTests.checked.__get__(self)
+  src={'source':'apple-photos','library':'sample'}
+  ident=self.get('/api/import/batches',src)[1]['id']
+  photo=base.photo_at(15,'2016-03-08T10:00:00',self.HOME)
+  ImportHTTPTests.put(self,ident,'shot',photo)
+  self.sha=hashlib.sha256(photo).hexdigest()
+  self.target='upload-'+self.store.batch(ident)['files'][0]['id']
+  self.info=self.get('/api/import/info')[1]
+  first,self.person=[p['id'] for p in self.info['members'][:2]]
+  self.assertEqual(self.get('/api/import/batches/'+ident+'/finish',{'photos':[{'id':'shot','members':[first],'pet':False}]})[1]['added'],1)
+  self.path='/api/admin/import/update/'
+  self.assertEqual(self.get(self.path+'preview',{},headers={'Content-Type':'application/json','X-Forwarded-Proto':'https'})[0],403)
+  self.server.home_tls=home_tls.prepare(self.root,'127.0.0.1')[0]
+  self.server.RequestHandlerClass=home_album.home_handler(self.server.RequestHandlerClass)
+  self.context=ssl.create_default_context(cafile=str(self.root/'https/ca.crt'))
+  self.cookie=''
+  self.origin='https://127.0.0.1:'+str(self.server.server_port)
+  self.assertEqual(self.call('preview',{})[0],401)
+  self.password='first demo passphrase'
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO admins VALUES(?,?,?,?,?)",('demo','Demo',shared_edits.hash_password(self.password,rounds=100000),'',''))
+  self.assertEqual(self.call('/api/admin/login',{'name':'Demo','password':self.password})[0],200)
+  self.photo={'id':'shot/L0/001','rev':'2021-05-05T10:00:00Z','members':[self.person]}
+  self.refresh()
+ HOME=ImportTests.HOME;AWAY=ImportTests.AWAY;SETTINGS=ImportTests.SETTINGS
+ def call(self,path,data=None,origin=None):
+  import http.client
+  con=http.client.HTTPSConnection('127.0.0.1',self.server.server_port,context=self.context,timeout=10)
+  try:
+   headers={'Cookie':self.cookie,'Origin':origin or self.origin,'Content-Type':'application/json'}
+   con.request('GET' if data is None else 'POST',path if path.startswith('/') else self.path+path,
+               None if data is None else json.dumps(data).encode(),headers)
+   res=con.getresponse()
+   if res.getheader('Set-Cookie'):self.cookie=res.getheader('Set-Cookie').split(';')[0]
+   return res.status,json.loads(res.read())
+  finally:con.close()
+ def refresh(self):
+  self.info=self.call('/api/import/info')[1]
+  self.scope={k:self.info[k] for k in ('albumId','generation')}
+  self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
+ def test_check_new_and_known_without_writing(self):
+  self.assertEqual(self.info['updateModes'],['names','exact'])
+  with self.server.store.connect() as db:
+   before=list(db.iterdump())
+   self.assertEqual(self.call('preview',self.page,origin='https://example.invalid')[0],403)
+   self.assertEqual(self.call('preview',{**self.page,'generation':123456})[0],409)
+   def result(status,**kwargs):
+    code,page=self.call('preview',{**self.page,**kwargs})
+    self.assertEqual(code,200,page)
+    self.assertEqual(page['lifetime'],1800)
+    item,=page['results']
+    self.assertEqual((item['index'],item['status']),(0,status))
+    self.assertNotIn(self.target,json.dumps(page))
+    return item
+   self.assertFalse(result('add')['link'])
+   self.assertEqual(result('unchanged',photos=[{**self.photo,'members':[self.info['members'][0]['id']]}]),{'index':0,'status':'unchanged'})
+   self.assertEqual(result('review',photos=[{**self.photo,'rev':'2024-01-01T00:00:00Z'}]),{'index':0,'status':'review'})
+   self.assertEqual(result('unverified',library='new'),{'index':0,'status':'unverified'})
+   pet={'ref':'new-1','kind':'pet','name':'Scout'}
+   photo={**self.photo,'sha':self.sha,'members':['new-1']}
+   entry=result('add',library='new',photos=[photo],newMembers=[pet])
+   self.assertEqual((entry['members'],entry['link']),(['new-1'],True))
+   for invalid in ([pet,pet],[dict(pet,name=self.info['members'][0]['name'])],[dict(pet,kind='unknown')],[dict(pet,ref=self.person)]):
+    self.assertEqual(self.call('preview',dict(self.page,newMembers=invalid))[0],400)
+   for invalid in ([self.photo]*2001,[dict(self.photo,members=['absent'])],[dict(self.photo,sha='invalid')],[{}]):
+    self.assertEqual(self.call('preview',dict(self.page,photos=invalid))[0],400)
+   self.assertEqual(list(db.iterdump()),before)
+ def test_veto_and_protected_return_no_action(self):
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(1,?,?,1)',(self.target,self.person))
+  self.refresh()
+  self.assertEqual(self.call('preview',self.page)[1]['results'],[{'index':0,'status':'review'}])
+  event=next(e['id'] for e in self.server.store.events() if any(p['id']==self.target for p in e['photos']))
+  self.server.store.save(event,{'revision':0,'hiddenPhotos':[self.target]})
+  self.refresh()
+  for library in ('sample','replacement'):
+   query={**self.page,'library':library,'photos':[dict(self.photo,sha=self.sha)]}
+   self.assertEqual(self.call('preview',query)[1]['results'],[{'index':0,'status':'unverified'}])
+
 if __name__=='__main__':unittest.main()
