@@ -4,7 +4,7 @@ summary: What the Windows app "Our Days" reads from a Google Takeout export or a
 type: part
 audience: [family, developer, agent]
 sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
-verified: a408428
+verified: f3f2cd9
 ---
 
 # Windows import app
@@ -40,7 +40,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Choose a specific System Photo Library package / iCloud download toggle | Not needed | Windows scans local folders directly and skips offline cloud placeholders. |
 | Library check (`--library-check`) & copy/save counts | Has | Step 2 shows counts and "Copy counts only" without contacting an album. |
 | Demo mode (`--demo` / `--verify-demo`) | Has (P4) | Automated WPF window UI check (`--verify-ui`, driven by `windows/Checks` on GitHub's Windows runner and `windows/check_ui.py` against a live disposable album): walks all 5 steps, closes mid-import once, clicks "Resume import", and verifies a repeat run sends nothing again. |
-| People rules: Include / No rule / Keep out (Keep out vetoes whole photo) | Has | Takeout labels map to Include / No rule / Keep out; ordinary folders tag by hand. |
+| People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
 | Minimum included people & Favorites filter | Not needed | Takeout sidecars and ordinary folders do not reliably carry Photos favorites; manual review covers subsetting. |
@@ -86,9 +86,9 @@ The Selection object holds the choices of one review.
 
 - Available photos. A photo is available when its size is within the album's `maxFileBytes` and its format is in the album's format list. Other photos count under "over limits or unsupported" and can never be selected.
 - Nothing starts selected.
-- Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", or "Include · member". A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. Any other photo with at least one label that is mapped to a member is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
+- Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", "Include · member", or "Only together with others · member" (members are grouped by `group`: Family, Relatives, Friends, Pets, defaulting from `kind` on older servers). A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. A photo whose only included people are marked "Only together with others" is kept out unless another distinct included member (including a named pet) is also on the photo. Any other photo with at least one mapped label is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
 - Applying rules (pressing "Review photos" after a change) clears every earlier choice, including manual tagging on the Review step. The page says "Changing rules resets manual edits."
-- Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member. Excluded photos cannot be tagged. "Remove checked" unselects them.
+- Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member, and manual folders pass through the same "Only together with others" rule (if a photo has only one person marked "Only together with others", it is skipped until another member is added or the rule is changed). Excluded photos cannot be tagged. "Remove checked" unselects them.
 - Each page shows 24 photos. Checks apply to the current page only. "Check page" ticks all on the page and "Clear checks" clears them. "Review import" is refused while any check mark is set ("Apply or clear the checkmarks on this page first.").
 - Filter: "All available", "Selected only", "Not selected". The search box matches the relative path.
 - Double-click on a photo opens a larger preview.
