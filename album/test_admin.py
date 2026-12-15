@@ -3369,7 +3369,8 @@ class BackupTests(AdminBase):
    with patch.object(admin,'who',return_value='Fern'):
     self.assertEqual(self.request(api+'/answer',dict(first,retry='second'))[0],409)
    self.assertEqual(Store.active_holds(db),{'photo-a','photo-b'})
-   second=self.request(api+'/round')[1]
+   with patch.object(admin,'who',return_value='Fern'):
+    second=self.request(api+'/round')[1]
   self.keeper.set_folder(str(self.folder))
   self.assertTrue(self.keeper.run()['ok'])
   self.assertEqual(restore_check.rehearse(self.copy(),self.folder)['totalPhotos'],1)
