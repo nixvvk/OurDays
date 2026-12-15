@@ -68,11 +68,23 @@ public struct TakeoutLibrary: Sendable {
         return result
     }
 
+    private static func archiveStamps(_ source: TakeoutSource) throws -> [String:TakeoutFolder.Stamp]? {
+        guard case .archives(let parts) = source else { return nil }
+        guard !parts.isEmpty, parts.count <= 1000 else { throw TakeoutArchiveIssue.parts }
+        var result = [String:TakeoutFolder.Stamp]()
+        for part in parts {
+            try Task.checkCancellation()
+            guard try result.updateValue(TakeoutFolder.zipStamp(part), forKey:part.path) == nil
+            else { throw TakeoutArchiveIssue.parts }
+        }
+        return result
+    }
+
     public func checkedCatalog(history: History) throws -> Catalog {
         var inaccessible = Set<String>()
         guard history.takeoutKey == secret, localZone == .current,
               history.takeoutZone == nil || history.takeoutZone == zone.identifier,
-              try Self.stamps(source.entries(skipping: &inaccessible)) == snapshot,
+              try (Self.archiveStamps(source) ?? Self.stamps(source.entries(skipping: &inaccessible))) == snapshot,
               inaccessible == skipped else { throw ImportProblem.changed }
         if let issue = transferIssue(for: history.policy) { throw issue }
         return catalog
@@ -94,9 +106,10 @@ public struct TakeoutLibrary: Sendable {
         guard let secret = history.takeoutKey else { throw ImportProblem.changed }
         guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
+        let before = try archiveStamps(source)
         var inaccessible = Set<String>()
         let listing = try source.entries(skipping: &inaccessible)
-        let snapshot = try stamps(listing)
+        let snapshot = try before ?? stamps(listing)
         var used = 0, skipped = 0, invalid = 0
         for item in listing.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
@@ -183,6 +196,7 @@ public struct TakeoutLibrary: Sendable {
             }
         }
         progress(entries.count, entries.count)
+        guard try archiveStamps(source) == before else { throw ImportProblem.changed }
         guard !shots.isEmpty else { throw TakeoutIssue.layout }
         let sorted = shots.values.sorted {
             if $0.date == $1.date { return $0.id < $1.id }

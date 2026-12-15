@@ -71,6 +71,16 @@ enum TakeoutFolder {
         return String(cString:buffer)
     }
 
+    static func zipStamp(_ url: URL) throws -> Stamp {
+        let path = try resolved(url)
+        guard !path.split(separator:"/").contains(where: { $0.lowercased().hasSuffix(".photoslibrary") }) else {
+            throw TakeoutIssue.layout
+        }
+        let value = try check(url, url.resourceValues(forKeys: keys))
+        guard value.st_mode & S_IFMT == S_IFREG else { throw ImportProblem.changed }
+        return Stamp(value)
+    }
+
     static func entries(_ url: URL, skipping: inout Set<String>) throws -> [TakeoutSource.Entry] {
         let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
         guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })

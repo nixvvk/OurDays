@@ -53,7 +53,7 @@ private extension Data {
 struct TakeoutZip: Sendable {
     let url: URL
     let size: Int
-    let identity: String
+    let identity: TakeoutFolder.Stamp
     typealias Issue = TakeoutArchiveIssue
     static let max32 = 0xffffffff
 
@@ -83,12 +83,10 @@ struct TakeoutZip: Sendable {
         return entries
     }
 
-    static func fileInfo(_ url: URL) throws -> (String, Int) {
-        let a = try FileManager.default.attributesOfItem(atPath: url.path)
-        guard a[.type] as? FileAttributeType == .typeRegular, let stamp = a[.modificationDate] as? Date,
-              let inode = a[.systemFileNumber] as? NSNumber, let n = a[.size] as? Int,
-              n >= 22, n < 1<<50 else { throw Issue.damaged }
-        return ("\(inode):\(n):\(stamp.timeIntervalSince1970)", n)
+    static func fileInfo(_ url: URL) throws -> (TakeoutFolder.Stamp, Int) {
+        let identity = try TakeoutFolder.zipStamp(url)
+        guard identity.size >= 22, identity.size < 1<<50 else { throw Issue.damaged }
+        return (identity, Int(identity.size))
     }
 
     func read(_ f: FileHandle, _ offset: Int, _ n: Int) throws -> Data {
@@ -173,6 +171,7 @@ struct TakeoutZip: Sendable {
                 let check = bytes.withUnsafeBytes { crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt($0.count)) }
                 guard bytes.count == unpacked, check == crc else { throw Issue.damaged }
                 try Task.checkCancellation()
+                guard try Self.fileInfo(url).0 == identity else { throw ImportProblem.changed }
                 return bytes
             }
         }

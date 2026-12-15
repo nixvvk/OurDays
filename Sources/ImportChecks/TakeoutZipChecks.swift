@@ -57,6 +57,13 @@ func checkTakeoutZip() throws {
     let first = export.catalog.shots.first { $0.favorite }!
     precondition(!first.cards.isEmpty && export.catalog.shots.filter { $0.cards.isEmpty }.count == 1)
     precondition(Calendar.current.component(.day, from: first.date!) == 2)
+    let originalLabels = try Data(contentsOf: urls[2])
+    try sampleZip("Other/Été.jpg", Data([8,9,10])).write(to: urls[2], options:.atomic)
+    do {
+        _ = try export.checkedCatalog(history:history)
+        preconditionFailure("Replaced companion ZIP went unnoticed")
+    } catch ImportProblem.changed {}
+    try originalLabels.write(to: urls[2], options:.atomic)
     var broken = one
     broken[30 + 20 + name.utf8.count + 1] ^= 16
     try broken.write(to: urls[0], options: .atomic)
