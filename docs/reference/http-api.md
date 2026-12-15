@@ -351,7 +351,7 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "recordsSenders": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 ### POST /api/import/known
 
@@ -365,6 +365,7 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 - Who: anyone.
 - Request: `{"source": "[a-z][a-z0-9-]{0,30}", "library": "[A-Za-z0-9._:-]{1,100}"}`.
 - Response `201`: `{"id": "<32 hex digits>"}`.
+- When `recordsSenders` is true on discovery, an app can add `"sender":"anna"` to the request. Only current people are recorded. An unknown ID, pet, invalid value or omission leaves the import unattributed. Administrators can resolve the stored ID to the current name or a removed-member indicator. The label grants no access.
 - These batches do not appear in `GET /api/uploads/batches`.
 
 ### POST /api/import/batches/<batch>/finish

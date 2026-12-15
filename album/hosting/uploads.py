@@ -1665,20 +1665,35 @@ class UploadStore:
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
   return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current,reviewed_private=reviewed)
  # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
+ @staticmethod
+ def import_sender(spec,members):
+  # Resolve names for administrators at read time. Never use a label to
+  # authenticate a caller, join libraries or decide who appears in a picture.
+  sender=spec.get('sender')
+  if not sender:return None
+  for member in members:
+   if member['id']==sender and member.get('kind','person')=='person':
+    return {'id':sender,'name':member['name']}
+  return {'removed':True}
  def create_import(self,payload):
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
   for that library. Nobody types a title: finishing the batch places the photos into events."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
-  if not isinstance(payload,dict) or set(payload)-{'source','library'}:raise ValueError('Invalid batch')
+  if not isinstance(payload,dict) or set(payload)-{'source','library','sender'}:raise ValueError('Invalid batch')
   source,library=payload.get('source'),payload.get('library')
   if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
   ident=uuid.uuid4().hex;spec={'title':'','place':'','notes':'','target':'','kind':'day','import':{'source':source,'library':library}}
+  store=getattr(self,'edits_store',None)
+  if store and isinstance(payload.get('sender'),str):
+   label=self.import_sender(payload,store.site_settings()['members'])
+   if label and 'id' in label:spec['import']['sender']=label['id']
   with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
   return {'id':ident}
  def sender_view(self,ident):
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
   state=self.sender_batch(ident)
+  if 'import' in state:state['import'].pop('sender',None)
   for f in state['files']:
    for field in ('renditions','duplicateBatch','held','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]
