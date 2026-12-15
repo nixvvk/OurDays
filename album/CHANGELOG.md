@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — One new photo no longer stops a Mac import
+
+A single photo that Photos had not finished preparing stopped the whole import with "No matching assets". Up to one photo in a hundred may now be missing from the people index: these photos are left out before anything is chosen, and the pages People and Preview say how many, and to try again later. If nothing matches, or more are missing, the app still stops, because it may be reading the wrong library. Checked: the limits on both sides with made-up libraries of 1 to 1,212 photos, an empty and a foreign library, both languages. Not checked: a real library while Photos is working. A library with fewer than 100 photos still stops because of one new photo. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — Import only photos since a date on the Mac
 
 A second computer could only offer its whole library, although the album already had most of it. "Since a date" now limits the import to photos from a chosen day on, and a Mac without history suggests 30 days before the newest photo of the album, so that nothing between two imports is missed. The preview counts the chosen photos by year. The small faces that help to decide about a person show a recent photo, or an older one if there is no recent one. Checked: the first and the last day, photos without a date, an interrupted import of 1,001 files without repeats and the weekend with two libraries, with made-up photos. Not checked: a real library. No deployment.

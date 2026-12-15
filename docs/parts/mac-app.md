@@ -211,7 +211,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 ## Limits
 
 - macOS 14 or newer. A Mac with full Photos access. The app is experimental and relies on a non-public Photos database layout. It recognises two layouts of the face tables and stops on any other layout instead of guessing.
-- Every visible still in the library must have an entry in the People index, or the scan stops with "No matching assets". The library must be the active System Photo Library.
+- Use the active System Photo Library. If up to 1% of visible stills are missing from the People index, the app leaves those photos out of every selection and shows the count on People and Preview. Refresh after Photos finishes indexing. More than 1% missing, no matching stills or no matching People cards stops the scan.
 - The index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
 - 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
 - Known check: 2,000 photos per request.
