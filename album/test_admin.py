@@ -96,7 +96,8 @@ class TrainingTests(AdminBase):
    with db:
     db.execute('BEGIN IMMEDIATE')
     ids=[journal.start(db,m,['sample']) for m in q.STAGES[:3]]
-   for _ in range(9):q.finish(db,q.take(db,q.STAGES),None)
+   runs={('run',m) for m in q.STAGES}
+   for _ in range(9):q.finish(db,q.take(db,runs),None)
    with db:
     db.execute('BEGIN IMMEDIATE')
     journal.start(db,q.STAGES[0],[])
@@ -106,7 +107,7 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(api+'/retry',dict(revision=rev,retry='again')),(200,dict(ok=True,retried=1)))
    self.assertEqual(db.execute('SELECT state FROM training_run ORDER BY id').fetchall(),
                     [('stale',),('undone',),('running',),('done',)])
-   self.assertEqual(q.take(db,q.STAGES).module,q.STAGES[2])
+   self.assertEqual(q.take(db,runs).module,q.STAGES[2])
  def test_retry_after_a_withdrawal_only_requeues_the_survivors(self):
   from contextlib import closing
   from hosting import processing as q
