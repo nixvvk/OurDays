@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
 verified: 17b0ddd
 ---
 
@@ -39,7 +39,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Read Apple Photos People index & PhotoKit library | Not needed | Windows imports extracted Google Takeout exports and local photo folders instead of Apple Photos. |
 | Choose a specific System Photo Library package / iCloud download toggle | Not needed | Windows scans local folders directly and skips offline cloud placeholders. |
 | Library check (`--library-check`) & copy/save counts | Has | Step 2 shows counts and "Copy counts only" without contacting an album. |
-| Demo mode (`--demo` / `--verify-demo`) | Will get (P4) | Automated window UI check on GitHub Windows runner with a disposable album. |
+| Demo mode (`--demo` / `--verify-demo`) | Has (P4) | Automated WPF window UI check (`--verify-ui`, driven by `windows/Checks` on GitHub's Windows runner and `windows/check_ui.py` against a live disposable album): walks all 5 steps, closes mid-import once, clicks "Resume import", and verifies a repeat run sends nothing again. |
 | People rules: Include / No rule / Keep out (Keep out vetoes whole photo) | Has | Takeout labels map to Include / No rule / Keep out; ordinary folders tag by hand. |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
@@ -191,6 +191,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 ## Limits
 
 - Windows x64. The build is unsigned. A Mac can run the engine checks but not the window.
+- Automated UI checks run on GitHub's Windows runner with made-up photos and an injected folder path; native Windows Explorer folder dialog interaction, physical sleep/wake, high-DPI display scaling and real Google Takeout exports still require a real Windows PC.
 - 40 MB per file and 300 files per batch on the album, but the app sends at most 100 files per batch. The formats come from the album: JPEG, PNG, HEIC, HEIF and WebP.
 - Each original has 15 minutes to upload. Other requests time out after 3 minutes. The checks of one batch are polled every 0.75 seconds for up to 30 minutes.
 - Reading a response is capped at 4 MB. A sidecar over 2 MiB is invalid.
@@ -212,11 +213,15 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
 | `windows/Desktop/Strings.cs` | Full English and Ukrainian window strings and error/progress translations |
+| `windows/Desktop/UiSelfCheck.cs` | Automated WPF UI verification mode (`--verify-ui`) driving real controls via `ButtonAutomationPeer` |
+| `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
+| `windows/check_ui.py` | Launches real `OurDays.exe` against a disposable real album service on Windows and verifies counts, dates, people and repeat import |
 
 ## Tests that cover it
 
 | Check | How to run | Covers |
 |---|---|---|
-| `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default |
+| `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default, persistent resume (P1), resilience (P2), EXIF start-date filter (P3), and on Windows the real WPF window walk-through with mid-import close, resume, repeat and Ukrainian UI (P4) |
 | `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: originals, dates, tags, and a repeat import |
+| `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |
 | `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |
