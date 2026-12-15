@@ -2398,6 +2398,37 @@ static void CheckTakeoutPhotosOnly(string parentRoot)
     var photosOnly = Library.Scan(Path.Combine(folderParent, "Takeout", "Google Photos"), takeout: true);
     Check(photosOnly.Photos.Count == 1 && photosOnly.Photos[0].Data.People.SequenceEqual(["Wren"]) && photosOnly.OtherProductsNotRead == 0,
         "choosing the Google Photos folder directly reads it as before");
+
+    // 3. Parts extracted to different places: one straight into the chosen folder, one into its own folder.
+    // Both parts' Google Photos are read; only the other product is left out.
+    static void WriteW4(string root, string relative, string content)
+    {
+        string full = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+    }
+    var split = Path.Combine(parentRoot, "w4-takeout-split");
+    WriteW4(split, "Takeout/Google Photos/Photos from 2024/a.jpg", "photo a");
+    WriteW4(split, "takeout-20240101T000000Z-002/Takeout/Google Photos/Photos from 2023/c.jpg", "photo c");
+    WriteW4(split, "takeout-20240101T000000Z-002/Takeout/Drive/scan.jpg", "drive scan");
+    var splitLib = Library.Scan(split, takeout: true);
+    var splitNames = splitLib.Photos.Select(p => Path.GetFileName(p.Relative)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+    Check(splitNames.SequenceEqual(["a.jpg", "c.jpg"]) && splitLib.OtherProductsNotRead == 1,
+        $"parts extracted to different folders keep every part's Google Photos (got {string.Join(", ", splitNames)}, other {splitLib.OtherProductsNotRead})");
+
+    // 4. A folder only named like Google Photos, without a Takeout parent, never narrows the scan.
+    var drive = Path.Combine(parentRoot, "w4-drive-folder", "Drive");
+    WriteW4(drive, "Google Photos/old.jpg", "old synced photo");
+    WriteW4(drive, "scan.jpg", "drive scan");
+    var driveLib = Library.Scan(drive, takeout: true);
+    Check(driveLib.Photos.Count == 2 && driveLib.OtherProductsNotRead == 0,
+        $"a Google Photos folder without a Takeout parent is read like any other folder (got {driveLib.Photos.Count})");
+    var album = Path.Combine(parentRoot, "w4-album-named", "Takeout", "Google Photos");
+    WriteW4(album, "Photos from 2022/d.jpg", "photo d");
+    WriteW4(album, "Google Photos/e.jpg", "album photo e");
+    var albumLib = Library.Scan(album, takeout: true);
+    Check(albumLib.Photos.Count == 2 && albumLib.OtherProductsNotRead == 0,
+        $"an album named Google Photos inside the chosen Google Photos folder does not hide the year folders (got {albumLib.Photos.Count})");
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler

@@ -309,31 +309,34 @@ public sealed record Library(
         return false;
     }
 
-    // True when the chosen folder holds a Google Photos folder as a child, or under a Takeout child.
+    // True when a folder named Takeout with a Google Photos child lies inside the chosen folder, up to four levels down
+    // (for example Downloads/takeout-...-001/Takeout/Google Photos). A folder that is only named like Google Photos,
+    // without a Takeout parent, never switches the scope on, and neither does the chosen folder itself.
     private static bool FolderHasPhotosFolder(DirectoryInfo root)
     {
-        try
+        var pending = new Stack<(DirectoryInfo Dir, int Depth)>();
+        pending.Push((root, 0));
+        while (pending.TryPop(out var item))
         {
-            foreach (var sub in root.EnumerateDirectories())
+            try
             {
-                if (!Visible(sub)) continue;
-                if (IsPhotosFolderName(sub.Name)) return true;
-                if (!IsTakeoutFolderName(sub.Name)) continue;
-                try
+                foreach (var sub in item.Dir.EnumerateDirectories())
                 {
-                    foreach (var inner in sub.EnumerateDirectories())
-                        if (Visible(inner) && IsPhotosFolderName(inner.Name)) return true;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
+                    if (!Visible(sub)) continue;
+                    if (IsPhotosScopeFolder(sub)) return true;
+                    if (item.Depth < 3) pending.Push((sub, item.Depth + 1));
                 }
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
         return false;
     }
+
+    // A Google Photos folder whose parent is named Takeout, at any depth.
+    private static bool IsPhotosScopeFolder(DirectoryInfo dir) =>
+        IsPhotosFolderName(dir.Name) && dir.Parent is { } parent && IsTakeoutFolderName(parent.Name);
 
     private static bool Screenshot(string name) =>
         Regex.IsMatch(name, @"^(?:screen[ _-]?shot|screen[ _-]?capture|знімок екрана|скриншот)", RegexOptions.IgnoreCase);
@@ -663,15 +666,14 @@ public sealed record Library(
         // When a Google Photos folder is there, walk only it and count the other products' photos and JSON files.
         bool photosScope = takeout && FolderHasPhotosFolder(root);
         int otherProducts = 0;
-        // Level: 0 = chosen folder, 1 = its Takeout child, 2 = anything deeper.
-        var pending = new Stack<(DirectoryInfo Dir, bool InScope, int Level)>();
-        pending.Push((root, !photosScope, 0));
+        var pending = new Stack<(DirectoryInfo Dir, bool InScope)>();
+        pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         int skipped = 0;
         while (pending.TryPop(out var next))
         {
             stop.ThrowIfCancellationRequested();
-            var (dir, inScope, level) = next;
+            var (dir, inScope) = next;
             var files = new List<FileInfo>();
             try
             {
@@ -682,9 +684,7 @@ public sealed record Library(
                     if (!Visible(item) || Screenshot(item.Name)) { if (inScope) skipped++; continue; }
                     if (item is DirectoryInfo sub)
                     {
-                        bool subInScope = inScope || (level < 2 && IsPhotosFolderName(sub.Name));
-                        int subLevel = level == 0 && IsTakeoutFolderName(sub.Name) ? 1 : 2;
-                        pending.Push((sub, subInScope, subLevel));
+                        pending.Push((sub, inScope || IsPhotosScopeFolder(sub)));
                     }
                     else if (item is FileInfo file) files.Add(file);
                 }
