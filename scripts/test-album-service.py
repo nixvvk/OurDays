@@ -37,6 +37,36 @@ class ServiceTests(unittest.TestCase):
         self.config = dict(folder=str(self.folder), port=self.port, https=False,
                            address=None, this_computer_only=True)
 
+    def test_windows_job_read_retries_during_replacement(self):
+        from home_service import host
+        job = Mock()
+        job.read_text.side_effect = [PermissionError(), PermissionError(), '{"mode":"pause"}']
+        with patch.object(host, "os") as platform, patch.object(host.time, "sleep") as wait:
+            platform.name = "nt"
+            self.assertEqual(read(job), {"mode": "pause"})
+            self.assertEqual(wait.call_count, 2)
+            self.assertEqual(job.read_text.call_count, 3)
+
+    def test_job_read_stops_on_persistent_or_unrelated_errors(self):
+        from home_service import host
+        with patch.object(host, "os") as platform, patch.object(host.time, "sleep") as wait:
+            for system, error, attempts in [("nt", PermissionError, 25), ("posix", PermissionError, 1),
+                                            ("nt", FileNotFoundError, 1)]:
+                with self.subTest(system=system, error=error):
+                    platform.name = system
+                    job = Mock()
+                    job.read_text.side_effect = error
+                    wait.reset_mock()
+                    with self.assertRaises(error):
+                        read(job)
+                    self.assertEqual(job.read_text.call_count, attempts)
+                    self.assertEqual(wait.call_count, attempts - 1)
+            job = Mock()
+            job.read_text.return_value = "{"
+            with self.assertRaises(json.JSONDecodeError):
+                read(job)
+            job.read_text.assert_called_once_with(encoding="utf-8")
+
     def test_installer_requires_supported_python_before_writing(self):
         with patch.object(manager.sys, "version_info", (3, 11, 0)), patch.object(manager, "stage") as prepare:
             with self.assertRaisesRegex(RuntimeError, "CPython 3.12"):

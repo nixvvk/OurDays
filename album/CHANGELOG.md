@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The home service survives a brief Windows file lock during an update
+
+On Windows, the supervisor could stop if it read its instruction file at the moment that file was being replaced. It now tries again for about a second before giving up, and never reuses an older instruction. Checked: supervisor tests for a short and a lasting lock, other systems, a missing file and a damaged file. Not checked: a real Windows PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Homes and trips on the admin page
 
 The admin page has a "Homes and trips" section where an administrator can add or change the family's home places and dates, how far away counts as a trip and whether home weeks are grouped. Preview shows how many events would change; Apply needs that preview, any edit clears it, and the last change can be undone. Older album services show the section as unavailable. In English and Ukrainian. Checked: page and language tests with made-up homes and the service tests. Not checked: a real album. No deployment.
