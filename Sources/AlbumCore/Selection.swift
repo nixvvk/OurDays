@@ -106,7 +106,7 @@ public enum Outcome: String, CaseIterable, Sendable {
 }
 
 public struct Policy: Codable, Sendable, Equatable {
-    public var includePets = true
+    public var includePets = false
     public var startDate: Date?
     public var rules = [String: Rule]()
     public var aliases = [String: String]()

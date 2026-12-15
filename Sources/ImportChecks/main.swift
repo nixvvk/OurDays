@@ -271,6 +271,18 @@ let dog = Person(id: "dog", name: "Pip", pet: true)
 var petOnly = Shot(id: "pet", cards: ["dog"])
 petOnly.petCards = ["dog"]
 petOnly.revision = old.revision
+precondition(!pets.includePets && !pets.needsPetCheck(petOnly))
+var recognized = petOnly
+recognized.animal = true
+precondition(pets.evaluate(recognized) == .noMatch)
+for savedChoice in [true, false] {
+    var previous = History()
+    previous.policy.includePets = savedChoice
+    let restored = try JSONDecoder().decode(History.self, from: JSONEncoder().encode(previous))
+    precondition(restored.policy.includePets == savedChoice)
+    precondition(restored.policy.needsPetCheck(petOnly) == savedChoice)
+}
+pets.includePets = true
 precondition(pets.needsPetCheck(petOnly))
 petOnly.animal = true
 let petPlan = pets.plan(Catalog(people: cards + [dog], shots: [petOnly]))

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — Pets come in only when the family asks for them
+
+"Include dogs and cats" was on for everybody and added photos of any animal, also other people's, even without a chosen person. It is now off for a new library, stands on the pages People and Rules, and says what switching it on adds. A choice saved earlier stays as it is, and "Keep out" still wins. Checked: new, saved-on and saved-off choices, a pet in a photo with a person who is kept out, both languages. Not checked: the detection on real pictures. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — One new photo no longer stops a Mac import
 
 A single photo that Photos had not finished preparing stopped the whole import with "No matching assets". Up to one photo in a hundred may now be missing from the people index: these photos are left out before anything is chosen, and the pages People and Preview say how many, and to try again later. If nothing matches, or more are missing, the app still stops, because it may be reading the wrong library. Checked: the limits on both sides with made-up libraries of 1 to 1,212 photos, an empty and a foreign library, both languages. Not checked: a real library while Photos is working. A library with fewer than 100 photos still stops because of one new photo. No deployment.

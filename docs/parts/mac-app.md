@@ -65,7 +65,7 @@ Details:
 
 - "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
-- "Include dogs and cats" is on by default. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and no members. See the note under Limits.
+- "Include dogs and cats" starts off for a new library. Existing saved choices are kept. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and may include a mapped pet. See the note under Limits.
 - **Everything** applies the people and privacy rules across all dates. **Since a date** includes the selected day from local midnight and skips earlier and undated photos. The Mac still reads catalog metadata for People and exclusions. People, replacements and album mapping use the largest face in range, falling back to an older or undated example if needed. These crops stay on this Mac with network access off. The date still limits Preview matches, pet checks, export, receipt checks and sending. The separate optional library availability check still covers all visible stills.
 - After connecting to an album with visible pictures and a usable newest day, a Mac with no receipts or pending batch offers a start day 30 calendar days earlier. You can accept it, pick another day or keep Everything. This overlap can catch recent additions. It can miss older pictures that have never been sent. A pending transfer keeps its date range.
 - The "Skip screenshots" switch is on and cannot be turned off.
@@ -168,7 +168,7 @@ Exact labels are in quotes.
 | "Everything", "Since a date", "Taken on or after" | Rules (outside the demo) | Choose all dates or an inclusive start day |
 | "Selected by year" | Preview | Counts the current local selection by year, with undated photos grouped separately. Sending and album checks can reduce the number added |
 | "Skip screenshots" | Rules | Always on |
-| "Include dogs and cats" | Rules | Pet matching |
+| "Include dogs and cats" | People and Rules | Match any dog or cat even without a selected person. Off by default |
 | "Only include favorites" | Rules | Favorites only |
 | "Allow iCloud downloads for pet checks, local copies and sending" | Rules (not in the demo) | Allows network access for those reads. Off by default. If off, photos not on the Mac are skipped and counted |
 | "Home album address", "Connect" / "Refresh", "Album member" picker | Rules, "Family album · optional" | Connects, then matches cards to members |
@@ -216,7 +216,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
 - Known check: 2,000 photos per request.
 - Network request timeout 60 seconds. Poll deadline 10 minutes per check.
-- Pet matching is on by default and counts any dog or cat the Vision framework finds, not only the family's pets. With pets on, the app allows continuing with nobody included. The preview line "Selected through a dog or cat" shows the number.
+- When enabled, pet matching counts any dog or cat the Vision framework finds, not only the family's pets. With pets on, the app allows continuing with nobody included. The preview line "Selected through a dog or cat" shows the number.
 - The size of a library for the demo is 18,632 fictional photos.
 - A re-import does not change names on photos already in the album, and an edited photo arrives as a second picture. See [Import again](../flows/import-again.md).
 
