@@ -2,7 +2,7 @@
 
 The test for a new TV app is simple. A child or grandparent can pick a person, find a trip and start the slideshow with the remote. A week later they can do it again without someone opening a laptop.
 
-**Available today** — The [TV page](../album/dist/tv.html) runs on the home album. The [Samsung launcher](../tv/README.md) has been tested on one Tizen 10 TV. The other platforms below are proposals. There are no downloads for them.
+**Available today** — The [TV page](../album/dist/tv.html) runs on the home album. The [Samsung launcher](../tv/README.md) has been tested on one Tizen 10 TV. The other platforms below are proposals. There are no downloads for them. For step-by-step instructions to build, secure and sideload a launcher for Android TV / Google TV, LG webOS, Fire TV or another brand, see [Build an Our Days TV app for another brand](guides/build-a-tv-app.md).
 
 ## Decide what to try next
 

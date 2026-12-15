@@ -2874,7 +2874,18 @@ class RestoreFromBackupTests(unittest.TestCase):
   self.assertEqual((passed['state'],passed['mediaRequested']),('passed',True))
   self.assertEqual(passed['proof'],hashlib.sha256(self.mark.read_bytes()).hexdigest())
   photo=self.backup/'site/media/c.jpg' # hidden
-  saved=photo.read_bytes();photo.write_bytes(saved[:-1]+bytes([saved[-1]^1]))
+  saved=photo.read_bytes()
+  # Change the low byte of the JFIF horizontal density, leaving the picture readable.
+  if HAVE_IMAGES:self.assertEqual(saved[6:11],b'JFIF\x00')
+  pos=13 if HAVE_IMAGES else 0
+  photo.write_bytes(saved[:pos]+bytes([saved[pos]^2])+saved[pos+1:])
+  changed=photo.read_bytes()
+  self.assertEqual(len(changed),len(saved))
+  self.assertNotEqual(changed,saved)
+  if HAVE_IMAGES:
+   # A fresh index may have to decode the photo even without a digest check.
+   from PIL import Image
+   with Image.open(photo) as image:image.load()
   self.assertEqual(self.drill(),b'') # no extra hash pass unless requested
   stderr=self.drill(*args,errors=(b'Media digest mismatch',))
   self.assertTrue(stderr.startswith(b'Estimated extra media check time'))

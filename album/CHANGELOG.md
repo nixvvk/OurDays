@@ -2,6 +2,24 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — A guide for building the TV app for other brands
+
+The TV app exists for one Samsung system only. `docs/guides/build-a-tv-app.md` now gives everything a developer or an assistant needs for another television: all screens and remote keys, what the small launcher does and what the album's own TV page does, the rules for the address and for security, chapters for Android TV and Google TV, LG webOS, Fire TV and any other brand, and a test list. Because every launcher opens the album's own TV page, all brands have the same functions. Checked: an assistant that knew nothing but this page built an LG launcher from it, and the 21 places where it had to guess were repaired; keys and times compared with the TV page. Not checked: nothing was compiled with the makers' tools or run on a television other than the one Samsung. Documentation only.
+
+Requested by the maintainer. Built by a coding agent and merged by the reviewer.
+
+## 2026-12-14 — A backup made during an upload can be restored
+
+A backup taken while photos arrived could hold half of them: the database knew a photo whose file was not in the copy. A disconnected photo disk could even look like deleted photos and empty the backup. The service now copies the database first, takes exactly the files this copy names, checks every source again and only then replaces anything. Unfinished uploads are left out of the copy and counted, so the sender can send them again. If a photo disk is gone or a recorded file is missing, the backup stops, keeps the last good copy and says how many files are missing and what to do. A photo from an older version that never had a stored original is copied with its pictures and counted. A folder that holds the backup of another album is refused. The Backup section shows both numbers in English and Ukrainian. Checked: a backup during a running check, its restore and the sending again without duplicates; a disk that disappears before and during the copy; an empty folder in its place; a deleted photo; a photo without original. Not checked: a real disk pulled out, a network folder, a power cut. A backup folder from before this change whose record names no album needs a new empty folder. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
+## 2026-12-15 — The test of the full backup check no longer depends on timing
+
+The test changed the last byte of a photo, which also made the picture unreadable. On a slow computer the restored album then waited for that picture, and the test stopped after 90 seconds, once on Windows and once on a Mac. The test now changes one byte that leaves the picture readable. The service, the backup and the restore check are unchanged. Checked: the standstill reproduced with a made-up album, only with an empty picture index and the old damage together. Not checked: how long the restore check waits when a backup really holds an unreadable picture. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — An optional check of every picture in the backup
 
 The restore check compared counts, sizes and IDs, so a picture damaged without changing its size stayed unnoticed. With `OURDAYS_BACKUP_MEDIA_DIGESTS=1` a backup now reads every picture, compares it with its source and stores a list of digests; `restore_check.py --verify-media` reads every restored picture again and compares it with that list. It says beforehand about how long this takes. The list holds no file names. Both are off by default, because they read everything. Checked: changed, renamed, missing and hidden pictures, a shortened or repeated list, a backup without a list and an empty album. Not checked: real disks, network folders and the time for a large library. No deployment.
