@@ -453,7 +453,6 @@ struct WizardView: View {
                 }
                 if let t = model.source?.takeout?.totals {
                     total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
-                    total(previewText("Archived before filters", "В архіві до фільтрації"), t.archived)
                     total(previewText("Without names", "Без імен"), t.unlabelled)
                     total(previewText("Unclear Google data", "Неоднозначні дані Google"), t.unreadable)
                     total(previewText("Screenshots", "Знімки екрана"), model.library.shots.filter { !$0.hidden && $0.screenshot }.count)
@@ -463,6 +462,17 @@ struct WizardView: View {
                         total(previewText("Folders skipped · check access and scan again",
                                           "Пропущені папки · перевірте доступ і повторіть пошук"), t.skippedFolders)
                     }
+                    let archived = t.archived
+                    if archived > 0 {
+                        Toggle(previewText("Include archived photos (\(archived) before other filters)",
+                                           "Додати фото з архіву (\(archived) до інших фільтрів)"),
+                               isOn: Binding(get: { model.policy.skipArchived != true },
+                                             set: { value in Task { await model.includeArchived(value) } }))
+                            .disabled(model.busy || model.exporting)
+                    }
+                    Text(previewText("Trash is excluded. Favorite marks are used for selection on this Mac.",
+                                     "Фото з кошика виключено. Позначки улюблених діють для відбору на цьому Mac."))
+                        .font(.callout).foregroundStyle(muted)
                 }
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {

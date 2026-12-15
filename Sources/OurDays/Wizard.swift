@@ -367,6 +367,15 @@ final class Wizard: ObservableObject {
         album = nil
     }
 
+    func includeArchived(_ include: Bool) async {
+        guard source?.takeout != nil, stage == .preview, !busy, !exporting else { return }
+        clearComparison()
+        policy.skipArchived = !include
+        // Return to Rules on cancellation. A newly included picture may need a pet check.
+        stage = .rules
+        await preview()
+    }
+
     func preview() async {
         guard allowed, needsNaming == false else { return }
         history.policy = policy

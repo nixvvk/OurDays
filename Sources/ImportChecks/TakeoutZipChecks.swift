@@ -64,6 +64,21 @@ func checkTakeoutZip() throws {
         preconditionFailure("Replaced companion ZIP went unnoticed")
     } catch ImportProblem.changed {}
     try originalLabels.write(to: urls[2], options:.atomic)
+    var policy = Policy()
+    policy.rules[first.cards.first!] = .include
+    policy.favoritesOnly = true
+    precondition(policy.plan(export.catalog).ready == [first])
+    policy.skipArchived = true
+    precondition(policy.plan(export.catalog).ready.isEmpty)
+    let stored = try JSONEncoder().encode(policy)
+    let loaded = try JSONDecoder().decode(Policy.self, from: stored)
+    precondition(loaded.evaluate(first) == .skip)
+    policy.skipArchived = nil
+    let old = try JSONDecoder().decode(Policy.self, from: JSONEncoder().encode(policy))
+    precondition(old.evaluate(first) == .ready)
+    try sampleZip(name+".json", Data(#"{"people":[{"name":"Sky"}],"favorited":true,"trashed":true}"#.utf8)).write(to: urls[1])
+    let trashed = try read(urls)
+    precondition(trashed.catalog.shots.contains { $0.hidden } && old.plan(trashed.catalog).ready.isEmpty)
     var broken = one
     broken[30 + 20 + name.utf8.count + 1] ^= 16
     try broken.write(to: urls[0], options: .atomic)

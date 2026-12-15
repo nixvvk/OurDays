@@ -36,6 +36,7 @@ public struct Shot: Equatable, Sendable {
     public var height = 0
     public var unnamed = false
     public var hidden = false
+    public var archived = false
     public var screenshot = false
     public var skippedAlbum = false
     public var rejected = false
@@ -131,6 +132,7 @@ public struct Policy: Codable, Sendable, Equatable {
     public var minimum = 1
     public var indexAvailable = true
     public var favoritesOnly = false
+    public var skipArchived: Bool?
     public init() {}
 
     public var included: Set<String> { Set(rules.compactMap { $1.selected ? $0 : nil }) }
@@ -191,7 +193,7 @@ public struct Policy: Codable, Sendable, Equatable {
         let alone = restricted && count == 1
         guard alone || count >= max(1, minimum) else { return .noMatch }
         if !includesDate(shot.date) { return .skip }
-        if shot.rejected || shot.skippedAlbum || shot.screenshot
+        if shot.rejected || shot.skippedAlbum || shot.screenshot || (skipArchived == true && shot.archived)
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }
         if alone { return .onlyAlone }

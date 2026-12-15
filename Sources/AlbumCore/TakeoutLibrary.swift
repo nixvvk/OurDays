@@ -209,7 +209,7 @@ public struct TakeoutLibrary: Sendable {
                 item.googleLabels = true
                 item.hidden = item.hidden || meta.trashed == true
                 item.favorite = item.favorite || meta.favorite == true
-                if meta.archived == true { archived.insert(id) }
+                if meta.archived == true { item.archived = true; archived.insert(id) }
                 if let point = meta.location?.split(separator:",").compactMap({ Double($0) }), point.count == 2 {
                     item.location = item.location ?? Coordinates(latitude: point[0], longitude: point[1])
                 }
