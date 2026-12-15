@@ -24,7 +24,7 @@ class Documents:
         self.job = None
         self.cache = scores.Cache(self.store.db)
         for group, method in [('sources', self.request), ('learners', self.learn),
-                              ('targets', self.targets), ('decisions', self.decide)]:
+                              ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool)]:
             vars(admin).setdefault('training_'+group, {})[self.module] = method
 
     @property
@@ -122,7 +122,7 @@ class Documents:
     def learn(self, db, prior):
         rows = db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
             FROM training_answer a JOIN training_question q ON a.question=q.id
-            WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
+            WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer!='unsure' ORDER BY a.id""", (self.module,))
         labels = list(rows)
         values = self.cache.all(self.module, self.model, [p for p, _ in labels])
         return scores.fit((values[p], answer) for p, answer in labels if p in values) or prior
@@ -154,6 +154,33 @@ class Documents:
 
     def ask_waiting(self, kind):
         return kind == 'border'
+
+    def auto_kind(self, values, rule):
+        decision = scores.verdict(values, rule)
+        return decision if decision in ('document', 'screenshot') else None
+
+    def audit_pool(self, db):
+        """Use visible, scored photos only. Any answered sibling blocks its repeat group."""
+        current = json.loads(journal.rule(db, self.module)[1])
+        self.admin.hidden_ids()
+        groups = self.admin.active_stacks(db)
+        stacks = {p: 'stack:'+str(key) for group in groups.values() for key, (cover, rest) in group.items()
+                  for p in [cover, *rest]}
+        def scene(p):
+            return stacks.get(p, 'file:'+p)
+        seen = {scene(p) for p, in db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]'))
+            FROM training_answer a LEFT JOIN training_question q ON q.id=a.question
+            WHERE a.module=? AND a.undone IS NULL""", (self.module,)) if p}
+        seen.update(scene(p) for p, in db.execute(
+            "SELECT photo FROM review_items WHERE kind=? AND state!='open'", (self.review_kind,)))
+        seen.update(scene(p) for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=?', (self.module,)))
+        pool = {}
+        for photo, values in self.cache.all(self.module, self.model).items():
+            if photo in self.admin.live_photos:
+                kind = self.auto_kind(values, current)
+                if kind:
+                    pool[photo] = (kind, scene(photo))
+        return pool, seen
 
     def candidates(self, db, ids=None):
         version, raw = journal.rule(db, self.module)

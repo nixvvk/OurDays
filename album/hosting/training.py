@@ -7,9 +7,9 @@ import re
 import time
 
 try:
-    from . import processing, training_journal as journal
+    from . import filter_audit, processing, training_journal as journal
 except ImportError:
-    import processing, training_journal as journal
+    import filter_audit, processing, training_journal as journal
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -103,9 +103,13 @@ def dashboard(db, admin=None):
         count = len(pending(db, m))
         audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
-        rounds = db.execute('SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL', (m,)).fetchone()[0]
+        if m in filter_audit.FILTERS:
+            audit = filter_audit.status(db, m)
+        rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
+            AND NOT EXISTS(SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')""",
+                            (m,)).fetchone()[0]
         answers = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
-            AND undone IS NULL AND answer!='unsure'""", (m,)).fetchone()[0]
+            AND undone IS NULL AND answer!='unsure' AND sample_role!='audit'""", (m,)).fetchone()[0]
         running = bool(db.execute("SELECT 1 FROM training_run WHERE module=? AND state='running'", (m,)).fetchone())
         job = db.execute("""SELECT cursor,total FROM processing_job WHERE module=? AND
             state IN ('queued','working') AND retry LIKE 'round:%' ORDER BY id LIMIT 1""", (m,)).fetchone()
@@ -144,7 +148,9 @@ def follow_up(db, module, version, cards, imported=False):
     if pending(db, module):
         return ()
     last, count = db.execute("""SELECT max(id),count(*) FROM training_round
-                                WHERE module=? AND closed IS NOT NULL""", (module,)).fetchone()
+                                WHERE module=? AND closed IS NOT NULL AND NOT EXISTS(
+                                    SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')
+                              """, (module,)).fetchone()
     if not imported:
         if not last or not db.execute('SELECT 1 FROM training_round WHERE id=? AND version=?',
                                      (last, version-1)).fetchone():
@@ -251,7 +257,11 @@ def request(admin, db, route, post, data):
     if rev != data['revision']:
         raise FileExistsError
     result = dict(ok=True, revision=rev+1)
-    if action == 'more':
+    if action == 'audit':
+        if pending(db, module):
+            raise FileExistsError
+        result['round'] = filter_audit.start(admin, db, module, version, actor)
+    elif action == 'more':
         if pending(db, module):
             raise FileExistsError
         provider = getattr(admin, 'training_sources', {}).get(module)
@@ -260,9 +270,12 @@ def request(admin, db, route, post, data):
             result['running'] = bool(db.execute("""SELECT 1 FROM processing_job WHERE module=?
                 AND state IN ('queued','working') AND retry LIKE 'round:%'""", (module,)).fetchone())
     elif action == 'answer':
-        rid = current(db, module, rev)['round']
+        row = current(db, module, rev)
+        rid = row['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
-        if result['closed']:
+        if result['closed'] and row['question']['kind'] == 'audit':
+            result['run'] = filter_audit.close(db, module, rid, actor)
+        elif result['closed']:
             decision = getattr(admin, 'training_decisions', {}).get(module)
             if decision:
                 decision(db, rid, actor)
