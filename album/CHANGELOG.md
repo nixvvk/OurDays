@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Similar photos collapse instead of hiding
+
+On the admin page, confirming a group of similar photos will put the extra frames into a stack you can open, without hiding anything, as soon as the album service supports it. Hiding extra frames is a separate button that always asks first. Until the service supports stacking, the page offers only the choices it has today. Checked: 126 page tests, in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agents and merged by the reviewer.
 ## 2026-12-15 — Training guide and updated stage pages
 
 The documentation now has a guide to the Training tab that says plainly what works today and what is still to come. The pages for the album filter, the TV, the admin page, hiding and the Windows app match what is on main. Checked: the documentation check, 35 pages. No deployment.

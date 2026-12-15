@@ -151,10 +151,11 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 
 | Control | What it does | Undo |
 |---|---|---|
-| "Group similar photos" | Compares scenes in every year in the background and builds stacks of near-identical photos. Nothing is hidden. Asks first. | "Undo the last automatic run" |
+| "Group similar photos" / "More series rounds" | Compares scenes in every year in the background and builds stacks of near-identical photos. Nothing is hidden. Asks first. "More series rounds" opens series rounds in Training. | "Undo the last automatic run" |
 | "Refresh groups" | Looks again for groups that need an answer. | n/a |
-| A frame (click) | Toggles it between "Stays in the album" and "Will be hidden". | Before confirming only |
-| "Keep all frames" / "Keep N, hide M" / "Hide all N frames" | Confirms: unmarked frames are hidden, marked ones stay. Hiding every frame asks first. | "Undo last decision" (your last one), or return the frames on "Hidden photos" |
+| A frame (click) | Toggles it between "Shown in stack" and "Tucked in stack". | Before confirming only |
+| "Collapse into stack (N shown, M tucked)" / "Keep all separately" | Default action (Enter): collapses extra frames into an expandable stack without hiding any photo (`collapse: true, hide: false`). Offered only when the series reply says `collapse: true`; an older service hides unticked frames, so there only "Keep all separately" and the confirmed "Hide extra frames" are shown. | "Undo last decision" |
+| "Hide extra frames (M)" / "Hide all N frames" | Separate explicit button: hides unchecked frames from the album (`hide: true`). Always asks for confirmation first. | "Undo last decision" (your last one), or return the frames on "Hidden photos" |
 | "Mark none to keep" | Unmarks every frame. | Before confirming only |
 | "Different moments" | Keeps every frame and records that they are different moments. | "Undo last decision" |
 | "Review later" | Moves to the next group and records nothing. Disabled when only one group is open. | n/a |
