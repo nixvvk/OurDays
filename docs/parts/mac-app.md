@@ -62,7 +62,7 @@ For an extracted folder, follow these steps.
 
 1. Request an export of Google Photos alone. Extract all the parts locally and keep each photo beside its original JSON sidecar. Make sure the files are available offline.
 2. In **Library**, expand **Google Photos Takeout**. Choose the time zone for pictures without a camera time, then **Choose Takeout folder…**. This path uses no Google sign-in or Apple Photos permission. Camera times take priority. For a Google timestamp, the preview uses the chosen calendar day and the upload retains the chosen zone’s offset.
-3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos remain eligible under the other rules.
+3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos are included by default. When archived photos are present, switch off **Include archived photos** in Preview to leave them out. This rebuilds the preview and clears the previous comparison. Google favorite flags apply to local selection only.
 4. In **Preview**, check the counts below. If a folder was skipped, restore access and scan again. You can still preview the readable pictures. Sending and local copies stay paused until the app can check every folder. If access or file details change after preview, scan again before sending.
 
 | Preview count | Meaning |
@@ -193,6 +193,7 @@ Exact labels are in quotes.
 
 | Function | Where | What it does |
 |---|---|---|
+| **Include archived photos** | Takeout preview | Rechecks selection, including any pet checks. Photos in Trash remain excluded even if archived |
 | "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
 | "Use this library" | Library step | Requests full Photos access, then loads the selected library’s history and People index |
 | "Browse…" or drop one library | Library step | Changes the suggested location. Reading starts when you choose to use or check the library |
