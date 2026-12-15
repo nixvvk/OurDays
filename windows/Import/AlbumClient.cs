@@ -12,6 +12,10 @@ public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
         Waiting + next.Waiting, Failed + next.Failed);
 }
 
+public sealed record ExactPageApply(string Token, string[] Refs, int PhotoCount, int NamesCount, int LinksCount);
+public sealed record ExactCompareResult(ExactMatchSummary Summary, IReadOnlyList<ExactPageApply> Pages, HashSet<string> SkipUploadIds);
+public sealed record ExactSendOutcome(SendOutcome Upload, int NamesAdded, int LinksAdded, int AlreadyMatched, int UnresolvedOrHidden, long UploadedImageBytes);
+
 public sealed class AlbumClient : IDisposable
 {
     private readonly HttpClient http;
@@ -28,6 +32,9 @@ public sealed class AlbumClient : IDisposable
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
     private sealed record Item(Choice Choice, string Id, string? DateHint);
+    private sealed record UpdatePreviewRow(int Index, string Status, string[]? Members = null, bool Link = false, string? Ref = null);
+    private sealed record UpdatePreviewResponse(string Token, int Lifetime, UpdatePreviewRow[] Results);
+    private sealed record UpdateApplyResponse(int Photos = 0, int Names = 0, int Links = 0);
     private sealed class StatusProblem(HttpStatusCode code, string message, string? serverError = null) : Exception(message)
     {
         public HttpStatusCode Code { get; } = code;
@@ -282,11 +289,245 @@ public sealed class AlbumClient : IDisposable
         review.Known = total - pending.Count;
     }
 
+    private async Task<T> AdminRequest<T>(Uri url, HttpContent body, string adminCookie, HttpStatusCode expected, CancellationToken stop)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = body };
+        string origin = url.GetLeftPart(UriPartial.Authority);
+        request.Headers.TryAddWithoutValidation("Origin", origin);
+        request.Headers.TryAddWithoutValidation("Cookie", "album_admin=" + adminCookie);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(requestTimeout);
+        try
+        {
+            using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+            if (response.StatusCode != expected)
+            {
+                if ((int)response.StatusCode is >= 300 and < 400)
+                    throw new ImportProblem("The album redirected the request. Enter the final address directly.");
+                byte[] errBytes = [];
+                try { errBytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is HttpRequestException or IOException) { }
+                var albumError = TryReadAlbumError(errBytes);
+                throw new StatusProblem(response.StatusCode,
+                    albumError ?? $"The album returned HTTP {(int)response.StatusCode}. Check your administrator sign-in and try again.",
+                    albumError);
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
+            return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw Unexpected();
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new ImportProblem("The album took too long to reply. Check your connection and try again.");
+        }
+        catch (JsonException) { throw Unexpected(); }
+    }
+
+    public async Task<string> SignInAdmin(Uri address, string? name, string password, CancellationToken stop = default)
+    {
+        var url = Origin(address.AbsoluteUri);
+        if (url.Scheme != "https")
+            throw new ImportProblem("Exact comparison by photo checksum requires an HTTPS album connection.");
+        object payload = string.IsNullOrWhiteSpace(name)
+            ? new { password }
+            : new { name = name.Trim(), password };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "api/admin/login")) { Content = Body(payload) };
+        request.Headers.TryAddWithoutValidation("Origin", url.GetLeftPart(UriPartial.Authority));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(requestTimeout);
+        using var response = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
+        if (response.StatusCode != HttpStatusCode.OK)
+        {
+            byte[] errBytes = [];
+            try { errBytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException) { }
+            throw new ImportProblem(TryReadAlbumError(errBytes) ?? "Administrator sign-in failed. Check your name and password.");
+        }
+        if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
+        {
+            foreach (var raw in cookies)
+            {
+                var part = raw.Split(';', 2)[0].Trim();
+                if (part.StartsWith("album_admin=", StringComparison.Ordinal))
+                    return part["album_admin=".Length..];
+            }
+        }
+        throw Unexpected();
+    }
+
+    public async Task<ExactCompareResult> CompareExactBySha(
+        Selection review, string localKey, string adminCookie, IProgress<string>? progress = null, CancellationToken stop = default)
+    {
+        review.ClearComparison();
+        var selected = review.Reviewed();
+        var url = review.Album.Address;
+        var current = await Connect(url.AbsoluteUri, stop).ConfigureAwait(false);
+        if (url.Scheme != "https" || !current.Info.SupportsExactComparison)
+        {
+            review.ExactMatch = new ExactMatchSummary(0, 0, 0, selected.Length, 0, Available: false);
+            throw new ImportProblem("Exact comparison by photo checksum is unavailable on this album connection. The exact number of matches before sending is unknown.");
+        }
+        var library = review.Library;
+        string key = library.LibraryId(localKey);
+        string source = library.Source;
+        progress?.Report("Computing local photo checksums…");
+        var hashed = await Task.Run(() =>
+        {
+            var list = new List<(Item Item, string Sha)>(selected.Length);
+            foreach (var choice in selected)
+            {
+                stop.ThrowIfCancellationRequested();
+                string id = Library.Digest(key + "\n" + choice.Photo.Relative);
+                string sha = choice.Photo.ComputeSha256();
+                list.Add((new Item(choice, id, review.DateHint(choice.Photo)), sha));
+            }
+            return list;
+        }, stop).ConfigureAwait(false);
+
+        int pageSize = Math.Clamp(current.Info.PageSize ?? 2000, 1, 2000);
+        int alreadyInAlbum = 0, namesToAdd = 0, linksOnly = 0, needUpload = 0, unresolvedOrHidden = 0;
+        var pages = new List<ExactPageApply>();
+        var skipUploadIds = new HashSet<string>(StringComparer.Ordinal);
+
+        progress?.Report("Comparing checksums with the album…");
+        foreach (var chunk in hashed.Chunk(pageSize))
+        {
+            stop.ThrowIfCancellationRequested();
+            var photosPayload = chunk.Select(x => new
+            {
+                id = x.Item.Id,
+                rev = x.Item.Choice.Photo.Revision,
+                members = x.Item.Choice.Members,
+                sha = x.Sha
+            }).ToArray();
+            var query = new
+            {
+                albumId = current.Info.AlbumId!,
+                generation = current.Info.Generation!.Value,
+                catalogRevision = current.Info.CatalogRevision!.Value,
+                source,
+                library = key,
+                photos = photosPayload
+            };
+            UpdatePreviewResponse reply;
+            try
+            {
+                reply = await WithRetry(
+                    () => AdminRequest<UpdatePreviewResponse>(new(url, "api/admin/import/update/preview"),
+                        Body(query), adminCookie, HttpStatusCode.OK, stop),
+                    progress, stop).ConfigureAwait(false);
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+            if (reply.Results.Length != chunk.Length) throw Unexpected();
+
+            var pageRefs = new List<string>();
+            int pageNames = 0, pageLinks = 0, pagePhotos = 0;
+            for (int i = 0; i < reply.Results.Length; i++)
+            {
+                var row = reply.Results[i];
+                var item = chunk[i].Item;
+                switch (row.Status)
+                {
+                    case "unchanged":
+                        alreadyInAlbum++;
+                        skipUploadIds.Add(item.Id);
+                        break;
+                    case "add":
+                        alreadyInAlbum++;
+                        skipUploadIds.Add(item.Id);
+                        if (!string.IsNullOrWhiteSpace(row.Ref))
+                        {
+                            pageRefs.Add(row.Ref);
+                            pagePhotos++;
+                            int addedNames = row.Members?.Length ?? 0;
+                            if (addedNames > 0) { namesToAdd += addedNames; pageNames += addedNames; }
+                            if (row.Link) { linksOnly++; pageLinks++; }
+                        }
+                        break;
+                    case "review":
+                        // Hidden, purged, or disputed album items are never disclosed; never re-upload or overwrite.
+                        unresolvedOrHidden++;
+                        skipUploadIds.Add(item.Id);
+                        break;
+                    case "unverified":
+                        needUpload++;
+                        break;
+                    default:
+                        throw Unexpected();
+                }
+            }
+            if (pageRefs.Count > 0)
+                pages.Add(new ExactPageApply(reply.Token, [.. pageRefs], pagePhotos, pageNames, pageLinks));
+        }
+
+        var summary = new ExactMatchSummary(alreadyInAlbum, namesToAdd, linksOnly, needUpload, unresolvedOrHidden, Available: true);
+        review.ExactMatch = summary;
+        review.Known = alreadyInAlbum;
+        return new ExactCompareResult(summary, pages, skipUploadIds);
+    }
+
+    public async Task<ExactSendOutcome> SendWithExactMatch(
+        Selection review, string localKey, string adminCookie, StateStore store,
+        IProgress<string>? progress, CancellationToken stop, string? operationSeed = null)
+    {
+        var compared = await CompareExactBySha(review, localKey, adminCookie, progress, stop).ConfigureAwait(false);
+        var url = review.Album.Address;
+        var fresh = await Connect(url.AbsoluteUri, stop).ConfigureAwait(false);
+        string seed = operationSeed ?? ("win-exact-" + Guid.NewGuid().ToString("N")[..16]);
+        int namesApplied = 0, linksApplied = 0;
+        for (int p = 0; p < compared.Pages.Count; p++)
+        {
+            stop.ThrowIfCancellationRequested();
+            var page = compared.Pages[p];
+            string opId = $"{seed}-p{p + 1}";
+            progress?.Report($"Updating album links and names ({p + 1} of {compared.Pages.Count})…");
+            try
+            {
+                var applied = await WithRetry(
+                    () => AdminRequest<UpdateApplyResponse>(new(url, "api/admin/import/update/apply"),
+                        Body(new
+                        {
+                            albumId = fresh.Info.AlbumId!,
+                            generation = fresh.Info.Generation!.Value,
+                            operation = opId,
+                            token = page.Token,
+                            refs = page.Refs
+                        }), adminCookie, HttpStatusCode.OK, stop),
+                    progress, stop).ConfigureAwait(false);
+                namesApplied += applied.Names;
+                linksApplied += applied.Links;
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+        }
+
+        long uploadedBytes = 0;
+        var uploadOutcome = await SendWithStateInternal(review, localKey, store, progress, stop,
+            compared.SkipUploadIds, bytes => uploadedBytes += bytes).ConfigureAwait(false);
+        return new ExactSendOutcome(
+            uploadOutcome,
+            namesApplied,
+            linksApplied,
+            compared.Summary.AlreadyInAlbum,
+            compared.Summary.UnresolvedOrHidden,
+            uploadedBytes);
+    }
+
     private async Task VerifyAlbum(Selection review, CancellationToken stop)
     {
         var current = await Connect(review.Album.Address.AbsoluteUri, stop);
-        if (current.Address != review.Album.Address || JsonSerializer.Serialize(current.Info) != JsonSerializer.Serialize(review.Album.Info) ||
-            JsonSerializer.Serialize(current.Limits) != JsonSerializer.Serialize(review.Album.Limits))
+        bool sameMembers = JsonSerializer.Serialize(current.Info.Members) == JsonSerializer.Serialize(review.Album.Info.Members);
+        if (current.Address != review.Album.Address
+            || current.Info.Contract != review.Album.Info.Contract
+            || current.Info.Album != review.Album.Info.Album
+            || current.Info.AlbumId != review.Album.Info.AlbumId
+            || current.Info.Generation != review.Album.Info.Generation
+            || !sameMembers
+            || JsonSerializer.Serialize(current.Limits) != JsonSerializer.Serialize(review.Album.Limits))
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
     }
 
@@ -454,8 +695,13 @@ public sealed class AlbumClient : IDisposable
                 [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People])).ToArray(),
             acknowledged.Distinct(StringComparer.Ordinal).ToArray());
 
-    public async Task<SendOutcome> SendWithState(
-        Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop)
+    public Task<SendOutcome> SendWithState(
+        Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop) =>
+        SendWithStateInternal(review, localKey, store, progress, stop, null, null);
+
+    private async Task<SendOutcome> SendWithStateInternal(
+        Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop,
+        IReadOnlySet<string>? preMatchedIds, Action<long>? onBytesUploaded)
     {
         review.ClearComparison();
         var url = review.Album.Address;
@@ -570,24 +816,31 @@ public sealed class AlbumClient : IDisposable
         }
 
         var selected = review.Reviewed();
-        var toAsk = selected
+        var allSelectedItems = selected
             .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
             .Where(f => !handledInPending.Contains(f.Id))
             .ToArray();
+        int preMatchedCount = preMatchedIds == null ? 0 : allSelectedItems.Count(f => preMatchedIds.Contains(f.Id));
+        var toAsk = preMatchedIds == null
+            ? allSelectedItems
+            : allSelectedItems.Where(f => !preMatchedIds.Contains(f.Id)).ToArray();
         var remaining = new List<Item>();
-        progress?.Report("Checking for earlier imports…");
-        foreach (var files in toAsk.Chunk(2000))
+        if (toAsk.Length > 0)
         {
-            var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
-            var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
-                Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
-            var known = prior.Known.ToHashSet();
-            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
-            remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
+            progress?.Report("Checking for earlier imports…");
+            foreach (var files in toAsk.Chunk(2000))
+            {
+                var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
+                var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
+                    Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
+                var known = prior.Known.ToHashSet();
+                if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
+                remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
+            }
         }
 
-        int count = toAsk.Length;
-        int done = count - remaining.Count;
+        int count = allSelectedItems.Length;
+        int done = preMatchedCount + (toAsk.Length - remaining.Count);
         total = total.Plus(new Summary(0, done, 0, 0));
 
         foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
@@ -611,6 +864,7 @@ public sealed class AlbumClient : IDisposable
                     skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
                     continue;
                 }
+                onBytesUploaded?.Invoke(item.Choice.Photo.Bytes);
                 readyToFinish.Add(item);
             }
 

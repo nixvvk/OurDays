@@ -145,6 +145,11 @@ public sealed record ZipLocation(
         HashCode.Combine(ArchivePath, EntryName, ArchiveBytes, ArchiveModified, Crc32);
 }
 
+public sealed record DuplicateConflict(
+    string CanonicalRelative,
+    string[] CopyRelatives,
+    string Reason);
+
 public sealed record Photo(
     string PathName,
     string Relative,
@@ -152,11 +157,20 @@ public sealed record Photo(
     DateTime Modified,
     Metadata Data,
     DateOnly? ExifDay = null,
-    ZipLocation? Archive = null)
+    ZipLocation? Archive = null,
+    string? Sha256 = null,
+    string[]? DuplicateRelatives = null)
 {
     public string Extension => Path.GetExtension(Archive?.EntryName ?? PathName).ToLowerInvariant();
     public string Format => Extension switch { ".jpg" or ".jpeg" => "JPEG", _ => Extension[1..].ToUpperInvariant() };
     public string Revision => Modified.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
+
+    public string ComputeSha256()
+    {
+        if (!string.IsNullOrEmpty(Sha256)) return Sha256;
+        using var stream = Open();
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
 
     public FileStream Open()
     {
@@ -196,7 +210,10 @@ public sealed record Library(
     int CorruptEntries = 0,
     string[]? ArchivePaths = null,
     string[]? UnreadableParts = null,
-    int LoosePhotosIgnored = 0)
+    int LoosePhotosIgnored = 0,
+    int DuplicateCount = 0,
+    DuplicateConflict[]? DuplicateConflicts = null,
+    IReadOnlyList<Photo>? RawPhotos = null)
 {
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
     public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
@@ -485,12 +502,17 @@ public sealed record Library(
             }
         }
         photos.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
-        return new Library(root, true, photos, skipped,
+        var rawCopy = photos.ToArray();
+        var (deduped, dupCount, conflicts) = Deduplicate(photos, stop);
+        return new Library(root, true, deduped, skipped,
             missingParts.Length > 0 ? missingParts : null,
             corrupt,
             files.Select(f => f.FullName).ToArray(),
             unreadableParts.Count > 0 ? unreadableParts.ToArray() : null,
-            loosePhotosIgnored)
+            loosePhotosIgnored,
+            dupCount,
+            conflicts.Length > 0 ? conflicts : null,
+            rawCopy)
         {
             ArchivePool = pool
         };
@@ -578,7 +600,122 @@ public sealed record Library(
         }
 
         photos.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
+        if (takeout)
+        {
+            var rawCopy = photos.ToArray();
+            var (deduped, dupCount, conflicts) = Deduplicate(photos, stop);
+            return new Library(root.FullName, takeout, deduped, skipped,
+                DuplicateCount: dupCount,
+                DuplicateConflicts: conflicts.Length > 0 ? conflicts : null,
+                RawPhotos: rawCopy);
+        }
         return new Library(root.FullName, takeout, photos, skipped);
+    }
+
+    private static bool IsYearFolder(string relative) =>
+        Regex.IsMatch(relative.Replace('\\', '/'), @"(?:^|/)Photos from \d{4}/|(?:^|/)Year/", RegexOptions.IgnoreCase);
+
+    internal static (List<Photo> Deduped, int DuplicateCount, DuplicateConflict[] Conflicts) Deduplicate(
+        IReadOnlyList<Photo> photos, CancellationToken stop)
+    {
+        var result = new List<Photo>(photos.Count);
+        var conflicts = new List<DuplicateConflict>();
+        int duplicateCount = 0;
+
+        // Only hash files that share the exact byte length with at least one other photo.
+        foreach (var sizeBucket in photos.GroupBy(p => p.Bytes))
+        {
+            stop.ThrowIfCancellationRequested();
+            var list = sizeBucket.ToList();
+            if (list.Count == 1)
+            {
+                result.Add(list[0]);
+                continue;
+            }
+            var bySha = new Dictionary<string, List<Photo>>(StringComparer.Ordinal);
+            foreach (var p in list)
+            {
+                stop.ThrowIfCancellationRequested();
+                string sha;
+                try { sha = p.ComputeSha256(); }
+                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
+                {
+                    // Unreadable copy stays untouched rather than merging blindly.
+                    result.Add(p);
+                    continue;
+                }
+                if (!bySha.TryGetValue(sha, out var group)) bySha[sha] = group = [];
+                group.Add(p with { Sha256 = sha });
+            }
+            foreach (var (sha, group) in bySha)
+            {
+                if (group.Count == 1)
+                {
+                    result.Add(group[0]);
+                    continue;
+                }
+                duplicateCount += group.Count - 1;
+                // Prefer year-folder copy as canonical, then matched sidecar, then deterministic path order.
+                var ordered = group
+                    .OrderByDescending(p => IsYearFolder(p.Relative))
+                    .ThenByDescending(p => p.Data.Status == Match.Matched)
+                    .ThenBy(p => p.Relative, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var primary = ordered[0];
+                var mergedPeople = ordered
+                    .SelectMany(p => p.Data.People)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Order(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                bool? trashed = ordered.Any(p => p.Data.Trashed == true) ? true
+                    : ordered.Any(p => p.Data.Trashed == false) ? false : null;
+                bool? archived = ordered.Any(p => p.Data.Archived == true) ? true
+                    : ordered.Any(p => p.Data.Archived == false) ? false : null;
+                bool? favorited = ordered.Any(p => p.Data.Favorited == true) ? true
+                    : ordered.Any(p => p.Data.Favorited == false) ? false : null;
+                var takenAt = ordered.Select(p => p.Data.TakenAt).FirstOrDefault(t => t != null);
+                var location = ordered.Select(p => p.Data.Location).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
+                var exifDay = ordered.Select(p => p.ExifDay).FirstOrDefault(d => d != null);
+                var status = ordered.Any(p => p.Data.Status == Match.Matched) ? Match.Matched : primary.Data.Status;
+
+                // Record local metadata conflicts so the user can inspect them on this PC.
+                var reasons = new List<string>();
+                if (ordered.Any(p => p.Data.Trashed == true) && ordered.Any(p => p.Data.Trashed != true))
+                    reasons.Add("trashed");
+                var distinctPeopleSets = ordered
+                    .Select(p => string.Join("|", p.Data.People.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count();
+                if (distinctPeopleSets > 1)
+                    reasons.Add("people");
+                var distinctDays = ordered
+                    .Where(p => p.Data.TakenAt != null)
+                    .Select(p => DateOnly.FromDateTime(p.Data.TakenAt!.Value.UtcDateTime))
+                    .Distinct()
+                    .Count();
+                if (distinctDays > 1)
+                    reasons.Add("date");
+                if (reasons.Count > 0)
+                {
+                    conflicts.Add(new DuplicateConflict(
+                        primary.Relative,
+                        ordered.Select(p => p.Relative).ToArray(),
+                        string.Join(", ", reasons)));
+                }
+
+                var mergedMeta = new Metadata(status, mergedPeople, takenAt, location, trashed, archived, favorited);
+                var otherPaths = ordered.Skip(1).Select(p => p.Relative).ToArray();
+                result.Add(primary with
+                {
+                    Data = mergedMeta,
+                    ExifDay = exifDay,
+                    Sha256 = sha,
+                    DuplicateRelatives = otherPaths
+                });
+            }
+        }
+        result.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
+        return (result, duplicateCount, conflicts.ToArray());
     }
 
     public string Counts()
@@ -606,6 +743,10 @@ public sealed record Library(
             }
             if (LoosePhotosIgnored > 0)
                 output.AppendLine($"Loose photos in folder (not part of Takeout ZIPs; import separately if needed)   {LoosePhotosIgnored}");
+            if (DuplicateCount > 0)
+                output.AppendLine($"Exact duplicates merged   {DuplicateCount}");
+            if (DuplicateConflicts is { Length: > 0 })
+                output.AppendLine($"Duplicate metadata conflicts (strictest rule kept)   {DuplicateConflicts.Length}");
         }
         return output.ToString();
     }

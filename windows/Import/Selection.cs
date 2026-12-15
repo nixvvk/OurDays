@@ -15,6 +15,14 @@ public sealed record Member(string Id, string Name, string[] Aliases, string Kin
     public override string ToString() => IsPet ? Name + " (pet)" : Name;
 }
 
+public sealed record ExactMatchSummary(
+    int AlreadyInAlbum,
+    int NamesToAdd,
+    int LinksOnly,
+    int NeedUpload,
+    int UnresolvedOrHidden,
+    bool Available);
+
 public sealed record AlbumInfo(
     int Contract,
     string Album,
@@ -24,8 +32,20 @@ public sealed record AlbumInfo(
     bool RecordsSenders = false,
     string? AlbumId = null,
     long? Generation = null,
-    bool Scans = false)
+    bool Scans = false,
+    int? Update = null,
+    string[]? UpdateModes = null,
+    long? CatalogRevision = null,
+    int? PageSize = null)
 {
+    public bool SupportsExactComparison =>
+        Update == 1
+        && !string.IsNullOrWhiteSpace(AlbumId)
+        && Generation != null
+        && CatalogRevision != null
+        && (PageSize ?? 0) > 0
+        && UpdateModes?.Contains("exact", StringComparer.Ordinal) == true;
+
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
         if (hasHistory || Photos is not > 0 || string.IsNullOrWhiteSpace(Newest)) return null;
@@ -77,8 +97,9 @@ public sealed class Selection
     public int Count => chosen.Count;
     // This selection belongs to one connected album. No answer is different from zero matches.
     public int? Known { get; internal set; }
+    public ExactMatchSummary? ExactMatch { get; internal set; }
     public int StillToCheck => Known.HasValue ? 0 : Count;
-    public void ClearComparison() => Known = null;
+    public void ClearComparison() { Known = null; ExactMatch = null; }
     public int Blocked => excluded.Count;
     public int TrashedCount => available.Count(p => p.Data.Trashed == true);
     public int ArchivedCount => available.Count(p => p.Data.Trashed != true && p.Data.Archived == true);

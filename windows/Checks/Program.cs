@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using OurDays.Import;
@@ -54,7 +55,7 @@ foreach (var url in new[] { "http://album.test", "http://172.32.0.1", "http://8.
 var root = Directory.CreateTempSubdirectory("ourdays-check-");
 try
 {
-    void Write(string name, string contents = "image") => File.WriteAllText(Path.Combine(root.FullName, name), contents);
+    void Write(string name, string? contents = null) => File.WriteAllText(Path.Combine(root.FullName, name), contents ?? ("image:" + name));
     string valid = """
     {"people":[{"name":"Sky"},{"name":" sky "},null],"photoTakenTime":{"timestamp":"120"},
      "geoData":{"latitude":0,"longitude":0},"geoDataExif":{"latitude":0,"longitude":1}}
@@ -263,6 +264,10 @@ try
     // W2: Google Takeout ZIP parts (G2 edge cases) and JSON flags (G3 trashed/archived/favorited).
     await CheckTakeoutZipAndFlags(root.FullName);
     Console.WriteLine("Windows Takeout ZIP parts and JSON flags (G2 + G3 edge cases) passed.");
+
+    // W3: Intra-export exact deduplication and cross-PC exact SHA comparison (G4 30-photo bidirectional test).
+    await CheckDuplicatesAndResendG4(root.FullName);
+    Console.WriteLine("Windows duplicates and cross-PC exact SHA re-send (G4 30-photo bidirectional test) passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
@@ -1136,7 +1141,7 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     Directory.CreateDirectory(folder);
     void WriteTakeout(string name, params string[] people)
     {
-        File.WriteAllText(Path.Combine(folder, name), "img");
+        File.WriteAllText(Path.Combine(folder, name), "img:" + name);
         var json = JsonSerializer.Serialize(new
         {
             people = people.Select(p => new { name = p }).ToArray(),
@@ -1650,16 +1655,30 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
 
         var sharedLib = Library.Scan(sharedDir, takeout: true);
         var expectedCounts = rootEl.GetProperty("counts");
-        Check(sharedLib.Photos.Count == expectedCounts.GetProperty("photos").GetInt32(),
-            $"shared Takeout expected {expectedCounts.GetProperty("photos").GetInt32()} photos, got {sharedLib.Photos.Count}");
-        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Matched) == expectedCounts.GetProperty("matched").GetInt32(),
+        var rawPhotos = sharedLib.RawPhotos ?? sharedLib.Photos;
+        Check(rawPhotos.Count == expectedCounts.GetProperty("photos").GetInt32(),
+            $"shared Takeout expected {expectedCounts.GetProperty("photos").GetInt32()} raw photos, got {rawPhotos.Count}");
+        Check(sharedLib.Photos.Count == expectedCounts.GetProperty("uniqueBytes").GetInt32(),
+            $"shared Takeout expected {expectedCounts.GetProperty("uniqueBytes").GetInt32()} unique photos, got {sharedLib.Photos.Count}");
+        Check(sharedLib.DuplicateCount == rawPhotos.Count - sharedLib.Photos.Count,
+            $"shared Takeout duplicate count mismatch: {sharedLib.DuplicateCount}");
+        Check(rawPhotos.Count(p => p.Data.Status == Match.Matched) == expectedCounts.GetProperty("matched").GetInt32(),
             "shared Takeout matched count");
-        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Ambiguous) == expectedCounts.GetProperty("ambiguous").GetInt32(),
+        Check(rawPhotos.Count(p => p.Data.Status == Match.Ambiguous) == expectedCounts.GetProperty("ambiguous").GetInt32(),
             "shared Takeout ambiguous count");
-        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Invalid) == expectedCounts.GetProperty("invalid").GetInt32(),
+        Check(rawPhotos.Count(p => p.Data.Status == Match.Invalid) == expectedCounts.GetProperty("invalid").GetInt32(),
             "shared Takeout invalid count");
-        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Missing) == expectedCounts.GetProperty("missing").GetInt32(),
+        Check(rawPhotos.Count(p => p.Data.Status == Match.Missing) == expectedCounts.GetProperty("missing").GetInt32(),
             "shared Takeout missing count");
+
+        // Verify deduplicated aggregates: Discard stays trashed, Park merges Sky+Reed and keeps favorited=true.
+        var dedupDiscard = sharedLib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("Discard.jpg", StringComparison.OrdinalIgnoreCase));
+        Check(dedupDiscard.Data.Trashed == true, "deduplicated Discard.jpg preserves trashed=true from year/other copy");
+        var dedupPark = sharedLib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/Year/Park.jpg", StringComparison.OrdinalIgnoreCase));
+        Check(dedupPark.Data.People.Order(StringComparer.Ordinal).SequenceEqual(["Reed", "Sky"]) && dedupPark.Data.Favorited == true,
+            "deduplicated Year/Park.jpg merges people across exact copies and keeps favorited=true");
+        Check(sharedLib.DuplicateConflicts != null && sharedLib.DuplicateConflicts.Length >= 2,
+            "deduplicated Takeout fixture reports local metadata conflicts");
 
         var helsinki = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "FLE Standard Time" : "Europe/Helsinki");
         var sharedSel = new Selection(sharedLib, dest);
@@ -1669,7 +1688,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         {
             string rel = pEl.GetProperty("path").GetString()!;
             var exp = pEl.GetProperty("expected");
-            var photo = sharedLib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/" + rel, StringComparison.OrdinalIgnoreCase));
+            var photo = rawPhotos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/" + rel, StringComparison.OrdinalIgnoreCase));
             string gotMatch = photo.Data.Status.ToString().ToLowerInvariant();
             string wantMatch = exp.GetProperty("match").GetString()!;
             Check(gotMatch == wantMatch, $"shared Takeout {rel}: expected {wantMatch}, got {gotMatch}");
@@ -1688,6 +1707,408 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         }
         sharedLib.ReleaseArchives();
     }
+}
+
+static async Task CheckDuplicatesAndResendG4(string parentRoot)
+{
+    static void AddZip(ZipArchive archive, string entryPath, string content, DateTimeOffset modified)
+    {
+        var entry = archive.CreateEntry(entryPath, CompressionLevel.Fastest);
+        entry.LastWriteTime = modified;
+        using var s = entry.Open();
+        byte[] data = Encoding.UTF8.GetBytes(content);
+        s.Write(data, 0, data.Length);
+    }
+
+    // 1. Intra-export deduplication: aggregate restrictions across copies before selection, report conflicts,
+    //    and NEVER merge edited variants by filename when bytes differ.
+    var dedupDir = Path.Combine(parentRoot, "w3-dedup");
+    Directory.CreateDirectory(dedupDir);
+    var t1 = new DateTimeOffset(2025, 5, 10, 12, 0, 0, TimeSpan.Zero);
+    using (var z = ZipFile.Open(Path.Combine(dedupDir, "takeout-001.zip"), ZipArchiveMode.Create))
+    {
+        // Copy 1 in year folder has excluded person Pine; Copy 2 in Album has no labels -> merged & blocked!
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/blocked-dup.jpg", "EXACT-BLOCKED-BYTES", t1);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/blocked-dup.jpg.json",
+            """{"people":[{"name":"Sky"},{"name":"Pine"}],"photoTakenTime":{"timestamp":"1746878400"}}""", t1);
+        AddZip(z, "Takeout/Google Photos/Album Trip/blocked-dup.jpg", "EXACT-BLOCKED-BYTES", t1);
+        AddZip(z, "Takeout/Google Photos/Album Trip/blocked-dup.jpg.json",
+            """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1746878400"}}""", t1);
+
+        // Copy 1 trashed, Copy 2 in Album not trashed -> trashed wins + conflict recorded!
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/trash-dup.jpg", "EXACT-TRASH-BYTES", t1);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/trash-dup.jpg.json",
+            """{"people":[{"name":"Sky"}],"trashed":true,"photoTakenTime":{"timestamp":"1746878400"}}""", t1);
+        AddZip(z, "Takeout/Google Photos/Album Trip/trash-dup.jpg", "EXACT-TRASH-BYTES", t1);
+
+        // Edited variant has different bytes -> NEVER merged by name!
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/sunset.jpg", "ORIGINAL-SUNSET-BYTES", t1);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/sunset.jpg.json",
+            """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1746878400"}}""", t1);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/sunset-edited.jpg", "EDITED-SUNSET-DIFFERENT-BYTES", t1);
+    }
+
+    var dedupLib = Library.Scan(dedupDir, takeout: true);
+    Check(dedupLib.Photos.Count == 4, $"dedup expected 4 unique photos (2 merged + 2 unmerged edited), got {dedupLib.Photos.Count}");
+    Check(dedupLib.DuplicateCount == 2, $"expected 2 duplicates collapsed, got {dedupLib.DuplicateCount}");
+    Check(dedupLib.DuplicateConflicts != null && dedupLib.DuplicateConflicts.Length == 2, "expected 2 duplicate conflicts recorded");
+    Check(dedupLib.Counts().Contains("Exact duplicates merged   2"), "Counts reports merged duplicates");
+    Check(dedupLib.Counts().Contains("Duplicate metadata conflicts"), "Counts reports duplicate conflicts");
+
+    var dedupServer = new ExactUpdateSimulated();
+    using var dedupClient = new AlbumClient(dedupServer, retryDelay: TimeSpan.FromMilliseconds(5));
+    var dedupAlbum = await dedupClient.Connect("https://g4.home.test/");
+    var dedupSel = new Selection(dedupLib, dedupAlbum);
+    dedupSel.Rules["Sky"].Include = dedupAlbum.Info.Members.Single(m => m.Id == "sky");
+    dedupSel.Rules["Pine"].KeepOut = true;
+    dedupSel.ApplyRules();
+    Check(dedupSel.Blocked == 1, "excluded person on year copy blocks album duplicate");
+    Check(dedupSel.TrashedCount == 1, "trashed year copy wins over non-trashed album duplicate");
+    Check(dedupSel.Count == 2, "only original sunset and edited sunset remain selected (never merged by name)");
+
+    // 2. G4 30-photo bidirectional acceptance test across two clean PCs, different ZIPs, paths, and mtimes!
+    async Task RunBidirectional(string tag, bool simulateDisconnect)
+    {
+        var server = new ExactUpdateSimulated { TransientDisconnects = simulateDisconnect ? 1 : 0 };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var url = new Uri("https://g4.home.test/");
+        var album = await client.Connect(url.AbsoluteUri);
+        Check(album.Info.SupportsExactComparison, $"{tag}: HTTPS album advertises exact comparison");
+        var sky = album.Info.Members.Single(m => m.Id == "sky");
+        var fern = album.Info.Members.Single(m => m.Id == "fern");
+
+        // Build 30 synthetic photos for PC A in one ZIP structure & timestamp.
+        var dirA = Path.Combine(parentRoot, $"g4-{tag}-pcA");
+        Directory.CreateDirectory(dirA);
+        var timeA = new DateTimeOffset(2024, 3, 1, 10, 0, 0, TimeSpan.Zero);
+        using (var za = ZipFile.Open(Path.Combine(dirA, "export-a-001.zip"), ZipArchiveMode.Create))
+        {
+            for (int i = 1; i <= 30; i++)
+            {
+                string payload = $"synthetic-photo-bytes-{tag}-{i:D2}-" + new string('A', 64 + i);
+                AddZip(za, $"Takeout/Google Photos/Photos from 2024/IMG_{i:D2}.jpg", payload, timeA);
+                AddZip(za, $"Takeout/Google Photos/Photos from 2024/IMG_{i:D2}.jpg.json",
+                    "{\"people\":[{\"name\":\"Sky\"}],\"photoTakenTime\":{\"timestamp\":\"" + (1709287200 + i * 60) + "\"}}", timeA);
+            }
+        }
+
+        // Step 1: PC A sends all 30 photos.
+        var libA = Library.Scan(dirA, takeout: true);
+        var selA = new Selection(libA, album);
+        selA.Rules["Sky"].Include = sky;
+        selA.ApplyRules();
+        Check(selA.Count == 30, $"{tag}: PC A selected 30 photos");
+        var stateA = new StateStore(Path.Combine(parentRoot, $"g4-{tag}-stateA"));
+        var resA = await client.SendWithState(selA, $"key-A-{tag}", stateA, null, default);
+        Check(resA.Summary.Added == 30 && server.UploadedImageBytes > 0, $"{tag}: PC A uploaded 30 photos");
+        long bytesAfterA = server.UploadedImageBytes;
+
+        // Step 2: Clean PC B has the SAME 30 photos in DIFFERENT ZIPs (split across 2 parts), DIFFERENT paths, DIFFERENT mtimes!
+        var dirB = Path.Combine(parentRoot, $"g4-{tag}-pcB");
+        Directory.CreateDirectory(dirB);
+        var timeB = new DateTimeOffset(2026, 11, 20, 18, 30, 0, TimeSpan.Zero);
+        using (var zb1 = ZipFile.Open(Path.Combine(dirB, "takeout-b-001.zip"), ZipArchiveMode.Create))
+        using (var zb2 = ZipFile.Open(Path.Combine(dirB, "takeout-b-002.zip"), ZipArchiveMode.Create))
+        {
+            for (int i = 1; i <= 30; i++)
+            {
+                var targetZip = i <= 15 ? zb1 : zb2;
+                string payload = $"synthetic-photo-bytes-{tag}-{i:D2}-" + new string('A', 64 + i);
+                AddZip(targetZip, $"Takeout/Google Photos/Copied Year/RENAMED_{i:D2}.jpg", payload, timeB);
+                AddZip(targetZip, $"Takeout/Google Photos/Copied Year/RENAMED_{i:D2}.jpg.json",
+                    "{\"people\":[{\"name\":\"Sky\"}],\"photoTakenTime\":{\"timestamp\":\"" + (1709287200 + i * 60) + "\"}}", timeB);
+            }
+        }
+        var cookie = await client.SignInAdmin(url, "Admin", "secret-pass");
+        var libB = Library.Scan(dirB, takeout: true);
+        var selB = new Selection(libB, await client.Connect(url.AbsoluteUri));
+        selB.Rules["Sky"].Include = sky;
+        selB.ApplyRules();
+        var stateB = new StateStore(Path.Combine(parentRoot, $"g4-{tag}-stateB"));
+        var outB = await client.SendWithExactMatch(selB, $"key-B-{tag}", cookie, stateB, null, default, operationSeed: $"op-{tag}-step2");
+        Check(outB.AlreadyMatched == 30, $"{tag}: PC B matched all 30 photos by SHA, got {outB.AlreadyMatched}");
+        Check(outB.UploadedImageBytes == 0 && server.UploadedImageBytes == bytesAfterA,
+            $"{tag}: PC B sent 0 image bytes for 30 exact matches");
+        Check(outB.LinksAdded == 30 && outB.NamesAdded == 0, $"{tag}: PC B linked 30 records with 0 name changes");
+
+        // Step 3: Add a new name (Fern) to 1 existing photo AND add 1 brand-new 31st photo!
+        var dirB2 = Path.Combine(parentRoot, $"g4-{tag}-pcB-step3");
+        Directory.CreateDirectory(dirB2);
+        string newPhotoBytes = $"synthetic-brand-new-31-{tag}-bytes";
+        using (var zb3 = ZipFile.Open(Path.Combine(dirB2, "takeout-b3-001.zip"), ZipArchiveMode.Create))
+        {
+            for (int i = 1; i <= 30; i++)
+            {
+                string payload = $"synthetic-photo-bytes-{tag}-{i:D2}-" + new string('A', 64 + i);
+                AddZip(zb3, $"Takeout/Google Photos/Step3/P_{i:D2}.jpg", payload, timeB.AddDays(1));
+                string peopleJson = i == 7
+                    ? """[{"name":"Sky"},{"name":"Fern"}]"""
+                    : """[{"name":"Sky"}]""";
+                AddZip(zb3, $"Takeout/Google Photos/Step3/P_{i:D2}.jpg.json",
+                    "{\"people\":" + peopleJson + ",\"photoTakenTime\":{\"timestamp\":\"" + (1709287200 + i * 60) + "\"}}",
+                    timeB.AddDays(1));
+            }
+            AddZip(zb3, "Takeout/Google Photos/Step3/P_31_NEW.jpg", newPhotoBytes, timeB.AddDays(1));
+            AddZip(zb3, "Takeout/Google Photos/Step3/P_31_NEW.jpg.json",
+                """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1709299999"}}""", timeB.AddDays(1));
+        }
+        var libB2 = Library.Scan(dirB2, takeout: true);
+        var selB2 = new Selection(libB2, await client.Connect(url.AbsoluteUri));
+        selB2.Rules["Sky"].Include = sky;
+        selB2.Rules["Fern"].Include = fern;
+        selB2.ApplyRules();
+        long bytesBeforeStep3 = server.UploadedImageBytes;
+        int uploadsBeforeStep3 = server.TotalUploads;
+        var outB2 = await client.SendWithExactMatch(selB2, $"key-B2-{tag}", cookie, stateB, null, default, operationSeed: $"op-{tag}-step3");
+        Check(outB2.AlreadyMatched == 30, $"{tag} step 3: 30 existing photos matched");
+        Check(outB2.NamesAdded == 1, $"{tag} step 3: exactly 1 new name added, got {outB2.NamesAdded}");
+        Check(outB2.Upload.Summary.Added == 1 && server.TotalUploads - uploadsBeforeStep3 == 1,
+            $"{tag} step 3: exactly 1 new photo uploaded");
+        Check(outB2.UploadedImageBytes == Encoding.UTF8.GetByteCount(newPhotoBytes)
+            && server.UploadedImageBytes - bytesBeforeStep3 == Encoding.UTF8.GetByteCount(newPhotoBytes),
+            $"{tag} step 3: uploaded exact bytes of only the 1 new photo");
+
+        // Hidden/disputed album photo returns opaque 'review' without disclosing details or uploading bytes.
+        var hiddenDir = Path.Combine(parentRoot, $"g4-{tag}-hidden");
+        Directory.CreateDirectory(hiddenDir);
+        string hiddenPayload = $"hidden-secret-photo-{tag}";
+        server.SeedHiddenSha(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(hiddenPayload))).ToLowerInvariant());
+        File.WriteAllText(Path.Combine(hiddenDir, "secret.jpg"), hiddenPayload);
+        var hiddenLib = Library.Scan(hiddenDir, takeout: false);
+        var hiddenSel = new Selection(hiddenLib, await client.Connect(url.AbsoluteUri));
+        hiddenSel.Assign(hiddenLib.Photos[0], [sky]);
+        long bytesBeforeHidden = server.UploadedImageBytes;
+        var hiddenOut = await client.SendWithExactMatch(hiddenSel, $"key-H-{tag}", cookie, stateB, null, default);
+        Check(hiddenOut.UnresolvedOrHidden == 1 && hiddenOut.UploadedImageBytes == 0 && server.UploadedImageBytes == bytesBeforeHidden,
+            $"{tag}: hidden/disputed photo stays opaque and uploads 0 bytes");
+    }
+
+    await RunBidirectional("win-to-clean", simulateDisconnect: false);
+    await RunBidirectional("reverse-with-disconnect", simulateDisconnect: true);
+
+    // 3. When exact comparison is unavailable (plain HTTP / older server), honestly report unknown matches.
+    var httpServer = new ExactUpdateSimulated { AdvertiseExact = false };
+    using var httpClient = new AlbumClient(httpServer, retryDelay: TimeSpan.FromMilliseconds(5));
+    var httpAlbum = await httpClient.Connect("http://127.0.0.1:8080/");
+    Check(!httpAlbum.Info.SupportsExactComparison, "HTTP server does not advertise exact comparison");
+    var httpSel = new Selection(dedupLib, httpAlbum);
+    httpSel.Assign(dedupLib.Photos.First(p => httpSel.CanChoose(p)), [httpAlbum.Info.Members[0]]);
+    await Refused(() => httpClient.CompareExactBySha(httpSel, "k", "cookie"), "exact compare refused when unavailable");
+    Check(httpSel.ExactMatch is { Available: false }, "ExactMatch records Available=false when unavailable");
+}
+
+sealed class ExactUpdateSimulated : HttpMessageHandler
+{
+    private sealed record StoredPhoto(string Target, string Sha, HashSet<string> Members);
+    private sealed record PendingToken(List<(string Ref, string Target, string AssetId, string Rev, string Source, string Library, string[] MissingMembers, bool Link)> Items);
+
+    private readonly Dictionary<string, StoredPhoto> bySha = new(StringComparer.Ordinal);
+    private readonly HashSet<string> hiddenShas = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Source, string Library, string AssetId), (string Rev, string Target)> links = new();
+    private readonly Dictionary<string, (List<(string Id, string Sha, long Bytes)> Files, bool Published)> batches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PendingToken> previewTokens = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (int Photos, int Names, int Links)> appliedOps = new(StringComparer.Ordinal);
+    private long catalogRev = 10;
+    public bool AdvertiseExact { get; set; } = true;
+    public int TransientDisconnects { get; set; }
+    public int TotalUploads { get; private set; }
+    public long UploadedImageBytes { get; private set; }
+
+    public void SeedHiddenSha(string sha) => hiddenShas.Add(sha);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        if (path == "/api/import/info")
+        {
+            if (AdvertiseExact && request.RequestUri.Scheme == "https")
+            {
+                return JsonOk(new
+                {
+                    contract = 2,
+                    album = "G4 Album",
+                    albumId = "alb-g4",
+                    generation = 7L,
+                    update = 1,
+                    updateModes = new[] { "names", "exact" },
+                    catalogRevision = catalogRev,
+                    pageSize = 2000,
+                    members = new[]
+                    {
+                        new { id = "sky", name = "Sky", aliases = new[] { "Sky" }, kind = "person", group = "family" },
+                        new { id = "fern", name = "Fern", aliases = new[] { "Fern" }, kind = "person", group = "family" }
+                    }
+                });
+            }
+            return JsonOk(new
+            {
+                contract = 2,
+                album = "G4 Album",
+                albumId = "alb-g4",
+                generation = 7L,
+                members = new[]
+                {
+                    new { id = "sky", name = "Sky", aliases = new[] { "Sky" }, kind = "person", group = "family" },
+                    new { id = "fern", name = "Fern", aliases = new[] { "Fern" }, kind = "person", group = "family" }
+                }
+            });
+        }
+        if (path == "/api/uploads/status")
+            return JsonOk(new { enabled = true, indexReady = true, keepsOriginals = true, maxFileBytes = 5_000_000L, maxBatch = 100, formats = new[] { "JPEG", "PNG" } });
+        if (path == "/api/admin/login")
+        {
+            var resp = JsonOk(new { ok = true });
+            resp.Headers.Add("Set-Cookie", "album_admin=valid-admin-cookie; Path=/; HttpOnly; SameSite=Strict");
+            return resp;
+        }
+        if (path == "/api/admin/import/update/preview")
+        {
+            if (!request.Headers.TryGetValues("Origin", out var origins) || origins.FirstOrDefault() != request.RequestUri.GetLeftPart(UriPartial.Authority))
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            if (!request.Headers.TryGetValues("Cookie", out var cookies) || !cookies.Any(c => c.Contains("album_admin=valid-admin-cookie")))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
+            var root = doc.RootElement;
+            if (root.GetProperty("catalogRevision").GetInt64() != catalogRev)
+                return new HttpResponseMessage(HttpStatusCode.Conflict);
+            string source = root.GetProperty("source").GetString()!;
+            string library = root.GetProperty("library").GetString()!;
+            var token = "tok-" + Guid.NewGuid().ToString("N")[..12];
+            var pending = new PendingToken([]);
+            var results = new List<object>();
+            int idx = 0;
+            foreach (var p in root.GetProperty("photos").EnumerateArray())
+            {
+                string id = p.GetProperty("id").GetString()!;
+                string rev = p.GetProperty("rev").GetString()!;
+                string sha = p.GetProperty("sha").GetString()!;
+                var wanted = p.GetProperty("members").EnumerateArray().Select(x => x.GetString()!).ToArray();
+                if (hiddenShas.Contains(sha))
+                {
+                    results.Add(new { index = idx++, status = "review" });
+                    continue;
+                }
+                bool hasLink = links.TryGetValue((source, library, id), out var linked);
+                bool hasExact = bySha.TryGetValue(sha, out var stored);
+                if (!hasLink && !hasExact)
+                {
+                    results.Add(new { index = idx++, status = "unverified" });
+                    continue;
+                }
+                if (hasLink && (!hasExact || linked.Target != stored!.Target || linked.Rev != rev))
+                {
+                    results.Add(new { index = idx++, status = "review" });
+                    continue;
+                }
+                var missing = wanted.Where(m => !stored!.Members.Contains(m)).ToArray();
+                if (missing.Length == 0 && hasLink)
+                {
+                    results.Add(new { index = idx++, status = "unchanged" });
+                    continue;
+                }
+                string refCode = "ref-" + idx + "-" + Guid.NewGuid().ToString("N")[..8];
+                pending.Items.Add((refCode, stored!.Target, id, rev, source, library, missing, !hasLink));
+                results.Add(new { index = idx++, status = "add", members = missing, link = !hasLink, @ref = refCode });
+            }
+            previewTokens[token] = pending;
+            return JsonOk(new { token, lifetime = 1800, results });
+        }
+        if (path == "/api/admin/import/update/apply")
+        {
+            if (TransientDisconnects > 0)
+            {
+                TransientDisconnects--;
+                throw new HttpRequestException("Simulated transient disconnect during apply");
+            }
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
+            var root = doc.RootElement;
+            string op = root.GetProperty("operation").GetString()!;
+            if (appliedOps.TryGetValue(op, out var existing))
+                return JsonOk(new { photos = existing.Photos, names = existing.Names, links = existing.Links });
+            string token = root.GetProperty("token").GetString()!;
+            var refs = root.GetProperty("refs").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
+            var pending = previewTokens[token];
+            int photos = 0, names = 0, linksAdded = 0;
+            foreach (var item in pending.Items.Where(i => refs.Contains(i.Ref)))
+            {
+                photos++;
+                var stored = bySha.Values.Single(s => s.Target == item.Target);
+                foreach (var m in item.MissingMembers)
+                    if (stored.Members.Add(m)) names++;
+                if (item.Link)
+                {
+                    links[(item.Source, item.Library, item.AssetId)] = (item.Rev, item.Target);
+                    linksAdded++;
+                }
+            }
+            catalogRev++;
+            appliedOps[op] = (photos, names, linksAdded);
+            return JsonOk(new { photos, names, links = linksAdded });
+        }
+        if (path == "/api/import/known")
+        {
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
+            string source = doc.RootElement.GetProperty("source").GetString()!;
+            string library = doc.RootElement.GetProperty("library").GetString()!;
+            var found = new List<string>();
+            foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
+            {
+                string id = p.GetProperty("id").GetString()!;
+                string rev = p.GetProperty("rev").GetString()!;
+                if (links.TryGetValue((source, library, id), out var linked) && linked.Rev == rev)
+                    found.Add(id);
+            }
+            return JsonOk(new { known = found });
+        }
+        if (path == "/api/import/batches")
+        {
+            string batchId = Guid.NewGuid().ToString("N");
+            batches[batchId] = ([], false);
+            return JsonOk(new { id = batchId }, HttpStatusCode.Created);
+        }
+        if (path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal) && path.EndsWith("/files", StringComparison.Ordinal))
+        {
+            string batchId = path.Split('/')[4];
+            string uploadId = request.Headers.GetValues("X-Upload-Id").Single();
+            byte[] bytes = await request.Content!.ReadAsByteArrayAsync(stop);
+            string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            batches[batchId].Files.Add((uploadId, sha, bytes.LongLength));
+            TotalUploads++;
+            UploadedImageBytes += bytes.LongLength;
+            return JsonOk(new { id = uploadId }, HttpStatusCode.Accepted);
+        }
+        if (path.StartsWith("/api/uploads/batches/", StringComparison.Ordinal))
+        {
+            string batchId = path.Split('/')[4];
+            var b = batches[batchId];
+            return JsonOk(new { files = b.Files.Select(f => new { id = f.Id, status = "ready" }), published = b.Published });
+        }
+        if (path.StartsWith("/api/import/batches/", StringComparison.Ordinal) && path.EndsWith("/finish", StringComparison.Ordinal))
+        {
+            string batchId = path.Split('/')[4];
+            var b = batches[batchId];
+            using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
+            int added = 0;
+            foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
+            {
+                string id = p.GetProperty("id").GetString()!;
+                var members = p.GetProperty("members").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
+                var file = b.Files.Single(f => f.Id == id);
+                if (!bySha.ContainsKey(file.Sha))
+                {
+                    bySha[file.Sha] = new StoredPhoto("upload-" + id, file.Sha, members);
+                    added++;
+                }
+            }
+            batches[batchId] = (b.Files, true);
+            catalogRev++;
+            return JsonOk(new { added, alreadyInAlbum = b.Files.Count - added, waiting = 0, failed = 0 });
+        }
+        return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    private static HttpResponseMessage JsonOk(object obj, HttpStatusCode code = HttpStatusCode.OK) =>
+        new(code) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
 }
 
 sealed class ResumeSimulated : HttpMessageHandler

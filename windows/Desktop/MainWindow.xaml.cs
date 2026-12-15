@@ -90,17 +90,28 @@ public partial class MainWindow : Window
     private void ShowComparison()
     {
         var review = selection!;
-        string status = review.Known is int known
-            ? TextForPreview($"Known to this album from this library  ·  {known:N0}\nNo matching import record  ·  {review.Count - known:N0}",
-                $"Альбом уже отримав із цієї медіатеки  ·  {known:N0}\nБез запису про попередній імпорт  ·  {review.Count - known:N0}")
-            : UncheckedStatus;
+        string status = review.ExactMatch is { Available: true } exact
+            ? TextForPreview(
+                $"Already in album (0 bytes)  ·  {exact.AlreadyInAlbum:N0}\nNew names to add  ·  {exact.NamesToAdd:N0}\nPhotos to upload  ·  {exact.NeedUpload:N0}"
+                + (exact.UnresolvedOrHidden > 0 ? $"\nNeeds separate review  ·  {exact.UnresolvedOrHidden:N0}" : ""),
+                $"Уже в альбомі (0 байт)  ·  {exact.AlreadyInAlbum:N0}\nНових імен додати  ·  {exact.NamesToAdd:N0}\nНових фото надіслати  ·  {exact.NeedUpload:N0}"
+                + (exact.UnresolvedOrHidden > 0 ? $"\nПотребують окремої перевірки  ·  {exact.UnresolvedOrHidden:N0}" : ""))
+            : review.Known is int known
+                ? TextForPreview($"Known to this album from this library  ·  {known:N0}\nNo matching import record  ·  {review.Count - known:N0}",
+                    $"Альбом уже отримав із цієї медіатеки  ·  {known:N0}\nБез запису про попередній імпорт  ·  {review.Count - known:N0}")
+                : UncheckedStatus;
         ComparisonStatus.Text = status + TextForPreview($"\nStill to check  ·  {review.StillToCheck:N0}",
             $"\nЗалишилось перевірити  ·  {review.StillToCheck:N0}");
+        string exactNotice = review.Album.Info.SupportsExactComparison
+            ? ""
+            : TextForPreview(
+                " Exact comparison by file checksum is unavailable on this connection, so the exact number of matches before sending is unknown.",
+                " Точне порівняння за контрольною сумою файлу недоступне на цьому з’єднанні, тому точне число збігів до надсилання невідоме.");
         ComparisonNote.Text = TextForPreview(
             "The check sends only the source type, library and photo IDs, and edit times. No pictures are sent. " +
             "Matches include photos held for review. A new PC or a moved folder can miss matches even if the photos are in the album.",
             "Для перевірки надсилаються лише тип джерела, ідентифікатори медіатеки й фото та час змін. Зображення залишаються на ПК. " +
-            "Враховуються й фото на розгляді. На новому ПК або після переміщення папки збігів може не бути, навіть якщо фото вже в альбомі.");
+            "Враховуються й фото на розгляді. На новому ПК або після переміщення папки збігів може не бути, навіть якщо фото вже в альбомі.") + exactNotice;
         CheckAlbum.Content = TextForPreview("Check this album", "Перевірити альбом");
         CheckAlbum.Visibility = review.Known.HasValue ? Visibility.Collapsed : Visibility.Visible;
     }
