@@ -22,7 +22,7 @@ For the routes that read and write this data see [the HTTP API](http-api.md). Fo
 | Face index (sidecar) | `<database path>.people.sqlite3` | the recognition worker (see [recognition](../parts/recognition.md)). The service opens it read-only, except that "delete for good" removes the rows of that photo. |
 | The first archive | the site folder: `assets/*.json` (events) and `media/` (photos), or the table `archive_events` once folded in | a build outside the service. The service never writes these files. |
 
-The database holds `PRAGMA user_version` = `5` (`SCHEMA_VERSION`). Step 1 creates the tables of `shared_edits.py`. Step 2 adds columns. Step 3 separates reasons for hiding photos. Existing hides are manual unless an import receipt, the latest event series choice or a completed series decision identifies the reason. Step 4 adds the processing queue. Step 5 adds administrator rounds and versioned training rules. A database with a higher number is refused at start and nothing is written. The tables of `uploads.py` are created with `CREATE TABLE IF NOT EXISTS` each time `UploadStore` starts.
+The database holds `PRAGMA user_version` = `6` (`SCHEMA_VERSION`). Step 1 creates the tables of `shared_edits.py`. Step 2 adds columns. Step 3 separates reasons for hiding photos. Existing hides are manual unless an import receipt, the latest event series choice or a completed series decision identifies the reason. Step 4 adds the processing queue. Step 5 adds administrator rounds and versioned training rules. Step 6 adds the reversible action journal. A database with a higher number is refused at start and nothing is written. The tables of `uploads.py` are created with `CREATE TABLE IF NOT EXISTS` each time `UploadStore` starts.
 
 Dates are text. `YYYY-MM-DD` is a day, `YYYY-MM-DDTHH:MM:SS` a capture time (local time, no offset), and times written by the service (`at`, `created`, `*_at`) are ISO 8601 in UTC.
 
@@ -94,6 +94,7 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 | `training_module`, `training_rule` | Current revision and versioned rules | `module`, `revision`, `version` | Training | Never |
 | `training_round`, `training_question` | One open round per module. Questions hold identifiers and numeric evidence only. | `id`, `round`, `position`, `subject` | Training | Never |
 | `training_answer`, `training_receipt` | Decisions and idempotent administrator responses | `question`, `admin`, `retry` | Training | Never |
+| `training_action` | Versioned actions and their inverses, scoped to one object and module | `run`, `object_type`, `object_id`, `actor`, `version_after`, `undo_of` | Training and manual actions | Never |
 | `training_run` | Reports for each application of a rule | `id`, `module`, `version`, `state` | Training | Never |
 | `processing_epoch` | Identifies this restore. The next start after restore changes the value. | `id`, `value` | Backup initialization | Yes, on restore. |
 | `processing_job` | Post-publication tasks. | Retry key, version, digest, predecessor, lease, attempts and next position. | Processing worker | Resume at the last committed portion. |
