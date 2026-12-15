@@ -19,6 +19,12 @@ internal static class Strings
         if (!Uk) return message;
         return message switch
         {
+            "Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent." =>
+                "Частину цього експорту Google Takeout не вдалося прочитати. Відновіть її та скануйте знову. Нічого не надіслано.",
+            "Part of this Google Takeout export cannot be read now. Restore the missing parts or access, then scan again. Nothing was sent." =>
+                "Частина цього експорту Google Takeout зараз не читається. Відновіть відсутні частини або доступ і скануйте знову. Нічого не надіслано.",
+            "Part of this Google Takeout export could not be read. Restore it and scan again before choosing photos." =>
+                "Частину цього експорту Google Takeout не вдалося прочитати. Відновіть її та скануйте знову, перш ніж вибирати фото.",
             "Enter the album address with https:// and no path or sign-in details." =>
                 "Введіть адресу альбому з https:// без шляху й даних входу.",
             "HTTP requires a private IPv4 address or loopback. Use HTTPS for a host name." =>
@@ -107,6 +113,7 @@ internal static class Strings
         return message switch
         {
             "Checking the folder for changes…" => "Перевіряємо папку на зміни…",
+            "Checking the export for missing parts…" => "Перевіряємо, чи не бракує частин експорту…",
             "Checking for earlier imports…" => "Перевіряємо попередні імпорти…",
             "Computing local photo checksums…" => "Обчислюємо локальні контрольні суми фото…",
             "Comparing checksums with the album…" => "Порівнюємо контрольні суми з альбомом…",
@@ -131,7 +138,6 @@ internal static class Strings
         w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
         w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
         w.CopyCountsButton.Content = "Скопіювати лише підсумки";
-        w.AllowMissingPartsCheck.Content = "Імпортувати наявні частини";
         w.ScansCheck.Content = "Це скани старих фото?";
         w.ScansHint.Text = "Ігнорувати дати у файлах і вказати один рік для цієї папки або «Рік невідомий».";
         w.ScansUnknownCheck.Content = "Рік невідомий";

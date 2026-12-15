@@ -214,11 +214,13 @@ public partial class MainWindow : Window
                     if (library.UnreadableParts is { Length: > 0 })
                         parts.Add(Strings.T($"Unreadable Takeout archive parts: {string.Join(", ", library.UnreadableParts)}.",
                             $"Нечитабельні частини архіву Takeout: {string.Join(", ", library.UnreadableParts)}."));
+                    if (library.CopiesNotRead > 0)
+                        parts.Add(Strings.T($"Folders or files that could not be read: {library.CopiesNotRead}.",
+                            $"Папок або файлів, які не вдалося прочитати: {library.CopiesNotRead}."));
                     parts.Add(Strings.T(
-                        "Download or replace the affected parts for accurate people labels, or tick below to import the parts you have.",
-                        "Завантажте або замініть пошкоджені частини для точних підписів людей або позначте нижче, щоб імпортувати наявні частини."));
+                        "A copy we cannot read may name someone you keep out, so nothing can be sent. Download or replace the affected parts, or restore access to those folders and files, then choose the export again.",
+                        "Копія, яку не вдалося прочитати, може містити людину, яку ви не додаєте, тому надіслати нічого не можна. Завантажте або замініть пошкоджені частини чи відновіть доступ до цих папок і файлів, а потім виберіть експорт знову."));
                     MissingPartsText.Text = string.Join(" ", parts);
-                    AllowMissingPartsCheck.IsChecked = false;
                 }
                 Samples.Children.Clear();
                 foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
@@ -310,18 +312,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool NeedsIncompleteArchiveOptIn(Library? lib) =>
-        lib != null && ((lib.MissingParts is { Length: > 0 }) || (lib.UnreadableParts is { Length: > 0 }));
+    private static bool NeedsIncompleteArchiveOptIn(Library? lib) => lib is { IncompleteTakeout: true };
 
+    // An incomplete Takeout export can no longer be sent "with the parts I have": a lost copy may carry a Keep out label.
     private bool CanContinueFromAlbumStep() =>
-        library != null && library.Photos.Count > 0
-        && (!NeedsIncompleteArchiveOptIn(library) || AllowMissingPartsCheck.IsChecked == true);
+        library != null && library.Photos.Count > 0 && !NeedsIncompleteArchiveOptIn(library);
 
-    private void MissingPartsToggled(object sender, RoutedEventArgs args)
-    {
-        if (step != 1 || library == null) return;
-        Next.IsEnabled = CanContinueFromAlbumStep();
-    }
 
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
     private async void CheckClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: true);
@@ -555,8 +551,8 @@ public partial class MainWindow : Window
                 if (!CanContinueFromAlbumStep())
                 {
                     Feedback.Text = Strings.T(
-                        "Some archive parts are missing or unreadable. Tick “Import the parts I have” to continue.",
-                        "Деякі частини архіву відсутні або нечитабельні. Позначте «Імпортувати наявні частини», щоб продовжити.");
+                        "Part of this export is missing or cannot be read. Restore it, then choose the export again.",
+                        "Частина цього експорту відсутня або не читається. Відновіть її, а потім виберіть експорт знову.");
                     return;
                 }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
@@ -704,8 +700,8 @@ public partial class MainWindow : Window
             {
                 ShowStep(1);
                 Feedback.Text = Strings.T(
-                    "Some archive parts are missing or unreadable. Tick “Import the parts I have” to continue.",
-                    "Деякі частини архіву відсутні або нечитабельні. Позначте «Імпортувати наявні частини», щоб продовжити.");
+                    "Part of this export is missing or cannot be read. Restore it, then resume.",
+                    "Частина цього експорту відсутня або не читається. Відновіть її, а потім продовжте.");
                 return;
             }
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");

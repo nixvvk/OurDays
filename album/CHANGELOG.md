@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Windows never sends an incomplete Takeout export
+
+Google Takeout can put the same photo in two folders, and only one copy may name someone you keep out of the album. If any part of the export is missing, damaged, hidden or not downloaded from the cloud, the Windows app now sends nothing and says what to restore, instead of offering to import the parts it has. Checked: the Windows checks, including a missing part, a hidden folder, a locked copy and an unreadable description file. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — See every name the system set
 
 On the admin page, each person in Automatic naming now shows how many names the system set, with a button to see more of them, and how many faces are still unused by any check. After a check that did not pass, a new check can be started while unused faces remain. Checked: 140 page tests in English and Ukrainian. No deployment.
