@@ -646,27 +646,17 @@ public sealed class AlbumClient : IDisposable
             if (!fresh.Info.SupportsExactComparison || !SameAlbumDestination(fresh, review.Album))
                 throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
 
-            string token;
-            string[] refs;
-            if (p == 0 && compared.Pages.Count <= 16)
-            {
-                token = page.Token;
-                refs = page.Refs;
-            }
-            else
-            {
-                // Applying page p-1 increments catalogRevision on the server, and the server keeps at most 16 preview tokens.
-                // Re-preview one page at a time against the freshly read catalogRevision, and verify the refreshed plan
-                // matches the approved per-photo IDs, member additions, and link flags before accepting its new refs.
-                var refreshed = await PreviewExactChunk(url, fresh.Info, source, key, page.Items, adminCookie, progress, stop).ConfigureAwait(false);
-                if (refreshed.ApplyPage == null
-                    || !PlansMatch(refreshed.ApplyPage.Planned, page.Planned))
-                    throw new ImportProblem("The album changed since the preview. Compare again before applying.");
-                appliedMatched.UnionWith(refreshed.MatchedIds);
-                appliedDisputed.UnionWith(refreshed.DisputedIds);
-                token = refreshed.ApplyPage.Token;
-                refs = refreshed.ApplyPage.Refs;
-            }
+            // Always re-preview each page (including page 1) against the freshly read catalogRevision so a server's
+            // 16-preview eviction or an earlier page's revision bump never fails Apply, and verify the refreshed plan
+            // matches the approved per-photo IDs, member additions, and link flags before accepting its new refs.
+            var refreshed = await PreviewExactChunk(url, fresh.Info, source, key, page.Items, adminCookie, progress, stop).ConfigureAwait(false);
+            if (refreshed.ApplyPage == null
+                || !PlansMatch(refreshed.ApplyPage.Planned, page.Planned))
+                throw new ImportProblem("The album changed since the preview. Compare again before applying.");
+            appliedMatched.UnionWith(refreshed.MatchedIds);
+            appliedDisputed.UnionWith(refreshed.DisputedIds);
+            string token = refreshed.ApplyPage.Token;
+            string[] refs = refreshed.ApplyPage.Refs;
 
             try
             {
@@ -723,7 +713,9 @@ public sealed class AlbumClient : IDisposable
 
         if (compared.Pages.Count > 0)
         {
-            bool approved = approveUpdates == null || await approveUpdates(compared.Summary).ConfigureAwait(false);
+            if (approveUpdates == null)
+                throw new ImportProblem("Explicit administrator approval is required before updating links or names.");
+            bool approved = await approveUpdates(compared.Summary).ConfigureAwait(false);
             if (!approved)
                 throw new OperationCanceledException(stop);
             var applied = await ApplyExactUpdates(review, localKey, adminCookie, compared, progress, stop, operationSeed).ConfigureAwait(false);
@@ -755,6 +747,8 @@ public sealed class AlbumClient : IDisposable
         && current.Info.RecordsSenders == baseline.Info.RecordsSenders
         && JsonSerializer.Serialize(current.Info.Members) == JsonSerializer.Serialize(baseline.Info.Members)
         && JsonSerializer.Serialize(current.Limits) == JsonSerializer.Serialize(baseline.Limits);
+
+    public Task VerifyDestination(Selection review, CancellationToken stop = default) => VerifyAlbum(review, stop);
 
     private async Task VerifyAlbum(Selection review, CancellationToken stop)
     {

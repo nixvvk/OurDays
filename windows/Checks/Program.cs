@@ -1828,7 +1828,11 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         selB.Rules["Sky"].Include = sky;
         selB.ApplyRules();
         var stateB = new StateStore(Path.Combine(parentRoot, $"g4-{tag}-stateB"));
-        var outB = await client.SendWithExactMatch(selB, $"key-B-{tag}", cookie, stateB, null, default, operationSeed: $"op-{tag}-step2");
+        // SendWithExactMatch with approveUpdates == null MUST refuse rather than silently approving updates!
+        await Refused(() => client.SendWithExactMatch(selB, $"key-B-noapp-{tag}", cookie, stateB, null, default, approveUpdates: null),
+            $"{tag}: SendWithExactMatch without explicit approval callback must refuse");
+        var outB = await client.SendWithExactMatch(selB, $"key-B-{tag}", cookie, stateB, null, default,
+            operationSeed: $"op-{tag}-step2", approveUpdates: _ => Task.FromResult(true));
         Check(outB.AlreadyMatched == 30, $"{tag}: PC B matched all 30 photos by SHA, got {outB.AlreadyMatched}");
         Check(outB.UploadedImageBytes == 0 && server.UploadedImageBytes == bytesAfterA,
             $"{tag}: PC B sent 0 image bytes for 30 exact matches");
@@ -1862,7 +1866,8 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         selB2.ApplyRules();
         long bytesBeforeStep3 = server.UploadedImageBytes;
         int uploadsBeforeStep3 = server.TotalUploads;
-        var outB2 = await client.SendWithExactMatch(selB2, $"key-B2-{tag}", cookie, stateB, null, default, operationSeed: $"op-{tag}-step3");
+        var outB2 = await client.SendWithExactMatch(selB2, $"key-B2-{tag}", cookie, stateB, null, default,
+            operationSeed: $"op-{tag}-step3", approveUpdates: _ => Task.FromResult(true));
         Check(outB2.AlreadyMatched == 30, $"{tag} step 3: 30 existing photos matched");
         Check(outB2.NamesAdded == 1, $"{tag} step 3: exactly 1 new name added, got {outB2.NamesAdded}");
         Check(outB2.Upload.Summary.Added == 1 && server.TotalUploads - uploadsBeforeStep3 == 1,
@@ -1936,24 +1941,35 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         var mpSelB = new Selection(mpLibB, await mpClient.Connect(mpUrl.AbsoluteUri));
         foreach (var p in mpLibB.Photos) mpSelB.Assign(p, [mpSky, mpFern]);
 
-        // Preview all 3 pages, then explicitly approve and apply page-by-page (each page bumps catalogRevision!).
+        // Preview all 3 pages, verify Send without Apply STILL uploads 0 matched bytes (approval only controls Apply!),
+        // then explicitly approve and apply page-by-page (even after >16 preview evictions clear page 1's old token!).
         var compared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b", mpCookie);
         Check(compared.Pages.Count == 3 && compared.Summary.AlreadyInAlbum == 5 && compared.Summary.NamesToAdd == 5,
             $"multi-page preview should produce 3 pages for 5 photos at PageSize=2, got {compared.Pages.Count}");
+        var sendWithoutApply = await mpClient.SendWithState(mpSelB, "mp-key-b",
+            new StateStore(Path.Combine(parentRoot, "w3-mp-state-noapply")), null, default,
+            compared.MatchedIds, compared.DisputedIds);
+        Check(mpServer.UploadedImageBytes == bytesAfterMpA && sendWithoutApply.Summary.AlreadyInAlbum == 5,
+            "Send without Apply must still upload 0 bytes for matched photos");
+
+        // Evict all earlier preview tokens (>16 previews on the server); ApplyExactUpdates still succeeds on page 1
+        // because it always re-previews page 1 against fresh catalogRevision and verifies PlansMatch!
+        mpServer.EvictAllPreviewTokens();
         var applied = await mpClient.ApplyExactUpdates(mpSelB, "mp-key-b", mpCookie, compared);
         Check(applied.LinksAdded == 5 && applied.NamesAdded == 5,
-            $"multi-page apply should link 5 and add 5 names without 409, got links={applied.LinksAdded} names={applied.NamesAdded}");
+            $"multi-page apply after token eviction should link 5 and add 5 names without 409, got links={applied.LinksAdded} names={applied.NamesAdded}");
         var sendAfterApply = await mpClient.SendWithState(mpSelB, "mp-key-b",
             new StateStore(Path.Combine(parentRoot, "w3-mp-state-b")), null, default,
             applied.MatchedIds, applied.DisputedIds);
         Check(mpServer.UploadedImageBytes == bytesAfterMpA && sendAfterApply.Summary.AlreadyInAlbum == 5,
             "multi-page send after apply uploads 0 bytes");
 
-        // Stale catalogRevision between Preview and Apply on page 0 is rejected cleanly (never silently applies changed plan).
-        var staleCompared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-stale", mpCookie);
-        mpServer.BumpRevision();
-        await Refused(() => mpClient.ApplyExactUpdates(mpSelB, "mp-key-b-stale", mpCookie, staleCompared),
-            "stale preview before page 0 apply must be refused");
+        // Mid-apply 409 race (catalogRevision moves between page 1 re-preview and apply) is rejected cleanly.
+        var raceCompared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-race", mpCookie);
+        mpServer.OnAfterPreview = () => mpServer.BumpRevision();
+        await Refused(() => mpClient.ApplyExactUpdates(mpSelB, "mp-key-b-race", mpCookie, raceCompared),
+            "mid-apply 409 conflict must be refused without reusing stale approval");
+        mpServer.OnAfterPreview = null;
 
         // Simultaneous admin edit between page 1 and page 2 changes page 2's planned members -> ApplyExactUpdates refuses page 2!
         var driftCompared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-drift", mpCookie);
@@ -2085,6 +2101,8 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
     public void SeedHiddenSha(string sha) => hiddenShas.Add(sha);
     public void SeedDisputedSha(string sha) => disputedShas.Add(sha);
     public void BumpRevision() => catalogRev++;
+    public void EvictAllPreviewTokens() { previewTokens.Clear(); tokenOrder.Clear(); }
+    public Action? OnAfterPreview { get; set; }
     public Action? OnAfterApply { get; set; }
     public void MutateFirstTargetMembers(string memberToRemove)
     {
@@ -2204,6 +2222,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
             tokenOrder.Enqueue(token);
             while (tokenOrder.Count > 16)
                 previewTokens.Remove(tokenOrder.Dequeue());
+            OnAfterPreview?.Invoke();
             return JsonOk(new { token, lifetime = 1800, results });
         }
         if (path == "/api/admin/import/update/apply")

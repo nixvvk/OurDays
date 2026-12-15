@@ -346,23 +346,33 @@ public partial class MainWindow : Window
         try
         {
             var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
+            if (exactAdminCookie is { } priorCookie)
+            {
+                exactAdminCookie = null;
+                await client.SignOutAdmin(selection.Album.Address, priorCookie, stop);
+            }
+            Feedback.Text = Strings.T("Verifying album identity…", "Перевіряємо альбом…");
+            await client.VerifyDestination(selection, stop);
             Feedback.Text = Strings.T("Signing in as administrator…", "Входимо як адміністратор…");
             string cookie = await client.SignInAdmin(selection.Album.Address, AdminNameBox.Text, password, stop);
             AdminPasswordBox.Clear();
-            var compared = await client.CompareExactBySha(selection, ProfileKey(), cookie, progress, stop);
+            ExactCompareResult compared;
+            try
+            {
+                compared = await client.CompareExactBySha(selection, ProfileKey(), cookie, progress, stop);
+            }
+            catch
+            {
+                await client.SignOutAdmin(selection.Album.Address, cookie, CancellationToken.None);
+                throw;
+            }
             exactAdminCookie = cookie;
             exactCompare = compared;
             exactApplied = false;
-            if (compared.Pages.Count == 0)
-            {
-                exactMatchedIds = new HashSet<string>(compared.MatchedIds, StringComparer.Ordinal);
-                exactDisputedIds = new HashSet<string>(compared.DisputedIds, StringComparer.Ordinal);
-            }
-            else
-            {
-                exactMatchedIds = null;
-                exactDisputedIds = null;
-            }
+            // Always keep matched and disputed IDs as "do not upload" regardless of whether Apply is approved or declined.
+            // Approval only decides whether links and names are written to existing album photos.
+            exactMatchedIds = new HashSet<string>(compared.MatchedIds, StringComparer.Ordinal);
+            exactDisputedIds = new HashSet<string>(compared.DisputedIds, StringComparer.Ordinal);
             Feedback.Text = "";
             ShowComparison();
         }
@@ -412,8 +422,10 @@ public partial class MainWindow : Window
         {
             var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
             var applied = await client.ApplyExactUpdates(selection, ProfileKey(), exactAdminCookie, exactCompare, progress, stop);
-            exactMatchedIds = applied.MatchedIds;
-            exactDisputedIds = applied.DisputedIds;
+            exactMatchedIds ??= new HashSet<string>(StringComparer.Ordinal);
+            exactMatchedIds.UnionWith(applied.MatchedIds);
+            exactDisputedIds ??= new HashSet<string>(StringComparer.Ordinal);
+            exactDisputedIds.UnionWith(applied.DisputedIds);
             exactApplied = true;
             Feedback.Text = Strings.T(
                 $"Linked {applied.LinksAdded:N0} photos and added {applied.NamesAdded:N0} names (0 image bytes sent).",
@@ -422,6 +434,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            // Clear the failed proposal so Apply does not repeat a failing path; keep exactMatchedIds/exactDisputedIds
+            // so Send to album still skips already-matched and disputed photos.
+            exactCompare = null;
+            ShowComparison();
             Feedback.Text = ex switch
             {
                 ImportProblem problem => Strings.TranslateProblem(problem.Message),
