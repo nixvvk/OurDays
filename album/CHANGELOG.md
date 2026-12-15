@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Training: "Start verification" only when a check can start
+
+On the Training page, the "Start verification" button for documents and private content no longer appears when the album cannot start a new check. Instead the card says why: another learning round is needed first, or there are no new photos to check yet. Checked: the page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built and merged by the reviewer.
 ## 2026-12-16 — New uploads use what the family taught about documents
 
 New photos are checked against what administrators taught in the document review rounds. A photo is let through only when the learned check is confident it is an ordinary photo; anything uncertain, and anything with a passport line, bank account number or identity details, waits for a person. If no text reader is installed, the album says the check is reduced. Checked: the service tests. No deployment.

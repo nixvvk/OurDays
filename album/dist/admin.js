@@ -1838,14 +1838,18 @@ function trainingRetryFor(slot){
 }
 function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
+// A new check needs fresh candidates and no sample already drawn; the service refuses anything else with 409.
+function canStartTrainingAudit(audit){return (audit?.candidates||0)>0&&!audit?.planned}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
  const total=audit.planned??audit.candidates??0;
- if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`;
- if(audit.state==='paused')return (audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.';
+ // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
+ const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Another learning round is needed before a new check.':' No new photos to check yet.';
+ if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`+exhausted;
+ if(audit.state==='paused')return ((audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
- return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
+ return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`+exhausted;
 }
 function nuditySensitivityLine(m){
  const s=m&&m.sensitivity;
@@ -2016,7 +2020,7 @@ function drawTrainingCards(){
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — it matched more checked examples.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
-  const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
+  const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   const faceBtns=id==='faces'?'<button type="button" class="text-button" data-training-act="other-faces" data-module="faces">Other faces</button><button type="button" class="text-button" data-training-act="autoname" data-module="faces">Automatic naming</button>':'';
@@ -2106,7 +2110,7 @@ function drawTrainingRound(conflictNote=''){
  }
  const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
  const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
-  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason (hide this photo only)</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
+  ?'<label class="nudity-reason-field">Reason when hiding (optional)<select id="nudity-hide-reason"><option value="">No specific reason</option><option value="female">Female zone</option><option value="male">Male zone</option><option value="breast">Breast zone</option></select></label>'
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';

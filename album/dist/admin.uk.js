@@ -1838,14 +1838,18 @@ function trainingRetryFor(slot){
 }
 function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
+// A new check needs fresh candidates and no sample already drawn; the service refuses anything else with 409.
+function canStartTrainingAudit(audit){return (audit?.candidates||0)>0&&!audit?.planned}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Ще не перевірено — лише підказки.';
  const total=audit.planned??audit.candidates??0;
- if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`;
- if(audit.state==='paused')return (audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}) — лише підказки.`:'Перевірку призупинено — лише підказки до нової перевірки.';
+ // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
+ const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':' Нових фото для перевірки поки немає.';
+ if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`+exhausted;
+ if(audit.state==='paused')return ((audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}) — лише підказки.`:'Перевірку призупинено — лише підказки до нової перевірки.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'без помилок':`помилок: ${audit.errors}`;
- return `Перевірено ${audit.checked||0} з ${total}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`;
+ return `Перевірено ${audit.checked||0} з ${total}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`+exhausted;
 }
 function nuditySensitivityLine(m){
  const s=m&&m.sensitivity;
@@ -2016,7 +2020,7 @@ function drawTrainingCards(){
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
-  const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
+  const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   const faceBtns=id==='faces'?'<button type="button" class="text-button" data-training-act="other-faces" data-module="faces">Інші обличчя</button><button type="button" class="text-button" data-training-act="autoname" data-module="faces">Автоназивання</button>':'';
@@ -2106,7 +2110,7 @@ function drawTrainingRound(conflictNote=''){
  }
  const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
  const reasonPicker=r.module==='nudity'&&q.kind!=='audit'
-  ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини (приховати лише це фото)</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
+  ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';

@@ -1792,12 +1792,28 @@ for(const lang of ['en','uk']){
   // Neutral paused line when paused by a new version or return (errors: 0).
   assert.ok(ctx.trainingAuditLine({state:'paused',errors:0}).includes(lang==='uk'?'Перевірку призупинено':'Verification paused'));
   // Start verification stays hidden while a round is already pending.
+  // A sample already drawn, or no fresh candidates, means the service would refuse a new check (409): no button, and say why.
+  assert.equal(ctx.canStartTrainingAudit({state:'none',candidates:80}),true);
+  assert.equal(ctx.canStartTrainingAudit({state:'insufficient',planned:1,checked:1,candidates:0}),false);
+  assert.equal(ctx.canStartTrainingAudit({state:'paused',planned:60,candidates:40}),false);
+  assert.equal(ctx.canStartTrainingAudit({state:'insufficient',candidates:0}),false);
+  const roundNeeded=lang==='uk'?'потрібен ще один навчальний раунд':'Another learning round is needed';
+  assert.ok(ctx.trainingAuditLine({state:'insufficient',planned:1,checked:1,candidates:0}).includes(roundNeeded));
+  assert.ok(ctx.trainingAuditLine({state:'paused',errors:0,planned:60,candidates:40}).includes(roundNeeded));
+  // Nothing drawn and nothing fresh: another learning round cannot help, only new photos can.
+  const noFresh=ctx.trainingAuditLine({state:'paused',errors:0,planned:0,candidates:0});
+  assert.ok(!noFresh.includes(roundNeeded),noFresh);
+  assert.ok(noFresh.includes(lang==='uk'?'Нових фото для перевірки поки немає':'No new photos to check yet'),noFresh);
+  assert.ok(!ctx.trainingAuditLine({state:'insufficient',checked:12,candidates:100}).includes(roundNeeded));
   assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="nudity"/);
 
   // A9 nudity card shows plain-language sensitivity (no numeric scores) and optional hide reason.
   assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Висока чутливість':'High sensitivity'));
   await ctx.openTrainingRound('nudity',false);
   assert.match(nodes['#training-choices'].innerHTML,/id="nudity-hide-reason"/);
+  // The reason list does not promise how a reasonless hide is learned from.
+  assert.ok(nodes['#training-choices'].innerHTML.includes(lang==='uk'?'>Без конкретної причини<':'>No specific reason<'));
+  assert.ok(!nodes['#training-choices'].innerHTML.includes(lang==='uk'?'лише це фото':'this photo only'));
   nodes['#training-stage'].querySelector=()=>null;
   nodes['#nudity-hide-reason']={value:'breast'};
   calls.length=0;

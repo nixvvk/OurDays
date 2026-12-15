@@ -397,7 +397,7 @@ Scoring in the background (	Оцінювання у фоні (
 Verification	Перевірка
 Some photos could not be checked by the model.	Деякі фото модель не змогла перевірити.
 Reason when hiding (optional)	Причина приховування (необов’язково)
-No specific reason (hide this photo only)	Без конкретної причини (приховати лише це фото)
+No specific reason	Без конкретної причини
 Female zone	Жіноча зона
 Male zone	Чоловіча зона
 Breast zone	Зона грудей
@@ -973,3 +973,5 @@ Names set by the system:	Імен, поставлених системою:
 Show more system names	Показати ще системні імена
  A new check can turn it on again.	 Нова перевірка може знову увімкнути автоназивання.
  Automatic naming stays off.	 Автоназивання лишається вимкненим.
+ Another learning round is needed before a new check.	 Перед новою перевіркою потрібен ще один навчальний раунд.
+ No new photos to check yet.	 Нових фото для перевірки поки немає.
