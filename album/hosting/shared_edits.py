@@ -2267,7 +2267,7 @@ class Admin:
   return found
  def set_hidden(self,photo,hide_where):
   """Remove `photo` from hiddenPhotos everywhere, except events listed in hide_where where it is kept/added."""
-  if not hide_where:return self.unhide({photo})
+  if not hide_where:return self.unhide({photo},cleanup=True)
   edits=self.store.all()
   for e in self.store.events():
    hidden=list(e.get('hiddenPhotos',[]));want=e['id'] in hide_where
@@ -2275,18 +2275,20 @@ class Admin:
    elif not want and photo in hidden:hidden.remove(photo)
    else:continue
    self.store.save(e['id'],{'hiddenPhotos':hidden,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
- def unhide(self,photos):
+ def unhide(self,photos,*,cleanup=False):
   """Explicit admin restore clears every reason and projection together."""
   with opened(self.store.db,timeout=10) as db:
    version=db.execute('PRAGMA data_version').fetchone()
    events=self.store.events()
    db.execute('BEGIN IMMEDIATE')
-   if db.execute('PRAGMA data_version').fetchone()!=version or photos&self.store.purged(db):raise FileExistsError
+   if db.execute('PRAGMA data_version').fetchone()!=version:raise FileExistsError
+   # Deleted uploads leave stale ids in event edits. Only the purge path may tidy them.
+   if not cleanup and photos&self.store.purged(db):raise FileExistsError
    if getattr(self.store,'uploads',None):
     db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in photos))
    self.decide_holds(db,events,None,set(),photos,getattr(self.actor,'name','') or '')
  def restore(self,photo):
-  e,p=self.find(photo);self.set_hidden(photo,set());self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
+  e,p=self.find(photo);self.unhide({photo});self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'photo':photo,'event':e['id']}
  def restore_event(self,event_id,confirm):
   """Return every photo the admin page lists under one event."""
@@ -2356,7 +2358,7 @@ class Admin:
     key=event['id']
     row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(key,)).fetchone()
     edit,rev=(json.loads(row[0]),row[1]) if row else ({},0)
-    edit['hiddenPhotos']=sorted(new)
+    edit['hiddenPhotos']=[i for i in event.get('hiddenPhotos',[]) if i in new]+sorted(new-old)
     db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(key,json.dumps(edit),rev+1,now()))
    if back and getattr(self.store,'uploads',None):
     for key,payload in db.execute('SELECT id,payload FROM upload_timeline').fetchall():
