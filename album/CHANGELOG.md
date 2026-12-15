@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Mac app can say who sent the photos
+
+When the album records senders, the Mac app asks "Who is sending these photos?" with "Rather not say" as the default and only the album's people to choose from. The choice is remembered for that album on this Mac and goes with new batches; only administrators see it. Older albums are not asked. Checked: two albums, opting out, a pet, and older albums, against a made-up album. Not checked: a real second Mac. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — An import can say who sent it
 
 An import app may now name the family member who is sending, when the album says it records senders. The album keeps only the member's id, shows the name only to administrators, and shows a removed member as removed. The label never changes rights or who is tagged in a photo. Checked: an older app, people, pets, a wrong or missing choice, a renamed and a removed member, and what viewers see, with a made-up album. No deployment.

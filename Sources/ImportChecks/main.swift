@@ -462,6 +462,8 @@ let selected = (0..<4).map { n -> Shot in
     image.location = picture.location
     return image
 }
+try await checkSenders(sendHistory, store: storage, shots: selected, file: received,
+                       info: infoPayload, limits: statusPayload)
 func resumeTest(_ state: History, input: [Shot]) async throws -> TransferProgress {
     var session = Transfer(client: sendClient, store: storage, history: state, read: { item in
         if item.id.hasPrefix("test-3/") { throw ImportProblem.notLocal }
