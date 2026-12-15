@@ -22,6 +22,11 @@ def revision(items):
     return int.from_bytes(hashlib.sha256(repr(items).encode()).digest()[:6], 'big')
 
 
+def listed(admin, items):
+    index = admin.review_index() if items else {}
+    return {(m, p): index[p] for m, p in items if p in index and not index[p][0].get('deleted')}
+
+
 def page(admin, db, params):
     def value(key, default):
         values = params.get(key, [default])
@@ -35,11 +40,11 @@ def page(admin, db, params):
         raise ValueError('Invalid request')
     offset, limit = int(offset), int(limit)
     items = active(db)
-    index = admin.review_index() if items else {}
-    keys = [(m, p) for m, p in items if module in ('all', m) and p in index]
+    index = listed(admin, items)
+    keys = [(m, p) for m, p in index if module in ('all', m)]
     rows = []
     for m, p in keys[offset:offset+limit]:
-        event, photo, _ = index[p]
+        event, photo, _ = index[m, p]
         run, kind = items[m, p]
         rows.append(dict(module=m, photo=p, source='filter-'+m, kind=kind, run=run, private=True,
                          date=photo.get('date', ''), eventTitle=event.get('title', '')))
@@ -47,8 +52,14 @@ def page(admin, db, params):
 
 
 def pause(db, module):
-    db.execute("""UPDATE training_audit SET state='paused' WHERE module=? AND state IN ('passed','running')""",
+    db.execute("""UPDATE training_audit SET state='paused' WHERE module=? AND state='passed'""",
                (module,))
+
+
+def mark_return(db, module, photos, actor):
+    pause(db, module)
+    db.executemany("UPDATE review_items SET state='kept',admin=? WHERE source=? AND photo=? AND state='hidden'",
+                   ((actor, 'filter-'+module, p) for p in photos))
 
 
 def release(admin, db, module, photos, actor, view, undo=False):
@@ -63,10 +74,8 @@ def release(admin, db, module, photos, actor, view, undo=False):
             event['hiddenPhotos'] = json.loads(row[0]).get('hiddenPhotos', event.get('hiddenPhotos', []))
     _, back, still = admin.decide_holds(db, events, module, set(), set(photos), actor)
     view.scope.difference_update(set(photos) - back)
-    db.executemany("UPDATE review_items SET state='kept',admin=? WHERE source=? AND photo=? AND state='hidden'",
-                   ((actor, 'filter-'+module, p) for p in photos))
     if not undo:
-        pause(db, module)
+        mark_return(db, module, photos, actor)
         for p in photos:
             journal.record(db, module, 'hold', p, 'return', True, p not in back, admin=actor)
             journal.signal(admin, db, module, p, 'ordinary' if module == 'documents' else 'keep',
@@ -75,9 +84,20 @@ def release(admin, db, module, photos, actor, view, undo=False):
 
 
 def restore(worker, db, kind, key, current, previous):
-    if (kind != 'hold' or not current or previous or (worker.module, key) not in active(db)):
+    if kind != 'hold' or not current or (worker.module, key) not in active(db):
+        return False
+    # Undo is not a Keep vote. Preserve the row identity, including its original score.
+    source = 'filter-'+worker.module
+    if not db.execute("SELECT 1 FROM review_items WHERE photo=? AND source=? AND state='hidden'",
+                      (key, source)).fetchone():
         return False
     release(worker.admin, db, worker.module, [key], worker.admin.actor.name, worker, True)
+    pause(db, worker.module)
+    if previous:
+        db.execute("""UPDATE review_items SET score=?,source=?,state=?,created_at=?,decided_at=?,admin=?
+                      WHERE photo=? AND source=? AND state='hidden'""", (*previous,key,source))
+    else:
+        db.execute("DELETE FROM review_items WHERE photo=? AND source=? AND state='hidden'", (key,source))
     return True
 
 
@@ -114,7 +134,9 @@ def hide(worker, db, run, photo, event, kind, expected):
         event = dict(event, hiddenPhotos=edit.get('hiddenPhotos', event.get('hiddenPhotos', [])))
     with journal.applying(db, module):
         worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
-    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run, expected=expected)
+    prior = db.execute("""SELECT score,source,state,created_at,decided_at,admin FROM review_items
+                          WHERE kind=? AND photo=?""", (worker.review_kind, photo)).fetchone()
+    journal.record(db, module, 'hold', photo, 'hide', prior, True, run=run, expected=expected)
     db.execute("""INSERT INTO review_items(kind,photo,score,source,state,created_at)
         VALUES(?,?,0,?,'hidden',?) ON CONFLICT(kind,photo) DO UPDATE SET
         source=excluded.source,state='hidden',score=0""", (worker.review_kind, photo, source, str(time.time())))

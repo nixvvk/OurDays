@@ -520,11 +520,20 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 #### GET /api/admin/training
 Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
+
+Both filter modules also return `hiddenCount`, the number of automatic holds that can be reviewed in the album. A photo held by both filters appears in each count.
+
+#### GET /api/admin/training/hidden
+Sign-in is required. Optional query parameters are `module` (`all`, `documents` or `nudity`), `offset` (default 0) and `limit` (1–96, default 48). The response contains `revision, total, offset, limit, items`. Each item has `module, photo, source, kind, run, private, date, eventTitle`. Use the training photo preview only after the administrator chooses to reveal that item.
+
+#### POST /api/admin/training/hidden/return
+Send `module` (`documents` or `nudity`), `photos` (1–96 distinct IDs), the list's `revision` and a fresh `retry` token. The result gives `ok, returned, stillHidden, revision`. A stale revision gives 409. Repeat the same request and token after a lost reply. Returning releases only this filter's hold. Other holds still apply. A passed check pauses and a check in progress continues. With the worker off, the answer is saved and learning waits for an enabled reader. Undo restores the previous suggestion if there was one and records no Keep vote.
+
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
 
 #### GET /api/admin/training/photo/<id>/preview
-Private, uncached JPEG for a current question. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
+Private, uncached JPEG for a current question or a listed filter hold. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
 
 #### POST /api/admin/training/<module>/more
 All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Successful writes prune retry receipts older than 30 days. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.

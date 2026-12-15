@@ -98,7 +98,18 @@ def current(db, module, revision):
     return result
 
 
-def dashboard(db, admin=None):
+def dashboard(db, admin=None, *, begin=False):
+    # Both the candidate providers and the hold list can take the upload mutex.
+    # Finish even the outer SELECT cursor before any catalogue or file reads.
+    counts = {}
+    for m, provider in getattr(admin, 'training_candidates', {}).items():
+        if m in filter_audit.FILTERS and not filter_audit.status(db, m, admin)['planned']:
+            key = db.execute('SELECT module,revision,version FROM training_module WHERE module=?', (m,)).fetchone()
+            pool, seen = provider(db)
+            counts[key] = len({v[1] for v in pool.values()} - seen)
+    listed = filter_holds.listed(admin, filter_holds.active(db)) if admin else {}
+    if begin:
+        db.execute('BEGIN')
     modules = []
     for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
         count = len(pending(db, m))
@@ -107,12 +118,8 @@ def dashboard(db, admin=None):
         if m in filter_audit.FILTERS:
             audit = filter_audit.status(db, m, admin)
             audit['minimum'] = filter_audit.MINIMUM
-            provider = getattr(admin, 'training_candidates', {}).get(m)
-            if provider and not audit['planned']:
-                pool, seen = provider(db)
-                audit['candidates'] = len({v[1] for v in pool.values()} - seen)
-                if rev and version > 1:
-                    audit['state'] = 'paused'
+            if not audit['planned']:
+                audit['candidates'] = counts.get((m, rev, version), 0)
         rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
             AND NOT EXISTS(SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')""",
                             (m,)).fetchone()[0]
@@ -126,7 +133,7 @@ def dashboard(db, admin=None):
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:
-            modules[-1]['hiddenCount'] = sum(key == m for key, _ in filter_holds.active(db))
+            modules[-1]['hiddenCount'] = sum(key == m for key, _ in listed)
         if m == 'nudity':
             try:
                 from . import privacy_rounds
@@ -326,7 +333,7 @@ def replay(db, actor, retry, digest):
 def lock_decision(admin, db, module, action, actor, retry, digest, returning=()):
     provider = getattr(admin, 'training_snapshots', {}).get(module)
     undo = action.startswith('runs/') and action.endswith('/undo')
-    if returning or (provider and (undo or action in ('answer', 'restore'))):
+    if returning or (undo and module in filter_audit.FILTERS) or (provider and (undo or action in ('answer', 'restore'))):
         # The catalogue takes the upload mutex. Order all such reads before
         # the album writer and retry if a publisher committed in between.
         for _ in range(4):
@@ -340,7 +347,9 @@ def lock_decision(admin, db, module, action, actor, retry, digest, returning=())
                 else:
                     # Administrators can still return a hold after disabling its worker.
                     from types import SimpleNamespace
-                    view = SimpleNamespace(events=admin.store.events(), scope=set(), learn=None)
+                    view = SimpleNamespace(admin=admin, module=module, events=admin.store.events(),
+                                           scope=set(), learn=None)
+                    view.restore = lambda *args: filter_holds.restore(view, *args)
             db.execute('BEGIN IMMEDIATE')
             if db.execute('PRAGMA data_version').fetchone() == marker:
                 return view
@@ -352,8 +361,7 @@ def lock_decision(admin, db, module, action, actor, retry, digest, returning=())
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
-        db.execute('BEGIN')
-        return 200, dashboard(db, admin)
+        return 200, dashboard(db, admin, begin=True)
     returning = route == 'hidden/return' and post
     if returning:
         module = data.get('module')
