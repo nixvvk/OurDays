@@ -23,7 +23,8 @@ public sealed record PendingBatch(
     string LibraryId,
     string Root,
     PendingItem[] Items,
-    string[] Acknowledged);
+    string[] Acknowledged,
+    string[]? AllowedSourceIds = null);
 
 public sealed record SavedReceipt(string Revision, string Outcome);
 

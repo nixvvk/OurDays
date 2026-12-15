@@ -81,6 +81,12 @@ internal static class Strings
                 "Не вдалося прочитати це фото з архіву. Перевірте файл ZIP і спробуйте ще раз.",
             "The Google Takeout metadata files exceed the 256 MB memory safety limit. Split the export into smaller folders and try again." =>
                 "Файли метаданих Google Takeout перевищують безпечне обмеження пам’яті 256 МБ. Розділіть експорт на менші папки й спробуйте ще раз.",
+            "Exact comparison by photo checksum requires an HTTPS album connection." =>
+                "Точне порівняння за контрольною сумою фото потребує з’єднання HTTPS з альбомом.",
+            "Administrator sign-in failed. Check your name and password." =>
+                "Не вдалося ввійти як адміністратор. Перевірте ім’я та пароль.",
+            "Exact comparison by photo checksum is unavailable on this album connection. The exact number of matches before sending is unknown." =>
+                "Точне порівняння за контрольною сумою фото недоступне на цьому з’єднанні. Точне число збігів до надсилання невідоме.",
             _ => message
         };
     }
@@ -102,6 +108,8 @@ internal static class Strings
         {
             "Checking the folder for changes…" => "Перевіряємо папку на зміни…",
             "Checking for earlier imports…" => "Перевіряємо попередні імпорти…",
+            "Computing local photo checksums…" => "Обчислюємо локальні контрольні суми фото…",
+            "Comparing checksums with the album…" => "Порівнюємо контрольні суми з альбомом…",
             _ => message
         };
     }

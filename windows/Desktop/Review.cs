@@ -434,6 +434,7 @@ public partial class MainWindow
                 finally { decoders.Release(); }
             }
             catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
             catch (Exception) { placeholder.Text = Strings.T("Preview unavailable. Check the file or Windows codec.", "Попередній перегляд недоступний. Перевірте файл або кодек Windows."); }
         };
         return grid;
