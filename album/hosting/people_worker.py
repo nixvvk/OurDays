@@ -1,6 +1,8 @@
 """Disposable, private readings. The worker sees neither album database nor live index."""
 from contextlib import closing
 import json
+import math
+import struct
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -14,6 +16,33 @@ except ImportError:
     from people_input import stamp
 
 from recognition.pins import VERSION
+
+
+def check_readings(encoded, width, height):
+    """Reject the entire batch before installing an unreadable child result."""
+    if any(type(n) is not int or n <= 0 for n in (width, height)):
+        raise ValueError
+    faces = json.loads(encoded)
+    if not isinstance(faces, list):
+        raise ValueError
+    for face in faces:
+        if not isinstance(face, dict) or any(type(face.get(k)) is not bool for k in ('strong', 'usable')):
+            raise ValueError
+        for key in ('x', 'y', 'width', 'height', 'size'):
+            n = face.get(key)
+            if type(n) not in (int, float) or not math.isfinite(n):
+                raise ValueError
+            if not (0 <= n <= 1 if key in ('x', 'y') else n > 0):
+                raise ValueError
+        data = face.get('vector')
+        if not isinstance(data, str) or len(data) != 1024:
+            raise ValueError
+        raw = bytes.fromhex(data)
+        if len(raw) != 512:
+            raise ValueError
+        norm = math.sqrt(sum(x*x for x in struct.unpack('<128f', raw)))
+        if not math.isfinite(norm) or abs(norm-1) > .001:
+            raise ValueError
 
 
 class Reader:
@@ -67,8 +96,7 @@ class Reader:
                 path, expected = snapshot.files[key]
                 if revision != expected or model != VERSION or stamp(path) != revision:
                     raise FileExistsError
-                if type(json.loads(faces)) is not list or min(w, h) <= 0:
-                    raise ValueError
+                check_readings(faces, w, h)
             if guard:
                 guard(missing)
             self.check()

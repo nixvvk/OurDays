@@ -28,6 +28,8 @@ The service prepares a separate snapshot of visible photos and saved decisions. 
 
 Birth dates limit eligibility without sending dates of birth to the reader. A shared alias, an unknown label or a pet label cannot turn a group photo into a single-person example. Building the snapshot leaves the working index, names and manual decisions untouched.
 
+The offline reader works in a separate process and receives a temporary list of new or changed files. Every result must match its requested photo, revision and model. The service validates dimensions, positions and face prints before updating the private cache in a single transaction. An incomplete batch or reader failure leaves the last good readings in place. The original index stays separate.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

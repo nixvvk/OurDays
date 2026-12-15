@@ -67,6 +67,31 @@ class IncrementalReader(unittest.TestCase):
         self.assertEqual(self.old.read_bytes(), b'old index')
         self.assertEqual(list(self.root.glob('.face-*')), [])
 
+    def test_incomplete_or_corrupt_output_cannot_replace_a_previous_reading(self):
+        import struct
+        with patch.object(self.reader, 'child', self.fake):
+            self.reader.update(self.data(), ['a'])
+        (self.root/'a').write_bytes(b'changed')
+        face = dict(x=.5, y=.5, size=.3, width=.3, height=.4, usable=True, strong=True,
+                    vector=struct.pack('<128f', 1., *([0.]*127)).hex())
+
+        def result(module, *args):
+            self.fake(module, *args)
+            out = dict(zip(args[::2], args[1::2]))['--faces']
+            with closing(sqlite3.connect(out)) as db, db:
+                db.execute("UPDATE readings SET faces=? WHERE photo='a'", (json.dumps([value]),))
+
+        for value in ({}, dict(face, vector='00'*512), dict(face, y=2),
+                      dict(face, vector='z'*1024), dict(face, width=0), dict(face, strong=42)):
+            with patch.object(self.reader, 'child', result), self.assertRaises(ValueError):
+                self.reader.update(self.data(), ['a','b'])
+            self.assertEqual(self.reader.dirty(self.data()), list('abc'))
+        value = face
+        with patch.object(self.reader, 'child', result):
+            self.reader.update(self.data(), ['a','b'])
+        self.assertEqual(self.reader.dirty(self.data()), ['c'])
+        self.assertEqual(self.old.read_bytes(), b'old index')
+
     def test_offline_child_failure(self):
         with self.assertRaises(RuntimeError):
             self.reader.update(self.data(), ['a'])
