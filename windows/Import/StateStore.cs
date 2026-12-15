@@ -41,7 +41,9 @@ public sealed record SavedAlbumState(
     string[]? KnownFiles = null,
     string? StartDate = null,
     string? SenderId = null,
-    bool SenderChosen = false)
+    bool SenderChosen = false,
+    string? AlbumId = null,
+    int? Generation = null)
 {
     public const int CurrentVersion = 1;
 }
@@ -148,18 +150,63 @@ public sealed class StateStore
         this.protectFile = protectFile;
     }
 
-    public string PathFor(Uri address)
+    public string PathFor(Uri address, string? albumId = null)
     {
+        if (!string.IsNullOrWhiteSpace(albumId))
+        {
+            string idHash = Library.Digest("id:" + albumId.Trim())[..24].ToLowerInvariant();
+            return Path.Combine(directory, $"album-id-{idHash}.json");
+        }
         string normalized = AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri;
         string hash = Library.Digest(normalized)[..24].ToLowerInvariant();
         return Path.Combine(directory, $"album-{hash}.json");
     }
 
-    public SavedAlbumState? Load(Uri address)
+    public SavedAlbumState? Load(Uri address, string? albumId = null, int? generation = null)
     {
-        string path = PathFor(address);
+        string normalized = AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri;
+        if (!string.IsNullOrWhiteSpace(albumId))
+        {
+            string idPath = PathFor(address, albumId);
+            if (File.Exists(idPath))
+            {
+                var parsed = ReadFile(idPath, expectedAddress: null, expectedAlbumId: albumId);
+                bool genChanged = generation == null || parsed.Generation == null || parsed.Generation != generation;
+                return genChanged
+                    ? parsed with
+                    {
+                        Address = normalized,
+                        Generation = generation,
+                        Pending = null,
+                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                    }
+                    : parsed with { Address = normalized };
+            }
+            // Legacy upgrade: only adopt an address-keyed file if it had no albumId yet,
+            // and clear receipts/pending so the album is checked fresh under its new identity.
+            string legacyPath = PathFor(address, null);
+            if (File.Exists(legacyPath))
+            {
+                var legacy = ReadFile(legacyPath, expectedAddress: normalized, expectedAlbumId: null);
+                if (string.IsNullOrWhiteSpace(legacy.AlbumId))
+                {
+                    return legacy with
+                    {
+                        Address = normalized,
+                        AlbumId = albumId,
+                        Generation = generation,
+                        Pending = null,
+                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                    };
+                }
+            }
+            return null;
+        }
+
+        string path = PathFor(address, null);
         if (!File.Exists(path)) return null;
-        return ReadFile(path, AlbumClient.Origin(address.AbsoluteUri).AbsoluteUri);
+        var found = ReadFile(path, expectedAddress: normalized, expectedAlbumId: null);
+        return string.IsNullOrWhiteSpace(found.AlbumId) ? found : null;
     }
 
     public SavedAlbumState? LoadLatestPending()
@@ -171,7 +218,7 @@ public sealed class StateStore
         {
             try
             {
-                var state = ReadFile(file, null);
+                var state = ReadFile(file, expectedAddress: null, expectedAlbumId: null);
                 if (state.Pending == null) continue;
                 var stamp = File.GetLastWriteTimeUtc(file);
                 if (stamp >= bestTime) { best = state; bestTime = stamp; }
@@ -196,7 +243,7 @@ public sealed class StateStore
         else
             protectFile?.Invoke(directory);
 
-        string target = PathFor(origin);
+        string target = PathFor(origin, normalized.AlbumId);
         string temp = Path.Combine(directory, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
         try
         {
@@ -219,14 +266,16 @@ public sealed class StateStore
         }
     }
 
-    public void ClearPending(Uri address)
+    public void ClearPending(Uri address, string? albumId = null)
     {
-        var existing = Load(address);
-        if (existing?.Pending == null) return;
+        string path = PathFor(address, albumId);
+        if (!File.Exists(path)) return;
+        var existing = ReadFile(path, expectedAddress: null, expectedAlbumId: albumId);
+        if (existing.Pending == null) return;
         Save(existing with { Pending = null });
     }
 
-    private static SavedAlbumState ReadFile(string path, string? expectedAddress)
+    private static SavedAlbumState ReadFile(string path, string? expectedAddress, string? expectedAlbumId)
     {
         try
         {
@@ -238,6 +287,8 @@ public sealed class StateStore
             string actual = AlbumClient.Origin(parsed.Address).AbsoluteUri;
             if (expectedAddress != null && !string.Equals(actual, expectedAddress, StringComparison.OrdinalIgnoreCase))
                 throw new ImportProblem("Saved import state belongs to a different album address.");
+            if (expectedAlbumId != null && !string.Equals(parsed.AlbumId, expectedAlbumId, StringComparison.Ordinal))
+                throw new ImportProblem("Saved import state belongs to a different album.");
             return parsed with { Address = actual };
         }
         catch (JsonException)

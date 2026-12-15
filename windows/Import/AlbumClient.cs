@@ -423,7 +423,7 @@ public sealed class AlbumClient : IDisposable
         var url = review.Album.Address;
         var source = review.Library.Source;
         string key = review.Library.LibraryId(localKey);
-        var saved = store.Load(url);
+        var saved = store.Load(url, review.Album.Info.AlbumId, review.Album.Info.Generation);
         var receipts = saved != null
             ? new Dictionary<string, SavedReceipt>(saved.Receipts, StringComparer.Ordinal)
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
