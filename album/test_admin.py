@@ -2012,6 +2012,37 @@ class EventCoverTests(AdminBase):
   req['revision']=back['revision']
   self.assertEqual(self.request(self.path,req)[0],409)
   self.assertNotIn('photo-b',str(self.request(self.path)[1]))
+ def test_evidence_keeps_old_votes_and_learns_from_stack_at_half_weight(self):
+  from hosting import cover_evidence as c
+  photos=[dict(id='first',people=['Fiction','Guest']),dict(id='middle',people=['Fiction','Second']),
+          dict(id='last',people=['Guest'])]
+  members=[dict(id=n,name={'en':n},aliases=[],group='friends' if n=='Guest' else 'family')
+           for n in ('Fiction','Second','Guest')]
+  data=c.features(photos,c.family(members),set(),{},dict(first=(0.6,.2)),{'middle':.21})
+  self.assertEqual([data[p['id']][5] for p in photos],[.5,1,0])
+  self.assertEqual(data['middle'][4],.21)
+  self.assertEqual(data['last'][4],0)
+  self.assertEqual(data['middle'][-1],1.)
+  self.assertEqual(data['first'][-1],0.)
+  row=c.delta(data,'middle',['first','middle'])
+  prior=c.weights([],[])
+  old=c.weights([[0,1,0,0]],[])
+  self.assertGreater(old[1],prior[1])
+  self.assertEqual(old[4:],prior[4:])
+  ordinary=c.weights([row],[])
+  weak=c.weights([],[row])
+  self.assertAlmostEqual(ordinary[4]-prior[4],2*(weak[4]-prior[4]))
+ def test_records_all_shown_features_and_removes_them_on_undo(self):
+  self.login()
+  row=self.request(self.path)[1]
+  answer=self.request(self.path,dict(action='pick',revision=row['revision'],event='event',photo='photo-c'))[1]
+  with opened(self.server.store.db) as db:
+   version,raw=db.execute('SELECT version,choices FROM cover_examples').fetchone()
+   self.assertEqual(version,2)
+   self.assertEqual(set(json.loads(raw)),{'photo-a','photo-b','photo-c'})
+   self.assertEqual(len(json.loads(raw)['photo-a']),9)
+   self.request(self.path,dict(action='undo',undo=answer['undo'],revision=answer['revision']))
+   self.assertFalse(db.execute('SELECT * FROM cover_examples').fetchall())
  def test_cover_feedback_changes_ranking_but_never_another_live_event(self):
   admin=self.server.admin;self.login()
   for i in range(7):

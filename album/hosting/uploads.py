@@ -1139,7 +1139,7 @@ class UploadStore:
    if not row:return False
    # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
    if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
-  ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
+  ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None;tone=None
   try:
    with self.connect() as con:
     removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
@@ -1173,6 +1173,11 @@ class UploadStore:
      clean=Image.new('RGB',resized.size);clean.paste(resized)
      clean.save(self.root/'images'/f'{ident}-{label}.jpg','JPEG',quality=84,optimize=True,exif=b'',icc_profile=None)
     data.update(src=f'/api/upload-media/{ident}/full',preview=f'/api/upload-media/{ident}/preview',thumb=f'/api/upload-media/{ident}/thumb')
+    if 'covers' in self.processing_handlers:
+     gray=clean.convert('L')
+     pixels=ImageStat.Stat(gray)
+     tone=(round(1-abs(pixels.mean[0]-128)/128,4),round(min(1.,pixels.stddev[0]/64),4),
+           round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).var[0],2))
     module=self.processing_handlers.get('documents')
     full=self.root/'images'/f'{ident}-full.jpg'
     features={'marker':int(screen),'ocr':int(self.ocr_function is None and not screen)}
@@ -1266,6 +1271,9 @@ class UploadStore:
    prior=[]
    with self.connect() as con:
     con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+    if tone and status not in ('removed','duplicate','error'):
+     con.execute('INSERT OR REPLACE INTO cover_tone VALUES(?,?,?)',('upload-'+ident,*tone[:2]))
+     con.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',('upload-'+ident,tone[2]))
     if not retry:con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(ident,))
     if data.get('privacy')=='hold' and 'nudity' in self.processing_handlers:
      try:from . import processing
