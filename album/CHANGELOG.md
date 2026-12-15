@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Mac app reads a Google Takeout folder
+
+The Mac import app can now read a Google Photos export from Google Takeout, after it has been unzipped. It uses the people names, dates and places Google saved next to each photo, sends a photo found in several folders only once, and never sends it if any copy names someone you keep out of the album. If part of the export cannot be read, nothing is sent until it can. Checked: the Mac build and import checks under several time zones, and the Mac, Windows and weekend CI jobs. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Windows never sends an incomplete Takeout export
 
 Google Takeout can put the same photo in two folders, and only one copy may name someone you keep out of the album. If any part of the export is missing, damaged, hidden or not downloaded from the cloud, the Windows app now sends nothing and says what to restore, instead of offering to import the parts it has. Checked: the Windows checks, including a missing part, a hidden folder, a locked copy and an unreadable description file. No deployment.

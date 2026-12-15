@@ -1,15 +1,15 @@
 ---
 title: Mac import app
-summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+summary: What the Mac app "Our Days" reads from Apple Photos or an extracted Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: a408428
 ---
 
 # Mac import app
 
-The Mac app is a window with five steps. It reads the People cards of one Apple Photos library on that Mac, lets a person choose whose photos to share, and then sends full-size copies to the family album or writes them to a local folder. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+The Mac app is a window with five steps. It reads People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose whose photos to share, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
 
 ## What it does
 
@@ -23,9 +23,9 @@ The Mac app is a window with five steps. It reads the People cards of one Apple 
 
 ## What it does not do
 
-- It has no folder source. The only source is an Apple Photos system library package (`.photoslibrary`). The only folder it asks for is the destination for local copies. For folders use the [Windows app](windows-app.md), the [browser upload page or the upload helper](../flows/import.md#the-other-two-ways-in).
+- For ordinary folders without Takeout metadata use the [Windows app](windows-app.md), the [browser upload page or the upload helper](../flows/import.md#the-other-two-ways-in).
 - It does not read hidden photos, and it never sends screenshots. It reads only still images. Videos are not listed.
-- It does not recognise faces. Names come from the People index that Photos already built.
+- It uses existing People labels from Apple or Google. It does not recognise faces on the Mac.
 - It does not send names, card IDs, rules, exclusions, face positions or library paths.
 - It does not screen documents or sensitive content. The album does that after it receives a file. The app says so on the Rules step.
 - Ordinary sending skips photos that are already in the album without changing them; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow below. See [Import again](../flows/import-again.md).
@@ -38,7 +38,7 @@ The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic
 
 A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
 
-1. Library. The first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…**. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
+1. Library. For an export, use [Google Photos Takeout](#import-a-google-photos-takeout-folder). For Apple Photos, the first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…**. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
 2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches and answer the privacy question again.
 3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
@@ -49,6 +49,28 @@ A run goes through these steps. The sidebar names them: Library, People, Privacy
 Review one page at a time. Select the proposals you want and approve the displayed names and links together. History lists the album’s recent approvals, including those by other administrators. Match the approval code before confirming Undo. The photos stay in place. After an interrupted reply, retry the same approval or check History before trying again. Closing the sheet ends the private session. Use Send separately for new photos.
 
 Then it sends. For each batch the app checks the album, creates a batch, uploads one file per request, waits for the album's checks, and calls finish. The [import flow](../flows/import.md) describes what the album does with the files.
+
+### Import a Google Photos Takeout folder
+
+1. Request an export of Google Photos alone. Extract all the parts locally and keep each photo beside its original JSON sidecar. Make sure the files are available offline.
+2. In **Library**, expand **Google Photos Takeout**. Choose the time zone for pictures without a camera time, then **Choose Takeout folder…**. This path uses no Google sign-in or Apple Photos permission. Camera times take priority. For a Google timestamp, the preview uses the chosen calendar day and the upload retains the chosen zone’s offset.
+3. Review the labels, including pets and **Keep out**, and map included cards to album members. A new export can have a new history. Check exclusions again before sending. Trash is excluded. Archived photos remain eligible under the other rules.
+4. In **Preview**, check the counts below. If a folder was skipped, restore access and scan again. You can still preview the readable pictures. Sending and local copies stay paused until the app can check every folder. If access or file details change after preview, scan again before sending.
+
+| Preview count | Meaning |
+|---|---|
+| In Trash · excluded | Unique images with a Trash flag on any copy |
+| Archived before filters | Non-Trash images marked archived, before applying selection rules |
+| Without names | Non-Trash images with no readable names |
+| Unclear Google data | A copy has missing, ambiguous or invalid JSON. It cannot be selected automatically |
+| Screenshots | Non-Trash images identified by filename |
+| Invalid JSON files | Sidecars that could not be read or parsed, including oversized ones |
+| Unreadable or oversized images | Skipped image files, including empty and offloaded files |
+| Folders skipped | Inaccessible or offloaded subfolders. Their contents are unknown. This row appears only when needed |
+
+These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
+
+A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. An excluded or untyped label, a Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata blocks the transfer. Restore the skipped files and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
 
 ### Selection rules
 
@@ -87,6 +109,7 @@ The picker groups members by family, relatives, friends and pets. Send stays dis
 
 | Source | What | Why |
 |---|---|---|
+| Google Photos Takeout folder | Image bytes, camera time, JSON names, capture time, coordinates and flags | Local selection, previews and upload of eligible photos |
 | Photos library package, `database/Photos.sqlite`, read-only | People, pets, unnamed groups, which asset holds which face | Names of cards and the photos they are in |
 | PhotoKit | For each visible still: local ID, creation date, edit date, location, favorite, screenshot flag, pixel size, adjustments flag | Selection rules and what is sent |
 | PhotoKit thumbnails, network off | 160 pixel thumbnails and face crops | Shown on screen only |
@@ -104,9 +127,9 @@ Only to the album address the person entered, and only when the person presses "
 |---|---|
 | `GET /api/import/info` | Nothing |
 | `GET /api/uploads/status` | Nothing |
-| `POST /api/import/known` | A library ID (a random UUID the Mac made), and for each photo its PhotoKit local ID and edit time. Up to 2,000 per request |
-| `POST /api/import/batches` | `source: apple-photos` and the library ID |
-| `POST /api/uploads/batches/<batch>/files` | The file bytes. Headers: `X-Upload-Id` (the part of the local ID before the first slash), `X-File-Name` (that ID plus the extension), `X-Source-Id` (the full local ID), `X-Source-Rev` (edit time), `X-Taken-At` (capture time as local wall time with its offset, only when Photos has one), `X-Location` (latitude, longitude, only when Photos has one) |
+| `POST /api/import/known` | Source, random library ID and up to 2,000 source IDs and revisions. Takeout uses a keyed digest of the image bytes and a fixed epoch revision. Apple uses a PhotoKit local ID and edit time |
+| `POST /api/import/batches` | `source: apple-photos` or `source: google-takeout`, library ID and optional sender |
+| `POST /api/uploads/batches/<batch>/files` | Image bytes, `X-Upload-Id`, generated `X-File-Name`, `X-Source-Id`, `X-Source-Rev` and, when available, `X-Taken-At` and `X-Location` |
 | `GET /api/uploads/batches/<batch>` | Polls the status once a second |
 | `POST /api/import/batches/<batch>/finish` | For each received file: `id`, album member IDs, `pet` |
 
@@ -126,7 +149,9 @@ The app contacts one origin only. Rules for the address (`AlbumAddress`): `https
 
 ### What it remembers on the Mac
 
-One JSON file per library at `~/Library/Application Support/OurDays/<hash>.json` (folder mode 0700, file mode 0600). The file name is a hash of the library package's volume, file number and creation time. It holds:
+Google exports use `~/Library/Application Support/OurDays/takeout-<hash>.json`. Each file contains a private random key for local image and label identifiers, the chosen time zone, selection rules and transfer progress. Keep it private. The key stays on the Mac. To resume an unfinished transfer, use the same export and time zone or set the unfinished batch aside.
+
+Apple Photos uses one JSON file per library at `~/Library/Application Support/OurDays/<hash>.json` (folder mode 0700, file mode 0600). The file name is a hash of the library package's volume, file number and creation time. It holds:
 
 - `library`: the random UUID that identifies this library to the album;
 - `address`: the album address;
@@ -217,8 +242,8 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 ## Limits
 
-- macOS 14 or newer. A Mac with full Photos access. The app is experimental and relies on a non-public Photos database layout. It recognises two layouts of the face tables and stops on any other layout instead of guessing.
-- Use the active System Photo Library. If up to 1% of visible stills are missing from the People index, the app leaves those photos out of every selection and shows the count on People and Preview. Refresh after Photos finishes indexing. More than 1% missing, no matching stills or no matching People cards stops the scan.
+- macOS 14 or newer. Apple Photos imports need full Photos access. The app is experimental and relies on a non-public Photos database layout. It recognises two layouts of the face tables and stops on any other layout instead of guessing.
+- For Apple Photos, use the active System Photo Library. If up to 1% of visible stills are missing from the People index, the app leaves those photos out of every selection and shows the count on People and Preview. Refresh after Photos finishes indexing. More than 1% missing, no matching stills or no matching People cards stops the scan.
 - The index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
 - 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
 - Known check: 2,000 photos per request.
@@ -239,6 +264,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |
 | `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |
 | `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
+| `Sources/AlbumCore/Takeout*.swift` | Local folder boundaries, JSON matching, keyed identifiers and capture times |
 | `Sources/AlbumCore/Selection.swift` | `Person`, `Rule`, `Shot`, `Catalog`, `Policy`, `Plan`, `Outcome` |
 | `Sources/AlbumCore/CardRepair.swift`, `Sources/OurDays/CardRepairView.swift` | Identify missing or changed choices and request explicit repairs |
 | `Sources/OurDays/ImportDates.swift`, `Sources/AlbumCore/ImportDates.swift` | Date choices, suggested start and year totals |
@@ -256,7 +282,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 | Check | How to run | Covers |
 |---|---|---|
-| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
+| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |

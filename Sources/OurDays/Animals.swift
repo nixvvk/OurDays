@@ -13,6 +13,10 @@ extension SourceLibrary {
             if index.isMultiple(of: 10) { update(index, pending.count) }
             let item = result.shots[offset]
             let match: Bool? = try autoreleasepool {
+                if let takeout {
+                    guard let image = try takeout.thumbnail(item.id, size: 512) else { return nil }
+                    return try Self.detectPet(image)
+                }
                 guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
                 else { throw ImportProblem.access }
                 guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject,
@@ -29,17 +33,20 @@ extension SourceLibrary {
                     contentMode: .aspectFit, options: options) { image, _ in preview = image }
                 guard let image = preview?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 else { return nil }
-                let request = VNRecognizeAnimalsRequest()
-                try VNImageRequestHandler(cgImage: image).perform([request])
-                return request.results?.contains { detection in
-                    detection.labels.contains { label in
-                        ["dog", "cat"].contains(label.identifier.lowercased()) && label.confidence >= 0.7
-                    }
-                } ?? false
+                return try Self.detectPet(image)
             }
             result.shots[offset].animal = match
         }
         try Task.checkCancellation()
         return result
+    }
+    private static func detectPet(_ image: CGImage) throws -> Bool {
+        let request = VNRecognizeAnimalsRequest()
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results?.contains { detection in
+            detection.labels.contains { label in
+                ["dog", "cat"].contains(label.identifier.lowercased()) && label.confidence >= 0.7
+            }
+        } ?? false
     }
 }

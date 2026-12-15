@@ -51,6 +51,7 @@ public struct Takeout: Sendable {
 
     public struct Sidecar: Sendable {
         fileprivate let path: String
+        var invalid: Bool { metadata.match == "invalid" }
         fileprivate var title: String?
         fileprivate var metadata = Metadata(match: "invalid")
 

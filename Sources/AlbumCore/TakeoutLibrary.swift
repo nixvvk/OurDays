@@ -1,0 +1,233 @@
+import CryptoKit
+import Foundation
+import ImageIO
+
+public enum TakeoutSource: Sendable {
+    case folder(URL)
+
+    struct Entry: Sendable {
+        let path: String
+        let stamp: TakeoutFolder.Stamp?
+        let load: @Sendable () throws -> Data
+
+        init(path: String, stamp: TakeoutFolder.Stamp? = nil, load: @escaping @Sendable () throws -> Data) {
+            self.path = path
+            self.stamp = stamp
+            self.load = load
+        }
+    }
+
+    static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
+    static func limit(_ ext: String) -> Int { ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024 }
+
+    func entries(skipping: inout Set<String>) throws -> [Entry] {
+        switch self {
+        case .folder(let url):
+            return try TakeoutFolder.entries(url, skipping: &skipping)
+        }
+    }
+}
+
+public struct TakeoutLibrary: Sendable {
+    public let catalog: Catalog
+    public let source: TakeoutSource
+    public let zone: TimeZone
+    public let archived: Set<String>
+    public let copies, conflicts: Int
+    public struct Totals: Sendable {
+        public let trashed, archived, unlabelled, unreadable, skippedFiles, skippedFolders, invalidJSON: Int
+    }
+    public let totals: Totals
+    private let files: [String:TakeoutSource.Entry]
+    private let secret: Data
+    private let snapshot: [String:TakeoutFolder.Stamp]
+    private let skipped, skippedCards: Set<String>
+    private let unsafeCopy: Bool
+
+    // Without readable bytes, an excluded copy could be any selected image.
+    // Keep preview local, and evaluate against the final choices on every send.
+    public func transferIssue(for policy: Policy) -> TakeoutIssue? {
+        if !skipped.isEmpty { return .skippedFolder }
+        if unsafeCopy || skippedCards.contains(where: {
+            policy.takeoutKinds?[$0] == nil || policy.effectiveRule($0) == .exclude
+        }) { return .uncheckedCopy }
+        return nil
+    }
+
+    private let localZone: TimeZone
+
+    private static func stamps(_ entries: [TakeoutSource.Entry]) throws -> [String:TakeoutFolder.Stamp] {
+        var result = [String:TakeoutFolder.Stamp]()
+        for entry in entries {
+            if let stamp = entry.stamp, result.updateValue(stamp, forKey:entry.path) != nil {
+                throw ImportProblem.changed
+            }
+        }
+        return result
+    }
+
+    public func checkedCatalog(history: History) throws -> Catalog {
+        var inaccessible = Set<String>()
+        guard history.takeoutKey == secret, localZone == .current,
+              history.takeoutZone == nil || history.takeoutZone == zone.identifier,
+              try Self.stamps(source.entries(skipping: &inaccessible)) == snapshot,
+              inaccessible == skipped else { throw ImportProblem.changed }
+        if let issue = transferIssue(for: history.policy) { throw issue }
+        return catalog
+    }
+
+    static func screenshot(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name.range(of: #"^(?:screen[ _-]?shot|screen[ _-]?capture|знімок екрана|скриншот)"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func key(_ bytes: Data, _ secret: Data) -> String {
+        HMAC<SHA256>.authenticationCode(for: bytes, using: SymmetricKey(data: secret))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func read(_ source: TakeoutSource, history: History, zone: TimeZone = .current,
+                            progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> Self {
+        guard let secret = history.takeoutKey else { throw ImportProblem.changed }
+        guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
+        var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
+        var inaccessible = Set<String>()
+        let listing = try source.entries(skipping: &inaccessible)
+        let snapshot = try stamps(listing)
+        var used = 0, skipped = 0, invalid = 0
+        for item in listing.sorted(by: { $0.path < $1.path }) {
+            try Task.checkCancellation()
+            if item.path.lowercased().hasSuffix(".json") {
+                let data = try item.load()
+                used += data.count
+                guard used <= 256 * 1024 * 1024 else { throw TakeoutIssue.tooLarge }
+                let sidecar = Takeout.Sidecar(path: item.path, bytes: data)
+                if sidecar.invalid { invalid += 1 }
+                sidecars.append(sidecar)
+            } else { entries.append(item) }
+        }
+        let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
+        if case .folder(let url) = source,
+           !TakeoutFolder.folders.contains(url.lastPathComponent.lowercased()),
+           !entries.contains(where: { $0.path.split(separator:"/").dropLast().contains { TakeoutFolder.folders.contains($0.lowercased()) } ||
+                index.match($0.path).match != "missing" }) { throw TakeoutIssue.layout }
+        var files = [String:TakeoutSource.Entry](), names = [String:Person]()
+        var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
+        var unreliable = Set<String>(), skippedCards = Set<String>()
+        var unsafeCopy = false
+        func cardID(_ label: String) -> String {
+            key(Data(label.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
+        }
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.calendar = Calendar(identifier: .gregorian)
+        clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        clock.timeZone = .current
+        let trip = clock.copy() as! DateFormatter
+        trip.timeZone = zone
+        let wire = ISO8601DateFormatter()
+        wire.timeZone = zone
+        for (i, entry) in entries.enumerated() {
+            try Task.checkCancellation()
+            if i.isMultiple(of: 10) { progress(i,entries.count) }
+            try autoreleasepool {
+                let data = try entry.load()
+                let meta = index.match(entry.path)
+                guard !data.isEmpty else {
+                    skipped += 1
+                    if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
+                        unsafeCopy = true
+                    }
+                    skippedCards.formUnion(meta.people.map(cardID))
+                    return
+                }
+                let id = key(data, secret)
+                var item = shots[id] ?? Shot(id: id, cards: [])
+                var taken = cameraTime(data, formatter: clock)
+                var timestamp: String?
+                if taken == nil, let instant = meta.taken {
+                    // Date filters use the Mac calendar. In a local clock gap
+                    // keep the trip day for preview and the exact instant for upload.
+                    let wall = trip.string(from: instant)
+                    taken = clock.date(from: wall) ?? clock.date(from: String(wall.prefix(10)) + " 12:00:00")
+                    timestamp = wire.string(from: instant)
+                }
+                if let prior = item.date, let taken, prior != taken { conflicts.insert(id) }
+                if let previous = item.takeoutTimestamp, let timestamp, previous != timestamp { conflicts.insert(id) }
+                if item.date == nil {
+                    item.date = taken
+                    item.takeoutTimestamp = timestamp
+                }
+                // The source id already changes with the bytes. File mtimes are not revisions.
+                item.revision = Date(timeIntervalSince1970: 0)
+                if meta.match != "matched" { unreliable.insert(id) }
+                item.needsReview = conflicts.contains(id) || unreliable.contains(id)
+                item.screenshot = item.screenshot || screenshot(entry.path)
+                item.googleLabels = true
+                item.hidden = item.hidden || meta.trashed == true
+                item.favorite = item.favorite || meta.favorite == true
+                if meta.archived == true { archived.insert(id) }
+                if let point = meta.location?.split(separator:",").compactMap({ Double($0) }), point.count == 2 {
+                    item.location = item.location ?? Coordinates(latitude: point[0], longitude: point[1])
+                }
+                for label in meta.people {
+                    let card = cardID(label)
+                    names[card] = Person(id: card, name: label)
+                    item.cards.insert(card)
+                }
+                shots[id] = item
+                files[id] = entry
+            }
+        }
+        progress(entries.count, entries.count)
+        guard !shots.isEmpty else { throw TakeoutIssue.layout }
+        let sorted = shots.values.sorted {
+            if $0.date == $1.date { return $0.id < $1.id }
+            return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
+        }
+        let visible = sorted.reduce(into: Set<String>()) { if !$1.hidden { $0.formUnion($1.cards) } }
+        let people = names.values.filter { visible.contains($0.id) }
+            .sorted { ($0.name,$0.id) < ($1.name,$1.id) }
+        let visibleShots = sorted.filter { !$0.hidden }
+        let totals = Totals(trashed: sorted.count - visibleShots.count,
+                            archived: visibleShots.filter { archived.contains($0.id) }.count,
+                            unlabelled: visibleShots.filter { $0.cards.isEmpty }.count,
+                            unreadable: visibleShots.filter { unreliable.contains($0.id) }.count,
+                            skippedFiles: skipped, skippedFolders: inaccessible.count, invalidJSON: invalid)
+        return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
+                    archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
+                    totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible,
+                    skippedCards: skippedCards, unsafeCopy: unsafeCopy, localZone: .current)
+    }
+
+    private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {
+        if let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+           let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
+           let exif = fields[kCGImagePropertyExifDictionary as String] as? [String:Any],
+           let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
+           let date = formatter.date(from: text) { return date }
+        return nil
+    }
+
+    public func thumbnail(_ id: String, size: Int) throws -> CGImage? {
+        guard let file = files[id] else { throw ImportProblem.changed }
+        let bytes = try file.load()
+        guard Self.key(bytes, secret) == id,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: size
+        ] as CFDictionary)
+    }
+
+    public func image(_ shot: Shot) throws -> CurrentFile {
+        guard let file = files[shot.id] else { throw ImportProblem.changed }
+        let bytes = try file.load()
+        guard Self.key(bytes, secret) == shot.id else { throw ImportProblem.changed }
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let type = CGImageSourceGetType(source) else { throw ImportProblem.noImage }
+        return try CurrentFile(bytes: bytes, type: type as String)
+    }
+}

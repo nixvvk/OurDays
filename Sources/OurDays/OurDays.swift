@@ -47,7 +47,7 @@ struct WizardView: View {
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
-                        Label(model.demo ? "Demo · fictional library" : "Apple Photos · this Mac",
+                        Label(model.demo ? "Demo · fictional library" : model.source?.takeout == nil ? "Apple Photos · this Mac" : "Google Photos Takeout",
                               systemImage: model.demo ? "sparkles" : "photo.on.rectangle")
                             .foregroundStyle(muted)
                     }
@@ -62,7 +62,10 @@ struct WizardView: View {
                 }
                 if model.busy {
                     Spacer()
-                    if model.scanningPets {
+                    if !model.readingExport.isEmpty {
+                        ProgressView(model.readingExport)
+                        Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
+                    } else if model.scanningPets {
                         ProgressView(model.petStatus).frame(maxWidth: .infinity)
                         Button("Stop") { model.petWorker?.cancel() }
                     } else { ProgressView("Reading the local People index…").frame(maxWidth: .infinity) }
@@ -192,8 +195,23 @@ struct WizardView: View {
     private var start: some View {
         Group {
             title("Choose which photos to share.",
-                  "Pick people in Apple Photos, set exclusions and preview matches. Your library stays intact.")
+                  previewText("Pick people in Apple Photos or a Google export. Check matches before sending.",
+                              "Виберіть людей у Фото Apple або в експорті Google. Перевірте збіги перед надсиланням."))
             LibraryChoiceView(model: model)
+            DisclosureGroup("Google Photos Takeout") {
+                VStack(alignment: .leading) {
+                    Text(previewText("A new export starts with fresh choices. Check Keep out again before sending.",
+                                     "У новому експорті вибір починається заново. Перед надсиланням ще раз перевірте виключення."))
+                        .font(.callout).foregroundStyle(muted)
+                    Picker(previewText("Time zone for dates without camera time", "Часовий пояс для дат без часу камери"),
+                           selection: $model.takeoutZone) {
+                        ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0) }
+                    }
+                    Button(previewText("Choose Takeout folder…", "Вибрати папку Takeout…")) {
+                        Task { await model.chooseTakeout() }
+                    }
+                }
+            }
             Label("Try the demo to practice without library access.", systemImage: "sparkles")
             Label("For a first import, choose a short date range in Rules.", systemImage: "calendar")
             Label("Connect your home album in Rules, or save private copies on this Mac.", systemImage: "folder")
@@ -211,11 +229,41 @@ struct WizardView: View {
         }
     }
 
+    private func googleKind(_ person: Person) -> some View {
+        let human = previewText("Person", "Людина")
+        let pet = previewText("Pet", "Тварина")
+        let unknown = previewText("Type?", "Хто це?")
+        let kind = model.policy.takeoutKinds?[person.id]
+        return Menu(kind.map { $0 ? pet : human } ?? unknown) {
+            Button(human) { model.setGoogleKind(person.id, pet: false) }
+            Button(pet) { model.setGoogleKind(person.id, pet: true) }
+            Button(unknown) { model.setGoogleKind(person.id, pet: nil) }
+        }.frame(width: 92).disabled(model.history.pending != nil)
+    }
+
     private var people: some View {
         Group {
             title("Who should be in the album?",
                   previewText("Only together requires another selected person or an allowed pet. Keep out always skips the whole photo.",
                               "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
+            if let export = model.source?.takeout {
+                if let issue = export.transferIssue(for: model.policy) {
+                    note(issue.localizedDescription, warning: true)
+                }
+                Text(previewText("Exact copies combined: ", "Об'єднано точних копій: ") + String(export.copies))
+                if export.totals.unreadable + export.conflicts > 0 {
+                    note(previewText("Skipped photos with missing, conflicting or unreadable Google data. Check the JSON files and refresh.",
+                                     "Фото з відсутніми, суперечливими або нечитабельними даними Google пропущено. Перевірте файли JSON та оновіть список."), warning: true)
+                }
+                if model.policy.includePets {
+                    note(previewText("Google labels can be people or pets. Choose Person to count a detected pet separately.",
+                                     "Позначки Google можуть належати людям або тваринам. Виберіть «Людина», щоб рахувати виявлену тварину окремо."))
+                }
+                if model.library.people.isEmpty {
+                    note(previewText("No named labels found. Check that the JSON files are beside the photos.",
+                                     "Не знайдено імен. Перевірте, чи файли JSON розташовані поруч із фото."), warning: true)
+                }
+            }
             if !model.demo { petOption }
             HStack {
                 TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
@@ -236,9 +284,14 @@ struct WizardView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(model.shown) { person in
-                        PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
-                                  ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
-                                  role: model.role(person))
+                        HStack {
+                            if model.source?.takeout != nil && (model.policy.includePets || person.pet) {
+                                googleKind(person)
+                            }
+                            PersonRow(person: person, count: model.library.counts[person.id] ?? 0,
+                                      ambiguous: model.shown.contains { $0.id != person.id && $0.name == person.name },
+                                      role: model.role(person))
+                        }
                         Divider()
                     }
                     if !model.demo && model.query.isEmpty {
@@ -282,19 +335,23 @@ struct WizardView: View {
     private var privacy: some View {
         Group {
             title("Anyone else to keep out?",
-                  "Is someone you want to exclude still unnamed in Photos?")
+                  model.source?.takeout == nil ? "Is someone you want to exclude still unnamed in Photos?" :
+                  previewText("Does this export miss anyone you want to exclude?", "В експорті немає когось, кого слід виключити?"))
             Picker("Unnamed people", selection: $model.needsNaming) {
                 Text("No, continue with my choices").tag(Optional(false))
                 Text("Yes, I need to name someone first").tag(Optional(true))
             }.pickerStyle(.radioGroup).labelsHidden()
             if model.needsNaming == true {
-                note(model.demo ? "Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue." :
+                note(model.source?.takeout != nil ? previewText("Name them in Google Photos and make a fresh export. Start over to choose it.",
+                    "Назвіть їх у Google Фото й створіть новий експорт. Почніть спочатку, щоб вибрати його.") :
+                     model.demo ? "Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue." :
                      "In Photos, open a picture of that person. Choose View → Show Face Names. Name the face and check the matches in People & Pets. Then refresh and mark the new card Keep out.")
                 Button(model.demo ? "Simulate refresh with Taylor" : "Refresh and check People") {
                     Task { await model.refresh() }
                 }
             }
-            note("Unnamed bystanders are allowed. If Photos misses or misidentifies a person, their picture could be included. Check the People cards before proceeding.", warning: true)
+            note(previewText("Missing or incorrect labels can let someone through. Check the cards before proceeding.",
+                             "Якщо мітка відсутня або неправильна, людина може потрапити в альбом. Перевірте картки."), warning: true)
             Text("These rules apply only to this library. A second contributor may have a separate copy.")
                 .foregroundStyle(muted)
         }
@@ -319,10 +376,12 @@ struct WizardView: View {
                                  "Правило «Принаймні дві» вже застосовує «Лише разом» до всіх."))
                     .font(.callout).foregroundStyle(muted)
             }
-            Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
+            Toggle(model.source?.takeout == nil ? "Skip screenshots" :
+                   previewText("Skip screenshots by filename", "Пропускати знімки екрана за назвою файлу"),
+                   isOn: .constant(true)).disabled(true)
             petOption
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
-            if !model.demo {
+            if !model.demo && model.source?.takeout == nil {
                 Toggle("Allow iCloud downloads for pet checks, local copies and sending", isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
@@ -383,6 +442,22 @@ struct WizardView: View {
             VStack(spacing: 9) {
                 if !model.demo { ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
+                if let issue = model.source?.takeout?.transferIssue(for: model.policy) {
+                    note(issue.localizedDescription, warning: true)
+                }
+                if let t = model.source?.takeout?.totals {
+                    total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
+                    total(previewText("Archived before filters", "В архіві до фільтрації"), t.archived)
+                    total(previewText("Without names", "Без імен"), t.unlabelled)
+                    total(previewText("Unclear Google data", "Неоднозначні дані Google"), t.unreadable)
+                    total(previewText("Screenshots", "Знімки екрана"), model.library.shots.filter { !$0.hidden && $0.screenshot }.count)
+                    total(previewText("Invalid JSON files", "Пошкоджені файли JSON"), t.invalidJSON)
+                    total(previewText("Unreadable or oversized images", "Нечитабельні або завеликі зображення"), t.skippedFiles)
+                    if t.skippedFolders > 0 {
+                        total(previewText("Folders skipped · check access and scan again",
+                                          "Пропущені папки · перевірте доступ і повторіть пошук"), t.skippedFolders)
+                    }
+                }
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {
                     total("Pet previews unavailable", model.library.shots.filter(model.policy.needsPetCheck).count)
@@ -397,13 +472,13 @@ struct WizardView: View {
                                 Text(previewText("If someone was missed, correct the labels in Photos and refresh.",
                                                  "Якщо когось не впізнано, виправте позначки у Фото й оновіть список."))
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74))]) {
-                                    ForEach(model.plan.alone, id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate) }
+                                    ForEach(model.plan.alone, id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout) }
                                 }
                             }
                         }.onDisappear { model.examplesOpen = false }
                     }
                 }
-                total("Other filters", model.plan[.skip] + model.plan[.hidden])
+                total("Other filters", model.plan[.skip] + (model.source?.takeout == nil ? model.plan[.hidden] : 0))
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
                 }
@@ -416,7 +491,7 @@ struct WizardView: View {
                     Text("A sample of recent matches").font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate) }
+                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout) }
                         }
                     }
                 }
@@ -531,6 +606,7 @@ struct LocalThumbnail: View {
     let id: String
     var region: PeopleIndex.Region?
     let since: Date?
+    var takeout: TakeoutLibrary?
     @StateObject private var thumbnail = Thumbnail()
     var body: some View {
         ZStack {
@@ -540,6 +616,13 @@ struct LocalThumbnail: View {
         }
         .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 8))
         .onAppear {
+            if let takeout {
+                Task {
+                    let picture = await Task.detached { try? takeout.thumbnail(id, size: 160) }.value
+                    if let picture { thumbnail.image = NSImage(cgImage: picture, size: .zero) }
+                }
+                return
+            }
             guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
                   !asset.isHidden else { return }
             if let since, asset.creationDate.map({ $0 >= since }) != true { return }

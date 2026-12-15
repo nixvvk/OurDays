@@ -81,7 +81,7 @@ public actor NameReview {
                         verify: @Sendable () throws -> Void) async throws -> Page {
         struct Query: Encodable {
             let albumId, library: String
-            let source = "apple-photos"
+            let source: String
             let generation, catalogRevision: Int
             let photos: [Entry]
         }
@@ -102,7 +102,7 @@ public actor NameReview {
         guard signedIn, let revision = fresh.catalogRevision, shots.count <= (fresh.pageSize ?? 0),
               local == nil || fresh.updateModes?.contains("exact") == true else { throw TransferError.changed }
         if local != nil { try verify() }
-        let query = Query(albumId:albumId, library:history.library, generation:generation,
+        let query = Query(albumId:albumId, library:history.library, source:history.source, generation:generation,
                           catalogRevision:revision, photos:rows)
         let result: Page = try await post("import/update/preview", JSONEncoder().encode(query))
         var seen = Set<String>()

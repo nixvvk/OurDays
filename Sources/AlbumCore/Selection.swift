@@ -29,6 +29,8 @@ public struct Shot: Equatable, Sendable {
     public var revision: Date?
     public var petCards = Set<String>()
     public var animal: Bool?
+    var googleLabels = false
+    var takeoutTimestamp: String?
     public var location: Coordinates?
     public var width = 0
     public var height = 0
@@ -110,6 +112,19 @@ public enum Outcome: String, CaseIterable, Sendable {
 
 public struct Policy: Codable, Sendable, Equatable {
     public var includePets = false
+    public var takeoutKinds: [String:Bool]?
+    public func typed(_ catalog: Catalog) -> Catalog {
+        guard let kinds = takeoutKinds, !kinds.isEmpty else { return catalog }
+        let pets = Set(kinds.compactMap { $1 ? $0 : nil })
+        var result = catalog
+        result.people = catalog.people.map { card in
+            pets.contains(card.id) ? Person(id:card.id, name:card.name, pet:true) : card
+        }
+        for i in result.shots.indices where result.shots[i].googleLabels {
+            result.shots[i].petCards = result.shots[i].cards.intersection(pets)
+        }
+        return result
+    }
     public var startDate: Date?
     public var rules = [String: Rule]()
     public var aliases = [String: String]()
@@ -127,7 +142,7 @@ public struct Policy: Codable, Sendable, Equatable {
     }
 
     /// Keep a veto across aliases. The wizard also requires resolving differences before send.
-    private func effectiveRule(_ card: String) -> Rule {
+    func effectiveRule(_ card: String) -> Rule {
         let own = rules[card] ?? .neutral
         guard let member = aliases[card] else { return own }
         let choices = Set(aliases.compactMap { $0.value == member ? rules[$0.key] ?? .neutral : nil })
@@ -135,7 +150,13 @@ public struct Policy: Codable, Sendable, Equatable {
     }
 
     private func hasPet(_ shot: Shot) -> Bool {
-        includePets && (!shot.petCards.isEmpty || shot.animal == true)
+        guard includePets else { return false }
+        if !shot.petCards.isEmpty { return true }
+        // Google does not say whether a label represents the same pet Vision found.
+        if shot.googleLabels && selectedCards(in: shot).contains(where: { takeoutKinds?[$0] == nil }) {
+            return false
+        }
+        return shot.animal == true
     }
 
     public func selectedCards(in shot: Shot) -> Set<String> {
