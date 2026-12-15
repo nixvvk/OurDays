@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Dark design
+
+Choosing Dark in Album settings gives the album, upload and admin pages a dark background with light text, including maps, forms, warnings and sign-in, with every pair of text and background colours readable to the common accessibility standard. Photos are never darkened or tinted, and printing stays plain. Checked: page tests for contrast, photos, printing and outside files, and a look in a browser with made-up settings. Not checked: Safari, phones, the signed-in admin lists and a full album. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Check names on photos already in the album from the Mac
 
 On an album reached over HTTPS, the Mac app's Preview offers "Check for changes…". An administrator signs in, compares the names the Photos library knows with what the album shows, can also check exact files, picks the proposals with local thumbnails and approves them. The same sheet shows the album's approval history and can undo an approval after asking. Sending new photos stays separate, and no picture is sent. Checked: the Swift build, the import checks, both demo languages and a temporary HTTPS album with a check, an approval, a repeat, history and undo. Not checked: real Photos libraries and a manual click through the signed-in sheet. No deployment.
