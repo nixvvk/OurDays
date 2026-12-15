@@ -688,6 +688,14 @@ Request `{"revision": "<from the last answer>", "offset"?, "action": "pick", "ev
 
 These routes answer `{"available": false}` (state) or `404` (pictures) when no index exists. The index is made by the recognition worker.
 
+#### GET /api/admin/people/other-faces
+
+With administrator access, request `offset` and `limit` (up to 24 groups). The optional `state` is `open`, `later` or `not_relative`. Returns a revision, total and items in descending photo count. Each item lists its id, photo and event counts, years, companion ids and up to six faces. Crops require an administrator session. Keep face ids as strings.
+
+#### POST /api/admin/people/other-faces/decide
+
+Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign` with a member id or `new` with a name and optional group (default `relatives`). Only selected, displayed faces get that name. Follow up on the remaining candidates in People. The actions `later` and `not_relative` set the group aside. Use `return` to bring it back. A stale revision returns 409. Repeat the exact request with its original key to recover a lost receipt.
+
 #### GET /api/admin/people
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
