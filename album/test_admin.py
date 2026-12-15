@@ -146,6 +146,63 @@ class TrainingTests(AdminBase):
    self.assertEqual(q.progress(db)['failed'],1)
    self.assertFalse(training.dashboard(db)['modules'][0]['running'])
 
+ def test_back_accepts_the_open_card_only_for_the_last_answerer(self):
+  from hosting import training as t
+  self.login()
+  url=self.root_url+'/documents'
+  self.server.admin.training_sources={'documents':lambda db:[
+    t.Card((p,), 'border',.42,p) for p in 'abc']}
+  self.assertEqual(self.request(url+'/more',{'revision':0,'retry':'start'})[0],200)
+  q=self.request(url+'/round')[1]['question']['id']
+  self.assertEqual(self.request(url+'/answer',{'revision':1,'retry':'first','question':q,'answer':'unsure'})[0],200)
+  current=self.request(url+'/round')[1]
+  body={'revision':current['revision'],'retry':'back','question':current['question']['id']}
+  self.assertNotEqual(body['question'],q)
+  with patch.object(self.server.admin,'who',return_value='Fern'):
+   self.assertEqual(self.request(url+'/back',body)[0],409)
+  self.assertEqual(self.request(url+'/back',dict(body,question=body['question']+1))[0],409)
+  self.assertEqual(self.request(url+'/back',dict(body,revision=1))[0],409)
+  done=self.request(url+'/back',body)
+  self.assertEqual(done[0],200)
+  self.assertEqual(self.request(url+'/back',body),done)
+  self.assertEqual(self.request(url+'/round')[1]['question']['id'],q)
+
+ def test_upgrade_preserves_existing_retry_receipts(self):
+  from contextlib import closing
+  from hosting import processing,training,training_journal
+  with closing(sqlite3.connect(':memory:')) as db:
+   processing.migrate(db)
+   training.migrate(db)
+   db.execute("INSERT INTO training_receipt VALUES('Sky','key','hash','{}')")
+   now=int(time.time())
+   training_journal.migrate(db)
+   processing.save_receipt(db,'Fern','key','other',{})
+   old=db.execute("SELECT digest,response,created FROM training_receipt WHERE admin='Sky'").fetchone()
+   self.assertEqual(old[:2],('hash','{}'))
+   self.assertGreaterEqual(old[2],now)
+
+ def test_receipt_expiry_preserves_decisions_and_recent_retries(self):
+  from hosting import training as t
+  self.login()
+  url=self.root_url+'/documents'
+  self.server.admin.training_sources={'documents':lambda db:[
+    t.Card((p,), 'border',.4,p) for p in 'abc']}
+  start={'revision':0,'retry':'start'}
+  self.assertEqual(self.request(url+'/more',start)[0],200)
+  first=self.request(url+'/round')[1]['question']['id']
+  answer={'revision':1,'retry':'one','question':first,'answer':'document'}
+  done=self.request(url+'/answer',answer)
+  self.assertEqual(done[0],200)
+  with opened(self.server.store.db,timeout=10) as db:
+   db.execute("UPDATE training_receipt SET created=created-31*86400 WHERE retry='start'")
+  second=self.request(url+'/round')[1]['question']['id']
+  self.assertEqual(self.request(url+'/answer',dict(answer,retry='two',question=second,revision=2))[0],200)
+  self.assertEqual(self.request(url+'/more',start)[0],409)
+  self.assertEqual(self.request(url+'/answer',answer),done)
+  with opened(self.server.store.db,timeout=10) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM training_answer').fetchone()[0],2)
+   self.assertEqual(db.execute('SELECT count(*) FROM training_receipt').fetchone()[0],2)
+
  def test_undo_skips_later_runs_and_manual_edits_even_when_values_match(self):
   from hosting import training_journal as j
   self.login()

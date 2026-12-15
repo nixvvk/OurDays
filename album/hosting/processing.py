@@ -78,6 +78,13 @@ def restored(db):
     db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=0 WHERE state='working'")
 
 
+def save_receipt(db, actor, retry, digest, result):
+    now = int(time.time())
+    db.execute('DELETE FROM training_receipt WHERE created<?', (now - 30 * 86400,))
+    db.execute('INSERT INTO training_receipt(admin,retry,digest,response,created) VALUES(?,?,?,?,?)',
+               (actor, retry, digest, json.dumps(result), now))
+
+
 def epoch(db):
     if db.execute("SELECT 1 FROM settings WHERE key='restore.pending'").fetchone():
         return None

@@ -8,6 +8,10 @@ except ImportError:
 
 
 def migrate(db):
+    # Old receipts have no timestamp. Give upgrades a full retry window.
+    db.execute('ALTER TABLE training_receipt ADD COLUMN created INTEGER NOT NULL DEFAULT 0')
+    db.execute('UPDATE training_receipt SET created=?', (int(time.time()),))
+    db.execute('CREATE INDEX receipt_expiry ON training_receipt(created)')
     db.execute("""CREATE TABLE training_action(id INTEGER PRIMARY KEY,run,module,object_type,object_id,
         action,before,after,version_before,version_after,actor,undo_of UNIQUE,
         UNIQUE(module,object_type,object_id,version_after))""")

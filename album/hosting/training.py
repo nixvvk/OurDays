@@ -169,7 +169,10 @@ def last_answer(db, module):
 
 def back(db, module, actor, question):
     last = last_answer(db, module)
-    if not last or last[1:] != (question, actor):
+    rows = pending(db, module)
+    # Older pages submit the open card. Only the last author can undo, and
+    # only their latest answer from this same open round is retracted.
+    if not last or last[2] != actor or not rows or question not in (last[1], rows[0][0]):
         raise FileExistsError
     db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), last[0]))
 
@@ -226,7 +229,7 @@ def request(admin, db, route, post, data):
     else:
         raise LookupError('Not found')
     db.execute('UPDATE training_module SET revision=revision+1 WHERE module=?', (module,))
-    db.execute('INSERT INTO training_receipt VALUES(?,?,?,?)', (actor, retry, digest, json.dumps(result)))
+    processing.save_receipt(db, actor, retry, digest, result)
     return 200, result
 
 

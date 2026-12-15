@@ -93,7 +93,8 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 | `admin_purged` | Photos deleted for good. | `photo` (primary key), `event`, `kind` (`album` or `upload`), `at` | `Admin.delete` | Never |
 | `training_module`, `training_rule` | Current revision and versioned rules | `module`, `revision`, `version` | Training | Never |
 | `training_round`, `training_question` | One open round per module. Questions hold identifiers and numeric evidence only. | `id`, `round`, `position`, `subject` | Training | Never |
-| `training_answer`, `training_receipt` | Decisions and idempotent administrator responses | `question`, `admin`, `retry` | Training | Never |
+| `training_answer` | Decisions | `question`, `admin`, `retry` | Training | Never |
+| `training_receipt` | Idempotent administrator responses | `admin`, `retry`, `created` | Training | After 30 days on a subsequent write |
 | `training_action` | Versioned actions and their inverses, scoped to one object and module | `run`, `object_type`, `object_id`, `actor`, `version_after`, `undo_of` | Training and manual actions | Never |
 | `training_run` | Reports for each application of a rule | `id`, `module`, `version`, `state` | Training | Never |
 | `processing_epoch` | Identifies this restore. The next start after restore changes the value. | `id`, `value` | Backup initialization | Yes, on restore. |

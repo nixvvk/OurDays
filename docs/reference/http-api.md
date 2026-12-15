@@ -524,13 +524,13 @@ Reads `{module, revision, round, total, answered, question}`. Without an open ro
 Private, uncached JPEG for a current question. For closed cards wait for an explicit Show action before fetching. Cover the next card again.
 
 #### POST /api/admin/training/<module>/more
-All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
+All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Successful writes prune retry receipts older than 30 days. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
 
 #### POST /api/admin/training/<module>/back
-After a reload, GET the round again. When `canBack` is true, send the returned `lastQuestion` as `question` to retract your latest answer. Other administrators receive null for that ID. A stale revision or a closed round returns 409.
+After a reload, GET the round again. When `canBack` is true, send the returned `lastQuestion` as `question` to retract your latest answer. Older pages may send the current open card ID instead. Either ID retracts only the last answer in that round. Other administrators receive null for the previous ID and cannot undo it. A stale revision or a closed round returns 409.
 
 #### GET /api/admin/training/<module>/runs
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
