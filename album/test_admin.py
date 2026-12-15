@@ -216,6 +216,22 @@ class TrainingTests(AdminBase):
   self.assertFalse(t.should_continue(2,[False]*7+[True]))
   self.assertTrue(t.should_continue(4,[False]*8+[True]*2))
   self.assertFalse(t.should_continue(5,[True]*10))
+ def test_audit_sample_does_not_block_an_edit_and_discards_the_stale_pool(self):
+  self.login()
+  admin=self.server.admin
+  url=self.root_url+'/documents/audit'
+  def source(db):
+   with opened(admin.store.db,timeout=.15) as second:
+    second.execute("INSERT INTO admin_purged VALUES('removed','day','admin','now')")
+   return {'removed':('document','moment')},set()
+  admin.training_candidates={'documents':source}
+  body=dict(retry='audit-edit',revision=0)
+  self.assertEqual(self.request(url,body)[0],409)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM training_audit').fetchone()[0],0)
+  admin.training_candidates={'documents':lambda db:({'sample':('document','moment')},set())}
+  self.assertEqual(self.request(url,body)[0],200)
+
  def test_audit_freezes_independent_cases_and_never_uses_partial_results(self):
   from contextlib import closing
   from hosting import filter_audit as audit,training

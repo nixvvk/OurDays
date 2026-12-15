@@ -53,13 +53,14 @@ def approved(db, module):
     return json.loads(row[0]) if row else {}
 
 
-def start(admin, db, module, version, actor):
+def prepare(admin, db, module):
     provider = getattr(admin, 'training_candidates', {}).get(module)
     if module not in FILTERS or not provider:
         raise ValueError('Invalid request')
     if status(db, module)['state'] != 'none' or db.execute(
             "SELECT 1 FROM training_run WHERE module=? AND state='running'", (module,)).fetchone():
         raise FileExistsError
+    stamp = db.execute('PRAGMA data_version').fetchone()
     candidates, used = provider(db)
     # One representative per repeat group, in both the audit and the action.
     # Exclude entire groups used for tuning. Do not extrapolate to their siblings.
@@ -68,12 +69,21 @@ def start(admin, db, module, version, actor):
         if scene not in scenes:
             pool[key] = kind
             scenes.add(scene)
-    if not pool:
-        return None
     sample = random.SystemRandom().sample(sorted(pool), min(len(pool), 60))
+    return stamp, json.dumps(pool), sample
+
+
+def start(db, module, version, actor, prepared):
+    # Groups, withdrawals or training signals may have changed the audit
+    # population. Fail closed if there was a commit while building the sample.
+    stamp, pool, sample = prepared
+    if stamp != db.execute('PRAGMA data_version').fetchone():
+        raise FileExistsError
+    if not sample:
+        return None
     audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample)
                 VALUES(?,?,?,?,?,?)""", (module, version, time.time(), actor,
-                                         json.dumps(pool), json.dumps(sample))).lastrowid
+                                         pool, json.dumps(sample))).lastrowid
     return page(db, audit, module, version, actor, sample)
 
 

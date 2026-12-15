@@ -347,7 +347,7 @@ def request(admin, db, route, post, data):
     if not isinstance(retry, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', retry) or type(data.get('revision')) is not int:
         raise ValueError('Invalid request')
     digest = hashlib.sha256(json.dumps([route, data], sort_keys=True).encode()).hexdigest()
-    preparing = action == 'more'
+    preparing = action in ('more', 'audit')
     if preparing:
         # A concurrent duplicate can win while preparing. Recheck its receipt
         # first under the lock, even if the module revision has advanced.
@@ -356,7 +356,8 @@ def request(admin, db, route, post, data):
         if (stamp and before[0] == data['revision'] and not pending(db, module)
                 and replay(db, actor, retry, digest) is None):
             decisions = preparation_state(db)
-            prepared = prepare_more(admin, db, module)
+            prepared = (filter_audit.prepare(admin, db, module) if action == 'audit'
+                        else prepare_more(admin, db, module))
         else:
             stamp = None
     view = lock_decision(admin, db, module, action, actor, retry, digest)
@@ -381,7 +382,7 @@ def request(admin, db, route, post, data):
     if action == 'audit':
         if pending(db, module):
             raise FileExistsError
-        result['round'] = filter_audit.start(admin, db, module, version, actor)
+        result['round'] = filter_audit.start(db, module, version, actor, prepared)
     elif action == 'more':
         if pending(db, module):
             raise FileExistsError
