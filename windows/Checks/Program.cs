@@ -243,6 +243,10 @@ try
     CheckStartDate(root.FullName);
     Console.WriteLine("Windows start-date EXIF reader, 30-day overlap suggestion and filter passed.");
 
+    // E3: Optional sender selection ("Who is sending these photos?"), persisted per album and sent only when advertised.
+    await CheckSender(root.FullName);
+    Console.WriteLine("Windows optional sender picker (recordsSenders, persistence, pet rejection, Rather not say) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -745,6 +749,69 @@ static void CheckStartDate(string parentRoot)
     Check(restored.StartDate == new DateOnly(2026, 7, 1) && restored.Count == 1, "start date persisted and restored");
 }
 
+static async Task CheckSender(string parentRoot)
+{
+    var folder = Path.Combine(parentRoot, "e3-sender");
+    var sdir = Path.Combine(parentRoot, "e3-state");
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "a.jpg"), "img-a");
+    File.WriteAllText(Path.Combine(folder, "b.jpg"), "img-b");
+    File.WriteAllText(Path.Combine(folder, "c.jpg"), "img-c");
+
+    // 1. When album does not advertise recordsSenders, no sender is sent.
+    {
+        var server = new ResumeSimulated { RecordsSenders = false };
+        using var client = new AlbumClient(server);
+        var dest = await client.Connect("https://no-sender.test");
+        Check(!dest.Info.RecordsSenders, "recordsSenders false when omitted/disabled");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        sel.SetSender("ivy");
+        sel.Assign(lib.Photos.Single(p => p.Relative == "a.jpg"), [dest.Info.Members[0]]);
+        await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+        Check(server.BatchSenders.Count == 1 && server.BatchSenders[0] == null, "omits sender when album does not record senders");
+    }
+
+    // 2. When album advertises recordsSenders: true, person sender is sent, persisted, changeable, and pets are excluded.
+    {
+        var server = new ResumeSimulated { RecordsSenders = true };
+        var st = new StateStore(sdir);
+        using var client = new AlbumClient(server);
+        var dest = await client.Connect("https://with-sender.test");
+        Check(dest.Info.RecordsSenders, "recordsSenders advertised");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        Check(sel.PersonSenders.All(m => m.Kind == "person") && sel.PersonSenders.Length == 2, "only people offered as senders");
+        // Pet ID cannot be selected as sender.
+        sel.SetSender("pip");
+        Check(sel.SenderId == null && !sel.SenderChosen, "pet rejected as sender");
+        // Choose Ivy -> sent and persisted.
+        sel.SetSender("ivy");
+        Check(sel.SenderId == "ivy" && sel.SenderChosen, "person selected as sender");
+        sel.Assign(lib.Photos.Single(p => p.Relative == "a.jpg"), [dest.Info.Members[0]]);
+        await client.SendWithState(sel, "win-key", st, null, default);
+        Check(server.BatchSenders.Last() == "ivy", "sender sent on batch create");
+
+        // Reopen: remembered per album.
+        var sel2 = new Selection(lib, dest);
+        sel2.RestoreFrom(st.Load(dest.Address)!);
+        Check(sel2.SenderId == "ivy" && sel2.SenderChosen, "sender remembered across restart");
+
+        // Change to Rather not say (null) -> omits sender and remembers choice.
+        sel2.SetSender(null);
+        Check(sel2.SenderId == null && sel2.SenderChosen, "Rather not say remembered");
+        sel2.Assign(lib.Photos.Single(p => p.Relative == "b.jpg"), [dest.Info.Members[0]]);
+        await client.SendWithState(sel2, "win-key", st, null, default);
+        Check(server.BatchSenders.Last() == null, "Rather not say omits sender field");
+
+        // Removed member in saved state resets SenderId and SenderChosen.
+        var stale = st.Load(dest.Address)! with { SenderId = "gone-member", SenderChosen = true };
+        var sel3 = new Selection(lib, dest);
+        sel3.RestoreFrom(stale);
+        Check(sel3.SenderId == null && !sel3.SenderChosen, "removed sender cleared on restore");
+    }
+}
+
 sealed class ResumeSimulated : HttpMessageHandler
 {
     private sealed class BatchData
@@ -757,11 +824,13 @@ sealed class ResumeSimulated : HttpMessageHandler
     private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
     public int BatchesCreated, TotalUploads, FinishCalls;
     public int AfterUploads;
+    public bool RecordsSenders;
     public string? RejectBody;
     public string RejectError = "The server is running low on free space";
     public int InterruptedUploads;
     public int TransientDisconnects, Transient503s;
     public Action? OnHitUpload;
+    public readonly List<string?> BatchSenders = [];
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FirstBatchFinishedIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> FinishedBatches = new(StringComparer.Ordinal);
@@ -785,8 +854,9 @@ sealed class ResumeSimulated : HttpMessageHandler
             case "/api/import/info":
                 return Reply(new AlbumInfo(2, "Resume Demo", [
                     new Member("ivy", "Ivy", [], "person"),
-                    new Member("kit", "Kit", [], "person")
-                ]));
+                    new Member("kit", "Kit", [], "person"),
+                    new Member("pip", "Pip", [], "pet")
+                ], RecordsSenders: RecordsSenders));
             case "/api/uploads/status":
                 return Reply(new Limits(true, true, true, 5000, 3, ["JPEG", "PNG"]));
             case "/api/import/known":
@@ -802,6 +872,12 @@ sealed class ResumeSimulated : HttpMessageHandler
                     return Reply(new { known = matched });
                 }
             case "/api/import/batches":
+                using (var bdoc = JsonDocument.Parse(body))
+                {
+                    BatchSenders.Add(bdoc.RootElement.TryGetProperty("sender", out var senderEl)
+                        ? senderEl.GetString()
+                        : null);
+                }
                 string bid = (++BatchesCreated).ToString("x32");
                 batches[bid] = new BatchData();
                 return Reply(new { id = bid }, 201);

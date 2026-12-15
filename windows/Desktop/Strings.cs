@@ -114,6 +114,8 @@ internal static class Strings
         w.AlbumAddressHint.Text = "Вставте адресу, яку показує комп’ютер із вашим альбомом. Під’єднання лише зчитує імена й обмеження. Фото ще не надсилаються.";
         w.AlbumHttpWarning.Text = "Краще використовувати HTTPS. Локальна адреса HTTP передає фото й координати мережею без шифрування.";
         w.LabelSearch.ToolTip = "Пошук підписів Google";
+        w.SenderLabel.Text = "Хто надсилає ці фото?";
+        w.SenderHint.Text = "Видно лише адміністраторам для цього імпорту. Запам’ятовується для цього альбому й змінюється будь-коли.";
         w.UseStartDate.Content = "Лише фото, зняті не раніше";
         w.FilterAllItem.Content = "Усі доступні";
         w.FilterSelectedItem.Content = "Лише вибрані";

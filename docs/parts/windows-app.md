@@ -51,7 +51,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Safe resume when files changed, deleted, deselected or now kept out (D3) | Has (P1) | Leaves changed/deleted/deselected/blocked files out of the old batch; never finishes a now-blocked photo; sends edited files in the next batch; keeps earlier receipts. |
 | Continue past one bad/locked file or brief disconnect, bilingual errors | Has (P2) | Skips oversized (`> MaxFileBytes`), locked, or vanished single files with counts & reasons on the final page; resends once on `"Upload interrupted"` and stops with the album's own message (keeping the checkpoint) on any other HTTP 400 (such as low disk space); retries transient disconnects/restarts; translates all window messages to English and Ukrainian. |
 | Album identity & restore generation memory (`albumId` / `generation`) | Will get (H5) | Re-checks everything when a new or restored album appears at the same address. |
-| Ask who is sending ("Who is sending these photos?") | Will get (E3) | Added after the album service records senders (B1). |
+| Ask who is sending ("Who is sending these photos?") | Has (E3) | Shown on Step 3 only when the album advertises `recordsSenders: true`; lists family people and "Rather not say", remembered per album and changeable anytime. |
 | Scan-of-old-photos import option (ignore scanner dates, year or unknown) | Will get (I2) | Added after scan-import mode lands in the album service. |
 | Local copies export (`Local copies…`) | Not needed | Windows already reads from ordinary local folders on disk. |
 
@@ -221,7 +221,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 
 | Check | How to run | Covers |
 |---|---|---|
-| `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default, persistent resume (P1), resilience (P2), EXIF start-date filter (P3), and on Windows the real WPF window walk-through with mid-import close, resume, repeat and Ukrainian UI (P4) |
+| `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default, persistent resume (P1), resilience (P2), EXIF start-date filter (P3), optional sender picker (E3), and on Windows the real WPF window walk-through with mid-import close, resume, repeat and Ukrainian UI (P4) |
 | `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: originals, dates, tags, and a repeat import |
 | `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |
 | `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |
