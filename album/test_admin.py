@@ -2245,8 +2245,12 @@ class AdminUploadTests(AdminBase):
    begun.set()
    if not release.wait(12):raise TimeoutError
    return lambda db:None
-  handler.uses_model=False  # Slow bookkeeping, no model slot needed.
-  store.processing_handlers={'documents':handler}
+  original=store.processing_handlers['documents']
+  class Slow:
+   uses_model=False  # Slow bookkeeping, no model slot needed.
+   def __getattr__(self,key):return getattr(original,key)
+   def __call__(self,part):return handler(part)
+  store.processing_handlers['documents']=Slow()
   try:
    self.publish_upload()
    store.wake.set()
