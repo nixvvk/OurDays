@@ -85,8 +85,10 @@ def allowed(db, module, version):
         WHERE module=? AND version=? AND state='passed'""", (module, version)).fetchone()
 
 
-def hide(worker, db, run, photo, event, kind):
+def hide(worker, db, run, photo, event, kind, expected):
     module, source = worker.module, 'filter-'+worker.module
+    if journal.latest(db, module, 'hold', photo)[1] != expected:
+        return
     if db.execute("SELECT 1 FROM photo_hold WHERE reason=? AND photo=?", (module, photo)).fetchone():
         return
     if db.execute("SELECT 1 FROM review_items WHERE kind=? AND photo=? AND state!='open'",
@@ -103,7 +105,8 @@ def hide(worker, db, run, photo, event, kind):
             return
         event = dict(event, hiddenPhotos=edit.get('hiddenPhotos', event.get('hiddenPhotos', [])))
     worker.admin.decide_holds(db, [event], module, {photo}, set(), f'{source}:{run}:{kind}')
-    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run)
+    # Inserting the actual hold added one edit marker in this transaction.
+    journal.record(db, module, 'hold', photo, 'hide', False, True, run=run, expected=expected+1)
     db.execute("""INSERT INTO review_items(kind,photo,score,source,state,created_at)
         VALUES(?,?,0,?,'hidden',?) ON CONFLICT(kind,photo) DO UPDATE SET
         source=excluded.source,state='hidden',score=0""", (worker.review_kind, photo, source, str(time.time())))
@@ -120,13 +123,14 @@ def prepare(worker, part):
             return None
         if part.kind == 'run' and part.version != str(version):
             return None
+        stamps = {p: journal.latest(db, module, 'hold', p)[1] for p in part.photos}
     saved = worker.cache.all(module, worker.model, list(part.photos))
     actions = []
     for photo, values in saved.items():
         item = worker.index.get(photo)
         kind = worker.auto_kind(values, json.loads(raw))
         if item and kind and not item[0].get('deleted'):
-            actions.append((photo, item[0], kind))
+            actions.append((photo, item[0], kind, stamps[photo]))
     if not actions:
         return None
 

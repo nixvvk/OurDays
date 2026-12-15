@@ -406,6 +406,42 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],404)
    self.assertIn('file:photo-a',worker.audit_pool(db)[1])
 
+ def test_filter_action_prepared_before_rule_restore_cannot_publish(self):
+  from contextlib import closing
+  from types import SimpleNamespace
+  from hosting import document_rounds,filter_holds,training_journal as j
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  worker.index=admin.review_index()
+  worker.score('photo-a',worker.index['photo-a'][1])
+  part=SimpleNamespace(kind='index-new',photos=['photo-a'])
+  api=self.root_url+'/documents'
+  with closing(admin.store.connect()) as db:
+   with db:j.signal(admin,db,'documents','manual','ordinary','Sky','prior')
+   with db:j.recalculate(admin,db,'documents')
+   self.assertIsNone(filter_holds.prepare(worker,part))
+   with db:
+    db.execute("UPDATE training_run SET state='done'")
+    db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state)
+                  VALUES('documents',2,1,'Sky','{}','[]','passed')""")
+   self.assertTrue(filter_holds.allowed(db,'documents',2))
+   self.assertFalse(filter_holds.allowed(db,'nudity',2))
+   work=filter_holds.prepare(worker,part)
+   self.assertIsNotNone(work)
+   rev=self.request(api+'/runs')[1]['revision']
+   result=self.request(api+'/restore',dict(version=1,revision=rev,retry='restore'))
+   self.assertEqual(result[0],200,result)
+   self.assertEqual(j.rule(db,'documents')[0],3)
+   self.assertFalse(filter_holds.allowed(db,'documents',2))
+   self.assertFalse(filter_holds.allowed(db,'documents',3))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    work(db)
+   self.assertFalse(admin.hidden_ids())
+   self.assertIsNone(filter_holds.prepare(worker,part))
+
  def test_new_photo_uses_verified_version_only_and_never_rehides_a_return(self):
   from contextlib import closing
   from hosting import document_rounds,processing,training_journal as journal
