@@ -33,6 +33,49 @@ class InterfaceTests(unittest.TestCase):
             self.assertLessEqual(len(c['faces']), 12)
         return result
 
+    def test_plan_reuses_links_tracks_relabels_and_never_publishes(self):
+        from hosting.people_worker import Reader
+        from hosting.people_input import Snapshot
+        from .matcher import Gallery
+        from .incremental import Links
+        from . import plan as planner
+        import sys
+
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            reader = Reader(folder/'db', sys.executable, folder)
+            files = {}
+            with closing(sqlite3.connect(reader.path)) as db, db:
+                db.execute('CREATE TABLE readings(photo PRIMARY KEY,stamp,model,faces,width,height)')
+                for p, rows in self.readings.items():
+                    blob = json.dumps([dict(f, vector=f['vector'].astype('<f4').tobytes().hex()) for f in rows])
+                    db.execute('INSERT INTO readings VALUES(?,?,?,?,800,600)', (p,'same',VERSION,blob))
+                    files[p] = (folder/p, 'same')
+            def view():
+                return reader.plan(Snapshot('demo', self.data, files))
+            first = view()
+            self.assertEqual(len([r for r in first['faces'] if r['suggestion']]),80)
+            self.assertEqual(len(first['faces']),180)
+            self.assertEqual(first['names'], [])
+            self.assertEqual(first['faces'][80]['suggestion']['person'], 'a')
+            with Links(reader.links) as links, patch.object(Gallery, 'rank', side_effect=AssertionError):
+                same = planner.plan(self.data, self.readings, self.shape, links=links)
+            self.assertEqual(json.loads(json.dumps(same)), first)
+            self.data['photos'][80]['ineligible'] = ['a']
+            constrained = view()
+            self.assertIsNone(constrained['faces'][80]['suggestion'])
+            self.assertFalse(any(c.get('person')=='a' and ['80',0] in c['faces'] for c in constrained['cards']))
+            self.data['photos'][80].pop('ineligible')
+            for photo in self.data['photos']:
+                if photo['names']==['a']:
+                    photo.update(names=[], named=False)
+            last = view()
+            self.assertEqual(last['people']['a']['examples'], 0)
+            self.assertIsNone(last['faces'][80]['suggestion'])
+            self.assertEqual(last['names'], [])
+            self.assertEqual(last, json.loads(json.dumps(plan(self.data, self.readings, self.shape))))
+            self.assertEqual(list(folder.glob('.face-*')), [])
+
     def test_parent_overrides_and_vetoes(self):
         veto = saved(is_not=['a', 'c'])
         for answer in (veto, saved(nobody=True), saved()):

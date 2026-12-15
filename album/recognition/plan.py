@@ -49,7 +49,7 @@ def unique(items, field):
     return result
 
 
-def plan(data, readings, dimensions=None):
+def plan(data, readings, dimensions=None, *, links=None):
     version = data['interface']
     if type(version) is not int or version not in (1, 2):
         raise ValueError
@@ -88,11 +88,13 @@ def plan(data, readings, dimensions=None):
             seen.add(pair)
     queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
     ranks = {}
-    if selected and queries:
+    if selected and queries and links is not None:
+        ranks = links.rank(queries, selected, examples, faces, photos, events, code)
+    elif selected and queries:
         def features(keys):
             return [faces[k]['vector'] for k in keys]
         def meta(keys):
-            return dict(years=[photos[p]['year'] for p, _ in keys],
+            return dict(years=[max(1,photos[p]['year']) for p, _ in keys],
                         blocks=[events[photos[p]['event']] for p, _ in keys])
         gallery = Gallery(features(selected), members=[code[examples[k]] for k in selected],
                           cases=list(range(1, len(selected)+1)), **meta(selected))
@@ -120,7 +122,7 @@ def plan(data, readings, dimensions=None):
                 ranking = ranks.get(key, [])
                 if result and ranking:
                     top = known[ranking[0].member-1]
-                    if top not in taken:
+                    if top not in taken and top not in photo.get('ineligible', ()):
                         strength = 'sure' if result > 0 else 'ask'
                         suggestion = dict(person=top, strength=strength)
                         if top in members:
@@ -147,6 +149,13 @@ def plan(data, readings, dimensions=None):
         from .questions import schedule
         questions, reserved = schedule(
             photos, faces, labels, veto, ranks, known, rows, questions, limits)
+        for card in questions:
+            card['faces'] = [key for key in card['faces']
+                             if card.get('person') not in photos[key[0]].get('ineligible', ())]
+        questions = [card for card in questions if card['faces']]
+        for row in rows:
+            if row['suggestion'] and row['suggestion']['person'] in photos[row['photo']].get('ineligible', ()):
+                row['suggestion'] = None
         unknown = [k for k in unknown if k not in reserved]
     recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
     summary = {}
@@ -162,14 +171,17 @@ def plan(data, readings, dimensions=None):
     return result
 
 
-def execute(faces, source, output):
+def execute(faces, source, output, cache=None):
     if output.resolve() in (faces.resolve(), source.resolve()):
         raise ValueError
     data = json.loads(source.read_text(encoding="utf-8"))
+    wanted = {p['photo'] for p in data['photos']}
     readings, dimensions = {}, {}
     with closing(sqlite3.connect(faces.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         columns = 'photo,faces,width,height' if data['interface'] == 2 else 'photo,faces'
         for key, raw, *shape in db.execute(f'SELECT {columns} FROM readings WHERE model=?', (VERSION,)):
+            if key not in wanted:
+                continue
             if shape:
                 dimensions[key] = shape
             items = json.loads(raw)
@@ -179,7 +191,14 @@ def execute(faces, source, output):
                     raise ValueError
                 item['vector'] = v
             readings[key] = items
-    result = plan(data, readings, dimensions)
+    if cache is None:
+        result = plan(data, readings, dimensions)
+    else:
+        from .incremental import Links
+        if cache.resolve() in (faces.resolve(), source.resolve(), output.resolve()):
+            raise ValueError
+        with Links(cache) as links:
+            result = plan(data, readings, dimensions, links=links)
     tmp = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=output.parent, delete=False) as f:
@@ -197,9 +216,10 @@ def main():
     parser = argparse.ArgumentParser()
     for option in ('faces', 'input', 'output'):
         parser.add_argument('--' + option, type=Path, required=True)
+    parser.add_argument('--links', type=Path)
     args = parser.parse_args()
     try:
-        execute(args.faces, args.input, args.output)
+        execute(args.faces, args.input, args.output, args.links)
     except (Exception, KeyboardInterrupt):
         return 3
     return 0

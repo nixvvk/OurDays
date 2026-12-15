@@ -107,3 +107,24 @@ class Reader:
                 db.execute('''CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,
                               faces TEXT,width INTEGER,height INTEGER)''')
                 db.executemany('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)', rows)
+
+    @property
+    def links(self):
+        return self.path.with_suffix('.links.sqlite3')
+
+    def plan(self, snapshot):
+        """Refresh from saved readings, including when only metadata changed."""
+        if self.dirty(snapshot):
+            raise FileExistsError
+        self.check()
+        with tempfile.TemporaryDirectory(dir=self.path.parent, prefix='.face-') as name:
+            folder = Path(name)
+            source, out = folder/'input', folder/'plan'
+            source.write_text(json.dumps(snapshot.data, allow_nan=False), encoding='utf-8')
+            self.child('plan', '--faces', self.path, '--input', source, '--output', out, '--links', self.links)
+            result = json.loads(out.read_text(encoding='utf-8'))
+            if (result['interface'] != 2 or result['rule'] != snapshot.data['rule']['version']
+                    or result['names'] != [] or {r['id'] for r in result['placements']} !=
+                    {r['id'] for r in snapshot.data['saved']}):
+                raise ValueError
+            return result
