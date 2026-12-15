@@ -734,6 +734,8 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE TABLE IF NOT EXISTS photo_dates(source TEXT NOT NULL,photo TEXT NOT NULL,target TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(source,photo));
+    CREATE TABLE IF NOT EXISTS date_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(
@@ -1237,12 +1239,13 @@ class UploadStore:
   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
   if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
   assigned=[];result=[];existing_events=events if events is not None else {e['id']:e for e in self.events()}
+  dated=self.date_events(con)
   for n,group in enumerate(groups):
    if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
    for k,limit in [('title',160),('place',160),('notes',20000),('target',160)]:
     if not isinstance(group.get(k,''),str) or len(group.get(k,''))>limit:raise ValueError('Check the event descriptions')
    target=group.get('target','');title=group.get('title','').strip();place=group.get('place','').strip()
-   if target and target not in existing_events:raise ValueError('The original event has changed. Refresh the plan.')
+   if target and (target not in existing_events or target in dated):raise ValueError('The original event has changed. Refresh the plan.')
    if not target and not title:raise ValueError('A new event needs a title')
    # A new week or trip group is known by an id of its own, so later photos of that week or trip find it.
    own=group.get('id','')
@@ -1319,6 +1322,7 @@ class UploadStore:
   if not isinstance(source,str) or not source.startswith('uploaded-event-') or not isinstance(into,str) or source==into:raise ValueError('Invalid events to merge')
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
+   if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
    row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
    if not row:raise LookupError('Event not found')
    existing={e['id']:e for e in self.events()}
@@ -1345,6 +1349,7 @@ class UploadStore:
   if not isinstance(source,str) or not isinstance(into,str) or source==into or not isinstance(ids,list) or not ids or any(type(i) is not str for i in ids):raise ValueError('Invalid events to move')
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
+   if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
    row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
    existing={e['id']:e for e in self.events()}
    if not row:
@@ -1408,6 +1413,7 @@ class UploadStore:
   if True:
    with self.lock,self.connect() as con:
     con.execute('BEGIN IMMEDIATE')
+    if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
     dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
     if dst_row:
      dst=json.loads(dst_row[0])
@@ -1721,10 +1727,11 @@ class UploadStore:
    if 'import' in spec:
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     groups={}
-    self.folder_group(spec['import'],dict(d,id=ident),item,groups,current)
+    self.folder_group(spec['import'],dict(d,id=ident),item,groups,current,self.date_events(con))
     return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
-  day=date[:10];events=[e for e in current.values() if not e.get('deleted')];candidates,nearest=self.near_events({**d,'date':date},events)
+  dated=self.date_events(con)
+  day=date[:10];events=[e for e in current.values() if not e.get('deleted') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
   target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
@@ -1834,8 +1841,9 @@ class UploadStore:
   else:
    homes,away_km,bridge_km,weekly=rules;everything=[]
   taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
+  dated=self.date_events() if rules is None else set()
   for e in everything:
-   if e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
+   if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
@@ -1934,7 +1942,7 @@ class UploadStore:
     con.execute('UPDATE upload_hints SET file=? WHERE file=?',(first['id'],f['id']))
     con.execute("UPDATE upload_hints SET file=? WHERE file=''",(f['id'],))
  @staticmethod
- def folder_group(spec,file,item,groups,existing):
+ def folder_group(spec,file,item,groups,existing,dated=frozenset()):
   # Keep a folder together across batches without merging different libraries
   # or placing a year-only picture in somebody's dated trip.
   date=file.get('date') or ''
@@ -1942,6 +1950,7 @@ class UploadStore:
   title=file.get('folder') or 'Old photos'
   key=json.dumps([spec['source'],spec['library'],title,date]).encode()
   eid='uploaded-event-folder-'+hashlib.sha256(key).hexdigest()[:32]
+  while eid in dated:eid='uploaded-event-folder-'+hashlib.sha256(eid.encode()).hexdigest()[:32]
   item.update(date=date,datePrecision='year' if date else 'unknown')
   group=groups.setdefault(eid,{'title':title,'photoIds':[],**({'target':eid} if eid in existing else {'id':eid})})
   group['photoIds'].append(item['id'])
@@ -1979,12 +1988,12 @@ class UploadStore:
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
            not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar'))]
    if ready:
-    photos=[];items=[];folders={};off=set()
+    photos=[];items=[];folders={};off=set();dated=self.date_events()
     for u,f in ready:
      item={'id':f['id'],'members':asked[u]['members'],'pet':asked[u]['pet']}
      items.append(item)
      if not capture_date(f.get('date')):
-      self.folder_group(state['import'],f,item,folders,before)
+      self.folder_group(state['import'],f,item,folders,before,dated)
      else:
       photos.append({'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}})
     for attempt in range(6):
@@ -2072,6 +2081,9 @@ class UploadStore:
     fp=json.loads(r['payload']).get('fingerprint')
     if fp:out['upload-'+r['id']]=fp
   return out
+ def date_events(self,con=None):
+  with closing(self.connect()) if con is None else nullcontext(con) as db:
+   return {i for i, in db.execute('SELECT source FROM photo_dates UNION SELECT target FROM photo_dates')}
  def events(self):
   events={e['id']:e for e in self.load_base()}
   with self.connect() as con:
@@ -2085,6 +2097,9 @@ class UploadStore:
      target['hiddenPhotos']=list(dict.fromkeys(list(target.get('hiddenPhotos',[]))+e.get('hiddenPhotos',[])))
      target['start']=min(target['start'],e['start']);target['end']=max(target['end'],e['end'])
     else:events[e['id']]=e
+   try:from . import date_edits
+   except ImportError:import date_edits
+   date_edits.project(con,events)
   if getattr(self,'edits_store',None):
    for ident,edit in self.edits_store.all().items():
     if ident in events:

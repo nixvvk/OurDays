@@ -529,6 +529,18 @@ Same body and result as the sender's discard. Administrators may also close olde
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
+#### GET /api/admin/dates
+Administrators only. Example response `{"undo":null}`. When present, the opaque key reverses the most recent correction, including after a restart.
+
+#### POST /api/admin/dates/preview
+Use album and year reads to choose an event. Example request `{"event":"spring","photos":["picture-a"],"date":"1975"}`. Omit photos for the entire event. Provide a real YYYY-MM-DD, a four-digit year, or an empty string for unknown. Every selected stack travels together. Example response `{"count":3,"extra":2,"year":"1975","event":"dated-example","ticket":"opaque"}`. The total includes extra stack frames and any selected hidden photos. Unknown dates go to `unknown`. Whole events retain their IDs. Part of an event forms its own dated group.
+
+#### POST /api/admin/dates/apply
+Repeat the preview body with its ticket after confirmation. Example response `{"count":3,"extra":2,"year":"1975","event":"dated-example","undo":"saved-key"}`. A stale comparison returns 409. Corrected groups stay separate during later imports. IDs, people, hidden state and favourites follow the pictures. File bytes stay unchanged.
+
+#### POST /api/admin/dates/undo
+Example request `{"undo":"saved-key"}`. Example response `{"ok":true}`. An expired key or intervening changes to affected events return 409. Refresh before deciding again.
+
 #### GET /api/admin/homes
 Administrator only. Private home labels and coordinates never go to the album or TV. The latest administrator choice survives a restart. Example response
 

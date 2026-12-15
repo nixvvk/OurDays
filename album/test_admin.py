@@ -1965,6 +1965,19 @@ class HeldInboxTests(AdminBase):
   self.assertIsNone(self.request('/api/admin/imports')[1]['imports'][0]['undo'])
   self.assertEqual(self.request(api+'undo',{'batch':batch,'undo':receipt['undo']})[0],409)
   self.assertEqual(self.server.admin.hidden_ids(),set(ids))
+ def test_import_date_edit_survives_repeat_and_rejects_stale_undo(self):
+  self.login();admin=self.server.admin;api='/api/admin/dates'
+  data=held_scene(8)
+  _,ids=self.finished_import([data])
+  source=admin.album_index()[ids[0]][0]['id'];body={'event':source,'date':'1964'}
+  ticket=self.request(api+'/preview',body)[1]['ticket']
+  saved=self.request(api+'/apply',dict(body,ticket=ticket))[1]
+  self.finished_import([data])
+  self.assertEqual(admin.album_index()[ids[0]][1]['date'],'1964')
+  self.assertEqual(sum(p['id']==ids[0] for e in self.server.store.events() for p in e['photos']),1)
+  self.server.store.save(source,{'notes':'Later','revision':0})
+  self.assertEqual(self.request(api+'/undo',{'undo':saved['undo']})[0],409)
+  self.assertEqual(admin.album_index()[ids[0]][1]['date'],'1964')
  def test_private_homes_leave_a_manual_split_alone(self):
   self.login();u=self.server.uploads
   from hosting.uploads import save_homes
@@ -2454,6 +2467,62 @@ class BackupTests(AdminBase):
   for key in ('waiting','originals'):self.assertEqual(rows[key],{'id':key,'state':'needs','count':1})
   self.assertNotIn('file.jpg',json.dumps(rows))
 
+ def test_date_correction_moves_a_stack_and_restores_the_original_event(self):
+  import restore_check
+  api='/api/admin/dates';admin=self.server.admin
+  for path in ('','/preview','/apply','/undo'):
+   self.assertEqual(self.request(api+path,{} if path else None)[0],401)
+  self.login()
+  for invalid in ('1975-02-29','1975-06',1975,'0000',None):
+   self.assertEqual(self.request(api+'/preview',{'event':'event','date':invalid})[0],400)
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('stack','event','photo-a','photo-b','step')")
+  admin.favourite({'photo':'photo-a','on':True})
+  self.hide(['photo-c'])
+  original=self.server.store.events()
+  data={'event':'event','photos':['photo-a'],'date':'1975'}
+  code,preview=self.request(api+'/preview',data);self.assertEqual(code,200,preview)
+  self.assertEqual((preview['count'],preview['extra'],preview['year']),(2,1,'1975'))
+  self.assertEqual(self.server.store.events(),original)
+  dest=preview['event']
+  self.assertEqual(self.request(api+'/apply',data)[0],409)
+  data.update(ticket=preview['ticket'])
+  code,applied=self.request(api+'/apply',data);self.assertEqual(code,200,applied)
+  self.assertIn(self.request(api+'/apply',data)[0],(404,409))
+  e=self.request('/api/library/year/1975')[1]['events'][0]
+  self.assertEqual((e['id'],e['start'],e['end'],e['datePrecision']),(dest,'1975','1975','year'))
+  self.assertEqual(e['stacks'][0]['photos'],['photo-a','photo-b'])
+  self.assertEqual(admin.favourites()['photo-a'],'1975')
+  self.assertEqual(admin.hidden_ids(),{'photo-c'})
+  self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  scratch=self.folder/'scratch';scratch.mkdir()
+  restore_check.rehearse(self.copy(),scratch)
+  self.assertEqual(self.request(api)[1],{'undo':applied['undo']})
+  self.assertEqual(self.request(api+'/undo',{'undo':'wrong'})[0],409)
+  self.assertEqual(self.request(api+'/undo',{'undo':applied['undo']})[0],200)
+  self.assertEqual(self.server.store.events(),original)
+  self.assertEqual(admin.favourites()['photo-a'],'2020')
+  with opened(self.server.store.db) as db:self.assertIn('stack',admin.active_stacks(db)['event'])
+ def test_correct_hidden_photo_and_entire_event(self):
+  self.login();admin=self.server.admin;api='/api/admin/dates'
+  self.hide(['photo-a']);original=self.server.store.events()
+  def change(**data):
+   p=self.request(api+'/preview',data)[1]
+   code,result=self.request(api+'/apply',dict(data,ticket=p['ticket']))
+   self.assertEqual(code,200,result);return result
+  move=change(event='event',photos=['photo-a','photo-b'],date='')
+  self.assertEqual(set(admin.hidden_ids()),{'photo-a'})
+  self.assertEqual(admin.entries()['photo-a'][0]['id'],move['event'])
+  self.assertEqual(self.request('/api/library/year/unknown')[1]['events'][0]['photos'][0]['date'],'')
+  self.assertEqual(self.request(api+'/undo',{'undo':move['undo']})[0],200)
+  self.assertEqual(self.server.store.events(),original)
+  day=change(event='event',date='1992-02-29')
+  self.assertEqual(day['count'],3)
+  self.assertEqual(admin.album_index()['photo-b'][0]['start'],'1992-02-29')
+  self.assertNotIn('datePrecision',admin.album_index()['photo-b'][1])
+  self.assertEqual(self.request(api+'/undo',{'undo':day['undo']})[0],200)
+  self.assertEqual(self.server.store.events(),original)
  def test_import_identity_across_real_backup_restart_and_new_album(self):
   import shutil,restore_check
   def scope(info):return info['albumId'],info['generation']
