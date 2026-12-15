@@ -7,9 +7,9 @@ import re
 import time
 
 try:
-    from . import processing
+    from . import processing, training_journal as journal
 except ImportError:
-    import processing
+    import processing, training_journal as journal
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -200,6 +200,16 @@ def request(admin, db, route, post, data):
         result['round'] = open_round(db, module, version, actor, provider(db) if provider else ())
     elif action == 'answer':
         result['closed'] = answer(db, module, rev, version, actor, data)
+        if result['closed']:
+            result['run'] = journal.recalculate(admin, db, module)
+    elif action == 'restore':
+        if pending(db, module):
+            raise FileExistsError
+        if type(data.get('version')) is not int:
+            raise ValueError('Invalid request')
+        result['run'] = journal.recalculate(admin, db, module, data['version'])
+    elif re.fullmatch(r'runs/[1-9][0-9]{0,17}/undo', action):
+        result.update(journal.undo(admin, db, module, int(action.split('/')[1]), actor))
     elif action == 'back':
         back(db, module, actor, question)
     else:

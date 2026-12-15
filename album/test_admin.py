@@ -104,6 +104,64 @@ class TrainingTests(AdminBase):
    results=list(pool.map(submit,('Fern','Sky')))
   self.assertEqual(sorted(status for status,_ in results),[200,409])
   self.assertEqual(dict(results)[409]['answeredBy'],('Fern','Sky')[[s for s,_ in results].index(200)])
+ def test_undo_skips_later_runs_and_manual_edits_even_when_values_match(self):
+  from hosting import training_journal as j
+  self.login()
+  admin=self.server.admin
+  def restore(db,kind,key,expected,before):
+   return bool(db.execute('UPDATE examples SET value=? WHERE id=? AND value=?',(before,key,expected)).rowcount)
+  admin.training_restore={'series':restore}
+  with admin.store.connect() as db:
+   db.execute("CREATE TABLE examples(id PRIMARY KEY,value)")
+   db.executemany("INSERT INTO examples VALUES(?,?)",[(n,1) for n in 'abcd'])
+   a=j.start(db,'series',['photo-a'])
+   for key in 'abcd':j.record(db,'series','stack',key,'combine',0,1,run=a)
+   j.complete(db,a)
+   b=j.start(db,'series',['photo-b'])
+   j.record(db,'series','stack','a','combine',1,1,run=b)
+   j.complete(db,b)
+   j.record(db,'series','stack','b','split',1,0,admin='Sky')
+   j.record(db,'series','stack','b','combine',0,1,admin='Sky')
+   db.execute("DELETE FROM examples WHERE id='d'")
+  base=self.root_url+'/series'
+  history=self.request(base+'/runs')[1]
+  path=base+'/runs/'+str(a)+'/undo'
+  payload={'retry':'undo','revision':history['revision']}
+  result=self.request(path,payload)
+  self.assertEqual(result[0],200)
+  self.assertEqual(result,self.request(path,payload))
+  self.assertEqual(result[1]['restored'],1)
+  self.assertEqual(sorted(x['id'] for x in result[1]['skipped']),['a','b','d'])
+  with admin.store.connect() as db:
+   self.assertEqual(dict(db.execute("SELECT id,value FROM examples")),dict(a=1,b=1,c=0))
+   self.assertEqual(db.execute("SELECT count(*) FROM training_action WHERE undo_of IS NOT NULL").fetchone()[0],1)
+  self.assertEqual(self.request(path,dict(payload,retry='again',revision=result[1]['revision']))[0],409)
+
+ def test_last_answer_signals_and_rule_restore_create_independent_versions(self):
+  from hosting import training as t, training_journal as j
+  self.login()
+  admin=self.server.admin
+  admin.training_sources={'documents':lambda db:[t.Card(('photo-a',),'border',.5,'day')]}
+  admin.training_learners={'documents':lambda db,old:dict(level=old.get('level',0)+1)}
+  admin.training_targets={'documents':lambda db:['photo-a']}
+  base=self.root_url+'/documents'
+  self.request(base+'/more',dict(revision=0,retry='first'))
+  key=self.request(base+'/round')[1]['question']['id']
+  self.assertEqual(self.request(base+'/answer',dict(question=key,answer='document',revision=1,retry='a'))[0],200)
+  self.assertEqual(self.request(base+'/runs')[1]['versions'],[1,2])
+  with admin.store.connect() as db:
+   for n in range(10):
+    j.signal(admin,db,'documents','photo-'+str(n),'ordinary','Sky','click-'+str(n))
+   j.signal(admin,db,'documents','photo-1','ordinary','Sky','click-1')
+  runs=self.request(base+'/runs')[1]
+  self.assertEqual(runs['versions'],[1,2,3])
+  self.assertEqual(runs['runs'][1]['state'],'stale')
+  change=dict(version=1,retry='old',revision=runs['revision'])
+  self.assertEqual(self.request(base+'/restore',change)[0],200)
+  with admin.store.connect() as db:
+   self.assertEqual(db.execute("SELECT rule,source FROM training_rule WHERE module='documents' AND version=4").fetchone(),('{}','restore'))
+   self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='documents'").fetchone()[0],11)
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND state='queued'").fetchone()[0],1)
 class PeopleReviewTests(AdminBase):
  """No face model or real people needed. Numeric links stand in for the offline worker."""
  def setUp(self):

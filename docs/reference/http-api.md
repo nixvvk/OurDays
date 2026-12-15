@@ -532,6 +532,12 @@ Add `question` to retract your latest answer while it is still the most recent i
 #### GET /api/admin/training/<module>/runs
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.
 
+#### POST /api/admin/training/<module>/restore
+Add a prior integer `version` to reapply it as a new version. Finish the current round first. Returns the new `run` id.
+
+#### POST /api/admin/training/<module>/runs/<id>/undo
+Reverse actions that still belong to this completed or superseded run and whose current value matches. Returns `restored` and `skipped` (an array of object types and ids). The current rule remains in effect.
+
 ### Held uploads (inbox)
 
 #### GET /api/admin/inbox
