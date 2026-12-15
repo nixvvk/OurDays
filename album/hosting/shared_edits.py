@@ -1886,7 +1886,8 @@ class Admin:
   self.people=PeopleReview(self)
   try:from . import scene_journal
   except ImportError:import scene_journal
-  self.training_restore={'series':scene_journal.restore}
+  vars(self).setdefault('training_restore',{})['series']=scene_journal.restore
+  vars(self).setdefault('training_after_undo',{})['series']=scene_journal.after_undo
   # A review decision and batch Undo must see one another's complete change.
   # Leave unrelated reads, background scoring and the login lock alone.
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
@@ -2986,6 +2987,7 @@ class Admin:
   if batch and not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',str(batch)):raise ValueError('Invalid batch')
   try:from .uploads import group_features,several_probability
   except ImportError:from uploads import group_features,several_probability
+  with self.store.connect() as db:version=self.scene_version(db)
   events=self.store.events();hidden=self.hidden_ids();stamp=now();deadline=time.monotonic()+seconds;found=[];waiting=loose=0
   batch=batch or 'auto-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S')
   with self.store.connect() as db:
@@ -3015,16 +3017,21 @@ class Admin:
      others=[i for i in members if i!=shown];used.update(members)
      found.append((ident,event['id'],shown,others[0],batch,json.dumps([shown,*others]),round(chance,4),stamp,shown))
   loose=sum(1 for members in open_groups if not used.intersection(members))
-  if apply and found:
-   with self.store.connect() as db:
+  if apply:
+   with self.import_review_lock,self.store.connect() as db:
     db.execute('BEGIN IMMEDIATE')
+    if version!=self.scene_version(db):raise FileExistsError()
+    self.save_stack_status(db,model)
     taken={p for (c,a,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (c,a))}
     found=[row for row in found if not taken.intersection(json.loads(row[5]))]
     db.executemany('INSERT OR IGNORE INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',found)
-    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'stack-auto',str(len(found)),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
+    if found:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'stack-auto',str(len(found)),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
   sizes={}
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
   return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions')),'fallback':bool(model.get('fallback'))}
+
+ def save_stack_status(self,db,model):
+  db.execute("INSERT OR REPLACE INTO settings VALUES('series.fallback',?,?)",('1' if model.get('fallback') else '0',now()))
 
  def scene_version(self,db,scope=None):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
@@ -3167,6 +3174,7 @@ class Admin:
   if not apply:return report
   def commit(db):
    if version!=self.scene_version(db,scope):raise FileExistsError()
+   self.save_stack_status(db,model)
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
@@ -3194,10 +3202,7 @@ class Admin:
    try:from . import scene_journal
    except ImportError:import scene_journal
    outcome=scene_journal.undo(self,db,batch)
-   if outcome is not None:
-    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
-               (now(),'scene-undo',str(outcome['removed']),'','series',getattr(self.actor,'name','')))
-    return outcome
+   if outcome is not None:return outcome
    prior,installed=map(json.loads,saved)
    live={r[0]:list(r) for r in db.execute('SELECT * FROM photo_stacks WHERE batch=?',(batch,))}
    expected={r[0]:r for r in installed}
@@ -3288,21 +3293,41 @@ class Admin:
   return {'available':bool(getattr(self.store,'uploads',None)),'total':len(live),'tucked':sum(len(x[5])-1 for x in live),'offset':offset,'page':STACK_PAGE,'stacks':cards,
           'last':{'batch':last[0],'at':last[1],'stacks':last[2]} if last else None}
 
+ def stack_update(self,db,ident):
+  # Both stack operations must see an active group and its current visible
+  # members. Read the catalogue before taking the writer, including signal ten.
+  provider=getattr(self,'training_snapshots',{}).get('series')
+  for _ in range(4):
+   before=db.execute('PRAGMA data_version').fetchone()
+   view=provider.snapshot(db) if provider else None
+   index=view.index if view else self.review_index()
+   if not view:self.hidden_ids()
+   visible=view.visible if view else self.live_photos
+   db.execute('BEGIN IMMEDIATE')
+   if db.execute('PRAGMA data_version').fetchone()!=before:
+    db.rollback()
+    continue
+   row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
+   if not row or ident not in self.active_stacks(db,event=row[0]).get(row[0],{}):break
+   members=json.loads(row[3]) if row[3] else [row[1],row[2]]
+   current=[p for p in members if p in visible and p in index and index[p][0]['id']==row[0]]
+   if row[1] not in current or len(current)<2:break
+   return row,members,current,view
+  raise LookupError('This stack has changed. Refresh the page.')
+
  def stack_cover(self, ident, photo):
   """Show another photo of the stack in the album. Nothing is hidden or returned."""
   if not isinstance(ident,str) or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo):raise ValueError('Invalid stack choice')
-  with self.store.connect() as db:
-   db.execute('BEGIN IMMEDIATE')
-   row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
-   members=(json.loads(row[3]) if row[3] else [row[1],row[2]]) if row else []
-   if photo not in members:raise LookupError('This stack has changed. Refresh the page.')
+  with self.import_review_lock,self.store.connect() as db:
+   row,members,current,view=self.stack_update(db,ident)
+   if photo not in current:raise LookupError('This stack has changed. Refresh the page.')
    if row[1]==photo:return {'ok':True}
    others=[i for i in members if i!=photo]
    db.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(photo,others[0],json.dumps([photo,*others]),ident))
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'stack-cover',photo,row[0],'series',getattr(self.actor,'name','') or ''))
    try:from . import series_rounds
    except ImportError:import series_rounds
-   series_rounds.signal(self,db,ident,row[0],members,'cover',photo)
+   series_rounds.signal(self,db,ident,row[0],current,'cover',photo,view=view)
   return {'ok':True}
 
  def stack_decide(self, ident, action):
@@ -3310,16 +3335,11 @@ class Admin:
   stays and the others are hidden (they can be returned from the hidden list). Either way the group is not stacked again, and the
   decision teaches the "keep more than one?" model."""
   if action not in ('separate','hide') or not isinstance(ident,str):raise ValueError('Invalid stack choice')
-  with self.store.connect() as db:
-   db.execute('BEGIN IMMEDIATE')
-   row=db.execute('SELECT event,cover,alternate,members FROM photo_stacks WHERE id=?',(ident,)).fetchone()
-   event=next((e for e in self.store.events() if row and e['id']==row[0] and not e.get('deleted')),None)
-   if not event or ident not in self.active_stacks(db,event=row[0]).get(row[0],{}):raise LookupError('This stack has changed. Refresh the page.')
-   hidden=set(event.get('hiddenPhotos',[]));present={p['id'] for p in event['photos']}-hidden-self.hidden_ids()
-   members=[i for i in (json.loads(row[3]) if row[3] else [row[1],row[2]]) if i in present]
-   if row[1] not in members or len(members)<2:raise LookupError('This stack has changed. Refresh the page.')
+  with self.import_review_lock,self.store.connect() as db:
+   row,_,members,view=self.stack_update(db,ident)
    saved=db.execute('SELECT payload,revision FROM edits WHERE id=?',(row[0],)).fetchone()
    edit,revision=(json.loads(saved[0]),saved[1]) if saved else ({},0)
+   hidden=set(edit.get('hiddenPhotos',[]))
    changed=set(members)-{row[1]} if action=='hide' else set();stamp=now();name=getattr(self.actor,'name','') or ''
    kind='series-hide' if changed else 'series-different'
    db.execute('INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at,source) VALUES(?,?,?,?,?,?,?,?)',
@@ -3331,7 +3351,8 @@ class Admin:
    db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',[(stamp,kind,i,row[0],'series',name) for i in sorted(changed) or ['']])
    try:from . import series_rounds
    except ImportError:import series_rounds
-   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different')
+   if view:view.visible=view.visible-changed
+   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different',view=view)
   return {'ok':True,'hidden':len(changed)}
 
  def stack_relink(self, apply=False):

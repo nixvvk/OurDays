@@ -2,6 +2,7 @@
 from contextlib import closing
 from collections import Counter
 from copy import copy
+import hashlib
 import json
 
 try:
@@ -10,14 +11,14 @@ except ImportError:
     import processing, series_choices, training, uploads, training_journal as journal
 
 
-def signal(admin, db, stack, event, photos, answer, cover=None):
+def signal(admin, db, stack, event, photos, answer, cover=None, *, view):
     """The stack operation itself is the signal. General photo hides never call this."""
     if not getattr(admin.store, 'uploads', None):
         return
     key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover))
     who = getattr(admin.actor, 'name', '') or ''
     log = db.execute('SELECT max(id) FROM admin_log').fetchone()[0]
-    journal.signal(admin, db, 'series', key, answer, who, 'stack-'+str(log))
+    journal.signal(admin, db, 'series', key, answer, who, 'stack-'+str(log), view=view)
 
 
 def cover_examples(db):
@@ -32,15 +33,38 @@ def cover_examples(db):
 
 
 def preference(examples, quality, boxes):
-    delta = [0., 0., 0.]
-    for example in examples:
-        group, chosen = example['photos'], example['cover']
+    """Use a preference only when it picks more covers on untouched events."""
+    default = (0., 0., 0.)
+    events = sorted({e['event'] for e in examples}, key=lambda k: hashlib.sha256(k.encode()).digest())
+    reserved = set(events[:len(events)//5])
+    check = [e for e in examples if e['event'] in reserved]
+    seen = {key for e in check for key in e['photos']}
+    train = [e for e in examples if e['event'] not in reserved and seen.isdisjoint(e['photos'])]
+    if len(train) < 8 or len(check) < 8:
+        return default
+
+    def features(group):
         peak = max(1, max(quality.get(k, 0) for k in group))
-        features = [(quality.get(k, 0)/peak, int(bool(boxes.get(k))), i/max(1, len(group)-1))
-                    for i, k in enumerate(group)]
-        for i, values in enumerate(zip(*features)):
+        return [(quality.get(k, 0)/peak, int(bool(boxes.get(k))), i/max(1, len(group)-1))
+                for i, k in enumerate(group)]
+
+    delta = [0., 0., 0.]
+    for example in train:
+        group, chosen = example['photos'], example['cover']
+        for i, values in enumerate(zip(*features(group))):
             delta[i] += values[group.index(chosen)]-sum(values)/len(values)
-    return [v/(40+len(examples)) for v in delta]
+    weights = tuple(v/(40+len(train)) for v in delta)
+
+    def correct(example, shift):
+        group = example['photos']
+        values = features(group)
+        def merit(i):
+            f = values[i]
+            return f[0]+.12*f[1]+sum(w*x for w, x in zip(shift, f))
+        return group[max(range(len(group)), key=merit)] == example['cover']
+
+    gain = sum(correct(e, weights)-correct(e, default) for e in check)
+    return weights if gain > 0 else default
 
 
 def band(width):

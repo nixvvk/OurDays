@@ -2728,6 +2728,7 @@ class AllYearsSeriesTests(AdminBase):
   state=self.request(path+'/runs')[1]
   run=state['runs'][0]
   self.assertEqual(run['report']['collapsed'],2)
+  admin.scene_run()  # A newer empty pass can leave stale questions.
   card=admin.stack_list()['stacks'][0]
   cover=next(p['id'] for p in card['photos'] if p['shown'])
   other=next(p['id'] for p in card['photos'] if not p['shown'])
@@ -2738,6 +2739,9 @@ class AllYearsSeriesTests(AdminBase):
   code,result=self.request(undo,dict(retry='recover',revision=revision))
   self.assertEqual(code,200,result)
   self.assertEqual((result['restored'],len(result['skipped'])),(1,1))
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action='scene-undo'").fetchone()[0],2)
+   self.assertIsNone(db.execute("SELECT batch FROM scene_review").fetchone())
   self.assertEqual(admin.stack_list()['total'],1)
   self.assertIsNone(admin.stack_list()['last'])
  def test_series_widths_and_explicit_cover_do_not_hide_any_frame(self):
@@ -2787,6 +2791,75 @@ class AllYearsSeriesTests(AdminBase):
    self.assertEqual(self.request(api+'/runs')[1]['runs'][0]['state'],'done')
    self.assertIsNone(self.request(api+'/round')[1]['round'])
    self.assertEqual(admin.scene_run()['tucked'],0)
+ def test_only_newer_queued_runs_or_versions_supersede_a_failed_series_job(self):
+  from hosting import processing as q,training_journal as j
+  self.server.uploads.close()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   def fail(keys):
+    rid=j.start(db,'series',keys)
+    db.execute("UPDATE training_run SET state='stale' WHERE id=?",(rid,))
+    db.execute("UPDATE processing_job SET state='failed' WHERE retry=?",('run:'+str(rid),))
+    db.commit()
+    return rid
+   def retry(key):
+    with db:return q.retry(db,'Sky',dict(revision=q.failure_revision(db),retry=key))['retried']
+   rid=fail(['photo-a','photo-b'])
+   admin.scene_run()
+   self.assertEqual(retry('after-scene'),1)
+   self.assertEqual(db.execute('SELECT state FROM training_run WHERE id=?',(rid,)).fetchone(),('running',))
+   rid=fail(['photo-a','photo-b'])
+   with db:j.start(db,'series',['photo-b'])
+   self.assertEqual(retry('after-replacement'),0)
+   rid=fail(['photo-a','photo-b'])
+   with db:db.execute("INSERT INTO training_run(module,version,started,state,report) SELECT module,version,0,'done',? FROM training_run WHERE id=?",('{"batch":"scene-away"}',rid))
+   with db:q.invalidate(db,['photo-b'])
+   self.assertEqual(retry('after-edit'),1)
+   self.assertEqual(db.execute("SELECT photo FROM processing_item WHERE job=(SELECT max(id) FROM processing_job WHERE kind='run')").fetchall(),[('photo-a',)])
+
+ def test_cover_learning_needs_independent_improvement_and_enough_examples(self):
+  from hosting import series_rounds as series
+  examples=[dict(event='day-'+str(i),photos=[f'a-{i}',f'b-{i}'],cover=f'b-{i}') for i in range(60)]
+  self.assertFalse(any(series.preference(examples[:1],{},{})))
+  self.assertFalse(any(series.preference([dict(e,event='one') for e in examples],{},{})))
+  self.assertFalse(any(series.preference([dict(e,photos=['a','b'],cover='b') for e in examples],{},{})))
+  self.assertFalse(any(series.preference(examples,{e['cover']:1. for e in examples},{})))
+  self.assertGreater(series.preference(examples,{}, {})[-1],0)
+
+ def test_tenth_stack_choice_queues_without_reopening_the_catalogue(self):
+  admin=self.server.admin
+  self.server.uploads.close()
+  admin.scene_run()
+  card=admin.stack_list()['stacks'][0]
+  keys=[p['id'] for p in card['photos']]
+  keys.sort(key=lambda k:next(p['shown'] for p in card['photos'] if p['id']==k))
+  for i in range(10):
+   admin.stack_cover(card['id'],keys[i%2])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='series'").fetchone()[0],10)
+   self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND module='series'").fetchone()[0],1)
+
+ def test_stack_updates_take_snapshot_outside_the_writer(self):
+  admin=self.server.admin
+  admin.scene_run()
+  card=admin.stack_list()['stacks'][0]
+  other=next(p['id'] for p in card['photos'] if not p['shown'])
+  prior=admin.store.events
+  updates=[]
+  def publish():
+   if not updates:
+    with opened(admin.store.db,timeout=.1) as peer:
+     peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('other-frame',.5)")
+    updates.append(True)
+   return prior()
+  with patch.object(admin.store,'events',publish):
+   admin.stack_cover(card['id'],other)
+   self.assertTrue(updates)
+   updates.clear()
+   admin.stack_decide(card['id'],'separate')
+   self.assertTrue(updates)
+   with self.assertRaises(LookupError):admin.stack_cover(card['id'],other)
+
  def test_one_stack_action_one_signal_and_no_training_from_unrelated_hides(self):
   from contextlib import closing
   from hosting import series_rounds as series
@@ -2807,7 +2880,7 @@ class AllYearsSeriesTests(AdminBase):
    self.assertEqual(len(examples),1)
    self.assertEqual(examples[0]['cover'],next_cover)
    shifts=series.preference(examples,{}, {next_cover:True})
-   self.assertGreater(shifts[1],0)
+   self.assertFalse(any(shifts))
    admin.stack_decide(ident,'separate')
    admin.stack_decide(stacks[1]['id'],'hide')
    self.assertCountEqual(signals(),[('cover',),('different',),('compact',)])
@@ -2879,6 +2952,17 @@ class AllYearsSeriesTests(AdminBase):
    item=next(m for m in self.request('/api/admin/training')[1]['modules'] if m['module']=='series')
    self.assertTrue(item['fallback'])
    self.assertTrue(admin.stack_run(apply=False)['fallback'])
+   admin.stack_undo(admin.stack_list()['last']['batch'])
+   def fallback():
+    return next(m['fallback'] for m in self.request('/api/admin/training')[1]['modules'] if m['module']=='series')
+   self.assertTrue(fallback())
+   admin.stack_run()
+   self.assertTrue(fallback())
+  with patch.object(admin,'several_model',return_value=SEVERAL_DEFAULT):
+   admin.stack_run(apply=False)
+   self.assertTrue(fallback())
+   admin.stack_run()
+   self.assertFalse(fallback())
 
  def test_different_moments_stay_decided_without_teaching_frame_count(self):
   self.login();admin=self.server.admin
