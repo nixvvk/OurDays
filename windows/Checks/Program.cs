@@ -270,6 +270,10 @@ try
     await CheckDuplicatesAndResendG4(root.FullName);
     Console.WriteLine("Windows duplicates and cross-PC exact SHA re-send (G4 30-photo bidirectional test) passed.");
 
+    // W4: Takeout with other Google products (Drive, Fit): read only the Google Photos folders, in ZIP parts and extracted folders.
+    CheckTakeoutPhotosOnly(root.FullName);
+    Console.WriteLine("Windows Takeout reads only Google Photos next to Drive and Fit (ZIP part and extracted folder) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -2272,6 +2276,159 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         && mixedZipLib.Counts().Contains("Other .zip files were not opened"),
         "non-Takeout .zip files are also reported when takeout-*.zip parts are found");
     mixedZipLib.ReleaseArchives();
+}
+
+static void CheckTakeoutPhotosOnly(string parentRoot)
+{
+    static void AddEntry(ZipArchive zip, string entryName, string content, DateTimeOffset modified)
+    {
+        var entry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
+        entry.LastWriteTime = modified;
+        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+        writer.Write(content);
+    }
+
+    // Marks one entry with an unknown compression method (99) in its local and central headers, so opening it throws.
+    static void BreakEntry(string zipPath, string entryName)
+    {
+        byte[] raw = File.ReadAllBytes(zipPath);
+        byte[] name = Encoding.UTF8.GetBytes(entryName);
+        int patched = 0;
+        int at = raw.AsSpan().IndexOf(name);
+        while (at >= 0)
+        {
+            if (at >= 30 && BitConverter.ToUInt32(raw, at - 30) == 0x04034b50)
+            {
+                raw[at - 30 + 8] = 99;
+                raw[at - 30 + 9] = 0;
+                patched++;
+            }
+            else if (at >= 46 && BitConverter.ToUInt32(raw, at - 46) == 0x02014b50)
+            {
+                raw[at - 46 + 10] = 99;
+                raw[at - 46 + 11] = 0;
+                patched++;
+            }
+            int further = raw.AsSpan(at + 1).IndexOf(name);
+            at = further < 0 ? -1 : at + 1 + further;
+        }
+        Check(patched == 2, $"expected to break the local and central header of {entryName}, patched {patched}");
+        File.WriteAllBytes(zipPath, raw);
+    }
+
+    static void ExpectPhotosOnly(Library lib, string where)
+    {
+        var names = lib.Photos.Select(p => p.Relative.Replace('\\', '/')).ToArray();
+        Check(names.Length == 2
+            && names.Count(n => n.EndsWith("Photos from 2024/a.jpg", StringComparison.Ordinal)) == 1
+            && names.Count(n => n.EndsWith("Photos from 2023/b.jpg", StringComparison.Ordinal)) == 1,
+            $"{where}: expected only a.jpg and b.jpg from the Google Photos folders, got [{string.Join(", ", names)}]");
+        Check(!names.Any(n => n.Contains("Drive/", StringComparison.OrdinalIgnoreCase) || n.Contains("scan.jpg", StringComparison.OrdinalIgnoreCase)),
+            $"{where}: a Drive photo is never offered for upload");
+        Check(lib.Photos.All(p => !p.Data.People.Contains("Ash")),
+            $"{where}: the Drive JSON label never reaches a photo");
+        var a = lib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/a.jpg", StringComparison.Ordinal));
+        Check(a.Data.Status == Match.Matched && a.Data.People.SequenceEqual(["Wren"]),
+            $"{where}: a.jpg keeps its own sidecar label");
+        var b = lib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/b.jpg", StringComparison.Ordinal));
+        Check(b.Data.Status == Match.Matched && b.Data.People.SequenceEqual(["Moss"]),
+            $"{where}: title-only sidecar for b.jpg still matches (no Ambiguous downgrade), got {b.Data.Status}");
+        Check(lib.CorruptEntries == 0 && lib.UnreadableParts == null && !lib.Counts().Contains("Unreadable archive entries"),
+            $"{where}: a broken JSON file of another Google product is not reported as unreadable");
+        Check(lib.OtherProductsNotRead == 3 && lib.Counts().Contains("Other Google products not read"),
+            $"{where}: expected 3 files of other Google products not read, got {lib.OtherProductsNotRead}");
+    }
+
+    var t = new DateTimeOffset(2024, 3, 9, 12, 0, 0, TimeSpan.Zero);
+    var entries = new (string Path, string Content)[]
+    {
+        ("Takeout/Google Photos/Photos from 2024/a.jpg", "w4-photo-a-bytes"),
+        ("Takeout/Google Photos/Photos from 2024/a.jpg.json", """{"title":"a.jpg","people":[{"name":"Wren"}]}"""),
+        ("Takeout/Google Фото/Photos from 2023/b.jpg", "w4-photo-b-bytes"),
+        // Title-only sidecar: a non-exact match that an unreadable part would downgrade to Ambiguous.
+        ("Takeout/Google Фото/Photos from 2023/b-meta.json", """{"title":"b.jpg","people":[{"name":"Moss"}]}"""),
+        ("Takeout/Drive/scan.jpg", "w4-drive-scan-bytes"),
+        ("Takeout/Drive/scan.jpg.json", """{"title":"scan.jpg","people":[{"name":"Ash"}]}"""),
+        ("Takeout/Fit/x.json", """{"activity":"walk","steps":[1,2,3]}"""),
+        ("Takeout/archive_browser.html", "<html></html>"),
+    };
+
+    // 1. One ZIP part with Google Photos, a localized Google Фото folder, Drive and a broken Fit JSON.
+    var zipDir = Path.Combine(parentRoot, "w4-takeout-products-zip");
+    Directory.CreateDirectory(zipDir);
+    string zipPath = Path.Combine(zipDir, "takeout-20260301T000000Z-001.zip");
+    using (var z = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        foreach (var (path, content) in entries) AddEntry(z, path, content, t);
+    BreakEntry(zipPath, "Takeout/Fit/x.json");
+    var zipLib = Library.Scan(zipDir, takeout: true);
+    ExpectPhotosOnly(zipLib, "ZIP");
+    zipLib.ReleaseArchives();
+
+    // Foreign JSON never counts toward the sidecar memory limit: a limit of exactly the Google Photos JSON bytes is enough.
+    long photosJsonBytes = entries
+        .Where(e => e.Path.Contains("/Google ", StringComparison.Ordinal) && e.Path.EndsWith(".json", StringComparison.Ordinal))
+        .Sum(e => (long)Encoding.UTF8.GetByteCount(e.Content));
+    var capLib = Library.ScanArchives([zipPath], default, null, zipDir, maxTotalSidecarBytes: photosJsonBytes);
+    ExpectPhotosOnly(capLib, "ZIP at the exact sidecar limit");
+    capLib.ReleaseArchives();
+
+    // A ZIP without any Google Photos folder keeps the earlier behaviour and reads everything.
+    var plainDir = Path.Combine(parentRoot, "w4-takeout-no-photos-folder");
+    Directory.CreateDirectory(plainDir);
+    using (var z = ZipFile.Open(Path.Combine(plainDir, "takeout-20260302T000000Z-001.zip"), ZipArchiveMode.Create))
+    {
+        AddEntry(z, "Takeout/Drive/scan.jpg", "w4-plain-scan-bytes", t);
+        AddEntry(z, "Takeout/Drive/scan.jpg.json", """{"title":"scan.jpg","people":[{"name":"Ash"}]}""", t);
+    }
+    var plainLib = Library.Scan(plainDir, takeout: true);
+    Check(plainLib.Photos.Count == 1 && plainLib.Photos[0].Data.People.SequenceEqual(["Ash"]) && plainLib.OtherProductsNotRead == 0,
+        "an export without a Google Photos folder is read as before");
+    plainLib.ReleaseArchives();
+
+    // 2. The same export extracted to a folder, chosen at the parent of Takeout/ and at Takeout/ itself.
+    var folderParent = Path.Combine(parentRoot, "w4-takeout-products-folder");
+    foreach (var (path, content) in entries)
+    {
+        string full = Path.Combine(folderParent, path.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, path.EndsWith("Fit/x.json", StringComparison.Ordinal) ? "{not json" : content);
+    }
+    ExpectPhotosOnly(Library.Scan(folderParent, takeout: true), "folder chosen above Takeout");
+    ExpectPhotosOnly(Library.Scan(Path.Combine(folderParent, "Takeout"), takeout: true), "folder chosen at Takeout");
+    var photosOnly = Library.Scan(Path.Combine(folderParent, "Takeout", "Google Photos"), takeout: true);
+    Check(photosOnly.Photos.Count == 1 && photosOnly.Photos[0].Data.People.SequenceEqual(["Wren"]) && photosOnly.OtherProductsNotRead == 0,
+        "choosing the Google Photos folder directly reads it as before");
+
+    // 3. Parts extracted to different places: one straight into the chosen folder, one into its own folder.
+    // Both parts' Google Photos are read; only the other product is left out.
+    static void WriteW4(string root, string relative, string content)
+    {
+        string full = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+    }
+    var split = Path.Combine(parentRoot, "w4-takeout-split");
+    WriteW4(split, "Takeout/Google Photos/Photos from 2024/a.jpg", "photo a");
+    WriteW4(split, "takeout-20240101T000000Z-002/Takeout/Google Photos/Photos from 2023/c.jpg", "photo c");
+    WriteW4(split, "takeout-20240101T000000Z-002/Takeout/Drive/scan.jpg", "drive scan");
+    var splitLib = Library.Scan(split, takeout: true);
+    var splitNames = splitLib.Photos.Select(p => Path.GetFileName(p.Relative)).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+    Check(splitNames.SequenceEqual(["a.jpg", "c.jpg"]) && splitLib.OtherProductsNotRead == 1,
+        $"parts extracted to different folders keep every part's Google Photos (got {string.Join(", ", splitNames)}, other {splitLib.OtherProductsNotRead})");
+
+    // 4. A folder only named like Google Photos, without a Takeout parent, never narrows the scan.
+    var drive = Path.Combine(parentRoot, "w4-drive-folder", "Drive");
+    WriteW4(drive, "Google Photos/old.jpg", "old synced photo");
+    WriteW4(drive, "scan.jpg", "drive scan");
+    var driveLib = Library.Scan(drive, takeout: true);
+    Check(driveLib.Photos.Count == 2 && driveLib.OtherProductsNotRead == 0,
+        $"a Google Photos folder without a Takeout parent is read like any other folder (got {driveLib.Photos.Count})");
+    var album = Path.Combine(parentRoot, "w4-album-named", "Takeout", "Google Photos");
+    WriteW4(album, "Photos from 2022/d.jpg", "photo d");
+    WriteW4(album, "Google Photos/e.jpg", "album photo e");
+    var albumLib = Library.Scan(album, takeout: true);
+    Check(albumLib.Photos.Count == 2 && albumLib.OtherProductsNotRead == 0,
+        $"an album named Google Photos inside the chosen Google Photos folder does not hide the year folders (got {albumLib.Photos.Count})");
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler

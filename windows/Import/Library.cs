@@ -219,7 +219,8 @@ public sealed record Library(
     int DuplicateCount = 0,
     DuplicateConflict[]? DuplicateConflicts = null,
     IReadOnlyList<Photo>? RawPhotos = null,
-    int OtherZipsIgnored = 0)
+    int OtherZipsIgnored = 0,
+    int OtherProductsNotRead = 0)
 {
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
     public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
@@ -255,6 +256,87 @@ public sealed record Library(
             if (!path.Exists || (path.Attributes & (Skip & ~FileAttributes.Hidden)) != 0) return false;
         return true;
     }
+
+    // Google Photos folder names inside a Takeout export, the same list the Mac reader uses (TakeoutFolder.folders).
+    private static readonly string[] PhotosFolderNames =
+        ["google photos", "google foto", "google fotos", "google фото", "гугл фото", "google фотографії"];
+
+    private static string Nfc(string value)
+    {
+        try { return value.Normalize(NormalizationForm.FormC); }
+        catch (ArgumentException) { return value; }
+    }
+
+    internal static bool IsPhotosFolderName(string name)
+    {
+        string normalized = Nfc(name);
+        return PhotosFolderNames.Any(f => string.Equals(Nfc(f), normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsTakeoutFolderName(string name) => string.Equals(name, "Takeout", StringComparison.OrdinalIgnoreCase);
+
+    // A '/'-separated path is in the Google Photos scope when it lies inside Takeout/<Google Photos>/,
+    // or inside <Google Photos>/ at the archive root (exports without the Takeout/ prefix).
+    internal static bool InPhotosScope(string normalizedPath)
+    {
+        var parts = normalizedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 3 && IsTakeoutFolderName(parts[0]) && IsPhotosFolderName(parts[1])) return true;
+        return parts.Length >= 2 && IsPhotosFolderName(parts[0]);
+    }
+
+    private static bool IsJsonName(string name) => Path.GetExtension(name).Equals(".json", StringComparison.OrdinalIgnoreCase);
+
+    // Reads only the entry names of every part. Unreadable parts are reported later by the full scan.
+    private static bool ArchivesHavePhotosFolder(IEnumerable<FileInfo> files, CancellationToken stop)
+    {
+        foreach (var zipFile in files)
+        {
+            stop.ThrowIfCancellationRequested();
+            try
+            {
+                using var stream = new FileStream(zipFile.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+                foreach (var entry in archive.Entries)
+                {
+                    if (NormalizeZipEntryPath(entry.FullName) is { } path && InPhotosScope(path))
+                        return true;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return false;
+    }
+
+    // True when a folder named Takeout with a Google Photos child lies inside the chosen folder, up to four levels down
+    // (for example Downloads/takeout-...-001/Takeout/Google Photos). A folder that is only named like Google Photos,
+    // without a Takeout parent, never switches the scope on, and neither does the chosen folder itself.
+    private static bool FolderHasPhotosFolder(DirectoryInfo root)
+    {
+        var pending = new Stack<(DirectoryInfo Dir, int Depth)>();
+        pending.Push((root, 0));
+        while (pending.TryPop(out var item))
+        {
+            try
+            {
+                foreach (var sub in item.Dir.EnumerateDirectories())
+                {
+                    if (!Visible(sub)) continue;
+                    if (IsPhotosScopeFolder(sub)) return true;
+                    if (item.Depth < 3) pending.Push((sub, item.Depth + 1));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return false;
+    }
+
+    // A Google Photos folder whose parent is named Takeout, at any depth.
+    private static bool IsPhotosScopeFolder(DirectoryInfo dir) =>
+        IsPhotosFolderName(dir.Name) && dir.Parent is { } parent && IsTakeoutFolderName(parent.Name);
 
     private static bool Screenshot(string name) =>
         Regex.IsMatch(name, @"^(?:screen[ _-]?shot|screen[ _-]?capture|знімок екрана|скриншот)", RegexOptions.IgnoreCase);
@@ -387,8 +469,10 @@ public sealed record Library(
         var missingParts = DetectMissingZipParts(files.Select(f => f.FullName));
         var photos = new List<Photo>();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        int skipped = 0, corrupt = 0;
+        int skipped = 0, corrupt = 0, otherProducts = 0;
         long totalSidecarBytes = 0;
+        // Pass 0: when any part holds a Google Photos folder, other Google products (Drive, Fit, …) are left unread.
+        bool photosScope = ArchivesHavePhotosFolder(files, stop);
 
         // Pass 1: read archive directory listings and group every photo + JSON sidecar by logical directory across all parts.
         var byDir = new Dictionary<string, List<ZipEntryRef>>(StringComparer.OrdinalIgnoreCase);
@@ -406,8 +490,14 @@ public sealed record Library(
                 foreach (var entry in archive.Entries)
                 {
                     stop.ThrowIfCancellationRequested();
-                    if (IsZipSymlink(entry)) { skipped++; continue; }
                     string? normalized = NormalizeZipEntryPath(entry.FullName);
+                    if (photosScope && normalized != null && !InPhotosScope(normalized))
+                    {
+                        // Never open, cache or count another product's files toward the sidecar limit or unreadable parts.
+                        if (IsPhotoName(normalized) || IsJsonName(normalized)) otherProducts++;
+                        continue;
+                    }
+                    if (IsZipSymlink(entry)) { skipped++; continue; }
                     if (normalized == null)
                     {
                         if (!string.IsNullOrEmpty(entry.FullName) && !entry.FullName.EndsWith('/') && !entry.FullName.EndsWith('\\'))
@@ -420,7 +510,7 @@ public sealed record Library(
                     if (Screenshot(name)) { skipped++; continue; }
 
                     bool isPhoto = IsPhotoName(name);
-                    bool isJson = Path.GetExtension(name).Equals(".json", StringComparison.OrdinalIgnoreCase);
+                    bool isJson = IsJsonName(name);
                     if (!isPhoto && !isJson) continue;
 
                     if (isPhoto)
@@ -520,7 +610,8 @@ public sealed record Library(
             dupCount,
             conflicts.Length > 0 ? conflicts : null,
             rawCopy,
-            OtherZipsIgnored: otherZipCount)
+            OtherZipsIgnored: otherZipCount,
+            OtherProductsNotRead: otherProducts)
         {
             ArchivePool = pool
         };
@@ -571,29 +662,42 @@ public sealed record Library(
                 return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount);
         }
 
-        var pending = new Stack<DirectoryInfo>();
-        pending.Push(root);
+        // A chosen Takeout folder (or its parent) can hold other Google products next to Google Photos.
+        // When a Google Photos folder is there, walk only it and count the other products' photos and JSON files.
+        bool photosScope = takeout && FolderHasPhotosFolder(root);
+        int otherProducts = 0;
+        var pending = new Stack<(DirectoryInfo Dir, bool InScope)>();
+        pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         int skipped = 0;
-        while (pending.TryPop(out var dir))
+        while (pending.TryPop(out var next))
         {
             stop.ThrowIfCancellationRequested();
+            var (dir, inScope) = next;
             var files = new List<FileInfo>();
             try
             {
-                if (!Visible(dir)) { skipped++; continue; }
+                if (!Visible(dir)) { if (inScope) skipped++; continue; }
                 foreach (var item in dir.EnumerateFileSystemInfos())
                 {
                     stop.ThrowIfCancellationRequested();
-                    if (!Visible(item) || Screenshot(item.Name)) { skipped++; continue; }
-                    if (item is DirectoryInfo sub) pending.Push(sub);
+                    if (!Visible(item) || Screenshot(item.Name)) { if (inScope) skipped++; continue; }
+                    if (item is DirectoryInfo sub)
+                    {
+                        pending.Push((sub, inScope || IsPhotosScopeFolder(sub)));
+                    }
                     else if (item is FileInfo file) files.Add(file);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (dir == root) throw new ImportProblem("This folder is unavailable. Check access and try again.");
-                skipped++;
+                if (inScope) skipped++;
+                continue;
+            }
+            if (!inScope)
+            {
+                otherProducts += files.Count(f => IsPhoto(f) || IsJsonName(f.Name));
                 continue;
             }
 
@@ -618,7 +722,8 @@ public sealed record Library(
                 DuplicateCount: dupCount,
                 DuplicateConflicts: conflicts.Length > 0 ? conflicts : null,
                 RawPhotos: rawCopy,
-                OtherZipsIgnored: otherZipCount);
+                OtherZipsIgnored: otherZipCount,
+                OtherProductsNotRead: otherProducts);
         }
         return new Library(root.FullName, takeout, photos, skipped);
     }
@@ -756,6 +861,8 @@ public sealed record Library(
                 output.AppendLine($"Loose photos in folder (not part of Takeout ZIPs; import separately if needed)   {LoosePhotosIgnored}");
             if (OtherZipsIgnored > 0)
                 output.AppendLine($"Other .zip files were not opened   {OtherZipsIgnored}");
+            if (OtherProductsNotRead > 0)
+                output.AppendLine($"Other Google products not read (photos and JSON files outside Google Photos)   {OtherProductsNotRead}");
             if (DuplicateCount > 0)
                 output.AppendLine($"Exact duplicates merged   {DuplicateCount}");
             if (DuplicateConflicts is { Length: > 0 })

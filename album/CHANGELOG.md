@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Windows import reads only Google Photos from Takeout
+
+A Google Takeout download can include Drive, Fit and other Google products next to Google Photos. The Windows import app now reads only the Google Photos part and says how many other files it left alone, so a scanned document from Drive is never offered as a family photo. Checked: the Windows checks, including split and mixed exports. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Similar photos collapse instead of hiding
 
 On the admin page, confirming a group of similar photos will put the extra frames into a stack you can open, without hiding anything, as soon as the album service supports it. Hiding extra frames is a separate button that always asks first. Until the service supports stacking, the page offers only the choices it has today. Checked: 126 page tests, in English and Ukrainian. No deployment.
