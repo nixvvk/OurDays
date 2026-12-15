@@ -120,8 +120,11 @@ class Reader:
         with tempfile.TemporaryDirectory(dir=self.path.parent, prefix='.face-') as name:
             folder = Path(name)
             source, out = folder/'input', folder/'plan'
+            source.touch(mode=0o600, exist_ok=False)
             source.write_text(json.dumps(snapshot.data, allow_nan=False), encoding='utf-8')
             self.child('plan', '--faces', self.path, '--input', source, '--output', out, '--links', self.links)
+            if self.dirty(snapshot):
+                raise FileExistsError
             result = json.loads(out.read_text(encoding='utf-8'))
             if (result['interface'] != 2 or result['rule'] != snapshot.data['rule']['version']
                     or result['names'] != []):
@@ -132,15 +135,24 @@ class Reader:
 
 def verify_placements(snapshot, result):
     expected = {r['id']: r['photo'] for r in snapshot.data['saved']}
-    found = {}
+    found, answered = {}, set()
+    ineligible = {p['photo']: p.get('ineligible', ()) for p in snapshot.data['photos']}
     for face in result['faces']:
         key = face['saved']
         if face['photo'] not in snapshot.files:
             raise ValueError
+        suggestion = face.get('suggestion')
+        if suggestion and (key is not None or suggestion['person'] in ineligible[face['photo']]):
+            raise ValueError
         if key is not None:
+            answered.add((face['photo'],face['index']))
             if key in found or expected.get(key) != face['photo']:
                 raise ValueError
             found[key] = [face['photo'], face['index']]
+    for card in result['cards'] + result['unknown']:
+        for photo, index in card['faces']:
+            if (photo, index) in answered or card.get('person') in ineligible[photo]:
+                raise ValueError
     for placement in result['placements']:
         key = placement['id']
         if expected.pop(key, None) is None:

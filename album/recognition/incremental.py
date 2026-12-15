@@ -20,10 +20,11 @@ class Links:
         try:
             self.db.execute('PRAGMA secure_delete=ON')
             self.db.execute('''CREATE TABLE IF NOT EXISTS ranking(
-                member TEXT,query TEXT,revision TEXT,score REAL,examples TEXT,
+                member BLOB,query BLOB,revision BLOB,score REAL,examples TEXT,
                 PRIMARY KEY(member,query)) WITHOUT ROWID''')
             self.db.execute('BEGIN IMMEDIATE')
-            self.db.execute('CREATE TEMP TABLE live(member TEXT,query TEXT,PRIMARY KEY(member,query)) WITHOUT ROWID')
+            self.db.execute('CREATE TEMP TABLE active(member BLOB PRIMARY KEY) WITHOUT ROWID')
+            self.db.execute('CREATE TEMP TABLE live(query BLOB PRIMARY KEY) WITHOUT ROWID')
             return self
         except BaseException:
             self.db.close()
@@ -32,7 +33,9 @@ class Links:
     def __exit__(self, typ, value, tb):
         try:
             if typ is None:
-                self.db.execute('DELETE FROM ranking WHERE (member,query) NOT IN (SELECT member,query FROM live)')
+                self.db.execute('''DELETE FROM ranking WHERE NOT EXISTS (
+                    SELECT 1 FROM active WHERE active.member=ranking.member)
+                    OR NOT EXISTS (SELECT 1 FROM live WHERE live.query=ranking.query)''')
                 self.db.commit()
         finally:
             self.db.close()
@@ -40,10 +43,12 @@ class Links:
     def rank(self, queries, selected, examples, faces, photos, events, code):
         def signature(key):
             photo = photos[key[0]]
-            value = (VERSION, key, photo['year'], photo['event'])
-            return sha256(json.dumps(value).encode()+faces[key]['vector'].tobytes()).hexdigest()
+            value = ('rank-2', VERSION, key, photo['year'], photo['event'])
+            return sha256(json.dumps(value).encode()+faces[key]['vector'].tobytes()).digest()
 
         hashes = {k: signature(k) for k in queries + selected}
+        # The same query set is ranked against every gallery. Store it only once.
+        self.db.executemany('INSERT INTO live VALUES(?)', ((hashes[k],) for k in queries))
         result = {k: [] for k in queries}
         case = {k: n for n,k in enumerate(selected, 1)}
 
@@ -53,8 +58,8 @@ class Links:
 
         for member in sorted(set(examples[k] for k in selected)):
             refs = [k for k in selected if examples[k] == member]
-            revision = sha256(''.join(hashes[k] for k in refs).encode()).hexdigest()
-            identity = sha256(member.encode()).hexdigest()
+            revision = sha256(b''.join(hashes[k] for k in refs)).digest()
+            identity = sha256(member.encode()).digest()
             existing = {k: (s, ids) for k,s,ids in self.db.execute(
                 'SELECT query,score,examples FROM ranking WHERE member=? AND revision=?', (identity, revision))}
             missing = [k for k in queries if hashes[k] not in existing]
@@ -66,7 +71,7 @@ class Links:
                     existing[hashes[k]] = score, ids
                     self.db.execute('INSERT OR REPLACE INTO ranking VALUES(?,?,?,?,?)',
                                     (identity,hashes[k],revision,score,ids))
-            self.db.executemany('INSERT INTO live VALUES(?,?)', ((identity,hashes[k]) for k in queries))
+            self.db.execute('INSERT INTO active VALUES(?)', (identity,))
             for k in queries:
                 score, ids = existing[hashes[k]]
                 if score is not None:

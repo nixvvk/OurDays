@@ -25,6 +25,12 @@ class Matching(unittest.TestCase):
         self.assertEqual(decide(old, self.rule, good=False), -1)
         self.assertEqual(decide(old, self.rule, good=True, rejected=[1]), -1)
 
+    def test_undated_photo_has_no_year_penalty(self):
+        for years in ([1],[2024]):
+            gallery=Gallery([[1,0]],members=[1],cases=[1],blocks=[1],years=years)
+            estimate,=gallery.rank([[1,0]],blocks=[2],years=[2024 if years==[1] else 1])
+            self.assertAlmostEqual(estimate[0].score,1.)
+
     def test_same_block_is_excluded_and_sparse_votes_need_review(self):
         same, sparse = self.gallery.rank([[1, 0], [0, 1]], blocks=[1, 10], years=[2000, 2000])
         self.assertFalse(set(same[0].examples).intersection({5, 6}))

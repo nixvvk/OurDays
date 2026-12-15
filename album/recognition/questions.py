@@ -34,7 +34,7 @@ def _nearby(photos, faces, labels, blocked, ranks, known, rows, limits):
         member = max(scores, key=scores.get)
         best = scores[member]
         if (best < max(.53, limits.review) or (p, member) in present
-                or member in photos[p]['names']):
+                or member in photos[p]['names'] or member in photos[p].get('ineligible', ())):
             continue
         for r in ranks.get(key, ()):
             other = known[r.member-1]

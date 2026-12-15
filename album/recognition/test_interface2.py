@@ -33,6 +33,35 @@ class InterfaceTests(unittest.TestCase):
             self.assertLessEqual(len(c['faces']), 12)
         return result
 
+    def test_cleanup_of_removed_gallery_uses_index_at_ten_thousand_faces(self):
+        from .incremental import Links
+        import time
+        with tempfile.TemporaryDirectory() as name:
+            path=Path(name)/'links'
+            with Links(path) as cache:
+                db=cache.db
+                db.executemany("INSERT INTO ranking(member,query) VALUES(?,?)",
+                               ((str(m),str(q)) for m in range(10) for q in range(10000)))
+                db.execute("INSERT INTO active SELECT DISTINCT member FROM ranking WHERE member != '5'")
+                db.execute("INSERT INTO live SELECT query FROM ranking WHERE member='0'")
+                # Deterministic work budget also catches a regression on fast hosts.
+                budget=iter(range(800))
+                db.set_progress_handler(lambda: next(budget,None) is None, 10000)
+                start=time.monotonic()
+            self.assertLess(time.monotonic()-start,5)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*),sum(member='5') FROM ranking").fetchone(),(90000,0))
+
+    def test_birth_exclusions_are_applied_before_scheduling_and_leave_unknown_faces(self):
+        from . import questions
+        self.data['photos'][80]['ineligible']=['a']
+        self.data['photos'][100]['ineligible']=['a']
+        with patch.object(questions, 'schedule', wraps=questions.schedule) as schedule:
+            result = plan(self.data,self.readings,self.shape)
+        self.assertIsNone(result['faces'][80]['suggestion'])
+        self.assertTrue(any(('80',0) in c['faces'] for c in result['unknown']))
+        self.assertFalse(any(c['person']=='a' and ('80',0) in c['faces'] for c in schedule.call_args.args[-2]))
+
     def test_plan_reuses_links_tracks_relabels_and_never_publishes(self):
         from hosting.people_worker import Reader
         from hosting.people_input import Snapshot
@@ -92,6 +121,17 @@ class InterfaceTests(unittest.TestCase):
                 return reader.plan(Snapshot('demo', self.data, files))
             with patch.object(reader, 'dirty', return_value=[]), patch.object(reader, 'child', child):
                 self.assertEqual(view()['names'], [])
+                with patch.object(reader,'dirty',side_effect=[[],['80']]),self.assertRaises(FileExistsError):
+                    view()
+                for key in (80,81):
+                    face=result['faces'][key]
+                    self.data['photos'][81]['ineligible']=['a']
+                    previous=face['suggestion']
+                    face['suggestion']=dict(person='a',strength='ask')
+                    with self.assertRaises(ValueError):
+                        view()
+                    face['suggestion']=previous
+                self.data['photos'][81].pop('ineligible')
                 result['placements'] *= 2
                 with self.assertRaises(ValueError):
                     view()

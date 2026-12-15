@@ -67,6 +67,9 @@ def plan(data, readings, dimensions=None, *, links=None):
     if version == 2:
         if 'answers' in data:
             raise ValueError
+        photos = {p: dict(photo, names=[name for name in photo['names']
+                                        if name not in photo.get('ineligible', ())])
+                  for p,photo in photos.items()}
         labels, veto, linked, placements = place(
             photos, readings, dimensions, people, data['hints'], data['saved'])
         for answer in data['saved']:
@@ -129,6 +132,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                             state = max(state, 2 if result > 0 else 1)
                         if not photo['named'] or (version == 2 and top not in photo['names']):
                             cards[top].append(key)
+                    elif version == 2 and top in photo.get('ineligible', ()):
+                        unknown.append(key)  # never promote a runner-up by removing the first choice
                 elif not photo['named']:
                     unknown.append(key)
             rows.append(dict(photo=p, x=face['x'], y=face['y'], size=face['size'],
@@ -149,13 +154,6 @@ def plan(data, readings, dimensions=None, *, links=None):
         from .questions import schedule
         questions, reserved = schedule(
             photos, faces, labels, veto, ranks, known, rows, questions, limits)
-        for card in questions:
-            card['faces'] = [key for key in card['faces']
-                             if card.get('person') not in photos[key[0]].get('ineligible', ())]
-        questions = [card for card in questions if card['faces']]
-        for row in rows:
-            if row['suggestion'] and row['suggestion']['person'] in photos[row['photo']].get('ineligible', ()):
-                row['suggestion'] = None
         unknown = [k for k in unknown if k not in reserved]
     recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
     summary = {}
