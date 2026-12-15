@@ -57,6 +57,41 @@ class FaceAuditTests(unittest.TestCase):
   with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],995)
   self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],5)
+ def test_recheck_can_reject_an_existing_system_name(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  a.install(db,'m','r',self.pool)
+  controls=a.page(db,'m','r')
+  a.check(db,'m','r',[(i,'no' if n==0 else 'yes') for n,(i,p) in enumerate(controls)])
+  self.assertEqual(self.status()['state'],'paused')
+  a.start(db,'m','r',self.pool)
+  page=a.page(db,'m','r')
+  face,photo=page[0]
+  self.assertEqual(db.execute('SELECT member FROM person_system WHERE face=?',(face,)).fetchone(),('m',))
+  for i,p in page[1:3]:db.execute('UPDATE person_system SET control=1 WHERE face=?',(i,))
+  a.check(db,'m','r',[(i,'no' if not n else 'unsure' if n==1 else 'yes') for n,(i,p) in enumerate(page)])
+  self.assertIsNone(db.execute('SELECT 1 FROM person_system WHERE face=?',(face,)).fetchone())
+  self.assertEqual(db.execute('SELECT member,photo FROM person_rejected WHERE face=?',(face,)).fetchone(),('m',photo))
+  for n in (1,2):
+   self.assertEqual(db.execute('SELECT control FROM person_system WHERE face=?',(page[n][0],)).fetchone(),(n+1,))
+  self.assertEqual(self.status()['state'],'running')
+  for _ in range(9):self.answer()
+  self.assertEqual(self.status()['state'],'insufficient')
+  self.assertFalse(a.enabled(db,'m','r'))
+
+ def test_followup_prefers_not_to_repeat_the_sample(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  checked=[i for i, in db.execute('SELECT face FROM person_sample WHERE answer IS NOT NULL')]
+  fresh=[i for i in self.pool if i not in checked][:5]
+  with patch.object(a.random.SystemRandom,'sample',lambda _,items,n:items[:n]):
+   a.install(db,'m','r',{i:self.pool[i] for i in checked+fresh})
+  self.assertEqual(set(dict(a.page(db,'m','r'))),set(fresh))
+
  def test_pass_covers_only_the_original_face_photo_pairs(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)

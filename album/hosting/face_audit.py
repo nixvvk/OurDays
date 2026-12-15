@@ -127,6 +127,16 @@ def check(db, member, rule, answers):
                 # Reserve both unsure (2) and accepted (3) for sample exclusion.
                 db.execute("UPDATE person_system SET control=? WHERE face=?",(3 if a=='yes' else 2,i))
         return
+    # A repeat audit can sample an earlier system assignment. Respect a
+    # refusal immediately, without ending the fixed blind sample early.
+    for (i,p),(_,answer) in zip(items,answers):
+        if answer == 'no':
+            if db.execute('DELETE FROM person_system WHERE face=? AND photo=? AND member=?',(i,p,member)).rowcount:
+                db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(i,p,member))
+        else:
+            db.execute('''UPDATE person_system SET control=?
+                          WHERE face=? AND photo=? AND member=? AND control=1''',
+                       (3 if answer=='yes' else 2,i,p,member))
     db.executemany('UPDATE person_sample SET answer=? WHERE member=? AND rule=? AND face=?',
                    ((a,member,rule,i) for i,a in answers))
     s = status(db,member,rule)
@@ -166,7 +176,15 @@ def install(db, member, rule, pool):
             continue
         if db.execute("INSERT OR IGNORE INTO person_system VALUES(?,?,?,?,?,0)", (i,p,member,rule,now)).rowcount:
             fresh.append(i)
-    for i in random.SystemRandom().sample(fresh,min(len(fresh),5)):
+    sampled = {i for i, in db.execute('''SELECT face FROM person_sample
+                  WHERE member=? AND rule=? AND answer IS NOT NULL''',(member,rule))}
+    rng = random.SystemRandom()
+    unseen = [i for i in fresh if i not in sampled]
+    controls = rng.sample(unseen,min(len(unseen),5))
+    if len(controls) < 5:
+        again = [i for i in fresh if i in sampled]
+        controls.extend(rng.sample(again,min(len(again),5-len(controls))))
+    for i in controls:
         db.execute('UPDATE person_system SET control=1 WHERE face=?',(i,))
 
 

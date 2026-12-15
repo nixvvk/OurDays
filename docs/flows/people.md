@@ -56,7 +56,7 @@ The album names only the examples you selected. Use the one-person review to che
 
 ### Qualification for automatic names
 
-A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and an upper error bound of about 3% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. A pass by itself leaves automatic naming off. A later arrival or a changed face needs separate evidence.
+A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and an upper error bound of about 3% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. A pass by itself leaves automatic naming off. Follow-up checks prefer pictures outside the sample. Rejecting a system name during a repeat check removes that name immediately. The check still runs to the end of its fixed sample. A later arrival or a changed face needs separate evidence.
 
 ## Which source of a name wins
 
