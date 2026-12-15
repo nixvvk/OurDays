@@ -11,6 +11,7 @@ except ImportError:from home_rules import MAX_AWAY_KM
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
+ORIGINAL_FORMATS = {'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}
 MAX_BATCH = 300
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
@@ -709,8 +710,11 @@ class UploadStore:
  screening=None
  upload_room=MAX_FILE+512*1024**2
  @property
+ def document_reader(self):
+  return bool(self.available and self.document_check and self.ocr_function is None)
+ @property
  def checking_documents(self):
-  return bool(self.available and self.document_check and self.ocr_function is None and not self.document_failed)
+  return self.document_reader and not self.document_failed and not self.reader_failed
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
@@ -719,11 +723,14 @@ class UploadStore:
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self.match_hashes=None
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
+  self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
    try:
     out=subprocess.check_output(['tesseract','--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
     langs=[l for l in ['eng','rus','por'] if l in out.split()]
+    version=subprocess.check_output(['tesseract','--version'],stderr=subprocess.STDOUT,timeout=5)
+    self.reader_version=hashlib.sha256(version).hexdigest()[:16]
     self.available=bool(langs);self.languages='+'.join(langs)
    except (OSError,subprocess.SubprocessError):pass
   # The standalone launcher can allow uploads without OCR. Its no-op
@@ -1138,10 +1145,10 @@ class UploadStore:
     with warnings.catch_warnings():
      warnings.simplefilter('error',Image.DecompressionBombWarning)
      with Image.open(path) as original:
-      if original.format not in {'JPEG','MPO','PNG','HEIF','WEBP'}:raise ValueError('Only JPEG, PNG, HEIC and WebP are supported')
+      if original.format not in ORIGINAL_FORMATS:raise ValueError('Only JPEG, PNG, HEIC and WebP are supported')
       if getattr(original,'n_frames',1)>1 and original.format not in ('HEIF','MPO'):raise ValueError('Animated images are not supported')
       if original.format=='MPO':original.seek(0)  # iPhone HDR JPEG: primary image + gain map
-      kind={'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}[original.format]
+      kind=ORIGINAL_FORMATS[original.format]
       screen=capture_marker(original,row['name'])
       profile=original.info.get('icc_profile')
       data=metadata(original);im=ImageOps.exif_transpose(original).convert('RGB');im.load()
@@ -2231,6 +2238,14 @@ class UploadStore:
    m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places})
   m.update(totalPhotos=sum(y['photos'] for y in m['years']),totalEvents=sum(y['events'] for y in m['years']),uploads=True)
   return m
+ def scoring_original(self,ident):
+  # Scanning the whole folder per image makes a complete pass quadratic.
+  # Only consider extensions the upload writer creates, including on a miss.
+  if not re.fullmatch('[a-f0-9]{32}',ident):return None
+  for ext in dict.fromkeys(ORIGINAL_FORMATS.values()):
+   path=self.root/'originals'/f'{ident}.{ext}'
+   if path.is_file() and not path.is_symlink():return path
+  return None
  def original(self,ident):
   """The file of an uploaded photo as it was received, or None. Only downloads for printing read it; it is never served as it is."""
   if not re.fullmatch('[a-f0-9]{32}',ident):return None

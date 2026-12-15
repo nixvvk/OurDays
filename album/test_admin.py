@@ -163,6 +163,27 @@ class TrainingTests(AdminBase):
     part=q.take(db,q.STAGES)
     self.assertEqual((part.module,part.photos),(module,('upload-sample-a',)))
     q.finish(db,part,lambda conn:None)
+ def test_filter_pass_batches_saved_scores_but_yields_after_each_new_image(self):
+  from contextlib import closing
+  from hosting import processing,document_rounds,training_journal
+  admin=self.server.admin
+  handler=document_rounds.Documents(admin)
+  handlers={'documents':handler}
+  with closing(admin.store.connect()) as db:
+   photos=['photo-a','photo-b','photo-c']
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    training_journal.start(db,'documents',photos)
+   part=processing.take(db,handlers)
+   self.assertEqual(part.photos,tuple(photos))
+   with patch.object(handler,'score',side_effect=AssertionError):
+    self.assertTrue(processing.finish(db,part,handler(part)))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'rescore-all','documents','cache-test','1',photos)
+   scan=processing.take(db,handlers)
+   self.assertEqual(scan.photos,('photo-a',))
+
  def test_failed_stage_shows_which_jobs_cannot_start(self):
   from hosting import processing
   self.login()
@@ -2295,6 +2316,7 @@ class AdminUploadTests(AdminBase):
   self.assertEqual(entered,[('worker',True),('admission',True)])
 
  def test_published_upload_queues_ordered_work_once(self):
+  self.server.uploads.processing_handlers.clear()
   from hosting import processing
   ident=self.publish_upload()
   with self.server.store.connect() as db:
@@ -3334,8 +3356,273 @@ class BackupTests(AdminBase):
    for name in ('privacy_gate','removed_photos','photo_dates','import_hidden'):
     db.execute('DROP TABLE '+name)
    self.assertTrue(pb.proof(db)['decisionsSHA256'])
+ def test_bulk_scores_never_list_the_originals_directory(self):
+  from hosting import document_rounds
+  worker=document_rounds.Documents(self.server.admin)
+  original=self.server.uploads.root/'originals'
+  ident='c'*32
+  entry={'src':'/media/a.jpg'}
+  with patch.object(Path,'glob',side_effect=AssertionError('unexpected full directory scan')):
+   for ext in ('jpg','png','heic','webp'):
+    p=original/(ident+'.'+ext)
+    p.write_bytes(b'example')
+    self.assertEqual(worker.paths('upload-'+ident,entry)[1],p)
+    p.unlink()
+   self.assertIsNone(worker.paths('upload-'+ident,entry)[1])
+   self.assertIsNone(worker.paths('upload-../invalid',entry)[1])
+
+ def test_rebuild_commits_cannot_starve_the_final_training_answer(self):
+  from queue import Queue
+  from hosting import document_rounds,training
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  with opened(admin.store.db) as db:
+   card=training.Card(('photo-a',),'border',.5,'event')
+   training.save_round(db,'documents',1,'Fern',[(card,'border')])
+   q=training.pending(db,'documents')[0][0]
+  # Commit one background checkpoint at each snapshot, unless the request
+  # has priority. The blocked checkpoint must see the committed answer.
+  work=Queue()
+  commits=[]
+  def rebuild():
+   while (done:=work.get(timeout=10)) is not None:
+    lock=store.processing_commit
+    owns=lock.acquire(blocking=False)
+    if not owns:
+     done.set()
+     if not lock.acquire(timeout=5):return
+    try:
+     with opened(admin.store.db,timeout=.5) as db:
+      commits.append(db.execute('SELECT closed IS NOT NULL FROM training_round').fetchone()[0])
+      db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',('photo-a',len(commits)))
+    finally:
+     lock.release()
+     done.set()
+  background=threading.Thread(target=rebuild)
+  original=worker.snapshot
+  def during(*args):
+   view=original(*args)
+   done=threading.Event()
+   work.put(done)
+   self.assertTrue(done.wait(5))
+   return view
+  background.start()
+  try:
+   with patch.object(worker,'snapshot',during):
+    status,result=self.request('/api/admin/training/documents/answer',
+       dict(retry='during-rebuild',revision=0,question=q,answer='document'))
+  finally:
+   work.put(None)
+   background.join(6)
+  self.assertFalse(background.is_alive())
+  self.assertEqual(status,200,result)
+  self.assertTrue(result['closed'])
+  self.assertEqual(commits,[1])
+
+ def test_document_close_retries_before_writing_and_logs_the_actual_hold(self):
+  from hosting import document_rounds,training
+  self.server.uploads.processing_handlers.clear()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  admin.actor.name='Fern'
+  cards=[training.Card(('photo-'+n,),'border',.5,'event') for n in 'abc']
+  admin.store.review_add([dict(kind='document',photo=c.photos[0],score=.5) for c in cards],'starter')
+  worker.extract=lambda *_:{'lines':1}
+  for c in cards:worker.score(c.photos[0],admin.review_index()[c.photos[0]][1])
+  with opened(admin.store.db) as db:
+   with db:
+    for why in ('manual','documents'):
+     admin.decide_holds(db,admin.store.events(),why,{'photo-c'},set(),'editor')
+    training.save_round(db,'documents',1,'Fern',[(c,'border') for c in cards])
+   def send(n,answer,action='answer'):
+    q=training.pending(db,'documents')[0][0]
+    with db:
+     return training.request(admin,db,'documents/'+action,True,
+      dict(retry='r'+str(n),revision=n,question=q,answer=answer))[1]
+   send(0,'ordinary')
+   send(1,'','back')
+   send(2,'document')
+   send(3,'screenshot')
+   self.assertEqual(Store.active_holds(db),{'photo-c'})
+   original=admin.store.events
+   attempts=[]
+   def snapshot():
+    self.assertFalse(db.in_transaction)
+    result=original()
+    if not attempts:
+     with opened(admin.store.db,timeout=.1) as other:
+      other.execute("UPDATE review_items SET score=.4 WHERE photo='photo-a'")
+    attempts.append(True)
+    return result
+   def check(*args,**kwargs):
+    self.assertFalse(db.in_transaction)
+    return cache_read(*args,**kwargs)
+   cache_read=worker.cache.all
+   with patch.object(admin.store,'events',snapshot),patch.object(worker.cache,'all',check):
+    self.assertTrue(send(4,'ordinary')['closed'])
+   self.assertGreaterEqual(len(attempts),2)
+   self.assertEqual(Store.active_holds(db),{'photo-a','photo-b','photo-c'})
+   self.assertEqual(db.execute("SELECT after FROM training_action WHERE object_id='photo-c' ORDER BY rowid DESC LIMIT 1").fetchone(),('true',))
+   self.assertEqual(db.execute("SELECT count(*) FROM review_items WHERE decided_at IS NOT NULL AND admin='Fern'").fetchone(),(3,))
+   self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action IN ('review-keep','review-hide') AND admin='Fern'").fetchone(),(3,))
+   with patch.object(admin.store,'events',snapshot),db:
+    training.request(admin,db,'documents/restore',True,dict(revision=5,version=1,retry='restore'))
+
+ def test_document_errors_skip_one_file_and_rescore_only_gaps(self):
+  import subprocess
+  from hosting import document_rounds,processing,training
+  self.server.uploads.processing_handlers.clear()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  uploads=self.server.uploads
+  uploads.available=uploads.document_check=True
+  uploads.ocr_function=None
+  original=worker.model
+  uploads.document_failed=True
+  self.assertEqual(worker.model,original)
+  uploads.document_failed=False
+  checked=[]
+  def read(path,original):
+   checked.append(path.stem)
+   if path.stem=='b':raise subprocess.TimeoutExpired('reader',1)
+   return {'dense':1}
+  worker.extract=read
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'rescore-all','documents','round:fixture','1',['photo-a','photo-b','photo-c'])
+   for _ in range(8):
+    if not processing.work(db,{'documents':worker}):break
+   self.assertEqual(checked,['a','b','c'])
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE retry='round:fixture'").fetchone(),('done',))
+   self.assertTrue(training.pending(db,'documents'))
+   self.assertEqual(set(worker.cached()),{'photo-a','photo-c'})
+   self.assertEqual(training.dashboard(db,admin)['modules'][0]['unreadable'],1)
+   self.assertEqual(worker.request(db).photos,('photo-b',))
+   worker.extract=lambda *_:{'lines':4}
+   worker.score('photo-b',admin.review_index()['photo-b'][1])
+   self.assertEqual(training.dashboard(db,admin)['modules'][0]['unreadable'],0)
+   self.assertLessEqual(len(worker.request(db).photos),1)
+   entry=admin.review_index()['photo-a'][1]
+   path=admin.file_of(entry,'full')
+   path.write_bytes(b'damaged')
+   worker.extract=document_rounds.Documents.extract.__get__(worker)
+   worker.score('photo-a',entry)
+   path.unlink()
+   worker.score('photo-a',entry)
+   self.assertEqual(set(worker.cached()),{'photo-b','photo-c'})
+   with patch.object(document_rounds.uploads,'ocr',side_effect=subprocess.TimeoutExpired('reader',1)):
+    with self.assertRaises(subprocess.TimeoutExpired):worker.extract(self.root/'media/b.jpg',None)
+   self.assertFalse(uploads.checking_documents)
+   self.assertEqual(worker.model,original)
+   with patch.object(document_rounds.uploads,'ocr',return_value={}):worker.extract(self.root/'media/c.jpg',None)
+   self.assertTrue(uploads.checking_documents)
+   uploads.reader_version='upgraded'
+   self.assertNotEqual(worker.model,original)
+   self.assertFalse(worker.cached())
+
+ def test_document_features_follow_the_file_and_detector(self):
+  from hosting import document_rounds
+  admin=self.server.admin
+  self.server.uploads.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  name='photo-a'
+  index=admin.review_index()
+  entry=index[name][1]
+  path=admin.file_of(entry,'full')
+  def replace(path,source):
+   path.write_bytes(album_jpeg('b'))
+   return {'dense':1}
+  worker.extract=replace
+  with self.assertRaises(FileExistsError):worker.score(name,entry)
+  worker.extract=lambda *_:{'dense':0}
+  worker.score(name,entry)
+  self.assertEqual(worker.cached([name],index),{name:{'dense':0}})
+  with patch.object(document_rounds.Documents,'model','other'):
+   self.assertEqual(worker.cached(),{})
+  path.write_bytes(album_jpeg('c'))
+  self.assertEqual(worker.cached([name],index),{})
+  worker.score(name,entry)
+  path.unlink()
+  self.assertEqual(worker.cached(),{})
+
+ def test_document_round_restarts_and_returns_only_its_hold_after_restore(self):
+  from contextlib import closing
+  import restore_check,shutil
+  from hosting import processing,training,document_rounds
+  from hosting.shared_edits import Backup,Admin
+  admin=self.server.admin
+  # The worker is driven explicitly, so the snapshot always lands between two answers.
+  self.server.uploads.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  scores={'a':dict(dense=1),'b':dict(clock=1),'c':dict(lines=8)}
+  worker.extract=lambda path,original:scores[path.stem]
+  handlers={'documents':worker}
+  self.login()
+  api='/api/admin/training/documents'
+  with closing(admin.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    admin.decide_holds(db,admin.store.events(),'documents',{'photo-a','photo-b'},set(),'review')
+    admin.decide_holds(db,admin.store.events(),'manual',{'photo-b'},set(),'editor')
+   self.assertIsNone(self.request(api+'/round')[1]['round'])
+   self.assertFalse(processing.work(db,handlers))
+   self.assertTrue(self.request(api+'/more',dict(revision=0,retry='start'))[1]['running'])
+   module=self.request('/api/admin/training')[1]['modules'][0]
+   self.assertEqual((module['running'],module['progress']),(True,dict(done=0,total=3)))
+   selected=[]
+   sampler=training.select
+   def while_sampling(cards, seen):
+    with opened(admin.store.db,timeout=.15) as second:
+     second.execute('BEGIN IMMEDIATE')
+     selected.append(True)
+    yield from sampler(cards,seen)
+   with patch.object(training,'select',side_effect=while_sampling):
+    while processing.work(db,handlers):pass
+   self.assertTrue(selected)
+   card=self.request(api+'/round')[1]
+   self.assertEqual(card['total'],2)
+   self.assertTrue(card['question']['private'])
+   self.assertEqual(self.request('/api/admin/training/photo/'+card['question']['photos'][0]+'/preview',raw=True)[0],200)
+   first=dict(retry='first',revision=card['revision'],question=card['question']['id'],answer='ordinary')
+   self.assertEqual(self.request(api+'/answer',first)[0],200)
+   with patch.object(admin,'who',return_value='Fern'):
+    self.assertEqual(self.request(api+'/answer',dict(first,retry='second'))[0],409)
+   self.assertEqual(Store.active_holds(db),{'photo-a','photo-b'})
+   with patch.object(admin,'who',return_value='Fern'):
+    second=self.request(api+'/round')[1]
+  self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  self.assertEqual(restore_check.rehearse(self.copy(),self.folder)['totalPhotos'],1)
+  saved=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  restored=self.folder/'clean.sqlite3'
+  shutil.copyfile(self.copy()/'database'/saved['database'],restored)
+  store=Store(self.root,restored)
+  Backup(store).initialize_generation()
+  again=Admin(store,self.password_file)
+  again.actor.name='Fern'
+  worker=document_rounds.Documents(again)
+  worker.extract=lambda path,original:scores[path.stem]
+  with closing(store.connect()) as db:
+   from hosting import processing_backup
+   processing_backup.rebuild(again)
+   while processing.work(db,{'documents':worker}):pass
+   with db:self.assertEqual(training.request(again,db,'documents/round',False,{}),(200,second))
+   final=dict(retry='last',revision=second['revision'],question=second['question']['id'],answer='ordinary')
+   with db:status,result=training.request(again,db,'documents/answer',True,final)
+   self.assertEqual((status,result['closed']),(200,True))
+   with db:self.assertEqual(training.request(again,db,'documents/answer',True,final),(status,result))
+   self.assertEqual(Store.active_holds(db),{'photo-b'})
+   self.assertEqual(again.hidden_ids(),{'photo-b'})
+   while processing.work(db,{'documents':worker}):pass
+   self.assertEqual(db.execute('SELECT state FROM training_run').fetchone(),('done',))
+   self.assertEqual(db.execute("SELECT answers FROM training_rule WHERE version=2").fetchone(),(2,))
 
  def test_processing_snapshot_is_private_and_resumes_once_without_models(self):
+  self.server.uploads.processing_handlers.clear()
   import restore_check as rc,shutil
   from contextlib import closing
   from hosting import processing as q,training_journal as j

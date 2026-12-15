@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — First review rounds for documents and screenshots
+
+Administrators can now answer short review rounds about photos that look like documents or screenshots. A photo they mark as a document is kept out of the family album for that reason only; "keep" returns it unless something else still holds it. A photo that cannot be read is skipped instead of stopping the round. Nothing is hidden without a person's answer. Checked: the service tests, including restore and two administrators. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — A new Mac does not send the same photos twice
 
 If photos from a Google Takeout export were already sent from another computer, the Mac app can, with your permission, check which photos the album already has and send only the new ones. Name changes on photos that are already there are sent without the photo itself. Stopping and resuming the send keeps to the same choice. Checked: the Mac import checks, including a 30-photo export sent from Windows first. No release.

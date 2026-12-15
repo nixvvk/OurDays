@@ -3821,7 +3821,12 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import training
     except ImportError:import training
     route=path[len('/api/admin/training/'):]
-    with opened(admin.store.db,timeout=10) as db:
+    # A rebuild can commit twice per photo. Reserve the interval from the
+    # catalogue snapshot through commit, in the same order as review_decide.
+    # Previews and sampling new cards do not need this priority.
+    decision=method=='POST' and route.endswith(('/answer','/restore','/undo','/return','/audit'))
+    guard=admin.import_review_lock if decision else contextlib.nullcontext()
+    with guard,opened(admin.store.db,timeout=10) as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
      if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
      status,result=training.request(admin,db,route,method=='POST',payload)
@@ -3968,6 +3973,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    except ImportError:import processing_backup
    server.backup.initialize_generation()
    processing_backup.rebuild(server.admin)
+   try:from . import document_rounds
+   except ImportError:import document_rounds
+   server.uploads.processing_handlers['documents']=document_rounds.Documents(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():
