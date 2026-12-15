@@ -84,6 +84,10 @@ When you pick a cover, the album remembers the options you saw. It can compare f
 
 At least eight training events and eight independent events kept aside for checking are needed. Learned weights must predict more of those reserved choices correctly than the starting rule. A tie keeps the starting rule. A manual cover remains in place even when face information is unavailable.
 
+### Applying event covers
+
+After a round the album checks events without a manual cover. A new picture must beat the current choice by more than 0.05. You can leave the page during the pass and return to see how many covers changed. Undo restores the previous automatic choice where nobody has since chosen a cover. Repeating the pass with unchanged evidence leaves the result alone.
+
 ## Backup and restore
 
 Keep the private `privacy/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.

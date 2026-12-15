@@ -234,7 +234,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 | Administrator name, password | up to 30 characters; 10 to 1,000 |
 | Sign-in | 12 hours; 5 wrong passwords in 15 minutes lock everyone |
 | Backup | one run at a time; a daily run; 7 database copies; stalled after 15 minutes without progress |
-| Database | Schema 14 records the displayed cover choices and their evidence. A newer schema is refused. |
+| Database | Schema 15 separates manual event votes from reversible automatic cover choices. A newer schema is refused. |
 | Methods | `GET` and `POST` only |
 | Import app questions | 2,000 photos per `known` call |
 

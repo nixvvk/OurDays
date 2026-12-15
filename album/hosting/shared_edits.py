@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=14
+SCHEMA_VERSION=15
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_15(db):
+  try:from . import cover_rounds
+  except ImportError:import cover_rounds
+  cover_rounds.migrate(db)
  @staticmethod
  def _schema_14(db):
   try:from . import cover_evidence
@@ -433,7 +438,7 @@ class Store:
   """All events with saved hiddenPhotos/deleted applied (album and uploaded)."""
   if getattr(self,'uploads',None):
    events=self.uploads.events()
-   with self.connect() as db:chosen=dict(db.execute('SELECT event,photo FROM event_cover_vote'))
+   with self.connect() as db:chosen=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
    for event in events:
     if event['id'] in chosen:event['cover']=chosen[event['id']]
    return events
@@ -2248,11 +2253,12 @@ class Admin:
    self.live_photos=frozenset(live-ids)
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
- def cover_stamp(self,db):
-  return (self.fingerprint(db),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
+ def cover_stamp(self,db,scope=None):
+  return (self.fingerprint(db,scope),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','person-automatic','event-cover','event-cover-undo')").fetchone(),
+          db.execute("SELECT max(id) FROM training_action WHERE module='covers'").fetchone(),
           db.execute("SELECT revision,ready,active FROM people_generation").fetchone(),
           db.execute("SELECT max(id) FROM training_answer WHERE module='series' AND signal IS NOT NULL AND undone IS NULL").fetchone(),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')))
@@ -2323,7 +2329,7 @@ class Admin:
   self.store.confirmed_names(events)
   with self.store.connect() as db:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
-   selected=dict(db.execute('SELECT event,photo FROM event_cover_vote'))
+   selected=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
   for e in events:
    if e.get('deleted'):
     out.append({'id':e['id'],'deleted':True,'photos':[]})
@@ -2446,6 +2452,7 @@ class Admin:
    processing.invalidate(db,{photo})
    db.execute("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",(photo,))
    db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
+   db.execute('DELETE FROM automatic_cover WHERE photo=?',(photo,))
    db.execute('DELETE FROM cover_tone WHERE photo=?',(photo,))
    db.execute('DELETE FROM cover_examples WHERE EXISTS (SELECT 1 FROM json_each(choices) WHERE key=?)',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
@@ -4217,6 +4224,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    except ImportError:import people_live
    server.uploads.processing_handlers['faces']=people_live.configured(server.admin)
    server.uploads.processing_handlers['series']=series_rounds.Series(server.admin)
+   try:from . import cover_rounds
+   except ImportError:import cover_rounds
+   server.uploads.processing_handlers['covers']=cover_rounds.Covers(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():
