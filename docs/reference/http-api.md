@@ -117,7 +117,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 - Who: anyone.
 - Response: the album's name and members as the pages need them.
   - `site`: `title`, `caption`, `uploadNote` (each `{language: text}`), `festive` (boolean), `design` (`light`, `dark` or `christmas`), `languages` (list), `sourceLanguage`.
-  - `members`: a list of `{"id", "name": {language: text}, "aliases": [...]}`, plus `"kind": "pet"` for a pet.
+  - `members`: a list of `{"id", "name": {language: text}, "aliases": [...], "group"}`, plus `"kind": "pet"` for a pet.
 - Values changed on the admin page replace the values of the family settings file. Birthdays are never included.
 
 ### GET /api/settings.js
@@ -351,7 +351,7 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "recordsSenders": true, "scans": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "recordsSenders": true, "scans": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
@@ -440,13 +440,13 @@ Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `
 Request `{}`. Clears the settings saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
 
 #### GET /api/admin/members
-Response `{"languages", "sourceLanguage", "members": [{"id", "name", "aliases", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
+Response `{"languages", "sourceLanguage", "members": [{"id", "name", "aliases", "group", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
 
 #### POST /api/admin/members
-Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. `409` when another administrator changed birthdays meanwhile. Response `{"ok", "changed": [...], ...members}`.
+Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. `409` when another administrator changed birthdays meanwhile. Response `{"ok", "changed": [...], ...members}`.
 
 #### POST /api/admin/people/relative
-Request `{"name"}`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
+Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
 #### GET /api/admin/ready
 

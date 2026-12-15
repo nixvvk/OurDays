@@ -434,7 +434,7 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertNotIn('sender',json.dumps(self.get('/api/library/year/2016')[1]))
  def test_the_exchange_an_import_app_has_with_the_album(self):
   status,info=self.get('/api/import/info');self.assertEqual((status,info['contract'],info['album']),(200,2,album_config.load().title['en']))
-  self.assertEqual([sorted(m) for m in info['members']],[['aliases','id','kind','name']]*len(info['members']))
+  self.assertEqual([sorted(m) for m in info['members']],[['aliases','group','id','kind','name']]*len(info['members']))
   self.assertEqual(({m['kind'] for m in info['members']},len({m['id'] for m in info['members']})),({'person'},len(info['members'])))
   limits=self.get('/api/uploads/status')[1];self.assertEqual((limits['enabled'],limits['indexReady'],limits['keepsOriginals'],limits['error'],type(limits['maxBatch']),type(limits['maxFileBytes'])),(True,True,True,'',int,int))
   ask={'source':'apple-photos','library':'8E1C6A0C-0000-4000-8000-000000000001','photos':[{'id':f'PHOTO-{n}/L0/001','rev':'2021-05-05T10:00:00Z'} for n in range(3)]}
@@ -525,16 +525,45 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(tuple(finish(third,'c-',('paper',))[1][k] for k in COUNTS),(0,1,0,0))
   self.assertEqual([(i['id'],i['status']) for i in self.server.admin.held_sorted(fresh=True)],[(files['b-paper']['file'],'document')])
   self.assertEqual({f['id']:f['status'] for f in self.checked(second)}['b-paper'],'document')
+ def test_member_groups_keep_order_and_survive_an_old_editor(self):
+  store=self.server.store
+  members=store.site_settings()['members']
+  self.assertTrue(all(m['group']=='family' for m in members))
+  members[0]['group']='friends'
+  members[1]['group']='relatives'
+  self.server.admin.save_members(members)
+  legacy=[{k:m[k] for k in ('id','name','aliases')} for m in reversed(members)]
+  self.server.admin.save_members(legacy)
+  info=self.get('/api/import/info')[1]
+  self.assertEqual(info['contract'],2)
+  self.assertEqual([(m['id'],m['group']) for m in info['members']],[(m['id'],m['group']) for m in reversed(members)])
+  for value in ('pets','other',None,[]):
+   with self.assertRaises(ValueError):self.server.admin.save_members([dict(members[0],group=value),*members[1:]])
+  with self.assertRaises(ValueError):self.server.admin.save_members([dict(members[0],kind='pet'),*members[1:]])
+  self.assertEqual(store.site_settings()['members'][0]['id'],members[-1]['id'])
  def test_a_pet_can_be_a_member_and_the_app_is_told(self):
   live=self.server.store.site_settings();self.assertNotIn('kind',live['members'][0])
   self.server.store.set_setting('members',live['members']+[{'id':'rex','name':{'en':'Rex'},'aliases':['Rex'],'kind':'pet'}])
-  members=self.get('/api/import/info')[1]['members'];self.assertEqual((members[-1],{m['kind'] for m in members[:-1]}),({'id':'rex','name':'Rex','aliases':['Rex'],'kind':'pet'},{'person'}))
+  members=self.get('/api/import/info')[1]['members'];self.assertEqual((members[-1],{m['kind'] for m in members[:-1]}),({'id':'rex','name':'Rex','aliases':['Rex'],'kind':'pet','group':'pets'},{'person'}))
   # Saving the members on the admin page, which does not know about pets yet, keeps the mark.
   self.server.admin.save_members([{k:m[k] for k in ('id','name','aliases')} for m in self.server.store.site_settings()['members']][::-1])
   self.assertEqual([m.get('kind') for m in self.server.store.site_settings()['members']][0],'pet')
   with self.assertRaises(ValueError):self.server.admin.save_members([{**m,'kind':'robot'} for m in self.server.store.site_settings()['members']])
 
 class SettingsTests(unittest.TestCase):
+ def test_member_group_defaults_and_compatible_kinds(self):
+  data=json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'))
+  members=data['members']
+  members[1]['group']='friends'
+  members[2]['kind']='pet'
+  cfg=album_config.Config(data)
+  for output in (cfg.public(),cfg.service()):
+   self.assertEqual([m['group'] for m in output['members'][:3]],['family','friends','pets'])
+  for group in ('pets','other','',None,[]):
+   members[0]['group']=group
+   with self.assertRaises(album_config.ConfigError):album_config.Config(data)
+  members[0].update(kind='pet',group='relatives')
+  with self.assertRaises(album_config.ConfigError):album_config.Config(data)
  def test_a_member_of_the_family_settings_may_be_a_pet(self):
   data=json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'));data['members'].append({'id':'rex','name':{'en':'Rex','uk':'Рекс'},'aliases':['Rex'],'kind':'pet'})
   with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

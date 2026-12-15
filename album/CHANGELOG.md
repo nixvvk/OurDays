@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — People and pets get display groups
+
+The album, TV and import apps will let a family show or hide whole groups: Family, Relatives, Friends and Pets. The service now keeps a group for every member. Old settings without one load as Family for people and Pets for pets. Older import apps ignore the new optional field. Checked: new tests for old settings, an old editor, invalid pairs and contract 2, plus the full local run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Guide: export photos with Google Takeout
 
 Families who move photos from Google Photos had no guide for requesting the export. A new page in `docs/guides/` explains the Takeout settings, the wait, downloading every archive part, and the import on Windows, without sharing the Google account. Checked: the documentation check. No code change, no deployment.

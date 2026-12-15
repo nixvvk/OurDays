@@ -8,6 +8,18 @@ import secrets
 MAX_AWAY_KM = 2000
 
 
+def member_group(member, previous=None):
+    """Old editors omit group. Preserve an existing choice unless the kind changed."""
+    kind = member.get('kind', 'person')
+    previous = previous or {}
+    groups = ('pets',) if kind == 'pet' else ('family', 'relatives', 'friends')
+    prior = previous.get('group') if previous.get('kind', 'person') == kind else None
+    group = member.get('group', prior or groups[0])
+    if kind not in ('person', 'pet') or group not in groups:
+        raise ValueError('Invalid groups')
+    return group
+
+
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
