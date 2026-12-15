@@ -78,9 +78,11 @@ A blind check for [one person](people.md#turn-on-names-for-one-person) needs at 
 
 [Preview the counts](people.md#forget-a-person) before confirming. The album remembers which face locations to exclude on later readings. Photos and names from the original library stay in the album. If a location can no longer be matched safely, the picture is left out of recognition.
 
-## Coming later
+### Event cover choices
 
-- **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
+When you pick a cover, the album remembers the options you saw. It can compare framing, family presence, light, contrast and position within the event alongside the earlier cues. Only the size of the largest clear face is used for framing. Earlier votes keep their original four measurements. An explicit stack cover contributes half a vote.
+
+At least eight training events and eight independent events kept aside for checking are needed. Learned weights must predict more of those reserved choices correctly than the starting rule. A tie keeps the starting rule. A manual cover remains in place even when face information is unavailable.
 
 ## Backup and restore
 

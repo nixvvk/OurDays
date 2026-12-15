@@ -707,6 +707,8 @@ Request `{"series": "<24 hex digits>", "keep": [<photo ids>], "skip"?: true}`. R
 
 ### Event covers
 
+A cover vote stores a private versioned comparison of the displayed choices. The existing event cover response has no additional fields for these measurements.
+
 #### GET /api/admin/event-covers
 Query `offset`. Response `{"card": {"event", "title", "date", "photos": [{"id", "url"}]} | null, "answered", "offset", "more", "undo", "revision"}`.
 

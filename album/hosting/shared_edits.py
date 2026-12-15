@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=13
+SCHEMA_VERSION=14
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_14(db):
+  try:from . import cover_evidence
+  except ImportError:import cover_evidence
+  cover_evidence.migrate(db)
  @staticmethod
  def _schema_13(db):
   try:from . import forget_history
@@ -2248,6 +2253,8 @@ class Admin:
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','person-automatic','event-cover','event-cover-undo')").fetchone(),
+          db.execute("SELECT revision,ready,active FROM people_generation").fetchone(),
+          db.execute("SELECT max(id) FROM training_answer WHERE module='series' AND signal IS NOT NULL AND undone IS NULL").fetchone(),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')))
 
  def cover_review(self,request=None,offset=0):
@@ -2256,21 +2263,16 @@ class Admin:
    stamp=self.cover_stamp(db)
    votes=db.execute('SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id').fetchall()
    fav={p for p, in stamp[-1]}
-   quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    stacks=self.active_stacks(db)
   events=self.store.events()
   self.store.confirmed_names(events)
   hidden=self.hidden_ids();edits=self.store.all()
-  # Learn the relative appeal of group shots, landscape framing, favourites
-  # and sharpness from chosen vs unchosen candidates. Keep the prior bounded.
-  def features(p):
-   names=set(p.get('people',[])+p.get('selections',[]))
-   return (min(4,len(names))/4,int((p.get('width') or 0)>(p.get('height') or 0)),
-           int(p['id'] in fav),min(1,(quality.get(p['id']) or 0)/200))
+  try:from . import cover_evidence
+  except ImportError:import cover_evidence
+  with opened(self.store.db) as db:
+   values,weights=cover_evidence.collect(self,db,events,hidden,votes,fav)
   done={e:i for _,e,i,_,_ in votes}
-  deltas=[json.loads(d) for _,_,i,d,_ in votes if i not in hidden]
-  weights=[prior+sum(row[k] for row in deltas)/(4+len(deltas)) for k,prior in enumerate((.32,.12,.55,.18))]
-  def score(p):return sum(w*x for w,x in zip(weights,features(p)))
+  def score(p):return sum(w*x for w,x in zip(weights,values[p['id']]))
   pending=[]
   for e in events:
    eid=e['id']
@@ -2311,11 +2313,7 @@ class Admin:
     if request.get('action')!='pick' or not current or request.get('event')!=eid:raise FileExistsError()
     photo=request.get('photo')
     if photo not in [p['id'] for p in picks]:raise ValueError('Invalid request')
-    chosen=next(p for p in picks if p['id']==photo)
-    rest=[features(p) for p in picks if p['id']!=photo]
-    delta=[x-sum(r[k] for r in rest)/len(rest) for k,x in enumerate(features(chosen))]
-    db.execute('DELETE FROM event_cover_vote WHERE event=?',(eid,))
-    db.execute('INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,?)',(eid,photo,json.dumps(delta),actor))
+    cover_evidence.vote(db,eid,photo,picks,values,actor)
     event=eid;action='event-cover'
    db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'',?,'',?)",(now(),action,event,actor))
   return self.cover_review()
@@ -2448,6 +2446,8 @@ class Admin:
    processing.invalidate(db,{photo})
    db.execute("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",(photo,))
    db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
+   db.execute('DELETE FROM cover_tone WHERE photo=?',(photo,))
+   db.execute('DELETE FROM cover_examples WHERE EXISTS (SELECT 1 FROM json_each(choices) WHERE key=?)',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
   # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
