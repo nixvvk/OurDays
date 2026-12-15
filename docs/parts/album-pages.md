@@ -22,7 +22,7 @@ The album pages are the website the family opens on a phone or a computer: `/` i
 - Lets anyone edit an event's title, place and description, hide photos and remove an event (see "Editing an event without signing in").
 - Keeps one shared list of favourite photos for the whole family.
 - Prepares photos as a zip archive or a single file for printing.
-- Shows the album's own name, caption and optional festive decoration, in English or Ukrainian.
+- Shows the album's own name, caption and chosen design template (Light, Dark, or Christmas — with warm lights under the top bar, fir branch, gold accents, and slow header snowflakes that pause in background tabs and stop under reduced motion; printing always uses Light), in English or Ukrainian.
 
 ## What it does not do
 

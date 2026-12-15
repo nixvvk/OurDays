@@ -35,10 +35,18 @@
   for(const e of doc.querySelectorAll('[data-site-label]'))e.setAttribute('aria-label',fill(e.dataset.siteLabel,t));
   const title=doc.querySelector('title[data-site-title]');if(title)doc.title=fill(title.dataset.siteTitle,t);
  }
- const api={DESIGNS,resolveDesign,applyDesign,texts,fill,apply};
+ function syncVisibility(doc){
+  const html=doc&&doc.documentElement;
+  if(!html)return;
+  if(doc.hidden)html.dataset.pageHidden='true';
+  else delete html.dataset.pageHidden;
+ }
+ const api={DESIGNS,resolveDesign,applyDesign,syncVisibility,texts,fill,apply};
  if(typeof module==='object'&&module.exports)module.exports=api;else{
   root.SiteSettings=api;
   if(root.AlbumSettings&&root.AlbumSettings.site)applyDesign(document,resolveDesign(root.AlbumSettings.site));
+  syncVisibility(document);
+  document.addEventListener('visibilitychange',()=>syncVisibility(document));
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>apply(document,root.AlbumSettings));
   else apply(document,root.AlbumSettings);
  }

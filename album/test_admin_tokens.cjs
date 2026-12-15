@@ -198,10 +198,12 @@ test('admin.html and admin-uk.html only use var(...) inside style attributes, ne
 test('every CSS variable used in admin.css and admin.html is defined in admin.css or style.css', () => {
   const styleCss = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
   const adminCss = fs.readFileSync(path.join(DIST, 'admin.css'), 'utf8');
+  const christmasCss = fs.readFileSync(path.join(DIST, 'theme-christmas.css'), 'utf8');
   const adminHtml = fs.readFileSync(path.join(DIST, 'admin.html'), 'utf8');
   const defined = new Map([
     ...extractCustomProperties(styleCss, (s) => s === ':root'),
     ...extractCustomProperties(adminCss, (s) => s === ':root' || s === '.admin-page'),
+    ...extractCustomProperties(christmasCss, isTokenDefinitionSelector),
   ]);
   // Layout-only local custom properties (e.g. --space on #admin-confirm, --sans fallback)
   defined.set('--space', '0');

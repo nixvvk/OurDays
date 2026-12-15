@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Christmas design
+
+Choosing Christmas in Album settings adds a row of warm lights under the top bar, a small fir branch, gold touches and slow snow in the header of the album and upload pages, never over admin lists. The snow stops in a hidden tab and for anyone who asks for less motion, and printing stays plain. Choosing Light or Dark removes it all at once. Checked: page tests for contrast, motion, printing and removal, and a look in a browser with made-up settings. Not checked: Safari, phones and a full album. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — Import apps can tell a restored album from the original
 
 Every album has an id and a generation, and import apps now receive both when they connect. A backup copy carries a one-time marker. The first time a restored copy starts, it gets a new generation, even when the same old backup is restored twice. An ordinary restart keeps the generation, and a different album has its own id. Import apps can then recheck what a restored album really holds instead of trusting their own history. Checked: a made-up backup rehearsal, two restores of the same backup, a restart and a second album. Not checked: real devices and a clock set back. No deployment.
