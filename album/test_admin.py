@@ -2740,8 +2740,12 @@ class HeldInboxTests(AdminBase):
    # validated two-sided rule can suggest another, never publish it.
    self.assertEqual({i['id'] for i in self.request(path)[1]['unsure']},{ids[1]})
    from hosting import document_scores
-   rule=document_scores.fit([({'paper':.38,'identity':1},'document'),({'lines':0},'ordinary')]*10)
+   rule=document_scores.fit([({'ocr':0,'paper':.34,'ratio':1.65},'document'),({'ocr':0,'paper':.2,'ratio':1.3},'ordinary')]*15)
    self.assertIn('document',rule)
+   with db:db.execute("UPDATE training_rule SET rule=? WHERE module='documents' AND version=2",(json.dumps(rule),))
+   # A model lacking a matching reader signature must not suggest releases.
+   self.assertEqual({i['id'] for i in self.request(path)[1]['unsure']},{ids[1]})
+   rule.update(model=worker.model)
    with db:db.execute("UPDATE training_rule SET rule=? WHERE module='documents' AND version=2",(json.dumps(rule),))
    page=self.request(path)[1]
    self.assertEqual({i['id'] for i in page['unsure']},set(ids[1:3]))

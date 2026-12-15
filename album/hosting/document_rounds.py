@@ -58,9 +58,9 @@ class Documents:
     def ordinary(self, db):
         waiting = self.waiting(db)
         result = {p[7:] for p, (_, answer) in waiting.items() if answer == 'ordinary'}
-        version, raw = journal.rule(db, self.module)
-        rule = json.loads(raw)
-        if version > 1 and rule.get('count') and waiting:
+        saved = journal.rule(db, self.module)
+        rule = scores.compatible(saved[1], self.model) if saved else {}
+        if rule and waiting:
             evidence = self.cached(list(waiting), {})
             result.update(p[7:] for p, values in evidence.items()
                           if not waiting[p][1] and scores.verdict(values, rule) == 'clear')
