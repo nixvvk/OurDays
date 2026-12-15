@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from Apple Photos, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: f4e97d8
 ---
 
@@ -38,7 +38,7 @@ The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic
 
 A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
 
-1. Library. The app asks for full Photos access, then asks the person to choose the System Photo Library package. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
+1. Library. The first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…**. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
 2. People. The person sets a rule on each card.
 3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members.
@@ -153,8 +153,9 @@ Exact labels are in quotes.
 | Function | Where | What it does |
 |---|---|---|
 | "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
-| "Connect Apple Photos…" | Library step | Requests full Photos access, asks for the System Photo Library package ("Read People"), loads history and the People index |
-| "Library check…" | Library step, or launch with `--library-check` | Same access request and picker ("Check library"); shows counts as JSON text |
+| "Use this library" | Library step | Requests full Photos access, then loads the selected library’s history and People index |
+| "Browse…" or drop one library | Library step | Changes the suggested location. Reading starts when you choose to use or check the library |
+| "Library check…" | Library step, or launch with `--library-check` | Uses the same library selection and access checks; shows counts as JSON text |
 | "Check which photos need iCloud" | Library check sheet | Tests each visible still locally without network and discards the data. "Stop" cancels |
 | "Save numbers…" | Library check sheet | Saves `OurDays-Check.json` |
 | "Find a person", "Refresh" | People | Filters the list; rereads the library. A refresh fails if a card that has a rule disappeared |
@@ -223,6 +224,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 |---|---|
 | `Sources/OurDays/OurDays.swift` | `OurDaysApp`, `WizardView`, `PersonRow`, `LocalThumbnail` |
 | `Sources/OurDays/Wizard.swift` | `Wizard`, `Stage` |
+| `Sources/OurDays/LibraryChoice.swift` | Suggested path, manual picker and drag and drop |
 | `Sources/OurDays/Library.swift` | `SourceLibrary` (`scan`, `image`, `verify`, `prepare`), `Report` |
 | `Sources/OurDays/AlbumConnection.swift` | `Wizard.connectAlbum`, `AlbumConnection` |
 | `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |

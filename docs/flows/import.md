@@ -29,7 +29,7 @@ A family member picks, on their own computer, the people whose photos should go 
 
 The numbers follow the Mac app. "Album" means the album service.
 
-1. Person: opens "Our Days" and presses "Connect Apple Photos…". They allow full Photos access and choose the System Photo Library package.
+1. In Our Days, check the suggested System Photo Library. Use **Browse…** or drag the library from Finder to change it. Choose **Use this library** and allow full Photos access.
    System: the app opens the library's database read-only, reads the People and pets, lists the visible still images, and loads the history file kept for that library on the Mac. If any visible photo is missing from the People index, the scan stops.
 2. Person: on "People" sets "Include" on the people whose photos should come in and "Keep out" on anybody whose photos must stay out.
    System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match.

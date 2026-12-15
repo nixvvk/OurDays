@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-14 — The Mac app suggests the Photos library
+
+Every import started with a file dialog in which the person had to find the System Photo Library. The app now shows the library at its usual place and one button, "Use this library"; "Browse…" and dragging from Finder stay. Only a real attempt to read the library decides: if it fails for the suggested one, the app asks once to select it by hand. If nothing is at the usual place, the card says "Choose your library". The library check uses the same choice. Checked: a readable file that is no database, a cancelled dialog, a wrong choice by hand and a file that is missing, with made-up libraries, in English and Ukrainian. Not checked: the permission question of macOS with a real library. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — A guide for building the TV app for other brands
 
 The TV app exists for one Samsung system only. `docs/guides/build-a-tv-app.md` now gives everything a developer or an assistant needs for another television: all screens and remote keys, what the small launcher does and what the album's own TV page does, the rules for the address and for security, chapters for Android TV and Google TV, LG webOS, Fire TV and any other brand, and a test list. Because every launcher opens the album's own TV page, all brands have the same functions. Checked: an assistant that knew nothing but this page built an LG launcher from it, and the 21 places where it had to guess were repaired; keys and times compared with the TV page. Not checked: nothing was compiled with the makers' tools or run on a television other than the one Samsung. Documentation only.

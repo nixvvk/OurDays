@@ -176,17 +176,7 @@ struct WizardView: View {
         Group {
             title("Choose which photos to share.",
                   "Pick people in Apple Photos, set exclusions and preview matches. Your library stays intact.")
-            HStack(spacing: 22) {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 54)).foregroundStyle(pine)
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Apple Photos on this Mac").font(.title2.bold())
-                    Text("Allow full Photos access, then choose your System Photo Library to read its People cards.")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
-            .background(pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+            LibraryChoiceView(model: model)
             Label("Try the demo to practice without library access.", systemImage: "sparkles")
             Label("For a first import, choose a short date range in Rules.", systemImage: "calendar")
             Label("Connect your home album in Rules, or save private copies on this Mac.", systemImage: "folder")
@@ -416,7 +406,7 @@ struct WizardView: View {
             case .start:
                 Button("Library check…") { Task { await model.connect(checkOnly: true) } }
                 Button("Try the demo") { model.sample() }
-                Button("Connect Apple Photos…") { Task { await model.connect() } }
+                Button(Locale.preferredLanguages.first?.hasPrefix("uk") == true ? "Використати медіатеку" : "Use this library") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)
             case .result:
                 if model.exporting { Button("Stop") { model.stop() } }
