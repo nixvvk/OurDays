@@ -61,6 +61,8 @@ Open the loopback address printed by the program. Try an event, switch between E
 
 ## 2. Create the home album
 
+For a new computer, ask whether the album should run in the foreground or start automatically. Automatic startup requires CPython 3.12 or later. After preparing the family settings below and before first launch, use [the service guide](Home-service.md). Keep the service's package versions and hash checks in place. Confirm the registration mode, local storage, dependency download and network scope with the owner. Use one launch method per album. Return to section 3 after installation.
+
 **Skip this section for an existing album.** Stay in `album/`. Use the platform-specific virtual environment Python from step 1 throughout. On Windows substitute `.\.venv\Scripts\python.exe` for `.venv/bin/python`.
 
 - Pick an unsynced, access-restricted directory with room for originals, renditions, the database and growth. The default is `OurDaysAlbum` in the user's home directory. For a different location pass `--folder` with the same absolute path on every run. Do not put an album inside the web root.

@@ -1,0 +1,294 @@
+"""Exercise the actual supervisor and HTTP album without registering any OS job."""
+from contextlib import closing
+import http.client
+import io
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import socket
+import ssl
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from home_service import manager, native
+from home_service.host import read, write
+
+ROOT = Path(__file__).resolve().parents[1]
+FAMILY = ROOT / "album/fixtures/lantern-bay-family.json"
+
+
+class ServiceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve() / "Album test ü"
+        self.base.mkdir()
+        self.root = self.base / "state"
+        self.folder = self.base / "data"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        self.config = dict(folder=str(self.folder), port=self.port, https=False,
+                           address=None, this_computer_only=True)
+
+    def test_installer_requires_supported_python_before_writing(self):
+        with patch.object(manager.sys, "version_info", (3, 11, 0)), patch.object(manager, "stage") as prepare:
+            with self.assertRaisesRegex(RuntimeError, "CPython 3.12"):
+                manager.install(self.root, self.config, FAMILY, False, prepare, Mock())
+        prepare.assert_not_called()
+        self.assertFalse(self.root.exists())
+        self.assertFalse(self.folder.exists())
+
+    def test_only_hashed_wheels_from_staged_release(self):
+        with patch.object(manager.subprocess, "run") as process:
+            manager.install_images(Path(sys.executable), self.base)
+        command = process.call_args.args[0]
+        self.assertIn("--only-binary=:all:", command)
+        self.assertIn("--require-hashes", command)
+        self.assertEqual(command[-1], str(self.base / "scripts/home_service/requirements.lock"))
+        self.assertTrue(process.call_args.kwargs["check"])
+        self.assertNotIn("--no-deps", command)
+
+    def test_update_short_of_space_does_not_pause(self):
+        self.root.mkdir()
+        self.folder.mkdir()
+        (self.folder / "photo").write_bytes(b"demo")
+        write(self.root / "job.json", {"mode": "active", "release": "first"})
+        write(self.root / "config.json", self.config)
+        service = manager.Manager(self.root)
+        with patch.object(manager, "probe", return_value=(0, 0)), patch.object(
+                service, "pause", side_effect=AssertionError("paused")) as pause, patch.object(
+                shutil, "disk_usage", return_value=Mock(free=2)):
+            with self.assertRaisesRegex(RuntimeError, r"4 bytes.*2 bytes"):
+                service.update("second")
+        pause.assert_not_called()
+
+    def test_status_explains_runtime_or_latest_private_failure(self):
+        import os
+        from home_service import host
+        self.root = self.base / ".ourdays-service"
+        release = self.root / "releases" / "first"
+        release.mkdir(parents=True)
+        write(self.root / "job.json", {"mode": "active", "release": "first"})
+        write(self.root / "config.json", self.config)
+        registration = self.root / "registration.json"
+        write(registration, {"python": str(self.base / "gone"), "boot": False})
+        write(release / "python.json", sys.executable)
+
+        def status():
+            env = dict(os.environ, HOME=str(self.base), USERPROFILE=str(self.base))
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/album-service.py"), "status"],
+                                    cwd=self.base, capture_output=True, timeout=15, env=env)
+            self.assertNotEqual(result.returncode, 0)
+            return result.stderr
+
+        self.assertIn(b"Python is missing", status())
+        write(registration, {"python":sys.executable,"boot":False})
+        write(release / "python.json", str(self.base / "missing"))
+        self.assertIn(b"Python is missing", status())
+        write(release / "python.json", sys.executable)
+        code = "import sys; print('private name'*10000,file=sys.stderr);raise PermissionError('private name')"
+        self.assertNotEqual(host.run_child(self.root, [sys.executable, "-c", code]), 0)
+        error = self.root / "last-error.txt"
+        self.assertLess(error.stat().st_size, 4096)
+        if os.name != 'nt': self.assertEqual(error.stat().st_mode & 0o077, 0)
+        self.assertNotIn(b"private name", error.read_bytes())
+        self.assertIn(b"PermissionError", status())
+        self.assertEqual(host.run_child(self.root, [sys.executable, "-c", "pass"]), 0)
+        self.assertFalse(error.exists())
+
+    def test_native_specifications(self):
+        command = ["/opt/a path/python", "-I", "-B", "/x/$home%/host.py"]
+        self.assertEqual(plistlib.loads(native.plist(command))["ProgramArguments"], command)
+        self.assertEqual(plistlib.loads(native.plist(command, "tester"))["UserName"], "tester")
+        self.assertIn('"/x/$$home%%/host.py"', native.unit(command))
+        with self.assertRaises(ValueError):
+            native.unit(["bad\npath"])
+        with patch.object(native.sys, "platform", "win32"), patch.object(native.subprocess, "check_call") as run:
+            native.register(self.root, sys.executable, True)
+            self.assertEqual(run.call_args.kwargs["env"]["OURDAYS_BOOT"], "yes")
+            self.assertIn("-RunLevel Limited", run.call_args.args[0][-1])
+            self.assertNotIn("-Force", run.call_args.args[0][-1])
+
+    def test_refuse_existing_and_unconfirmed_stop(self):
+        self.folder.mkdir()
+        with self.assertRaises(RuntimeError):
+            manager.install(self.root, self.config, FAMILY, False)
+        self.root.mkdir()
+        write(self.root / "config.json", self.config)
+        write(self.root / "stopped.json", "prior-nonce")
+        with self.assertRaisesRegex(RuntimeError, "Stop unconfirmed"):
+            manager.Manager(self.root, timeout=.1).pause()
+
+    def test_refuse_mount_before_touching_data(self):
+        self.folder.mkdir()
+        with patch.object(manager.os.path, "ismount", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "nested mounts"):
+                manager.snapshot(self.folder, self.base / "copy")
+
+    def test_reject_bad_database(self):
+        self.folder.mkdir()
+        (self.folder / "album.sqlite3").write_bytes(b"not SQLite")
+        with self.assertRaises(sqlite3.DatabaseError):
+            manager.snapshot(self.folder, self.base / "copy")
+
+    def test_maintenance_discards_only_the_declared_small_body(self):
+        from home_service.runner import discard_small_post
+        handler = Mock(command="POST", headers={"Content-Length": "2"}, rfile=io.BytesIO(b"{}extra"))
+        discard_small_post(handler)
+        self.assertEqual(handler.rfile.read(), b"extra")
+        handler = Mock(command="POST", headers={"Content-Length": "65536"})
+        handler.rfile.read1.side_effect = [b"a", b"b", b""]
+        discard_small_post(handler)
+        self.assertEqual(handler.rfile.read1.call_count, 3)
+        for headers in ({}, {"Content-Length": "bad"}, {"Content-Length": "-1"},
+                        {"Content-Length": "65537"}, {"Content-Length": "9" * 5000},
+                        {"Transfer-Encoding": "chunked", "Content-Length": "2"}):
+            with self.subTest(headers=headers):
+                handler = Mock(command="POST", headers=headers)
+                discard_small_post(handler)
+                handler.rfile.read1.assert_not_called()
+
+    def test_maintenance_discard_has_a_total_deadline(self):
+        from home_service.runner import discard_small_post
+        handler = Mock(command="POST", headers={"Content-Length": "3"})
+        handler.rfile.read1.return_value = b"x"
+        with patch("home_service.runner.time.monotonic", side_effect=[0, 0, 2]):
+            discard_small_post(handler)
+        handler.rfile.read1.assert_called_once_with(3)
+        handler.rfile.read1.side_effect = TimeoutError
+        discard_small_post(handler)
+
+    def release(self, name):
+        target = self.root / "releases" / name
+        album = target / "album"
+        album.mkdir(parents=True)
+        for part in ("dist", "locales"):
+            shutil.copytree(ROOT / "album" / part, album / part)
+        for part in ("", "hosting"):
+            (album / part).mkdir(exist_ok=True)
+            for path in (ROOT / "album" / part).glob("*.py"):
+                shutil.copyfile(path, album / part / path.name)
+        (album / "config").mkdir()
+        example = ROOT / "album/config/family.example.json"
+        shutil.copyfile(example, album / "config" / example.name)
+        scripts = target / "scripts/home_service"
+        scripts.mkdir(parents=True)
+        for name in ("runner.py", "host.py"):
+            shutil.copyfile(ROOT / "scripts/home_service" / name, scripts / name)
+        write(target / "python.json", sys.executable)
+        return target
+
+    def prepare(self, root, https):
+        release = self.release("first")
+        # Use the same fictional account, two uploads and one hide as the upgrade drill.
+        shutil.copyfile(ROOT / "scripts/rehearse-update.py", release / "scripts/seed.py")
+        with (release / "album/home_album.py").open("a", encoding="utf-8") as file:
+            file.write("""
+original = build
+def build(*args, **kwargs):
+    import runpy
+    kwargs['document_check'] = lambda p: {'suspected':False, 'reason':''}
+    server, facts = original(*args, **kwargs)
+    if not facts['admins']:
+        runpy.run_path(str(ROOT.parent / 'scripts/seed.py'))['seed'](server)
+        facts['admins'] = ['Tester']
+    return server, facts
+""")
+        return release
+
+    def start(self, root, python, boot):
+        proc = subprocess.Popen([sys.executable, "-I", "-B", str(root / "host.py")])
+        def stop():
+            if proc.poll() is None:
+                write(root / "job.json", {"mode": "exit"})
+                try:
+                    proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                    self.fail("Supervisor failed to exit")
+        self.addCleanup(stop)
+
+    @unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
+    @unittest.skipUnless((ROOT / "album/home_tls.py").is_file() and shutil.which("openssl"),
+                         "Requires the optional built-in HTTPS module and OpenSSL")
+    def test_verified_https_rollback(self):
+        self.config["https"] = True
+        self.exercise()
+
+    @unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
+    def test_healthy_update_then_failed_upgrade(self):
+        self.exercise()
+
+    def exercise(self):
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        # Use the same startup budget as the installed service. The index
+        # may be prepared for up to 180 seconds before HTTP is available.
+        service = manager.Manager(self.root)
+        self.assertEqual(service.active(), "first")
+        self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+        originals = self.folder / "uploads/originals"
+        def saved():
+            return {p.name: p.read_bytes() for p in originals.rglob("*") if p.is_file()}
+        before = saved()
+        self.assertEqual(len(before), 2)
+        service.stop()
+        with self.assertRaises(RuntimeError):
+            service.active()
+        previous = read(self.root / "ready.json")
+        service.start()
+        self.assertNotEqual(read(self.root / "ready.json"), previous)
+        self.assertEqual(service.active(), "first")
+        with self.assertRaisesRegex(RuntimeError, "Unexpected service"):
+            manager.probe(self.config, "wrong")
+        service.request("test", "first")
+        address = ("127.0.0.1", self.port)
+        if self.config["https"]:
+            ca = self.folder / "https/ca.crt"
+            trusted = ssl.create_default_context(cafile=str(ca))
+            conn = http.client.HTTPSConnection(*address, context=trusted, timeout=5)
+        else:
+            conn = http.client.HTTPConnection(*address, timeout=5)
+        with closing(conn) as client:
+            client.request("POST", "/api/admin/login", b"{}")
+            with client.getresponse() as result:
+                self.assertEqual(result.status, 503)
+                self.assertEqual(result.getheader("Connection"), "close")
+                self.assertEqual(json.loads(result.read()), {"error": "Album maintenance"})
+        service.request("active", "first")
+        self.release("second")
+        service.update("second")
+        self.assertEqual(service.active(), "second")
+        marker = self.folder / "private.txt"
+        marker.write_bytes(b"saved")
+        bad = self.release("broken") / "album/home_album.py"
+        with bad.open("a", encoding="utf-8") as file:
+            file.write('''
+def build(folder, *a, **k):
+    (folder / "private.txt").write_bytes(b"changed")
+    (folder / "album.sqlite3").write_bytes(b"simulated broken migration")
+    raise RuntimeError("failed after a write")
+''')
+        with self.assertRaisesRegex(RuntimeError, "restored and checked"):
+            service.update("broken")
+        self.assertEqual(service.active(), "second")
+        self.assertEqual(marker.read_bytes(), b"saved")
+        manager.check_db(self.folder)
+        self.assertEqual(manager.probe(self.config, "second"), (1, 1))
+        self.assertEqual(saved(), before)
+        self.assertFalse(list(self.base.glob(".ourdays-recovery-*")))
+        with patch.object(manager, "snapshot", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                service.update("broken")
+        self.assertEqual(service.active(), "second")
+        self.assertEqual(marker.read_bytes(), b"saved")
+
+
+if __name__ == "__main__":
+    unittest.main()

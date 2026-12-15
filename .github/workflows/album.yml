@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/home_service/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -66,6 +66,13 @@ jobs:
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
         run: python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+
+      - name: Check standalone service updates without registering any job
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning
+        run: python ../scripts/test-album-service.py
 
   recognition:
     name: ${{ matrix.os }} · recognition

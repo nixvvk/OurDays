@@ -15,7 +15,7 @@ New here? Read the [product overview](overview.md), then the flow that matches w
 | --- | --- |
 | Know what the product is | [Product overview](overview.md) |
 | Find out whether it can do something | [Function catalogue](features.md) |
-| Install it for a family | [Set up](flows/setup.md), then [Agent setup](Agent-setup.md) |
+| Install it for a family | [Set up](flows/setup.md), then [Agent setup](Agent-setup.md) or [Automatic startup](Home-service.md) |
 | Understand how it is built | [Architecture](architecture.md), then the part you need |
 | Change the code | [AGENTS.md](../AGENTS.md), [album/AGENTS.md](../album/AGENTS.md), [Checks](reference/checks.md) |
 | Look up a route, table, setting or command | [Reference](#reference) |
