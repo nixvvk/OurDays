@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Previews no longer fail while the album works in the background
+
+Previewing a change to homes and grouping, or hiding an import, could fail with "changed while previewing" when the album saved something unrelated in the background, such as a photo quality score, twice during the preview. On a large library that is still being indexed this could repeat. A preview now always returns its result; applying still checks everything again under a lock before it changes anything. Checked: a test with two background writes during each preview, and the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Fix dates on the admin page
 
 The admin page has a "Fix dates" section. An administrator picks a year and an event, chooses some photos or the whole event, and gives them an exact date, a year only or "unknown". A preview shows how many photos move, where they go and which extra stack frames come along; nothing changes until Apply, and the last change can be undone. The original files are never changed. In English and Ukrainian. Checked: page and language tests and the service tests. Not checked: a real album. No deployment.

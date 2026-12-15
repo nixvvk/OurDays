@@ -1991,6 +1991,30 @@ class HeldInboxTests(AdminBase):
   p=self.request(api+'/preview',rule)[1];self.assertEqual(p['moved'],0)
   self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket']))[0],200)
   self.assertEqual(before,u.events())
+ def test_previews_during_continuous_quality_writes(self):
+  from hosting import home_rules
+  self.login()
+  batch,ids=self.finished_import([held_scene(31)])
+  store=self.server.store
+  def preview(page,body,target,method):
+   original=getattr(target,method)
+   def score_during_read(*args):
+    result=original(*args)
+    # Independent commits during every calculation, even if it is retried.
+    for score in (0.25,0.75):
+     with opened(store.db) as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',(ids[0],score))
+    return result
+   with patch.object(target,method,side_effect=score_during_read) as read:
+    code,plan=self.request('/api/admin/'+page+'/preview',body)
+   self.assertEqual(code,200,plan)
+   self.assertEqual(read.call_count,1)
+   self.assertTrue(plan['ticket'])
+   return plan
+  with self.subTest(page='homes'):
+   preview('homes',{'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}},home_rules,'regroup')
+  with self.subTest(page='imports'):
+   self.assertEqual(preview('imports',{'batch':batch},store,'events')['count'],1)
+  self.assertEqual(self.server.admin.hidden_ids(),set())
  def test_apply_homes_while_a_quality_score_arrives(self):
   from hosting import home_rules
   self.login()

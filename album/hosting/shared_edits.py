@@ -2550,14 +2550,16 @@ class Admin:
    summary={'count':len(changed),'shared':len(shared & visible)}
    generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
    digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
-   if action!='preview':db.execute('BEGIN IMMEDIATE')
+   # A score arriving mid-preview need not block a read. Hide recomputes
+   # the plan and verifies the ticket before committing any change.
+   if action=='preview':return {**summary,'ticket':digest}
+   db.execute('BEGIN IMMEDIATE')
    if db.execute('PRAGMA data_version').fetchone()!=version:
     # One fresh calculation after an unrelated write. Still require the original ticket.
     db.rollback()
     if retry:
      return self._change_import(action,body,retry=False)
     raise FileExistsError
-   if action=='preview':return {**summary,'ticket':digest}
    if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError
    token=secrets.token_urlsafe(24);stamp=now()
    if undo:db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
