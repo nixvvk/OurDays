@@ -40,6 +40,7 @@ class Cache:
 
     def __init__(self, database, current=None):
         self.path = Path(str(database)+'.screening.sqlite3')
+        self.database = Path(database).resolve().as_uri() + '?mode=ro'
         self.current = current
         self.versions = {}
         self._use(lambda db: None, initialize=True)
@@ -79,10 +80,18 @@ class Cache:
                     initialize = True
                     self.versions.clear()
 
+    def _purged(self, photo=None):
+        # Even an old catalogue and a cache surviving a failed erase cannot
+        # override permanent deletion. Check outside the disposable cache lock.
+        with closing(sqlite3.connect(self.database, uri=True)) as db:
+            if photo is not None:
+                return db.execute('SELECT 1 FROM admin_purged WHERE photo=?', (photo,)).fetchone() is not None
+            return {p for p, in db.execute('SELECT photo FROM admin_purged')}
+
     def read(self, photo, module, model, fingerprint):
         row = self._use(lambda db: db.execute("""SELECT scores FROM photo_score WHERE photo=? AND module=?
                 AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone())
-        return json.loads(row[0]) if row else None
+        return json.loads(row[0]) if row and not self._purged(photo) else None
 
     def all(self, module, model, ids=None, *, current=None):
         current = current or self.current
@@ -93,7 +102,8 @@ class Cache:
             ('' if ids is None else ' AND photo IN (SELECT value FROM json_each(?))'),
             (module,model) if ids is None else (module,model,json.dumps(ids))).fetchall())
         # No SQLite cursor or cache lock during file system reads.
-        return {p:json.loads(raw) for p,mark,raw in rows if mark == current(p)}
+        purged = self._purged() if rows else set()
+        return {p:json.loads(raw) for p,mark,raw in rows if p not in purged and mark == current(p)}
 
     def erase(self, photo):
         self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))

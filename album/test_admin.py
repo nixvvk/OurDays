@@ -976,6 +976,23 @@ class PeopleReviewTests(AdminBase):
     self.assertEqual(upright_size(path,f'{st.st_size}-{st.st_mtime_ns}'),(70,140) if mark>=5 else (140,70))
     self.assertIsNone(upright_size(path,'stale'))
 
+ @unittest.skipUnless(HAVE_IMAGES,'requires image support')
+ def test_delete_logged_when_screening_cache_unavailable(self):
+  from hosting import document_scores
+  self.index();self.login();self.hide(['photo-a'])
+  store=self.server.store
+  cache=document_scores.Cache(store.db)
+  cache.write('photo-a','documents','v1','mark',{'ocr':1})
+  with patch.object(document_scores,'Cache',side_effect=sqlite3.OperationalError('database is locked')) as attempt:
+   code,result=self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})
+  attempt.assert_called_once()
+  self.assertEqual(code,200,result)
+  self.assertIn('photo-a',store.purged())
+  self.assertIsNone(cache.read('photo-a','documents','v1','mark'))
+  self.assertFalse(cache.all('documents','v1',current=lambda p:'mark'))
+  with store.connect() as db:
+   self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_log WHERE action='delete' AND photo='photo-a'").fetchone()[0],1)
+
  def test_hide_purge_and_stale_tabs(self):
   self.index();self.login()
   if HAVE_IMAGES:
@@ -994,7 +1011,8 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route)[1]['total'],0)
   self.assertEqual(self.request(self.route+'?view=done')[1]['total'],0)
   self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-a','confirm':'photo-a'})[0],200)
-  if HAVE_IMAGES:self.assertIsNone(cache.read('photo-a','documents','v1','mark'))
+  if HAVE_IMAGES:
+   with opened(cache.path) as db:self.assertIsNone(db.execute('SELECT 1 FROM photo_score WHERE photo=?',('photo-a',)).fetchone())
   with sqlite3.connect(self.people.path) as db:
    self.assertEqual(db.execute('SELECT count(*) FROM face WHERE id=1').fetchone()[0],0)
    self.assertEqual(db.execute('SELECT count(*) FROM edge').fetchone()[0],0)

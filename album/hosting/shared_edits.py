@@ -2364,12 +2364,14 @@ class Admin:
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
   # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
   if uploads:uploads.remove_photo(photo)
-  if Path(str(self.store.db)+'.screening.sqlite3').exists():
-   try:from . import document_scores
-   except ImportError:import document_scores
-   document_scores.Cache(self.store.db).erase(photo)
   self.set_hidden(photo,{ev['id'] for ev in self.store.events() if any(q['id']==photo for q in ev['photos'])})
   self.log('delete',photo,e['id'],kind);self.cache_key=None
+  # The deletion is durable. A disposable cache must not turn it into a failed request.
+  with contextlib.suppress(sqlite3.Error,OSError,ValueError,ImportError):
+   if Path(str(self.store.db)+'.screening.sqlite3').exists():
+    try:from . import document_scores
+    except ImportError:import document_scores
+    document_scores.Cache(self.store.db).erase(photo)
   return {'ok':True,'photo':photo,'event':e['id'],'kind':kind,'filesKept':kind=='album'}
  def pick(self,photos):
   """The listed photos that are still hidden and not deleted for good; a bad list is an error, stale ids are skipped."""

@@ -107,6 +107,12 @@ def rgb_profile(adobe=False):
  return bytes(raw)
 
 class DocumentScoreTests(unittest.TestCase):
+ def empty_album(self,path):
+  import sqlite3
+  from contextlib import closing
+  with closing(sqlite3.connect(path)) as db:db.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
+  return path
+
  def test_repeated_ordinary_answers_never_erase_strong_evidence(self):
   from hosting import document_scores as d
   model=d.fit([({'ocr':1},'ordinary')]*400)
@@ -137,7 +143,7 @@ class DocumentScoreTests(unittest.TestCase):
   from hosting import document_scores as d
   with tempfile.TemporaryDirectory() as folder:
    database=Path(folder)/'album.db'
-   cache=d.Cache(database)
+   cache=d.Cache(self.empty_album(database))
    cache.write('one','documents','v1','old',{'ocr':1})
    self.assertEqual(cache.all('documents','v1',current=lambda p:'new'),{})
    cache.write('two','documents','v2','now',{'ocr':0})
@@ -175,7 +181,7 @@ class DocumentScoreTests(unittest.TestCase):
    clipped=d.extract(panel,vision=lambda path:dict(paper=-1,screen=2))
    self.assertEqual((clipped['paper'],clipped['screen']),(0.,1.))
    self.assertNotIn('fictional',str(scores))
-   cache=d.Cache(Path(folder)/'state.db')
+   cache=d.Cache(self.empty_album(Path(folder)/'state.db'))
    stamp=d.stamp(panel,None)
    cache.write('photo-a','documents','v1',stamp,scores)
    self.assertEqual(cache.read('photo-a','documents','v1',stamp),scores)
