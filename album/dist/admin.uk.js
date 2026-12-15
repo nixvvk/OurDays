@@ -29,7 +29,7 @@ function showLogin(message=''){
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
- trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1792,7 +1792,8 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Залишити поточну',
  unsure:'Не знаю'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingLastQuestion='';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='';
+const trainingLastQuestions=new Map();
 const trainingRetryKeys=new Map();
 let trainingRetrySeq=0;
 function trainingRetryFor(slot){
@@ -2027,12 +2028,12 @@ async function submitTrainingAnswer(answer){
  const mod=trainingRound.module,q=trainingRound.question;
  if(q.private===true&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
- const slot=`answer:${mod}`;
+ const slot=`answer:${mod}:${q.id}:${answer}`;
  const retry=trainingRetryFor(slot);
  try{
   await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
   clearTrainingRetry(slot);
-  trainingLastQuestion=q.id;
+  trainingLastQuestions.set(mod,q.id);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
   trainingRound=next;
   drawTrainingRound();
@@ -2052,7 +2053,7 @@ async function submitTrainingAnswer(answer){
 async function undoTrainingBack(){
  if(trainingBusy||!trainingRound)return;
  const mod=trainingRound.module;
- const qid=trainingRound.question?.id||trainingRound.lastQuestion||trainingLastQuestion;
+ const qid=trainingRound.question?.id||trainingRound.lastQuestion||trainingLastQuestions.get(mod)||'';
  if(!qid&&!(trainingRound.answered>0))return;
  trainingBusy=true;$('#training-error').textContent='';
  const slot=`back:${mod}`;
@@ -2105,11 +2106,11 @@ $('#training-choices')?.addEventListener('click',ev=>{
 $('#training-round-back')?.addEventListener('click',undoTrainingBack);
 $('#training-round-later')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound()});
 $('#training-round-done')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound();toast('Збережено. Можна продовжити будь-коли.')});
-$('#training-runs')?.addEventListener('click',async ev=>{
+async function handleTrainingRunsClick(ev){
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
   if(trainingBusy)return;
-  if(!await askAdmin('training-undo','Скасувати цей прогін?','Скасувати прогін','Скасовує цей автоматичний прогін без перезапису новіших рішень.'))return;
+  if(!await askAdmin('training','Скасувати цей прогін?','Скасувати прогін','Скасовує цей автоматичний прогін без перезапису новіших рішень.'))return;
   trainingBusy=true;undo.disabled=true;
   const mod=undo.dataset.module,runId=undo.dataset.trainingUndo,slot=`undo:${mod}:${runId}`;
   try{
@@ -2123,7 +2124,7 @@ $('#training-runs')?.addEventListener('click',async ev=>{
    if(!isNetworkError(err))clearTrainingRetry(slot);
    if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
    else $('#training-error').textContent=err.message;
-  }finally{trainingBusy=false}
+  }finally{trainingBusy=false;undo.disabled=false}
   return;
  }
  const restore=ev.target.closest('[data-training-restore]');
@@ -2131,7 +2132,7 @@ $('#training-runs')?.addEventListener('click',async ev=>{
   if(trainingBusy)return;
   const ver=Number($('#training-restore-ver')?.value);
   if(!Number.isInteger(ver))return;
-  if(!await askAdmin('training-restore','Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
+  if(!await askAdmin('training','Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
   trainingBusy=true;restore.disabled=true;
   const mod=restore.dataset.trainingRestore,slot=`restore:${mod}`;
   try{
@@ -2145,9 +2146,10 @@ $('#training-runs')?.addEventListener('click',async ev=>{
    if(!isNetworkError(err))clearTrainingRetry(slot);
    if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
    else $('#training-error').textContent=err.message;
-  }finally{trainingBusy=false}
+  }finally{trainingBusy=false;restore.disabled=false}
  }
-});
+}
+$('#training-runs')?.addEventListener('click',handleTrainingRunsClick);
 document.addEventListener('keydown',ev=>{
  if(activeTool!=='training'||!trainingRound||!trainingRound.question)return;
  if(ev.ctrlKey||ev.metaKey||ev.altKey||ev.repeat)return;

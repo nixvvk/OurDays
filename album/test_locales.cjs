@@ -1477,5 +1477,57 @@ for(const lang of ['en','uk']){
   assert.equal(clicked,0,'guarded keydowns must never trigger hotkey answer');
   fire({key:'1'});
   assert.equal(clicked,1,'plain key 1 triggers hotkey answer');
+
+  // 8. Undo this run & Restore previous rule confirm through askAdmin('training', ...), send POST, and re-enable button on network error.
+  const dialogFields=new Map();
+  const makeDialogNode=key=>{
+   if(!dialogFields.has(key))dialogFields.set(key,{dataset:{},classList:{toggle(){}},querySelector:makeDialogNode,setAttribute(){},removeAttribute(k){delete this[k]},replaceChildren(){},append(){},scrollIntoView(){},focus(){}});
+   return dialogFields.get(key);
+  };
+  const dlg=makeDialogNode('#admin-confirm');
+  const confirmForm=makeDialogNode('form');
+  confirmForm.elements={current:makeDialogNode('input')};
+  const confirmOk=makeDialogNode('#confirm-ok');
+  dlg.close=()=>{dlg.open=false;dlg.onclose?.()};
+  dlg.showModal=()=>{dlg.open=true;setImmediate(()=>confirmForm.onsubmit({preventDefault(){},submitter:confirmOk}))};
+  const {ctx:ctx2,links:links2}=adminPage(lang);
+  for(const link of links2)link.querySelector=selector=>({textContent:link.dataset.tool,cloneNode(){return selector}});
+  ctx2.clearTimeout=()=>{};ctx2.setTimeout=()=>{};
+  const nodes2={
+   '#admin-confirm':dlg,'#confirm-ok':confirmOk,'#confirm-cancel':makeDialogNode('#confirm-cancel'),
+   '#confirm-title':makeDialogNode('#confirm-title'),'#confirm-text':makeDialogNode('#confirm-text'),
+   '#confirm-preview':makeDialogNode('#confirm-preview'),'#confirm-error':makeDialogNode('#confirm-error'),
+   '#confirm-section':makeDialogNode('#confirm-section'),'.care-symbol':makeDialogNode('.care-symbol'),
+   '#training-restore-ver':{value:'1'},'#training-runs':el(),'#training-cards':el(),'#training-error':el(),
+   '#training-lead':el(),'#training-retry':el(),'#admin-training':el(),'#toast':el()
+  };
+  ctx2.document.querySelector=sel=>nodes2[sel]||makeDialogNode(sel);
+  const runPosts=[];
+  let failUndoNet=true;
+  ctx2.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   if(method==='POST')runPosts.push({url,body});
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/training/documents/runs/run-9/undo'){
+    if(failUndoNet){failUndoNet=false;throw new TypeError('Offline')}
+    return res(200,{ok:true});
+   }
+   if(url==='/api/admin/training/documents/restore')return res(200,{ok:true});
+   if(url==='/api/admin/training/documents/runs')return res(200,{revision:8,runs:[],versions:[1,2]});
+   if(url==='/api/admin/training')return res(200,{modules:[],jobs:{}});
+   return res(404,{error:'Not found'});
+  };
+  const undoBtn={disabled:false,dataset:{module:'documents',trainingUndo:'run-9',rev:'7'},closest(s){return s==='[data-training-undo]'?this:null}};
+  await ctx2.handleTrainingRunsClick({target:undoBtn});
+  assert.equal(undoBtn.disabled,false,'undo button re-enabled after network error');
+  await ctx2.handleTrainingRunsClick({target:undoBtn});
+  assert.equal(runPosts.length,2);
+  assert.equal(runPosts[0].url,'/api/admin/training/documents/runs/run-9/undo');
+  assert.equal(runPosts[0].body.retry,runPosts[1].body.retry,'retry key reused across network error');
+  const restoreBtn={disabled:false,dataset:{trainingRestore:'documents',rev:'8'},closest(s){return s==='[data-training-restore]'?this:null}};
+  await ctx2.handleTrainingRunsClick({target:restoreBtn});
+  assert.equal(runPosts[2].url,'/api/admin/training/documents/restore');
+  assert.equal(runPosts[2].body.version,1);
+  assert.equal(restoreBtn.disabled,false);
  });
 }
