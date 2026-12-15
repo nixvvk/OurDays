@@ -4,32 +4,32 @@ summary: Every section and button of the admin page (admin.html), what each one 
 type: part
 audience: [family, developer, agent]
 sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Admin page
 
-The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administrator sorts photos that wait for a decision, restores what was hidden, deletes for good, and manages the family list, album texts, backup and administrator accounts. Everything on it needs a sign-in. There is no section for home places and none for grouping rules.
+The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administrator sorts photos that wait for a decision, restores what was hidden, deletes for good, fixes photo dates, edits private home places and grouping rules, reviews who sent each import, and manages the family list, album settings, design template, backup and administrator accounts. Everything on it needs a sign-in.
 
 ## What it does
 
-- Shows how much waits for the administrator and suggests a next step ("Overview").
-- Sorts uploads that were held back at import ("Sort imports").
+- Shows how much waits for the administrator, a nine-point readiness checklist ("Is everything ready?"), and a suggested next step ("Overview").
+- Sorts uploads that were held back at import, including unfinished browser uploads and recorded senders ("Sort imports").
 - Decides on photos the privacy checks flagged ("Privacy check").
 - Confirms who is in a face ("Confirm people", "Find a relative"), when the optional face index exists.
 - Reviews and arranges series of near-identical photos ("Similar photos").
 - Chooses event covers ("Event covers").
+- Sets exact, year-only, or unknown dates for photos or entire events with preview and Undo ("Fix dates").
 - Returns hidden photos to the album, hides archive photos for good, and deletes uploaded photos for good ("Hidden photos").
 - Restores events that were removed ("Removed events").
-- Edits the family list ("Family"), the album name, caption and decoration ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
-- Shows the last 200 actions ("Activity log").
+- Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list ("Family"), the album name, caption and design template (Light, Dark, Christmas) ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
+- Lists recorded imports with senders and reversible hide/undo controls, plus the last 200 actions ("Activity log").
 
 ## What it does not do
 
-- **There is no section for home places and none for grouping rules.** Where the family lived, the distance that makes a trip, and whether home photos group by week are set in `config/family.json` (`homes[]`, `grouping.*`) and stored in the service with the command `shared_edits.py homes-set` (see [album/config/README.md](../../album/config/README.md) and `album/hosting/README.md`). The maintenance scripts `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py` and `regroup_trip_home.py` change existing events; each is a dry run unless told to apply. See [Events and trips](../flows/events-and-trips.md).
 - It cannot delete a removed event for good. "Removed events" offers only "Restore event".
 - It does not import photos. "Add photos" goes to the upload page; imports come from the apps ([Import](../flows/import.md)).
-- It does not rename or move events, merge events or edit a single photo's date or place. Event title, place and description are edited on the album page, and event grouping is done by the import and the service.
+- It does not rename, split or merge events, or edit a single photo's place. Event title, place and description are edited on the album page; photo dates can be corrected in "Fix dates", and grouping rules in "Homes and trips" (the server CLI `shared_edits.py homes-set` and regroup scripts also remain available for headless use).
 - It does not set a family member as a pet, or edit anyone's birthday except as a field of the Family list.
 - It cannot list the files that "Hide for good" leaves on the server, except as a list of photo ids ("List of these photo IDs").
 - It does not change the sign-in method or the network rules. Those belong to the service and the web server.
@@ -270,14 +270,16 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 | Confirm faces | Confirm people, Find a relative | Yes | Last decision |
 | Review and build series | Similar photos | Yes | Mostly, see the table |
 | Choose covers | Event covers | Yes | Last choice |
+| Fix photo dates | Fix dates | Yes | Last change (Undo) |
 | Return hidden photos | Hidden photos | Yes | Yes |
 | Delete for good, hide for good | Hidden photos | Yes | No |
 | Restore a removed event | Removed events | Yes | Yes |
+| Homes and grouping rules | Homes and trips | Yes | Last change (Undo) |
 | Family list | Family | Yes | Edit again |
-| Name, caption, decoration | Album settings | Yes | Yes |
+| Name, caption, design template | Album settings | Yes | Yes |
 | Backup | Backup | Yes | Partly |
 | Accounts | Administrators | Yes | Partly |
-| Activity log | Activity log | Yes | n/a |
+| Imports & Activity log | Activity log | Yes | Hide import has Undo |
 
 ## How it connects to other parts
 

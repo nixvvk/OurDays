@@ -4,7 +4,7 @@ summary: Every key of the family settings file, every environment variable, whic
 type: reference
 audience: [family, developer, agent]
 sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/home_album.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Settings reference
@@ -97,6 +97,7 @@ The admin page ("Just for us", then "Album settings" and "Family") stores its ch
 | Album settings: upload note | `site.uploadNote` | `site.uploadNote` |
 | Album settings design | `site.design` and `site.festive` | `site.design` and `site.festive` |
 | Family: names, aliases, birthdays, order | `members` (whole list) and table `person_birthday` | `members` |
+| Homes and trips: home places & grouping rules | `grouping.homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups`, `grouping.custom` | `homes`, `grouping.*` (except `coastKm`) |
 | Old photos section | `site.oldPhotosTitle`, as translated text | Old photos / Старі фото |
 | Import identity | `albumId`, `generation` and the snapshot-only marker `restore.pending` | automatically managed |
 | Backup: folder | `backup.folder`, `backup.home`, `backup.last` | none |
@@ -110,7 +111,7 @@ Limits on the admin page are stricter than in the file:
 
 A member whose id the admin page refuses cannot be saved there until the id is changed.
 
-Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `homes`, `grouping.*`, `server.*`.
+Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `grouping.coastKm`, `server.*`.
 
 ## Which value wins
 
@@ -118,7 +119,7 @@ Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `home
 |---|---|
 | `site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `site.design` | Saved settings override the file until reset. Design and the older switch are saved together. Older pages see the switch on only for Christmas. A change of switch on an older service also takes effect on upgrade. |
 | `members` | Once saved on the admin page, the saved list replaces the file's list as a whole. There is no reset. |
-| `homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups` | The file wins on every start of `home_album.py`, which stores them again with `save_homes`. On a managed server they change only when `shared_edits.py homes-set` runs. |
+| `homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups` | Once saved on the admin page ("Homes and trips"), the database values (`grouping.custom`) survive restarts of `home_album.py`. Before any admin edit (or after running `shared_edits.py homes-set` explicitly), the family settings file applies. |
 | `grouping.coastKm`, host names | The file, read when the pages are built (every start of `home_album.py`). |
 | `server.*` of a home album | The address of this start replaces the file's values (see above). |
 | Which file | `--family` beats `ALBUM_CONFIG` beats `config/family.json` beats the example family (see "Which file is used"). |

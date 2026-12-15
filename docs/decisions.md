@@ -4,7 +4,7 @@ summary: The design decisions that shape Our Days, why they were made and what f
 type: overview
 audience: [developer, agent]
 sources: [album/CHANGELOG.md, album/AGENTS.md, album/IMPORT.md, AGENTS.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Decisions

@@ -4,7 +4,7 @@ summary: What the Windows app "Our Days" reads from a Google Takeout export or a
 type: part
 audience: [family, developer, agent]
 sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
-verified: 17b0ddd
+verified: a408428
 ---
 
 # Windows import app

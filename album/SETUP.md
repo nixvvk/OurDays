@@ -56,7 +56,7 @@ Open `config/family.json` in a text editor and replace the made-up family with y
 
 - **`site.title`, `site.caption`**: the album's name and the line under it.
 - **`site.uploadNote`**: a line shown next to the people on the "Add photos" page. The example's text is about the made-up family: replace it or make it `{}`.
-- **`site.festive`**: `true` shows a winter decoration; `false` leaves it out.
+- **`site.design` / `site.festive`**: choose `"light"`, `"dark"`, or `"christmas"` (older files may use `site.festive: true` for Christmas). You can switch and preview the design anytime under **Album settings** on the admin page.
 - **Languages:** the pages come in English and Ukrainian, and the language picker offers both. Write names and titles under `"en"`; the `"uk"` versions are optional. Keep `sourceLanguage` as `"en"`.
 - **`members`**: everyone whose photos belong in the album. `id` is a short permanent name in small latin letters, such as `"anna"`. `aliases` are the names this person has in your photo libraries (the People names in Apple Photos or Google Photos). A dog or a cat gets `"kind": "pet"`.
 - **`homes`**: the city you live in, and earlier homes. Each has a short `id` in small latin letters, a `name` (used in event titles) and a `place` label, the city's `lat` and `lon` in decimal degrees (south and west are negative), and `from` and `until` dates written like `"2019-09-01"`, or `null` for "always" and "still". The album uses homes to tell a trip from a week at home. They never reach a browser.
@@ -107,9 +107,12 @@ You choose who is in the photos; the album sorts them into trips and weeks at ho
 
 The "Just for us" link in the album's header, signed in as the administrator from step 3. There you:
 
+- check **Is everything ready?** on the overview (nine readiness checks: sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, document check and optional privacy check);
 - look at photos that wait for a decision, and add them or set them aside;
 - hide photos, return them, or delete them for good;
-- change the album's name and the family members;
+- edit private **Homes and trips** rules and **Fix dates** (exact date, year only, or unknown year) with a count preview and Undo;
+- see who sent each import in **Activity log** and hide or undo an import's own photos;
+- change the album's name, design template (Light, Dark or Christmas) and the family members;
 - add other administrators and change passwords;
 - set a **backup folder**: another disk or a network folder that this computer has connected, which only your family can open. Do this early.
 
@@ -119,7 +122,7 @@ For optional face suggestions and grouped private confirmation, follow [People r
 
 ## 7. The TV
 
-Open the album's address followed by `/tv.html` in the TV's browser: a view driven by the remote's arrows, OK and Back. `../tv/` holds a small Samsung app that opens it from the TV's home screen.
+Open the album's address followed by `/tv.html` in the TV's browser: a view driven by the remote's arrows, OK and Back. `../tv/` holds a small Samsung app that opens it from the TV's home screen; for Android TV, Google TV, LG webOS or Fire TV, see [Building a TV app](../docs/guides/build-a-tv-app.md).
 
 After an admin edit, press **Up** from the years, go left to **Refresh** and press **OK**. The TV reloads people, trips and photos from your album. It also checks when you return from another app. A new person needs a tag or a confirmed face on a visible photo to have any matches. See the [TV guide](../tv/README.md) for the Samsung app.
 

@@ -3,8 +3,8 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, docs/TV-platforms.md, docs/TV-testing.md]
-verified: f4e97d8
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
+verified: a408428
 ---
 
 # TV page and Samsung launcher
@@ -28,7 +28,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 - It does not show the other photos of a series (see below).
 - It does not cache photos on the TV. Each view reads the home server.
 - It does not work away from home. The launcher shows a message and offers a retry.
-- Only the Samsung launcher exists. Other platforms are proposals ([Bringing Our Days to another TV](../TV-platforms.md)).
+- Only the Samsung launcher is packaged here. For other TV brands, see [Bringing Our Days to another TV](../TV-platforms.md) and the step-by-step [building guide for other TV brands](../guides/build-a-tv-app.md).
 
 ## How it works
 
@@ -166,7 +166,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/tv.html`, `album/dist/tv.css`, `album/dist/tv.js` |
+| Page | `album/dist/tv.html`, `album/dist/tv.css`, `album/dist/theme-tv.css`, `album/dist/tv.js` |
 | Pure logic | `tv.js` exports `visibleEvents`, `moveInGrid`, `dateRange`, `keyName` (as `TvCore`) |
 | Screens and keys | `tv.js`: `browseKey`, `playerKey`, `play`, `show`, `surprise`, `changeFilter`, `start`, `resume` |
 | Launcher | `tv/index.html`, `tv/launch.js`, `tv/launch.css`, `tv/config.xml` |
@@ -176,7 +176,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 ## Tests that cover it
 
 - `album/test_tv.cjs`: removed events and hidden photos never shown, newest first, grid movement, date ranges, key mapping, trips and people filters, filter before stacking, untagged photos.
-- `album/test_theme_tokens.cjs`: every colour in `album/dist/tv.css` comes from a named `:root` custom property with at least 4.5:1 contrast for normal text.
+- `album/test_theme_tokens.cjs`, `album/test_tv_themes.cjs`: every colour in `album/dist/tv.css` and `theme-tv.css` comes from named custom properties with at least 4.5:1 contrast for sofa readability, zero running animations, and an untouched dark slideshow player.
 - `scripts/test-tv-stage.py`: the accepted and refused origins, the single origin in the package, only widget files.
 - `scripts/test-tv-launch.cjs`: the launcher's navigation, retry, failure message and Back.
 - `scripts/check-tv-browser.py`: a browser run of the launcher and the TV page against a fictional album (see [TV testing](../TV-testing.md)).

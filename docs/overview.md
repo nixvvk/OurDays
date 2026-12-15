@@ -4,7 +4,7 @@ summary: What Our Days is, who uses it, what its parts are and what it promises 
 type: overview
 audience: [family, developer, agent]
 sources: [README.md, PRIVACY.md, album/AGENTS.md, album/README.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Product overview
@@ -63,11 +63,10 @@ The rules in [album/AGENTS.md](../album/AGENTS.md#what-the-album-promises-a-fami
 
 These are facts about the current code, so that nobody plans around a function that is missing.
 
-- Home places and grouping distances are set in the settings file and by a server command. The admin page has no section for them.
-- A photo without a capture date is refused in an app import, and a date cannot be corrected after a photo is in the album.
 - New events are titled with their place and days. The library that writes richer names (`album/hosting/event_names.py`) is tested but not connected.
-- Sending a library again does not add names to photos that are already in the album.
-- Held photos are not listed anywhere outside the admin page. Without the optional privacy check, though, the service does answer a request for a held picture if the caller knows its random ID.
-- The apps are previews, and only a Samsung launcher exists for TVs.
+- Ordinary sending never changes a photo that is already in the album. Adding missing names or source links to already-imported photos is a separate administrator-approved **Check for changes** step on HTTPS albums (Mac app).
+- Search, Places and Favourites filter one year at a time.
+- The TV page and the Mac app use English only (the web album, upload page, admin page and Windows app support English and Ukrainian).
+- The apps are previews, and only a Samsung launcher is packaged in this repository. For other TV brands, see the [building guide for other TV brands](guides/build-a-tv-app.md).
 
 Tested devices and further limits: [known limits](../album/dist/known-limits.txt).

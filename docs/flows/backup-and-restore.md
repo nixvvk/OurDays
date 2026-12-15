@@ -4,7 +4,7 @@ summary: What the album's backup copies, how it checks itself, how to rehearse a
 type: flow
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Backup and restore

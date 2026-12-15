@@ -4,7 +4,7 @@ summary: Every function of the product on one page, who uses it, where it is, an
 type: overview
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/upload.js, album/dist/tv.js, Sources/OurDays/Wizard.swift, windows/Desktop/MainWindow.xaml.cs]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Function catalogue
@@ -24,10 +24,13 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Include or keep out a person | Sender | Both apps | [First import](flows/import.md) | none |
 | Review unnamed faces before sending | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
 | Include photos with a dog or cat | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
-| Choose a start date, favourites only | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
-| Tag photos and set a missing date or time zone | Sender | Windows app | [Windows app](parts/windows-app.md) | none |
+| Choose a start date | Sender | Both apps | [Importing again](flows/import-again.md) | none |
+| Filter to favourites only | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
+| Tag photos, set a missing date or time zone, or mark scans of old photos | Sender | Windows app | [Windows app](parts/windows-app.md) | none |
+| Record who is sending an import (visible to administrators only) | Sender | Both apps | [Admin page](parts/admin-page.md) | `POST /api/import/batches` |
 | Match library names to album members | Sender | Both apps | [First import](flows/import.md) | `GET /api/import/info` |
-| See which photos the album already has | Sender | Mac app, "Check this album" | [Importing again](flows/import-again.md) | `POST /api/import/known` |
+| See which photos the album already has | Sender | Both apps, "Check this album" | [Importing again](flows/import-again.md) | `POST /api/import/known` |
+| Add missing names or links to already-imported photos | Parent | Mac app, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
 | Send, stop and resume | Sender | Both apps | [First import](flows/import.md) | `POST /api/import/batches` |
 | Make private copies instead of sending | Sender | Mac app, "Local copies…" | [Mac app](parts/mac-app.md) | none |
 | Add photos in a browser | Anyone | `/upload.html` | [First import](flows/import.md) | `POST /api/uploads/batches` |
@@ -55,7 +58,8 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Change title, place and description | Anyone | Event window | [Album pages](parts/album-pages.md) | `POST /api/events/<id>` |
 | Merge events, move photos between events | Assistant | Service | [Events and trips](flows/events-and-trips.md) | `POST /api/uploads/events/<id>/merge` |
 | Choose an event cover | Parent | "Event covers" | [Admin page](parts/admin-page.md) | `POST /api/admin/event-covers` |
-| Set home places and grouping distances | Assistant | Settings file | [Settings](reference/settings.md) | none |
+| Fix photo or event dates (exact, year-only, or unknown) | Parent | "Fix dates" | [Admin page](parts/admin-page.md) | `POST /api/admin/dates/preview` |
+| Set home places and grouping distances with preview and Undo | Parent or assistant | "Homes and trips" or settings file | [Events and trips](flows/events-and-trips.md) | `POST /api/admin/homes/preview` |
 | Put a plain repeat behind the photo it repeats | Album | Service | [Series](flows/series.md) | on finishing an import |
 | Fold near-identical photos behind the sharpest | Parent starts it | "Group similar photos" | [Series](flows/series.md) | `POST /api/admin/stacks/compact` |
 | Decide about doubtful similar photos | Parent | "Review groups" | [Series](flows/series.md) | `GET /api/admin/series/wider` |
@@ -77,7 +81,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 
 | Function | Who | Where | Explained in | Route |
 | --- | --- | --- | --- | --- |
-| Browse by year and month | Anyone | Album page | [Watch and share](flows/watch-and-share.md) | `GET /api/library/year/<yyyy>` |
+| Browse by year, month and Old photos (unknown year) | Anyone | Album page | [Watch and share](flows/watch-and-share.md) | `GET /api/library/year/<yyyy>` |
 | Filter by kind, place, people, favourites | Anyone | Album page | [Album pages](parts/album-pages.md) | none, in the page |
 | Search in a year | Anyone | Album page | [Album pages](parts/album-pages.md) | none, in the page |
 | See places on a map | Anyone | "Places" | [Album pages](parts/album-pages.md) | none, in the page |
@@ -96,6 +100,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | See and return hidden photos | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
 | Return a removed event | Parent | "Removed events" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/restore-removed-event` |
 | Delete an uploaded photo for good | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/delete` |
+| Hide or undo an import's own photos | Parent | "Activity log" → Imports | [Admin page](parts/admin-page.md) | `GET /api/admin/imports` |
 | Take back the last step | Parent | Next to the step | [Admin page](parts/admin-page.md) | several |
 
 ## Run and protect
@@ -103,11 +108,11 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Function | Who | Where | Explained in | Route |
 | --- | --- | --- | --- | --- |
 | Try a made-up album | Anyone | `scripts/try-demo.py` | [Set up](flows/setup.md) | none |
-| Start a family's album | Parent or assistant | `home_album.py` | [Set up](flows/setup.md) | none |
+| Start a family's album (or install automatic startup) | Parent or assistant | `home_album.py` / `scripts/install-album-service.py` | [Set up](flows/setup.md), [Start automatically](Home-service.md) | none |
 | Serve over HTTPS and trust it on a device | Parent | `home_album.py --https` | [Set up](flows/setup.md) | `GET /api/tls/ca` |
-| Check an installation | Assistant | `scripts/check-install.py` | [Commands](reference/commands.md) | `GET /api/health` |
+| Check an installation or readiness checklist | Parent or assistant | `scripts/check-install.py` / Overview | [Commands](reference/commands.md), [Admin page](parts/admin-page.md) | `GET /api/health`, `GET /api/admin/ready` |
 | Manage administrators | Parent | "Administrators" | [Admin page](parts/admin-page.md) | `GET /api/admin/accounts` |
-| Change name, caption and decoration | Parent | "Album settings" | [Settings](reference/settings.md) | `POST /api/admin/settings` |
+| Change name, caption and design (Light, Dark, Christmas) | Parent | "Album settings" | [Settings](reference/settings.md) | `POST /api/admin/settings` |
 | Copy the album to another disk every day | Album | "Backup" | [Backup and restore](flows/backup-and-restore.md) | `POST /api/admin/backup` |
 | Rehearse a restore from a backup | Assistant | `restore_check.py` | [Backup and restore](flows/backup-and-restore.md) | none |
 | See what was done and when | Parent | "Activity log" | [Admin page](parts/admin-page.md) | `GET /api/admin/hidden` |

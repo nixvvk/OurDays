@@ -4,7 +4,7 @@ summary: What the scripts folder and the made-up demo households do, grouped by 
 type: part
 audience: [developer, agent]
 sources: [scripts/, demo/, album/local_album.py, album/config/family.example.json, album/fixtures/lantern-bay-family.json, album/hosting/STAGING.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, docs/First-install.md, docs/LibraryCheck.md, demo/README.md]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Scripts and the demo household

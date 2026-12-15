@@ -4,7 +4,7 @@ summary: How an administrator works through "Sort imports" and the other lists t
 type: flow
 audience: [family, developer, agent]
 sources: [album/dist/admin.js, album/dist/admin.html, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_admin.py, album/test_uploads.py]
-verified: f4e97d8
+verified: a408428
 ---
 
 # Review the inbox
@@ -32,7 +32,7 @@ An administrator (a parent or the person who set the album up) wants every new p
 | "Event covers" | Close calls | Two covers scored almost the same. |
 | "Backup" | A failed or stalled copy | The album could not write the copy. |
 
-Held photos are not in the album. The album pages, the TV and downloads do not list them. With the privacy screening set up, their pictures are served only to a signed-in administrator; without it, the picture files are served by an address that carries a long random id and no sign-in check.
+Held photos are not in the album. The album pages, the TV and downloads do not list them, and their picture files are served only to a signed-in administrator (`/api/admin/held-media/<id>/<size>`).
 
 ## Steps
 
