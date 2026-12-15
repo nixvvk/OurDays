@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=8
+SCHEMA_VERSION=9
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_9(db):
+  try:from . import people_generation
+  except ImportError:import people_generation
+  people_generation.migrate(db)
  @staticmethod
  def _schema_8(db):
   try:from . import filter_audit
@@ -1352,7 +1357,7 @@ class PeopleReview:
  def __init__(self,admin):
   self.admin=admin
   self.store=admin.store
-  self.path=Path(str(self.store.db)+'.people.sqlite3')
+  self.original=self.path=Path(str(self.store.db)+'.people.sqlite3')
   self.lock=threading.RLock()
   self.base_key=self.queue_key=None
 
@@ -1414,7 +1419,9 @@ class PeopleReview:
    if len(owners)==1 and None not in owners and owners.isdisjoint(self.ineligible[k]):sole[k]=next(iter(owners))
    self.tagged[k]=owners-{None}
   with opened(self.path) as db:
-   row=db.execute('SELECT generation FROM meta WHERE version=?',('sface-2021dec-yunet-2023mar-v1',)).fetchone()
+   self.second=self.path!=self.original
+   reader='review-interface-2' if self.second else 'sface-2021dec-yunet-2023mar-v1'
+   row=db.execute('SELECT generation FROM meta WHERE version=?',(reader,)).fetchone()
    if not row or not row[0]:raise ValueError('Invalid request')
    self.generation=row[0]
    # A zero-face image was scanned too. Count missing visible imports only.
@@ -1564,6 +1571,9 @@ class PeopleReview:
    held={i for i, in db.execute("""SELECT face FROM person_check
     WHERE verify=1 AND batch IS NOT NULL AND EXISTS(SELECT 1 FROM person_check WHERE batch IS NULL)
     AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
+   proposals={}
+   if self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,):
+    proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
    votes={}
    for ref,(action,m,_,_,_) in choices.items():
     if ref in held or action not in ('confirm','dismiss') or m in self.ineligible[self.frames[ref][0]]:continue
@@ -1588,6 +1598,10 @@ class PeopleReview:
     groups.setdefault(key,[]).append((i,'saved'))
     continue
    suggestion='';reason='unknown';sure=False
+   if i in proposals:
+    suggestion,strength=proposals[i]
+    sure=strength=='sure';reason='library'
+    quality[i]=.75 if sure else .55
    if i in self.hints:
     refs,score,gap=self.hints[i]
     # A rejected name cannot serve as library evidence for another face.

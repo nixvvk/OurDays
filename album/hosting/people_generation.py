@@ -1,0 +1,177 @@
+"""Immutable review generations. Only the small pointer update runs in the queue transaction."""
+from contextlib import closing
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+
+try:
+    from .people_input import stamp
+except ImportError:
+    from people_input import stamp
+
+VERSION = 'review-interface-2'
+
+
+def migrate(db):
+    db.execute('''CREATE TABLE people_generation(id INTEGER PRIMARY KEY CHECK(id=1),
+               revision INTEGER NOT NULL,ready INTEGER NOT NULL,active TEXT,previous TEXT)''')
+    db.execute('INSERT INTO people_generation VALUES(1,0,-1,NULL,NULL)')
+    observe(db)
+
+
+def observe(db):
+    for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
+                  'import_operations','settings','admin_log'):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        for op in ('INSERT','UPDATE','DELETE'):
+            alias = 'OLD' if op == 'DELETE' else 'NEW'
+            condition = ''
+            if table == 'settings':
+                condition = f"WHEN {alias}.key='members'"
+            if table == 'admin_log':
+                condition = f"WHEN {alias}.action IN ('dates-apply','dates-undo')"
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS plan_on_{table}_{op} AFTER {op} ON {table}
+                {condition} BEGIN UPDATE people_generation SET revision=revision+1; END""")
+
+
+def revision(db):
+    return db.execute('SELECT revision FROM people_generation').fetchone()[0]
+
+
+def filename(database, token):
+    if not re.fullmatch('[a-f0-9]{32}', token):
+        raise ValueError
+    return Path(str(database)+'.people-v2-'+token+'.sqlite3')
+
+
+@dataclass(frozen=True)
+class Generation:
+    token: str
+    path: Path
+    revision: int
+    signature: tuple
+
+    def before_write(self):
+        stat = self.path.stat()
+        if self.path.is_symlink() or stat.st_nlink != 1 or self.signature != (stat.st_size, stat.st_mtime_ns):
+            raise FileExistsError
+
+    def __call__(self, db):
+        if not db.execute('''UPDATE people_generation SET previous=active,active=?,ready=revision
+                             WHERE revision=?''', (self.token,self.revision)).rowcount:
+            raise FileExistsError
+
+
+def prepare(database, readings, source, output, expected):
+    if output['names'] or readings.is_symlink():
+        raise ValueError
+    token = secrets.token_hex(16)
+    path = filename(database, token)
+    path.touch(mode=0o600, exist_ok=False)
+    try:
+        with closing(sqlite3.connect(path)) as db, db:
+            build(db, database, readings, source, output, token)
+        if any(stamp(f) != rev for f, rev in source.files.values()):
+            raise FileExistsError
+        stat = path.stat()
+        return Generation(token,path,expected,(stat.st_size,stat.st_mtime_ns))
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def build(db, database, readings, source, output, token):
+    with closing(sqlite3.connect(Path(database).absolute().as_uri()+'?mode=ro', uri=True)) as store:
+        saved = {}
+        for face, key in store.execute('SELECT face,saved FROM person_face_link WHERE saved IS NOT NULL'):
+            saved.setdefault(key,face)
+    db.executescript("""
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE meta(version,generation);
+        CREATE TABLE image(photo TEXT PRIMARY KEY,stamp,detections);
+        CREATE TABLE face(id INTEGER PRIMARY KEY,photo REFERENCES image(photo) ON DELETE CASCADE,
+                          x,y,w,h,strong,vector,cluster);
+        CREATE INDEX by_picture ON face(photo);
+        CREATE TABLE edge(query,ref,score);
+        CREATE TABLE hint(query,ref,score,gap);
+        CREATE TABLE proposal(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,strength);
+        CREATE TABLE summary(data);
+    """)
+    db.execute('INSERT INTO meta VALUES(?,?)',(VERSION,token))
+    db.execute('INSERT INTO summary VALUES(?)',(json.dumps(output['people']),))
+    groups, candidates = {}, {}
+    for number, group in enumerate(output['cards']+output['unknown'],1):
+        for ref in group['faces']:
+            key = tuple(ref)
+            groups[key] = number
+            if group.get('person'):
+                candidates[key] = group['person']
+    claimed = {(r['photo'],r['index']):r for r in output['faces']}
+    if len(claimed) != len(output['faces']) or groups.keys()-claimed.keys():
+        raise ValueError
+    seen = set()
+    with closing(sqlite3.connect(readings.absolute().as_uri()+'?mode=ro',uri=True)) as inp:
+        for p, version, raw in inp.execute('SELECT photo,stamp,faces FROM readings'):
+            if p not in source.files:
+                continue
+            if version != source.files[p][1]:
+                raise FileExistsError
+            seen.add(p)
+            items = json.loads(raw)
+            db.execute('INSERT INTO image VALUES(?,?,?)',(p,version,len(items)))
+            for n, item in enumerate(items):
+                key = p,n
+                row = claimed.pop(key)
+                if not row['usable'] and not row['saved']:
+                    continue
+                x,y,w,h = (item[k] for k in ('x','y','width','height'))
+                if row['saved']:
+                    ident = saved[row['saved']]
+                else:
+                    # An id from an open page must never drift to a different box.
+                    material = json.dumps([p,version,x,y,w,h]).encode()
+                    ident = 1+int(hashlib.sha256(material).hexdigest()[:15],16)
+                db.execute('INSERT INTO face VALUES(?,?,?,?,?,?,?,NULL,?)',
+                           (ident,p,x-w/2,y-h/2,w,h,int(item['strong']),groups.get(key,-ident)))
+                if key in candidates:
+                    strength = (row.get('suggestion') or {}).get('strength','ask')
+                    db.execute('INSERT INTO proposal VALUES(?,?,?)',(ident,candidates[key],strength))
+    if seen != source.files.keys() or claimed:
+        raise ValueError
+
+
+def activate(people, legacy=False):
+    """Existing readers finish on their original file. Never replace an open SQLite file."""
+    with people.lock:
+        if legacy:
+            path = people.original
+        else:
+            with closing(people.store.connect()) as db:
+                versions = db.execute('SELECT active,previous FROM people_generation').fetchone()
+            for token in versions:
+                if not isinstance(token, str) or not re.fullmatch('[a-f0-9]{32}', token):
+                    continue
+                path = filename(people.store.db,token)
+                try:
+                    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+                        continue
+                    with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as db:
+                        if db.execute('SELECT version,generation FROM meta').fetchone() != (VERSION,token):
+                            continue
+                        # Reject a readable header with a missing review table.
+                        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                        if {'image', 'face', 'edge', 'hint', 'proposal', 'summary'} <= tables:
+                            break
+                except (sqlite3.Error, OSError):
+                    continue
+            else:
+                return False
+        if people.path != path:
+            people.path = path
+            people.base_key = people.queue_key = None
+        return True

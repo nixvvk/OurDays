@@ -717,6 +717,8 @@ These routes answer `{"available": false}` (state) or `404` (pictures) when no i
 
 The input snapshot and the changed-file worker for the second reader are internal. They add no endpoint or response fields. File locations, birth dates and saved positions stay out of the recognition responses.
 
+Changing a review generation adds no response fields. An open review can become stale. Reload after a conflict. The service uses proposals only for the current input revision.
+
 #### GET /api/admin/people
 The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 
