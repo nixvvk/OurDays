@@ -322,7 +322,7 @@ def lock_decision(admin, db, module, action, actor, retry, digest):
         for _ in range(4):
             marker = db.execute('PRAGMA data_version').fetchone()
             rows = pending(db, module)
-            closing = action == 'restore' or (len(rows) == 1 and rows[0][2] != 'audit')
+            closing = action == 'restore' or len(rows) == 1
             view = provider.snapshot(db) if closing and replay(db, actor, retry, digest) is None else None
             db.execute('BEGIN IMMEDIATE')
             if db.execute('PRAGMA data_version').fetchone() == marker:
@@ -396,6 +396,8 @@ def request(admin, db, route, post, data):
         rid = row['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed'] and row['question']['kind'] == 'audit':
+            if view:
+                view.decide(db, rid, actor, audit=True)
             result['run'] = filter_audit.close(db, module, rid, actor, admin)
         elif result['closed']:
             decision = view.decide if view else getattr(admin, 'training_decisions', {}).get(module)

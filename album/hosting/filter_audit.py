@@ -1,4 +1,5 @@
 """One fixed verification per filter rule. Only that population can earn permission."""
+import hashlib
 import json
 from math import comb
 import random
@@ -15,7 +16,8 @@ FILTERS = ('documents', 'nudity')
 def migrate(db):
     db.execute("""CREATE TABLE training_audit(id INTEGER PRIMARY KEY,module,version,created,admin,
                   candidates,sample,checked INTEGER DEFAULT 0,errors INTEGER DEFAULT 0,
-                  state TEXT DEFAULT 'running',bound,reader TEXT NOT NULL DEFAULT '',UNIQUE(module,version))""")
+                  state TEXT DEFAULT 'running',bound,reader TEXT NOT NULL DEFAULT '',policy TEXT NOT NULL,
+                  UNIQUE(module,version),UNIQUE(module,policy))""")
 
 
 def bound(total, n, errors):
@@ -38,33 +40,61 @@ def reader(admin, module):
     return worker.model if worker else ''
 
 
+def policy(db, module, signature):
+    # A restore or a no-op learning pass must not buy another draw. Use
+    # decision inputs only, excluding counters and future learning limits.
+    saved = journal.rule(db, module)
+    if not saved:
+        return ''
+    _, raw = saved
+    try:
+        rule = json.loads(raw)
+        if module == 'nudity' and isinstance(rule, dict):
+            rule = rule.get('thresholds', {})
+        encoded = json.dumps([signature, rule], sort_keys=True, separators=(',', ':'), allow_nan=False)
+    except (ValueError, RecursionError):
+        return ''
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
 def status(db, module, admin=None):
-    row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),a.candidates,a.reader
-        FROM training_audit a JOIN training_module m USING(module,version) WHERE a.module=?""", (module,)).fetchone()
+    signature = reader(admin, module)
+    key = policy(db, module, signature)
+    row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),
+        a.candidates,a.reader,a.id,a.policy,a.version=m.version
+        FROM training_audit a JOIN training_module m USING(module)
+        WHERE a.module=? AND (a.version=m.version OR a.policy=?)
+        ORDER BY a.version=m.version DESC LIMIT 1""", (module, key)).fetchone()
     if not row:
-        return dict(state='none', checked=0, planned=0, candidates=0, errors=0, bound=None, target=.05)
-    state, n, errors, upper, planned, pool, expected = row
-    if admin and state == 'passed' and expected != reader(admin, module):
+        return dict(state='none', checked=0, planned=0, candidates=0, errors=0, unsure=0, bound=None, target=.05)
+    state, n, errors, upper, planned, pool, expected, audit, verified, current = row
+    if not current or (state == 'passed' and (not key or verified != key or expected != signature)):
         state = 'paused'
     if state == 'running':
         n += db.execute("""SELECT count(*) FROM training_answer a JOIN training_question q ON a.question=q.id
             JOIN training_round r ON q.round=r.id WHERE r.module=? AND r.closed IS NULL
             AND a.undone IS NULL AND q.kind='audit'""", (module,)).fetchone()[0]
-    return dict(state=state, checked=n, candidates=len(json.loads(pool)), planned=planned,
+    unsure = None if state == 'running' else db.execute("""SELECT count(*) FROM training_answer a
+        JOIN training_question q ON q.id=a.question WHERE a.undone IS NULL AND a.answer='unsure'
+        AND a.module=? AND q.kind='audit' AND json_extract(q.subject,'$.audit')=?""", (module, audit)).fetchone()[0]
+    return dict(state=state, checked=n, candidates=len(json.loads(pool)), planned=planned, unsure=unsure,
                 errors=None if state == 'running' else errors, bound=upper, target=.05)
 
 
-def approved(db, module):
+def approved(db, module, admin):
+    signature = reader(admin, module)
+    key = policy(db, module, signature)
     row = db.execute("""SELECT candidates FROM training_audit JOIN training_module USING(module,version)
-                         WHERE module=? AND state='passed'""", (module,)).fetchone()
-    return json.loads(row[0]) if row else {}
+        WHERE module=? AND state='passed' AND reader=? AND policy=? AND checked>=60 AND errors=0
+        AND bound<=.05""", (module, signature, key)).fetchone()
+    return json.loads(row[0]) if row and key else {}
 
 
 def prepare(admin, db, module):
     provider = getattr(admin, 'training_candidates', {}).get(module)
     if module not in FILTERS or not provider:
         raise ValueError('Invalid request')
-    if status(db, module)['state'] != 'none' or db.execute(
+    if status(db, module, admin)['state'] != 'none' or db.execute(
             "SELECT 1 FROM training_run WHERE module=? AND state='running'", (module,)).fetchone():
         raise FileExistsError
     stamp = db.execute('PRAGMA data_version').fetchone()
@@ -91,9 +121,12 @@ def start(db, module, version, actor, prepared):
         raise FileExistsError
     if not sample:
         return None
-    audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,reader)
-                VALUES(?,?,?,?,?,?,?)""", (module, version, time.time(), actor,
-                                          pool, json.dumps(sample), signature)).lastrowid
+    key = policy(db, module, signature)
+    if not key or db.execute("SELECT 1 FROM training_audit WHERE module=? AND policy=?", (module, key)).fetchone():
+        raise FileExistsError
+    audit = db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,reader,policy)
+                VALUES(?,?,?,?,?,?,?,?)""", (module, version, time.time(), actor,
+                                          pool, json.dumps(sample), signature, key)).lastrowid
     return page(db, audit, module, version, actor, sample)
 
 
@@ -122,16 +155,16 @@ def close(db, module, rid, actor, admin):
          WHERE q.round=? AND a.undone IS NULL ORDER BY q.position""", (rid,)))
     if [p for p, _ in answers] != sample[checked:checked+10]:
         raise FileExistsError
-    wrong += sum(answer not in ('hide', 'document', 'screenshot') for _, answer in answers)
+    wrong += sum(answer != ('hide' if module == 'nudity' else candidates[p]) for p, answer in answers)
     checked += len(answers)
     upper = None
     if checked < len(sample):
         page(db, audit, module, version, actor, sample[checked:])
     else:
         upper = bound(len(candidates), checked, wrong)
-        state = 'passed' if wrong == 0 and upper <= .05 else 'insufficient'
+        state = 'passed' if checked >= 60 and wrong == 0 and upper <= .05 else 'insufficient'
     db.execute("UPDATE training_audit SET checked=?,errors=?,state=?,bound=? WHERE id=?",
                (checked, wrong, state, upper, audit))
     if state == 'passed':
-        return journal.start(db, module, list(candidates))
+        return journal.start(db, module, sorted(candidates.keys() - set(sample)))
     return None

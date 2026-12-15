@@ -196,7 +196,7 @@ class Documents:
         fitted = scores.fit((values[p], answer) for p, answer in labels if p in values)
         return dict(fitted, model=getattr(self, 'reader_id', self.model)) if fitted else prior
 
-    def decide(self, db, rid, actor):
+    def decide(self, db, rid, actor, *, audit=False):
         # Apply the whole round together so Back never releases or hides anything.
         events, index = self.events, self.index
         keep, hide = set(), set()
@@ -206,6 +206,8 @@ class Documents:
                 json_extract(q.subject,'$.held'),a.id
                 FROM training_question q JOIN training_answer a ON a.question=q.id
                 WHERE q.round=? AND a.undone IS NULL AND a.answer!='unsure'""", (rid,)):
+            if audit and (answer == self.allow or photo not in self.scope):
+                continue  # Verification never clears a hold or overrides a withdrawal.
             if held or photo in waiting:
                 # A decision belongs to the held copy. A later placement or
                 # dismissal wins, and undoing it can make the card eligible again.
