@@ -733,6 +733,8 @@ Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign
 
 The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Respect the privacy flag before requesting the crop. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
 
+The per-person audit records an independent sample. It has no new public route. An audit pass is limited to the recorded face and photo pairs for one person and rule. It never counts as a manual confirmation.
+
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 

@@ -54,6 +54,10 @@ Open **Other faces** to look for someone who is missing from the family list. Th
 
 The album names only the examples you selected. Use the one-person review to check more. **Later** and **Not a relative** take a group out of the list. You can return it from the corresponding list. If the pictures or decisions change while you are reviewing, reload before submitting again.
 
+### Qualification for automatic names
+
+A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and an upper error bound of about 3% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. A pass by itself leaves automatic naming off. A later arrival or a changed face needs separate evidence.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

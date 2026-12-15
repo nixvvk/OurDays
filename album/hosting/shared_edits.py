@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=10
+SCHEMA_VERSION=11
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_11(db):
+  try:from . import face_audit
+  except ImportError:import face_audit
+  face_audit.migrate(db)
  @staticmethod
  def _schema_10(db):
   try:from . import other_faces
@@ -1381,6 +1386,9 @@ class PeopleReview:
   if active:self.attach(db)
   people_live.erase(self,db,photo)
   if active:db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  try:from . import face_audit
+  except ImportError:import face_audit
+  face_audit.purge(db,photo)
   db.execute('DELETE FROM person_other WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face WHERE photo=?',(photo,))

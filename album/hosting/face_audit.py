@@ -1,0 +1,190 @@
+"""A fixed, blind, per-person audit. Never treat a check as a training example."""
+from datetime import datetime
+import random
+import secrets
+import time
+
+try:
+    from .filter_audit import bound
+except ImportError:
+    from filter_audit import bound
+
+TARGET = .03
+
+
+def migrate(db):
+    db.execute("""CREATE TABLE person_audit(member TEXT,rule TEXT,started REAL,total INTEGER,
+                  planned INTEGER,state TEXT,enabled INTEGER DEFAULT 0,PRIMARY KEY(member,rule))""")
+    db.execute("""CREATE TABLE person_sample(member TEXT,rule TEXT,face INTEGER,photo TEXT,
+                  number INTEGER,answer TEXT,PRIMARY KEY(member,rule,face))""")
+    db.execute("""CREATE TABLE person_system(face INTEGER PRIMARY KEY,photo TEXT,member TEXT,
+                  rule TEXT,created REAL,control INTEGER,UNIQUE(photo,member))""")
+    db.execute("""CREATE TABLE person_rejected(face INTEGER,photo TEXT,member TEXT,
+                  PRIMARY KEY(face,member))""")
+
+
+def eligible_age(photo, born, verified):
+    if photo.get('dateFrom') in ('estimated','unknown','event'):
+        return False
+    try:
+        day = datetime.fromisoformat(photo['date']).date()
+    except (ValueError, KeyError, TypeError):
+        return False
+    if not born:
+        return day.year in verified
+    year = int(born[:4])
+    if len(born) == 4:
+        age = day.year-year
+        if age in (0,16):
+            return False
+    else:
+        if len(born) != 10:
+            return False
+        age = day.year-year-int(day.isoformat()[5:] < born[5:])
+    return age >= 16 or (age >= 0 and any(abs(day.year-y) <= 2 for y in verified))
+
+
+def required(total):
+    n = 100
+    while n <= total and bound(total,n,0) > TARGET:
+        n += 1
+    return n
+
+
+def fresh_pool(db, member, pool):
+    """Exclude earlier test samples even when a new index renumbers a face."""
+    seen = db.execute("""SELECT s.face,s.photo FROM person_sample s
+               JOIN person_audit a USING(member,rule) WHERE s.member=? AND s.number<a.planned
+               UNION ALL SELECT face,photo FROM person_rejected WHERE member=?
+               UNION ALL SELECT face,photo FROM person_system WHERE member=? AND control IN (2,3)""",
+               (member, member, member)).fetchall()
+    ids = {i for i, _ in seen}
+    photos = {p for _, p in seen}
+    return {i:p for i,p in pool.items() if i not in ids and p not in photos}
+
+
+def start(db, member, rule, pool):
+    state = status(db,member,rule)['state']
+    if state not in ('none','insufficient','paused'):
+        raise FileExistsError
+    pool = fresh_pool(db,member,pool)
+    count = len(pool)
+    n = required(count)
+    if n > count:
+        if state != 'none':
+            raise FileExistsError
+        return
+    if len(set(pool.values())) != count:
+        raise ValueError('Repeated picture')
+    if state != 'none':
+        # Keep the complete previous cohort for the audit trail without letting
+        # its permission or favourable answers leak into the next attempt.
+        prior = 'previous:' + secrets.token_hex(16) + ':' + rule
+        db.execute("""UPDATE person_audit SET rule=?,enabled=0
+                   WHERE member=? AND rule=?""", (prior,member,rule))
+        db.execute("UPDATE person_sample SET rule=? WHERE member=? AND rule=?", (prior,member,rule))
+    db.execute("INSERT INTO person_audit VALUES(?,?,?,?,?,'running',0)",(member,rule,time.time(),count,n))
+    # Keep the entire population fixed. Only the random prefix can be answered.
+    order = random.SystemRandom().sample(sorted(pool),count)
+    db.executemany("INSERT INTO person_sample VALUES(?,?,?,?,?,NULL)",
+                   ((member,rule,i,pool[i],pos) for pos,i in enumerate(order)))
+
+
+def status(db, member, rule, available=None):
+    row = db.execute("SELECT state,total,planned FROM person_audit WHERE member=? AND rule=?",
+                     (member,rule)).fetchone()
+    if not row:
+        state = 'insufficient' if available is not None and available<100 else 'none'
+        return dict(state=state,checked=0,candidates=available or 0,planned=100,errors=None,bound=None,target=TARGET)
+    state,total,n = row
+    checked,errors = db.execute("""SELECT count(CASE WHEN answer IN ('yes','no') THEN 1 END),sum(answer='no') FROM person_sample
+                                 WHERE member=? AND rule=? AND number<?""",(member,rule,n)).fetchone()
+    complete = checked == n
+    return dict(state=state,checked=checked,candidates=total,planned=n,errors=errors if complete else None,
+                bound=bound(total,n,errors) if complete else None,target=TARGET)
+
+
+def page(db, member, rule):
+    s = status(db,member,rule)
+    if s['state'] == 'running':
+        return db.execute("""SELECT face,photo FROM person_sample WHERE member=? AND rule=?
+                AND answer IS NULL AND number<? ORDER BY number LIMIT 10""",(member,rule,s['planned'])).fetchall()
+    return db.execute("""SELECT face,photo FROM person_system WHERE member=? AND control=1
+                       ORDER BY created,face LIMIT 5""",(member,)).fetchall()
+
+
+def check(db, member, rule, answers):
+    items = page(db,member,rule)
+    if (not items or [i for i,p in items] != [i for i,a in answers]
+            or any(a not in ('yes','no','unsure') for i,a in answers)):
+        raise ValueError('Check the whole page')
+    if status(db,member,rule)['state'] != 'running':
+        for i,a in answers:
+            if a == 'no':
+                remove(db,member,i)
+            else:
+                # Only unseen (0) system names may become future controls.
+                # Reserve both unsure (2) and accepted (3) for sample exclusion.
+                db.execute("UPDATE person_system SET control=? WHERE face=?",(3 if a=='yes' else 2,i))
+        return
+    db.executemany('UPDATE person_sample SET answer=? WHERE member=? AND rule=? AND face=?',
+                   ((a,member,rule,i) for i,a in answers))
+    s = status(db,member,rule)
+    if not page(db,member,rule):
+        passed = s['checked'] == s['planned'] and not s['errors'] and s['bound'] <= TARGET
+        db.execute('UPDATE person_audit SET state=? WHERE member=? AND rule=?',
+                   ('passed' if passed else 'insufficient',member,rule))
+
+
+def toggle(db, member, rule, on):
+    if type(on) is not bool:
+        raise ValueError('Invalid choice')
+    if on and status(db,member,rule)['state'] != 'passed':
+        raise FileExistsError
+    db.execute('UPDATE person_audit SET enabled=(rule=? AND ?) WHERE member=?',(rule,on,member))
+
+
+def enabled(db, member, rule):
+    return bool(db.execute("""SELECT 1 FROM person_audit WHERE member=? AND rule=?
+                            AND enabled=1 AND state='passed'""",(member,rule)).fetchone())
+
+
+def install(db, member, rule, pool):
+    if not enabled(db,member,rule):
+        return
+    blocked = db.execute("""SELECT face,photo FROM person_rejected WHERE member=?
+                 UNION ALL SELECT face,photo FROM person_sample
+                 WHERE member=? AND answer IN ('no','unsure')""", (member,member)).fetchall()
+    ids = {i for i,_ in blocked}
+    photos = {p for _,p in blocked}
+    checked = dict(db.execute('''SELECT face,photo FROM person_sample
+                                WHERE member=? AND rule=?''',(member,rule)))
+    now = time.time()
+    fresh = []
+    for i,p in pool.items():
+        if checked.get(i) != p or i in ids or p in photos:
+            continue
+        if db.execute("INSERT OR IGNORE INTO person_system VALUES(?,?,?,?,?,0)", (i,p,member,rule,now)).rowcount:
+            fresh.append(i)
+    for i in random.SystemRandom().sample(fresh,min(len(fresh),5)):
+        db.execute('UPDATE person_system SET control=1 WHERE face=?',(i,))
+
+
+def remove(db, member, face):
+    row = db.execute('SELECT photo FROM person_system WHERE face=? AND member=?',(face,member)).fetchone()
+    if not row:
+        raise FileExistsError
+    db.execute('DELETE FROM person_system WHERE face=?',(face,))
+    db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(face,row[0],member))
+    if not db.execute("UPDATE person_audit SET state='paused',enabled=0 WHERE member=? AND state IN ('passed','running')",(member,)).rowcount:
+        return
+    db.execute('''UPDATE person_system SET control=1 WHERE face IN
+               (SELECT face FROM person_system WHERE member=? AND control=0 ORDER BY created DESC,face LIMIT 5)''',
+               (member,))
+
+
+def purge(db, photo):
+    db.execute("""UPDATE person_audit SET state='paused',enabled=0 WHERE (member,rule) IN
+                (SELECT member,rule FROM person_sample WHERE photo=?)""",(photo,))
+    for table in ('person_sample','person_system','person_rejected'):
+        db.execute(f'DELETE FROM {table} WHERE photo=?',(photo,))
