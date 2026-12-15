@@ -146,6 +146,65 @@ class TrainingTests(AdminBase):
    self.assertEqual(q.progress(db)['failed'],1)
    self.assertFalse(training.dashboard(db)['modules'][0]['running'])
 
+ def test_stack_cover_returns_to_the_same_value_and_still_blocks_undo(self):
+  from hosting import training_journal as j
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('one','event','photo-a','photo-b','sample')")
+   run=j.start(db,'series',['photo-a'])
+   version=j.latest(db,'series','stack','one')[1]
+   j.record(db,'series','stack','one','combine',None,'photo-a',run=run,expected=version)
+   j.complete(db,run)
+   stamp=j.latest(db,'series','stack','one')[1]
+  for photo in ('photo-b','photo-a'):
+   self.assertEqual(self.request('/api/admin/stacks/cover',dict(stack='one',photo=photo))[0],200)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT cover FROM photo_stacks WHERE id='one'").fetchone()[0],'photo-a')
+   self.assertGreater(j.latest(db,'series','stack','one')[1],stamp)
+   with self.assertRaises(FileExistsError):
+    j.record(db,'series','stack','one','stale',None,'photo-a',admin='Sky',expected=stamp)
+  admin.training_restore={'series':self.fail}
+  path=self.root_url+f'/series/runs/{run}/undo'
+  code,reply=self.request(path,dict(revision=0,retry='undo'))
+  self.assertEqual((code,reply['restored'],reply['skipped'][0]['id']),(200,0,'one'))
+  report=self.request(self.root_url+'/series/runs')[1]['runs'][0]['report']
+  self.assertTrue(report['undone'])
+
+ def test_queue_fences_run_completion_and_distinguishes_new_photos(self):
+  from hosting import processing as q,training_journal as j
+  with opened(self.server.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    run=j.start(db,'documents',['one','two'])
+    q.published(db,['sample'])
+   def state():return db.execute('SELECT state FROM training_run WHERE id=?',(run,)).fetchone()[0]
+   first=q.take(db,{'documents'},limit=1)
+   self.assertEqual((first.kind,first.last),('run',False))
+   self.assertTrue(q.finish(db,first,lambda con:None))
+   self.assertEqual(state(),'running')
+   last=q.take(db,{'documents'})
+   self.assertTrue(last.last)
+   with self.assertRaises(RuntimeError):
+    q.finish(db,last,lambda con:(_ for _ in ()).throw(RuntimeError()))
+   self.assertEqual(state(),'running')
+   self.assertTrue(q.finish(db,last,lambda con:None))
+   self.assertEqual(state(),'done')
+   self.assertEqual(q.take(db,{'documents'}).kind,'index-new')
+
+ def test_older_undo_explains_a_newer_undo(self):
+  from hosting import training_journal as j
+  admin=self.server.admin
+  admin.training_restore={'series':lambda *args:True}
+  with opened(admin.store.db) as db:
+   for n in range(2):
+    run=j.start(db,'series',['photo-a'])
+    j.record(db,'series','stack','sample','combine',n,n+1,run=run,expected=n)
+    j.complete(db,run)
+   self.assertEqual(j.undo(admin,db,'series',run,'Sky')['restored'],1)
+   old=j.undo(admin,db,'series',run-1,'Sky')
+   self.assertEqual(old['skipped'],[dict(type='stack',id='sample',reason='laterUndo')])
+
  def test_back_accepts_the_open_card_only_for_the_last_answerer(self):
   from hosting import training as t
   self.login()
@@ -214,10 +273,10 @@ class TrainingTests(AdminBase):
    db.execute("CREATE TABLE examples(id PRIMARY KEY,value)")
    db.executemany("INSERT INTO examples VALUES(?,?)",[(n,1) for n in 'abcd'])
    a=j.start(db,'series',['photo-a'])
-   for key in 'abcd':j.record(db,'series','stack',key,'combine',0,1,run=a)
+   for key in 'abcd':j.record(db,'series','stack',key,'combine',0,1,run=a,expected=0)
    j.complete(db,a)
    b=j.start(db,'series',['photo-b'])
-   j.record(db,'series','stack','a','combine',1,1,run=b)
+   j.record(db,'series','stack','a','combine',1,1,run=b,expected=1)
    j.complete(db,b)
    j.record(db,'series','stack','b','split',1,0,admin='Sky')
    j.record(db,'series','stack','b','combine',0,1,admin='Sky')

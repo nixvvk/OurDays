@@ -16,12 +16,55 @@ def migrate(db):
         action,before,after,version_before,version_after,actor,undo_of UNIQUE,
         UNIQUE(module,object_type,object_id,version_after))""")
     db.execute('CREATE UNIQUE INDEX training_by_run ON training_action(run,object_type,object_id)')
+    observe(db)
     db.execute('CREATE UNIQUE INDEX training_signal ON training_answer(module,admin,retry) WHERE signal IS NOT NULL')
     db.execute("""CREATE TRIGGER training_exhausted AFTER UPDATE OF state ON processing_job
         WHEN NEW.kind='run' AND NEW.state='failed' BEGIN
           UPDATE training_run SET state='stale',finished=CAST(strftime('%s','now') AS REAL)
           WHERE module=NEW.module AND 'run:'||id=NEW.retry AND state='running';
         END""")
+
+
+def observe(db):
+    """Keep a version marker even for deletes and same-value replacements.
+    Raw object writes carry no inverse or private value in the journal.
+    """
+    sources = (
+        ('photo_hold', 'documents', 'hold', 'photo', 'source'),
+        ('photo_hold', 'nudity', 'hold', 'photo', 'source'),
+        ('photo_stacks', 'series', 'stack', 'id', None),
+        ('event_series_choices', 'series', 'event', 'event', 'admin'),
+        ('event_cover_vote', 'covers', 'event', 'event', 'actor'),
+        ('person_choice', 'faces', 'face', 'face', 'actor'),
+        ('person_exclusion', 'faces', 'face', 'face', None),
+    )
+    tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table, module, kind, key, author in sources:
+        if table not in tables:
+            continue
+        for op in ('INSERT', 'UPDATE', 'DELETE'):
+            row = 'OLD' if op == 'DELETE' else 'NEW'
+            ident = f'CAST({row}.{key} AS TEXT)'
+            actor = f"'{table}:'||{row}.{author}" if author else f"'{table}'"
+            when = f"WHEN {row}.reason IN ('manual','{module}')" if table == 'photo_hold' else ''
+            db.execute(f"""CREATE TRIGGER mark_{table}_{module}_{op} AFTER {op} ON {table} {when} BEGIN
+                INSERT INTO training_action(module,object_type,object_id,action,version_before,version_after,actor)
+                SELECT '{module}','{kind}',{ident},'edit',v,v+1,{actor} FROM
+                    (SELECT coalesce(max(version_after),0) AS v FROM training_action
+                     WHERE module='{module}' AND object_type='{kind}' AND object_id={ident});
+            END""")
+
+
+def finish_job(db, module, retry, version):
+    if not retry.startswith('run:'):
+        return
+    row = db.execute("""SELECT id,state FROM training_run WHERE id=? AND module=? AND version=?""",
+                     (int(retry[4:]), module, int(version))).fetchone()
+    if not row or row[1] not in ('running', 'done'):
+        raise FileExistsError
+    # Some handlers finalize their own richer report inside this transaction.
+    if row[1] == 'running':
+        complete(db, row[0])
 
 
 def rule(db, module):
@@ -55,19 +98,22 @@ def complete(db, run):
 def latest(db, module, kind, key):
     return db.execute("""SELECT id,version_after,actor FROM training_action
         WHERE module=? AND object_type=? AND object_id=? ORDER BY version_after DESC LIMIT 1""",
-        (module, kind, key)).fetchone() or (None, 0, '')
+        (module, kind, str(key))).fetchone() or (None, 0, '')
 
 
-def record(db, module, kind, key, action, before, after, *, run=None, admin='', undo_of=None):
+def record(db, module, kind, key, action, before, after, *, expected=None, run=None, admin='', undo_of=None):
     """Call for every manual edit too, even a return to the same value."""
     if run is not None and not db.execute("""SELECT 1 FROM training_run WHERE id=?
             AND module=? AND state='running'""", (run, module)).fetchone():
         raise FileExistsError
     version = latest(db, module, kind, key)[1]
+    if expected is not None or run is not None:
+        if type(expected) is not int or expected != version:
+            raise FileExistsError
     actor = 'run:'+str(run) if run is not None else 'admin:'+admin
     db.execute("""INSERT INTO training_action(run,module,object_type,object_id,action,before,after,
         version_before,version_after,actor,undo_of) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-        (run, module, kind, key, action, json.dumps(before), json.dumps(after), version, version+1, actor, undo_of))
+        (run, module, kind, str(key), action, json.dumps(before), json.dumps(after), version, version+1, actor, undo_of))
 
 
 def undo(admin, db, module, run, actor):
@@ -82,12 +128,22 @@ def undo(admin, db, module, run, actor):
         if not restore:
             raise FileExistsError
         original, applied = json.loads(before), json.loads(after)
-        if (latest(db, module, kind, key) != (ident, version, 'run:'+str(run)) or
-                not restore(db, kind, key, applied, original)):
-            skipped.append(dict(type=kind, id=key))
+        last = latest(db, module, kind, key)
+        if last != (ident, version, 'run:'+str(run)):
+            later = db.execute('SELECT undo_of FROM training_action WHERE id=?', (last[0],)).fetchone()
+            reason = 'laterUndo' if later and later[0] is not None else 'laterEdit'
+        elif not restore(db, kind, key, applied, original):
+            reason = 'changed'
+        else:
+            reason = None
+        if reason:
+            skipped.append(dict(type=kind, id=key, reason=reason))
             continue
         record(db, module, kind, key, 'undo', applied, original, admin=actor, undo_of=ident)
         restored += 1
+    db.execute("""UPDATE training_run SET report=json_set(report,'$.undone',json('true'),
+                  '$.restored',?,'$.skipped',?,'$.laterUndo',?) WHERE id=?""",
+               (restored, len(skipped), sum(s['reason'] == 'laterUndo' for s in skipped), run))
     return dict(restored=restored, skipped=skipped)
 
 

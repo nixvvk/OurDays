@@ -198,6 +198,9 @@ class Portion:
     epoch: str
     token: str
     inputs: tuple
+    kind: str
+    retry: str
+    last: bool
 
 
 def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
@@ -219,19 +222,20 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
         db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
                       token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
         placeholders = ','.join('?' for _ in handlers)
-        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor FROM processing_job j
+        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
                     AND j.module IN ({placeholders}) ORDER BY j.id LIMIT 1""", tuple(handlers)).fetchone()
         if not row:
             return None
-        job, module, version, cursor = row
+        job, module, version, cursor, kind, retry, total = row
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
             AND position>=? ORDER BY position LIMIT ?""", (job, cursor, limit)))
         token = secrets.token_hex(16)
         db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
-        return Portion(job, module, version, cursor, photos, current, token, inputs(db, photos))
+        return Portion(job, module, version, cursor, photos, current, token, inputs(db, photos),
+                       kind, retry, cursor+len(photos) == total)
 
 
 def renew(db, part, *, clock=None):
@@ -310,6 +314,12 @@ def finish(db, part, apply, *, clock=None):
             return False
         apply_result(db, apply)
         cursor = part.cursor + len(part.photos)
+        if cursor == row[0] and part.kind == 'run':
+            try:
+                from . import training_journal
+            except ImportError:
+                import training_journal
+            training_journal.finish_job(db, part.module, part.retry, part.version)
         db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state=?,cursor=? WHERE id=?""",
                    ('done' if cursor == row[0] else 'queued', cursor, part.job))
         return True
