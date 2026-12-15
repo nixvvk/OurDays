@@ -52,6 +52,90 @@ struct WizardChecks {
         let trashed = try scan()
         precondition(trashed.totals.trashed == 1 && trashed.totals.archived == 0)
         print("Wizard archive recovery, merged copies and Trash precedence passed")
+        try await interruptedSend(base)
+    }
+
+    @MainActor static func interruptedSend(_ base: URL) async throws {
+        let input = base.appendingPathComponent("Repeat")
+        try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
+        let store = try HistoryFile(package: input, root: base, takeout: true)
+        var history = try store.load()
+        let album = try JSONDecoder().decode(AlbumInfo.self, from: Data(
+            #"{"contract":2,"members":[{"id":"cloud","kind":"person","name":"Cloud","aliases":[]}],"album":"Example","albumId":"sample","update":1,"updateModes":["names","exact"],"catalogRevision":8,"pageSize":2000,"generation":1}"#.utf8))
+        try history.connect("https://album.invalid", album: album)
+        try history.selectTakeoutZone(.current)
+        for index in 0..<32 {
+            let item = input.appendingPathComponent("photo-\(index).jpg")
+            try Data([UInt8(index)]).write(to: item)
+            try Data(#"{"people":[{"name":"Cloud"}]}"#.utf8).write(to: item.appendingPathExtension("json"))
+        }
+        let export = try TakeoutLibrary.read(.folder(input), history: history)
+        let card = export.catalog.people[0].id
+        history.policy.rules = [card:.include]
+        history.policy.takeoutKinds = [card:false]
+        history.policy.aliases = [card:"cloud"]
+        try store.save(history)
+        let wizard = Wizard()
+        wizard.source = SourceLibrary(package: input, takeout: export)
+        wizard.library = export.catalog
+        wizard.policy = history.policy
+        wizard.store = store
+        wizard.history = history
+        wizard.needsNaming = false
+        wizard.address = history.address
+        wizard.album = album
+        wizard.stage = .preview
+        let shots = wizard.plan.ready
+        precondition(shots.count == 32 && wizard.mapped && wizard.allowed)
+        let rows: [[String:Any]] = shots.indices.map { index in
+            ["index": index, "status": index == 31 ? "unverified" : index == 30 ? "review" : "unchanged"]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["results": rows, "token":"fictional"])
+        let page = try JSONDecoder().decode(NameReview.Page.self, from: data)
+        try wizard.repeatCheck.record(shots, page: page)
+        precondition(wizard.toSend == [shots[31]])
+        wizard.address = "https://other.invalid"
+        precondition(wizard.repeatCheck.checked.isEmpty)
+        wizard.address = history.address
+        try wizard.repeatCheck.record(shots, page: page)
+        wizard.album = nil
+        precondition(wizard.repeatCheck.checked.isEmpty)
+        wizard.album = album
+        try wizard.repeatCheck.record(shots, page: page)
+        wizard.stage = .rules
+        wizard.stage = .preview
+        precondition(wizard.uncheckedFiles == 32)
+        // Make verification fail before any connection could be made.
+        try FileManager.default.removeItem(at: input.appendingPathComponent("photo-0.jpg"))
+        wizard.send()
+        precondition(!wizard.exporting && !wizard.history.unfinished)
+        let partial = try JSONSerialization.data(withJSONObject: ["results": Array(rows.prefix(31)), "token":"part"])
+        try wizard.repeatCheck.record(Array(shots.prefix(31)), page: JSONDecoder().decode(NameReview.Page.self, from: partial))
+        precondition(wizard.uncheckedFiles == 1 && wizard.toSend == [shots[31]])
+        wizard.send()
+        precondition(!wizard.exporting && !wizard.history.unfinished)
+        try wizard.repeatCheck.record(shots, page: page)
+        for attempt in 0...1 {
+            wizard.send()
+            if attempt == 0 { wizard.stop() }
+            let checkpoint = try store.load()
+            precondition(checkpoint.takeoutSelection == [shots[31].id], "Send lost the selection before verification")
+            while wizard.exporting { try await Task.sleep(nanoseconds: 1_000_000) }
+            precondition(wizard.sendStopped && wizard.toSend == [shots[31]])
+            precondition(checkpoint.resumable(shots) == [shots[31]])
+            do {
+                _ = try store.beginTakeout(shots, expected: history, album: album)
+                preconditionFailure("An outdated preview replaced the checkpoint")
+            } catch TransferError.changed {}
+            wizard.repeatCheck = TakeoutRepeat() // No memory of the comparison after relaunch.
+        }
+        wizard.history = try store.setAside(wizard.history)
+        try wizard.repeatCheck.record(Array(shots.prefix(31)), page: JSONDecoder().decode(NameReview.Page.self, from: partial))
+        wizard.send(allowUnchecked: true)
+        let permitted = try store.load()
+        precondition(permitted.takeoutSelection == [shots[31].id])
+        while wizard.exporting { try await Task.sleep(nanoseconds: 1_000_000) }
+        print("Wizard Send, immediate Stop, failed verification and restricted Resume passed")
     }
 }
 #endif

@@ -3,7 +3,7 @@ import SwiftUI
 
 extension Wizard {
     func confirmSetAside() {
-        guard !exporting, !comparing, !connecting, !busy, history.pending != nil, let store else { return }
+        guard !exporting, !comparing, !connecting, !busy, history.unfinished, let store else { return }
         let expected = history
         let question = NSAlert()
         question.messageText = previewText("Set aside this unfinished import?", "Відкласти незавершений імпорт?")
@@ -26,10 +26,32 @@ extension Wizard {
         } catch { message = error.localizedDescription }
     }
 
-    func send() {
+    func confirmSend() {
+        let count = uncheckedFiles
+        guard count > 0 else { send(); return }
+        let question = NSAlert()
+        question.messageText = previewText("Send without finishing the exact check?",
+                                           "Надіслати без повної перевірки збігів?")
+        question.informativeText = previewText(
+            "Files without an exact check: \(count). These could upload again. Go back to check for changes, or continue. Matches and disputes from this check stay out.",
+            "Файлів без точної перевірки: \(count). Можливе повторне надсилання. Поверніться й перевірте зміни або продовжте. Збіги й спірні файли з цієї перевірки не надсилатимуться.")
+        question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
+        question.addButton(withTitle: previewText("Send without checking", "Надіслати без перевірки"))
+        if question.runModal() == .alertSecondButtonReturn { send(allowUnchecked: true) }
+    }
+
+    func send(allowUnchecked: Bool = false) {
         guard !busy, !exporting, allowed, mapped, needsNaming == false, let source, let store,
               let album, !plan.ready.isEmpty, history.address == address else { return }
-        let approved = plan.ready, people = library.people, settings = policy, network = download
+        guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
+        let approved = plan.ready, transferSelection = toSend
+        guard !transferSelection.isEmpty else { return }
+        guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
+        let people = library.people, settings = policy, network = download
+        if source.takeout != nil {
+            do { history = try store.beginTakeout(transferSelection, expected: history, album: album) }
+            catch { message = error.localizedDescription; return }
+        }
         let reviewed = history
         let run = UUID()
         sendID = run
@@ -48,13 +70,15 @@ extension Wizard {
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),
-                  saved.takeoutZone == reviewed.takeoutZone, saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
+                  saved.takeoutZone == reviewed.takeoutZone,
+                  saved.policy == settings, saved.pending == reviewed.pending,
+                  saved.takeoutSelection == reviewed.takeoutSelection else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()
             var session = Transfer(client: client, store: store, history: saved, read: { shot in
                 try source.image(shot, network: network)
             }, update: update)
-            return try await session.run(approved, expected: album)
+            return try await session.run(transferSelection, expected: album)
         }
         sender = work
         Task {

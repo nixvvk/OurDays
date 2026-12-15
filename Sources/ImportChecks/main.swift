@@ -470,6 +470,7 @@ let selected = (0..<4).map { n -> Shot in
 }
 try checkAlbumIdentity(old, history: sendHistory, store: storage, info: infoPayload)
 try await checkNameReview(old)
+try await checkTakeoutRepeat(buffer as Data)
 try await checkSenders(sendHistory, store: storage, shots: selected, file: received,
                        info: infoPayload, limits: statusPayload)
 func resumeTest(_ state: History, input: [Shot]) async throws -> TransferProgress {

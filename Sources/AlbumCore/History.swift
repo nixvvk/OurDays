@@ -13,12 +13,20 @@ public struct History: Codable, Sendable {
     public var source: String { takeoutKey == nil ? "apple-photos" : "google-takeout" }
     public private(set) var takeoutZone: String?
     public mutating func selectTakeoutZone(_ zone: TimeZone) throws {
-        guard takeoutKey != nil, pending == nil || takeoutZone == zone.identifier else {
+        guard takeoutKey != nil, !unfinished || takeoutZone == zone.identifier else {
             throw TakeoutIssue.zone
         }
         takeoutZone = zone.identifier
     }
     public var pending: PendingBatch?
+    // Only the keyed source IDs the sender agreed to transfer. Never store the
+    // comparison response, disputed IDs or skipped matches in the checkpoint.
+    public internal(set) var takeoutSelection: Set<String>?
+    public var unfinished: Bool { pending != nil || takeoutSelection != nil }
+    public func resumable(_ shots: [Shot]) -> [Shot] {
+        guard let takeoutSelection else { return shots }
+        return shots.filter { takeoutSelection.contains($0.id) }
+    }
     private var senders: [String: String]?
 
     private func senderKey(_ album: AlbumInfo) -> String {
@@ -78,7 +86,7 @@ public struct History: Codable, Sendable {
     /// only in the same album generation, even when the address changed.
     public mutating func connect(_ newAddress: String, album: AlbumInfo) throws {
         let same = matches(album) && (albumId != nil || newAddress == address)
-        guard pending == nil || same else { throw TransferError.changed }
+        guard !unfinished || same else { throw TransferError.changed }
         if !same {
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
@@ -115,6 +123,7 @@ public struct History: Codable, Sendable {
             policy.aliases.removeAll()
             receipts.removeAll()
             pending = nil
+            takeoutSelection = nil
         }
     }
 
@@ -175,15 +184,37 @@ public struct HistoryFile: Sendable {
         }
     }
 
+    /// Persist the exact transfer scope before the wizard can be interrupted.
+    /// A stale preview must never overwrite another window's checkpoint.
+    public func beginTakeout(_ shots: [Shot], expected: History, album: AlbumInfo) throws -> History {
+        var current = try load()
+        guard takeout, !shots.isEmpty, current.library == expected.library,
+              current.takeoutKey == expected.takeoutKey, current.address == expected.address,
+              current.matches(album), expected.matches(album),
+              current.sender(for: album) == expected.sender(for: album),
+              current.takeoutZone == expected.takeoutZone, current.policy == expected.policy,
+              current.pending == expected.pending, current.takeoutSelection == expected.takeoutSelection
+        else { throw TransferError.changed }
+        if let scope = current.takeoutSelection {
+            guard shots.allSatisfy({ scope.contains($0.id) }) else { throw TransferError.changed }
+        } else {
+            current.takeoutSelection = Set(shots.map(\.id))
+            try save(current)
+        }
+        return current
+    }
+
     // A second window or a completed transfer may have replaced this checkpoint.
     public func setAside(_ expected: History) throws -> History {
         var current = try load()
-        guard expected.pending != nil, current.library == expected.library,
+        guard expected.unfinished, current.library == expected.library,
+              current.takeoutSelection == expected.takeoutSelection,
               current.albumId == expected.albumId, current.generation == expected.generation,
               current.address == expected.address, current.pending == expected.pending else {
             throw TransferError.changed
         }
         current.pending = nil
+        current.takeoutSelection = nil
         try save(current)
         return current
     }

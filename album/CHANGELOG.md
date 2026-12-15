@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — A new Mac does not send the same photos twice
+
+If photos from a Google Takeout export were already sent from another computer, the Mac app can, with your permission, check which photos the album already has and send only the new ones. Name changes on photos that are already there are sent without the photo itself. Stopping and resuming the send keeps to the same choice. Checked: the Mac import checks, including a 30-photo export sent from Windows first. No release.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Mac: archived and deleted Google Photos
 
 The Mac import app never sends photos that were in the Google Photos trash. Photos you archived in Google Photos are offered by default, with one switch to leave them out, the same as on Windows. Checked: the Mac import checks with made-up exports. No release.

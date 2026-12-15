@@ -12,7 +12,7 @@ func verifyDemo(_ wizard: Wizard) async {
     let reviewInfo = Data(#"{"contract":2,"members":[],"album":"Example","albumId":"sample","update":1,"updateModes":["names"],"catalogRevision":8,"pageSize":2000,"generation":1}"#.utf8)
     let reviewAlbum = try! JSONDecoder().decode(AlbumInfo.self,from:reviewInfo)
     let login = NSHostingView(rootView:NameReviewSheet(source:SourceLibrary(package:package),history:History(),
-                                                       album:reviewAlbum,people:[],shots:[]))
+                                                       album:reviewAlbum,people:[],shots:[],repeatCheck:.constant(TakeoutRepeat())))
     precondition(login.fittingSize == NSSize(width:610,height:540))
     precondition(NameReviewSheet.checkTitle(offset:0,limit:10,total:0) == nil)
     precondition(NameReviewSheet.checkTitle(offset:10,limit:10,total:11) == previewText("Check 11–11 of 11","Перевірити 11–11 з 11"))

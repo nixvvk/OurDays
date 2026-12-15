@@ -130,9 +130,17 @@ public struct Transfer {
     }
 
     public mutating func run(_ shots: [Shot], expected: AlbumInfo) async throws -> TransferProgress {
-        guard history.address == client.address.url.absoluteString, history.matches(expected),
-              try await client.info().sameDestination(as: expected)
-        else { throw TransferError.changed }
+        guard history.address == client.address.url.absoluteString, history.matches(expected) else {
+            throw TransferError.changed
+        }
+        let shots = history.resumable(shots)
+        if history.source == "google-takeout" && history.takeoutSelection == nil && !shots.isEmpty {
+            // Keep this scope across individual batches, including network failures
+            // before a batch exists. A changed rule may still remove an item.
+            history.takeoutSelection = Set(shots.map(\.id))
+            try store.save(history)
+        }
+        guard try await client.info().sameDestination(as: expected) else { throw TransferError.changed }
         let limits = try await client.limits()
         let settings = history.policy
         var work = [ImportItem]()
@@ -176,6 +184,10 @@ public struct Transfer {
             try store.save(history)
             try await upload(pending, lookup, limits)
             work.removeFirst(items.count)
+        }
+        if history.takeoutSelection != nil {
+            history.takeoutSelection = nil
+            try store.save(history)
         }
         return progress
     }

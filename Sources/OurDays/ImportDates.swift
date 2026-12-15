@@ -35,7 +35,7 @@ struct ImportDates: View {
                 Button(datesText("Start on \(day)", "Почати з \(day)")) { date.wrappedValue = suggestion }
             }
         }
-        .disabled(model.history.pending != nil)
+        .disabled(model.history.unfinished)
     }
 }
 

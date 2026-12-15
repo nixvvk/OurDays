@@ -9,7 +9,7 @@ private func localCalendar(_ zone: TimeZone) -> Calendar {
 extension AlbumInfo {
     /// Treat a day as a calendar date on this Mac, never as midnight UTC.
     public func suggestedStart(history: History, zone: TimeZone = .current) -> Date? {
-        guard history.receipts.isEmpty, history.pending == nil, let photos, photos > 0,
+        guard history.receipts.isEmpty, !history.unfinished, let photos, photos > 0,
               let newest, newest.utf8.count == 10 else { return nil }
         let calendar = localCalendar(zone)
         let formatter = DateFormatter()

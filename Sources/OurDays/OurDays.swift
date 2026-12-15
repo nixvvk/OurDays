@@ -54,7 +54,7 @@ struct WizardView: View {
                             .foregroundStyle(muted)
                     }
                 }
-                if !model.busy && !model.exporting && model.history.pending != nil {
+                if !model.busy && !model.exporting && model.history.unfinished {
                     HStack {
                         Text(previewText("An import is unfinished.", "Є незавершений імпорт."))
                         Button(previewText("Set aside this import…", "Відкласти цей імпорт…")) {
@@ -245,7 +245,7 @@ struct WizardView: View {
             Button(human) { model.setGoogleKind(person.id, pet: false) }
             Button(pet) { model.setGoogleKind(person.id, pet: true) }
             Button(unknown) { model.setGoogleKind(person.id, pet: nil) }
-        }.frame(width: 92).disabled(model.history.pending != nil)
+        }.frame(width: 92).disabled(model.history.unfinished)
     }
 
     private var people: some View {
@@ -407,35 +407,60 @@ struct WizardView: View {
         let count = model.plan.ready.count
         let matches = model.comparison?.count(at: model.address)
         return VStack(alignment: .leading, spacing: 9) {
-            if let matches {
-                total(previewText("Known to this album from this library", "Альбом уже отримав із цієї медіатеки"), matches)
-                total(previewText("No matching import record", "Без запису про попередній імпорт"), count - matches)
-            } else {
-                Label(model.comparisonFailed
-                    ? previewText("Check incomplete. Retry or reconnect in Rules.", "Перевірку не завершено. Повторіть або під’єднайтесь у правилах.")
-                    : previewText("Not checked yet", "Ще не перевірено"), systemImage: "info.circle").bold()
-            }
-            total(previewText("Still to check", "Залишилось перевірити"), matches == nil ? count : 0)
-            Text(previewText("This checks import records, including photos held for review. A new Mac or an older export may have no matching records even when the photos are in the album.",
-                             "Перевіряються записи імпорту, зокрема фото на розгляді. На новому Mac або після давнього експорту записів може не бути, навіть якщо фото вже в альбомі."))
-            if model.comparing {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Button(previewText("Stop checking", "Зупинити перевірку")) { model.clearComparison() }
+            if model.history.takeoutSelection != nil {
+                total(previewText("Selected for this unfinished import", "Вибрано для цього незавершеного імпорту"), model.toSend.count)
+                Text(previewText("Resume checks only your previous selection. To compare other files, set this import aside.",
+                                 "Продовження перевірить лише попередній вибір. Щоб порівняти інші файли, відкладіть цей імпорт."))
+            } else if !model.repeatCheck.checked.isEmpty {
+                total(previewText("Exact matches skipped", "Пропущено точних збігів"), model.repeatCheck.matches.count)
+                total(previewText("Set aside for review", "Відкладено для перевірки"), model.repeatCheck.disputed.count)
+                total(previewText("Still to check", "Залишилось перевірити"), count - model.repeatCheck.checked.count)
+                total(previewText("Unverified files to send", "Непідтверджені файли до надсилання"), model.toSend.count)
+                if model.uncheckedFiles > 0 {
+                    Text(previewText("Finish the check to avoid sending repeats. Sending now asks for confirmation.", "Завершіть перевірку, щоб уникнути повторів. Надсилання зараз потребує підтвердження."))
                 }
-            } else if matches == nil {
-                Text(previewText("Check shares library and photo IDs and edit dates only. No pictures are sent.",
-                                 "Для перевірки надсилаються лише ідентифікатори медіатеки й фото та дати змін. Зображення залишаються на Mac."))
-                Button(previewText("Check this album", "Перевірити альбом")) { model.compareOnly() }
-                    .disabled(!model.mapped)
+            } else {
+                if let matches {
+                    total(previewText("Known to this album from this library", "Альбом уже отримав із цієї медіатеки"), matches)
+                    total(previewText("No matching import record", "Без запису про попередній імпорт"), count - matches)
+                } else {
+                    Label(model.comparisonFailed
+                        ? previewText("Check incomplete. Retry or reconnect in Rules.", "Перевірку не завершено. Повторіть або під’єднайтесь у правилах.")
+                        : previewText("Not checked yet", "Ще не перевірено"), systemImage: "info.circle").bold()
+                }
+                total(previewText("Still to check", "Залишилось перевірити"), matches == nil ? count : 0)
+                Text(previewText("This checks import records, including photos held for review. A new Mac or an older export may have no matching records even when the photos are in the album.",
+                                 "Перевіряються записи імпорту, зокрема фото на розгляді. На новому Mac або після давнього експорту записів може не бути, навіть якщо фото вже в альбомі."))
+                if model.comparing {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Button(previewText("Stop checking", "Зупинити перевірку")) { model.clearComparison() }
+                    }
+                } else if matches == nil {
+                    Text(previewText("Check shares library and photo IDs and edit dates only. No pictures are sent.",
+                                     "Для перевірки надсилаються лише ідентифікатори медіатеки й фото та дати змін. Зображення залишаються на Mac."))
+                    Button(previewText("Check this album", "Перевірити альбом")) { model.compareOnly() }
+                        .disabled(!model.mapped)
+                }
+            }
+            if model.source?.takeout != nil {
+                if model.album?.updateModes?.contains("exact") == true && model.address.hasPrefix("https://")
+                    && model.album?.canCheckNames == true {
+                    Text(previewText("Imported before? Sign in below and choose exact comparison. Matching files stay on this Mac. Approve name changes separately.",
+                                     "Вже імпортували? Увійдіть нижче й виберіть точне порівняння. Файли зі збігами залишаться на Mac. Зміни імен підтвердьте окремо."))
+                } else {
+                    Text(previewText("Exact comparison is unavailable. The number of repeats from other computers is unknown.",
+                                     "Точне порівняння недоступне. Кількість повторів з інших комп’ютерів невідома."))
+                }
             }
             if let album = model.album, album.canCheckNames, let source = model.source,
                model.address.hasPrefix("https://"), !model.comparing {
                 Button(previewText("Check for changes…","Перевірити зміни…")) { model.checkingNames = true }
                     .disabled(!model.mapped || !model.allowed || model.needsNaming != false)
-                    .sheet(isPresented:$model.checkingNames) {
+                    .disabled(model.history.unfinished)
+                    .sheet(isPresented:$model.checkingNames, onDismiss: model.clearComparison) {
                         NameReviewSheet(source:source,history:model.history,album:album,
-                                        people:model.library.people,shots:model.plan.ready)
+                                        people:model.library.people,shots:model.plan.ready,repeatCheck:$model.repeatCheck)
                     }
             }
         }
@@ -561,9 +586,9 @@ struct WizardView: View {
                 else if model.sendStopped { Button("Resume") { model.send() }.buttonStyle(.borderedProminent) }
             case .preview:
                 if model.album != nil {
-                    Button(model.history.pending == nil ? "Send to album" : "Resume import") { model.send() }
+                    Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.comparing || !model.allowed || !model.mapped || model.plan.ready.isEmpty)
+                        .disabled(model.comparing || !model.allowed || !model.mapped || model.toSend.isEmpty)
                 }
                 Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)
