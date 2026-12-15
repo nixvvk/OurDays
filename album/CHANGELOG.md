@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Hidden photos keep each reason separately
+
+Before, pressing Keep on a privacy or document check also showed a photo that was hidden for another reason, such as by hand or by another check. Now each reason is kept on its own. Keep releases only that check, and the page is told how many photos stay hidden. Restore in Hidden photos still returns a photo completely. The database moves to schema 3. The upgrade keeps every hidden photo hidden, and records why where that is known. Older code refuses the upgraded database, so keep the old database with the old code if you need to go back. Checked: both review orders, overlapping holds, restart, partial batch undo, series undo after the upgrade, deletion for good, backup, and the full local run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Windows app: Google Takeout .zip parts read directly
 
 A family no longer has to unpack a Google Takeout export before importing it. The Windows app reads the .zip parts as they are. It matches each photo with the information Google keeps beside it, in the same folder, across parts. If a part is missing or damaged, the app keeps only matches that are certain. A damaged photo is skipped and counted, and the import goes on. Photos in Google's trash are skipped, and archived ones are counted. Checked: the shared Takeout examples and the Windows checks, including a missing part and a damaged photo. No real export used. No deployment.
