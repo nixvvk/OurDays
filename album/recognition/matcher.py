@@ -99,7 +99,9 @@ class Gallery:
             scores = queries[part] @ self.features.T
             if year_weight:
                 age = np.abs(years[part, None] - self.years)
-                scores -= np.minimum(age / 8, 1) * year_weight
+                # The planner uses 1 for an unknown year. No time penalty in that case.
+                dated = (years[part, None] > 1) & (self.years > 1)
+                scores -= np.minimum(age / 8, 1) * year_weight * dated
             scores[blocks[part, None] == self.blocks] = -np.inf
             yield from self._rank_batch(scores)
 

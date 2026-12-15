@@ -30,6 +30,8 @@ Birth dates limit eligibility without sending dates of birth to the reader. A sh
 
 The offline reader is still disconnected from live album requests. It works in a separate process and receives a temporary list of new or changed files. Every result must match its requested photo, revision and model. The service validates dimensions, positions and face prints before updating the private cache in a single transaction. An incomplete batch or reader failure leaves the last good readings in place. An unreadable image has no faces or dimensions in the cache. It is retried when its revision changes. The worker exits when its parent closes the pipe. A later update checks for leftover private scratch files older than 15 minutes. The original index stays separate.
 
+The planner can reuse the readings after a correction to a name, event or date. It compares new queries with the updated examples and drops cache entries that no longer belong to the plan. Each saved decision must appear exactly once, either on its original photo at the position returned by the reader or explicitly marked unplaced. A conflicting result stops the update. The service rechecks the readings after planning. Birth dates restrict who can be suggested before a round is filled. A plan returns suggestions for review and cannot publish names.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

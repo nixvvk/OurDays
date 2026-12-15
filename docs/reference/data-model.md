@@ -254,6 +254,8 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 | `privacy/` | The optional local privacy worker: `privacy_worker.py`, `venv/`, `clip/`. Its existence switches the privacy check on. |
 | `<database>.screening.sqlite3` | Rebuildable `photo_score` cache. Photo id, module, model version, file stamp and numeric features only. Missing OCR evidence stays absent. The backup omits this cache. |
 | `<database>.people.sqlite3` | The face index sidecar (recognition worker). |
+| `<database>.readings-v2.sqlite3` | Private, disposable detections and face prints per photo revision and model. Keep outside the web root and backups. |
+| `<database>.readings-v2.links.sqlite3` | Private, disposable rankings for the current photos and examples. No face prints. Exclude from backups. |
 | `edits-before-archive-fold.sqlite3` | A copy of the database made by `archive-fold --apply`. |
 | `.backup-*` | A temporary folder used while a backup copies the database. |
 

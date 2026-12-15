@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The new face reader can plan suggestions offline
+
+The new reader can prepare face suggestions from saved readings. It never shows a name on its own, never suggests someone you rejected for that face, and leaves out people who were not yet born when the photo was taken. It is not connected to the live album yet. Checked: the recognition tests on Linux and Windows, and a 10,000-face cleanup test. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Face readings run in a separate, limited process
 
 New and changed photos can now be read for faces by a separate process. That process gets no secrets from the album service, keeps no files after a stop, and tries a photo again after a temporary read error. It is not switched on for the live album yet. Checked: the recognition and service tests on Linux and Windows. No deployment.

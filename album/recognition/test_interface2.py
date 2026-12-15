@@ -41,6 +41,147 @@ class InterfaceTests(unittest.TestCase):
             self.assertLessEqual(len(c['faces']), 12)
         return result
 
+    def test_cleanup_of_removed_gallery_uses_index_at_ten_thousand_faces(self):
+        from .incremental import Links
+        import time
+        with tempfile.TemporaryDirectory() as name:
+            path=Path(name)/'links'
+            with Links(path) as cache:
+                db=cache.db
+                db.executemany("INSERT INTO ranking(member,query) VALUES(?,?)",
+                               ((str(m),str(q)) for m in range(10) for q in range(10000)))
+                db.execute("INSERT INTO active SELECT DISTINCT member FROM ranking WHERE member != '5'")
+                db.execute("INSERT INTO live SELECT query FROM ranking WHERE member='0'")
+                # Deterministic work budget also catches a regression on fast hosts.
+                budget=iter(range(800))
+                db.set_progress_handler(lambda: next(budget,None) is None, 10000)
+                start=time.monotonic()
+            self.assertLess(time.monotonic()-start,5)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*),sum(member='5') FROM ranking").fetchone(),(90000,0))
+
+    def test_birth_exclusions_are_applied_before_scheduling_and_leave_unknown_faces(self):
+        from . import questions
+        self.data['photos'][80]['ineligible']=['a']
+        self.data['photos'][100]['ineligible']=['a']
+        with patch.object(questions, 'schedule', wraps=questions.schedule) as schedule:
+            result = plan(self.data,self.readings,self.shape)
+        self.assertIsNone(result['faces'][80]['suggestion'])
+        self.assertTrue(any(('80',0) in c['faces'] for c in result['unknown']))
+        self.assertFalse(any(c['person']=='a' and ('80',0) in c['faces'] for c in schedule.call_args.args[-2]))
+
+    def test_plan_reuses_links_tracks_relabels_and_never_publishes(self):
+        from hosting.people_worker import Reader
+        from hosting.people_input import Snapshot
+        from .matcher import Gallery
+        from .incremental import Links
+        from . import plan as planner
+        import sys
+
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            reader = Reader(folder/'db', sys.executable, folder)
+            files = {}
+            with closing(sqlite3.connect(reader.path)) as db, db:
+                db.execute('CREATE TABLE readings(photo PRIMARY KEY,stamp,model,faces,width,height)')
+                for p, rows in self.readings.items():
+                    blob = json.dumps([dict(f, vector=f['vector'].astype('<f4').tobytes().hex()) for f in rows])
+                    db.execute('INSERT INTO readings VALUES(?,?,?,?,800,600)', (p,'same',VERSION,blob))
+                    files[p] = (folder/p, 'same')
+            def view():
+                return reader.plan(Snapshot('demo', self.data, files))
+            # A rejected request must finish, remove its scratch and release the
+            # cache so that a corrected request succeeds through a new worker.
+            self.data['saved'] = [saved(), saved()]
+            with self.assertRaises(RuntimeError):
+                view()
+            self.assertEqual(list(folder.glob('.face-*')), [])
+            self.data['saved'] = []
+            first = view()
+            self.assertEqual(len([r for r in first['faces'] if r['suggestion']]),80)
+            self.assertEqual(len(first['faces']),180)
+            self.assertEqual(first['names'], [])
+            self.assertEqual(first['faces'][80]['suggestion']['person'], 'a')
+            with Links(reader.links) as links, patch.object(Gallery, 'rank', side_effect=AssertionError):
+                same = planner.plan(self.data, self.readings, self.shape, links=links)
+            self.assertEqual(json.loads(json.dumps(same)), first)
+            self.data['photos'][80]['ineligible'] = ['a']
+            constrained = view()
+            self.assertIsNone(constrained['faces'][80]['suggestion'])
+            self.assertFalse(any(c.get('person')=='a' and ['80',0] in c['faces'] for c in constrained['cards']))
+            self.data['photos'][80].pop('ineligible')
+            for photo in self.data['photos']:
+                if photo['names']==['a']:
+                    photo.update(names=[], named=False)
+            last = view()
+            self.assertEqual(last['people']['a']['examples'], 0)
+            self.assertIsNone(last['faces'][80]['suggestion'])
+            self.assertEqual(last['names'], [])
+            self.assertEqual(last, json.loads(json.dumps(plan(self.data, self.readings, self.shape))))
+            self.assertEqual(list(folder.glob('.face-*')), [])
+
+    def test_duplicate_or_moved_saved_face_cannot_pass_the_worker_boundary(self):
+        from hosting.people_worker import Reader
+        from hosting.people_input import Snapshot
+        import sys
+        result = self.check(saved(who='a'))
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            reader = Reader(folder/'db', sys.executable, folder)
+            files = {p: (folder/p, 'same') for p in self.readings}
+            def child(module, *args):
+                out = dict(zip(args[::2], args[1::2]))['--output']
+                out.write_text(json.dumps(result), encoding='utf-8')
+            def view():
+                return reader.plan(Snapshot('demo', self.data, files))
+            with patch.object(reader, 'dirty', return_value=[]), patch.object(reader, 'child', child):
+                self.assertEqual(view()['names'], [])
+                with patch.object(reader,'dirty',side_effect=[[],['80']]),self.assertRaises(FileExistsError):
+                    view()
+                for key in (80,81):
+                    face=result['faces'][key]
+                    self.data['photos'][81]['ineligible']=['a']
+                    previous=face['suggestion']
+                    face['suggestion']=dict(person='a',strength='ask')
+                    with self.assertRaises(ValueError):
+                        view()
+                    face['suggestion']=previous
+                self.data['photos'][81].pop('ineligible')
+                result['placements'] *= 2
+                with self.assertRaises(ValueError):
+                    view()
+                result['placements'].pop()
+                result['placements'][0]['ref'] = ['81', 0]
+                with self.assertRaises(ValueError):
+                    view()
+                result['placements'][0]['ref'] = ['80', 0]
+                result['faces'][80]['saved'] = None
+                with self.assertRaises(ValueError):
+                    view()
+
+    def test_new_faces_share_evidence_and_removed_examples_leave_the_cache(self):
+        from .incremental import Links
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)/'links'
+            def compare():
+                with Links(path) as cache:
+                    result = plan(self.data, self.readings, self.shape, links=cache)
+                self.assertEqual(result, plan(self.data, self.readings, self.shape))
+                return result
+            compare()
+            for photo in ('extra-a','extra-b'):
+                self.data['photos'].append(dict(photo=photo,event=photo,year=2024,names=[],named=False))
+                self.readings[photo] = self.readings['80']
+                self.shape[photo] = (800,600)
+            result=compare()
+            self.assertEqual([r['suggestion']['person'] for r in result['faces'][-2:]], ['a','a'])
+            self.data['saved'] = [saved(who='a')]
+            compare()
+            self.data['saved'] = []
+            self.data['photos'][0].update(names=[],named=False)
+            self.data['photos'][5]['event']='new-day'
+            compare()
+
     def test_parent_overrides_and_vetoes(self):
         veto = saved(is_not=['a', 'c'])
         for answer in (veto, saved(nobody=True), saved()):

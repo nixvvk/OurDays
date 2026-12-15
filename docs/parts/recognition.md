@@ -3,7 +3,7 @@ title: People recognition worker
 summary: What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 type: part
 audience: [family, developer, agent]
-sources: [album/recognition/README.md, album/recognition/opencv.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py]
+sources: [album/recognition/README.md, album/recognition/opencv.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py]
 verified: f4e97d8
 ---
 
@@ -83,6 +83,8 @@ Run from the `album/` folder in the worker's Python environment.
 | `python -m recognition.standin figures.json result.json` | Runs the planner on drawn demo figures with made-up vectors. Needs no photos and no models. |
 | `python -m recognition.rebuild_check` | Self-check of the storage path of the two worker commands, with made-up data. |
 
+To reuse unchanged rankings, add `--links CACHE` to the planner command. Use a separate private file, for example `python -m recognition.plan --faces F --input IN.json --output OUT.json --links CACHE`.
+
 ### Modules
 
 | Module | Purpose |
@@ -95,6 +97,7 @@ Run from the `album/` folder in the worker's Python environment.
 | `questions` | `schedule`: builds the full question list; `batches` splits it. |
 | `guided` | `guided_round`, `setup_round`: the short rounds of Quick setup. |
 | `plan` | `plan`, `execute`, `groups`: deterministic planner. |
+| `incremental` | `Links` caches rankings by model, rule version, face features, event and year. |
 | `checks` | `screen`, `draw`: the blinded verification sample. |
 | `nearcopy`, `evaluation`, `benchmark`, `trial`, `parity` | Offline measurement. See "How it is evaluated". |
 
