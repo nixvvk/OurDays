@@ -1955,6 +1955,13 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         await Refused(() => mpClient.ApplyExactUpdates(mpSelB, "mp-key-b-stale", mpCookie, staleCompared),
             "stale preview before page 0 apply must be refused");
 
+        // Simultaneous admin edit between page 1 and page 2 changes page 2's planned members -> ApplyExactUpdates refuses page 2!
+        var driftCompared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-drift", mpCookie);
+        mpServer.OnAfterApply = () => mpServer.MutateFirstTargetMembers("fern");
+        await Refused(() => mpClient.ApplyExactUpdates(mpSelB, "mp-key-b-drift", mpCookie, driftCompared),
+            "concurrent album edit changing page 2 proposal must be refused without applying");
+        mpServer.OnAfterApply = null;
+
         // Bad row index from server is rejected cleanly.
         mpServer.ForceBadIndex = true;
         await Refused(() => mpClient.CompareExactBySha(mpSelB, "mp-key-b-badidx", mpCookie),
@@ -2078,6 +2085,11 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
     public void SeedHiddenSha(string sha) => hiddenShas.Add(sha);
     public void SeedDisputedSha(string sha) => disputedShas.Add(sha);
     public void BumpRevision() => catalogRev++;
+    public Action? OnAfterApply { get; set; }
+    public void MutateFirstTargetMembers(string memberToRemove)
+    {
+        foreach (var s in bySha.Values) s.Members.Remove(memberToRemove);
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
     {
@@ -2225,6 +2237,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
             }
             catalogRev++;
             appliedOps[op] = (photos, names, linksAdded);
+            OnAfterApply?.Invoke();
             return JsonOk(new { photos, names, links = linksAdded });
         }
         if (path == "/api/import/known")

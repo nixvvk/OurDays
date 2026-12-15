@@ -13,7 +13,8 @@ public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
 }
 
 public sealed record ExactHashedItem(Choice Choice, string Id, string Sha);
-public sealed record ExactPageApply(string Token, string[] Refs, int PhotoCount, int NamesCount, int LinksCount, ExactHashedItem[] Items);
+public sealed record ExactPlannedRow(string Id, string[] Members, bool Link);
+public sealed record ExactPageApply(string Token, string[] Refs, int PhotoCount, int NamesCount, int LinksCount, ExactHashedItem[] Items, ExactPlannedRow[] Planned);
 public sealed record ExactApplyOutcome(int PhotosUpdated, int NamesAdded, int LinksAdded, HashSet<string> MatchedIds, HashSet<string> DisputedIds);
 public sealed record ExactCompareResult(
     ExactMatchSummary Summary,
@@ -492,6 +493,7 @@ public sealed class AlbumClient : IDisposable
             throw Unexpected();
 
         var pageRefs = new List<string>();
+        var plannedRows = new List<ExactPlannedRow>();
         var seenRefs = new HashSet<string>(StringComparer.Ordinal);
         var matchedIds = new HashSet<string>(StringComparer.Ordinal);
         var disputedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -522,6 +524,10 @@ public sealed class AlbumClient : IDisposable
                     alreadyInAlbum++;
                     matchedIds.Add(item.Id);
                     pageRefs.Add(row.Ref);
+                    plannedRows.Add(new ExactPlannedRow(
+                        item.Id,
+                        (row.Members ?? []).OrderBy(m => m, StringComparer.Ordinal).ToArray(),
+                        row.Link));
                     pagePhotos++;
                     if (addedNames > 0) { namesToAdd += addedNames; pageNames += addedNames; }
                     if (row.Link) { linksOnly++; pageLinks++; }
@@ -541,7 +547,7 @@ public sealed class AlbumClient : IDisposable
             }
         }
         var applyPage = pageRefs.Count > 0
-            ? new ExactPageApply(reply.Token, [.. pageRefs], pagePhotos, pageNames, pageLinks, chunk)
+            ? new ExactPageApply(reply.Token, [.. pageRefs], pagePhotos, pageNames, pageLinks, chunk, [.. plannedRows])
             : null;
         return new PreviewChunkStats(applyPage, alreadyInAlbum, namesToAdd, linksOnly, needUpload, disputed, matchedIds, disputedIds);
     }
@@ -650,12 +656,14 @@ public sealed class AlbumClient : IDisposable
             else
             {
                 // Applying page p-1 increments catalogRevision on the server, and the server keeps at most 16 preview tokens.
-                // Re-preview one page at a time against the freshly read catalogRevision before applying it.
+                // Re-preview one page at a time against the freshly read catalogRevision, and verify the refreshed plan
+                // matches the approved per-photo IDs, member additions, and link flags before accepting its new refs.
                 var refreshed = await PreviewExactChunk(url, fresh.Info, source, key, page.Items, adminCookie, progress, stop).ConfigureAwait(false);
+                if (refreshed.ApplyPage == null
+                    || !PlansMatch(refreshed.ApplyPage.Planned, page.Planned))
+                    throw new ImportProblem("The album changed since the preview. Compare again before applying.");
                 appliedMatched.UnionWith(refreshed.MatchedIds);
                 appliedDisputed.UnionWith(refreshed.DisputedIds);
-                if (refreshed.ApplyPage == null || refreshed.ApplyPage.Refs.Length == 0)
-                    continue;
                 token = refreshed.ApplyPage.Token;
                 refs = refreshed.ApplyPage.Refs;
             }
@@ -688,6 +696,19 @@ public sealed class AlbumClient : IDisposable
         }
 
         return new ExactApplyOutcome(photosUpdated, namesApplied, linksApplied, appliedMatched, appliedDisputed);
+    }
+
+    private static bool PlansMatch(ExactPlannedRow[] refreshed, ExactPlannedRow[] approved)
+    {
+        if (refreshed.Length != approved.Length) return false;
+        for (int i = 0; i < approved.Length; i++)
+        {
+            if (!string.Equals(refreshed[i].Id, approved[i].Id, StringComparison.Ordinal)
+                || refreshed[i].Link != approved[i].Link
+                || !refreshed[i].Members.SequenceEqual(approved[i].Members, StringComparer.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     public async Task<ExactSendOutcome> SendWithExactMatch(
