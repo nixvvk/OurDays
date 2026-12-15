@@ -364,6 +364,51 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_switch_immutable_face_generations(self):
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  self.index()
+  self.login()
+  people=self.people
+  store=people.store
+  original=people.path
+  self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  with opened(store.db) as db:
+   revision=gen.revision(db)
+   saved=db.execute('SELECT saved FROM person_face_link WHERE face=1').fetchone()[0]
+  source=snapshot(people.admin)
+  readings=Path(str(store.db)+'.readings-v2.sqlite3')
+  with opened(readings) as db:
+   db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.50,width=.40,height=.50,strong=True)])))
+  output=dict(faces=[dict(photo=k,index=0,usable=True,saved=saved if k=='photo-a' else None,suggestion=None)
+                     for k in source.files],cards=[dict(faces=[['photo-b',0],['photo-c',0]],person='anna')],
+              unknown=[],people={},placements=[dict(id=saved,ref=['photo-a',0])],names=[])
+  draft=gen.prepare(store.db,readings,source,output,revision)
+  with opened(original) as legacy,opened(store.db) as db:
+   db.execute("INSERT INTO favourites VALUES('photo-b','now')")
+   draft(db)
+   db.commit()
+   self.assertTrue(gen.activate(people))
+   self.assertNotEqual(original,people.path)
+   self.assertEqual(legacy.execute('SELECT generation FROM meta').fetchone()[0],'test')
+   self.assertEqual(self.request(self.route+'?view=done')[1]['examples']['anna'],1)
+   self.assertEqual(self.request(self.route)[1]['card']['member'],'anna')
+   with opened(people.path) as old:
+    self.assertEqual(old.execute('SELECT photo FROM face WHERE id=1').fetchone()[0],'photo-a')
+    retry=gen.prepare(store.db,readings,source,output,revision)
+    self.birthday('2021')
+    with self.assertRaises(FileExistsError):retry(db)
+    self.assertEqual(old.execute('SELECT count(*) FROM face').fetchone()[0],3)
+    self.assertEqual(db.execute('SELECT active FROM people_generation').fetchone()[0],draft.token)
+   self.assertTrue(gen.activate(people))
+   self.assertEqual(people.path,draft.path)
+   gen.activate(people,legacy=True)
+   self.assertEqual(people.path,original)
+  bad=dict(output,names=['unapproved'])
+  with self.assertRaises(ValueError):gen.prepare(store.db,readings,source,bad,revision)
+
  def _stamp(self,n):
   from hosting.people_input import stamp
   return stamp(self.root/f'media/{n}.jpg')
