@@ -77,6 +77,12 @@ class TrainingTests(AdminBase):
    self.assertEqual(retry('one'),(200,{'ok':True,'retried':1}))
    self.assertEqual(retry('one',later)[0],409)
    self.assertEqual(retry('two'),(409,{'refresh':True}))
+   with db:
+    db.execute('UPDATE training_receipt SET created=0')
+    q.save_receipt(db,'Fern','other','hash',{})
+   # Another identical failure must not look like the original after receipt pruning.
+   self.assertEqual(self.request(api)[1]['revision'],later)
+   self.assertEqual(retry('one')[0],409)
    self.assertEqual(retry('two',later)[0],200)
    task=q.take(db,q.STAGES)
    self.assertEqual(task.photos,('upload-sample-b',))

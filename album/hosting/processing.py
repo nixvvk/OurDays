@@ -194,9 +194,8 @@ def invalidate(db, photos):
 
 def failure_revision(db):
     # A reply may be lost, followed by another failure at the identical cursor.
-    # Include the latest successful retry so a second admin sees a conflict.
-    last = db.execute("""SELECT rowid FROM training_receipt
-        WHERE json_type(response,'$.retried') IS NOT NULL ORDER BY rowid DESC LIMIT 1""").fetchone()
+    # The generation must survive receipt expiry, even for an identical failure.
+    last = db.execute("SELECT value FROM settings WHERE key='processing.retry'").fetchone()
     rows = db.execute("""SELECT id,cursor FROM processing_job
         WHERE state='failed' ORDER BY id""").fetchall()
     if not rows:
@@ -236,7 +235,9 @@ def retry(db, actor, data):
                       WHERE id=?""", (job,))
         count += 1
     result = dict(ok=True, retried=count)
-    db.execute('INSERT INTO training_receipt VALUES(?,?,?,?)', (actor, key, digest, json.dumps(result)))
+    db.execute("""INSERT OR REPLACE INTO settings VALUES('processing.retry',?,datetime('now'))""",
+               (json.dumps(secrets.token_hex(16)),))
+    save_receipt(db, actor, key, digest, result)
     return result
 
 
