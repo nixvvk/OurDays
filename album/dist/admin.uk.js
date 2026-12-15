@@ -1811,6 +1811,10 @@ const TRAINING_CHOICE_LABELS={
  not_family:'Не з родини',
  outside:'Не з родини',
  keep_current:'Залишити поточну',
+ current:'Залишити поточну',
+ first:'Вибрати обкладинку 1',
+ second:'Вибрати обкладинку 2',
+ third:'Вибрати обкладинку 3',
  unsure:'Не знаю'
 };
 let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,otherFacesTab='open',autoNameState=null,autoNameCheckState=null;
@@ -1870,8 +1874,34 @@ function facesAgreementBlock(m){
  }).join('');
  return `<div class="faces-agreement"><p class="muted training-audit">Збіг із підписами бібліотеки (не перевірка автоназивання):</p><ul>${items}</ul></div>`;
 }
-function trainingChoiceText(code){
- return TRAINING_CHOICE_LABELS[code]||code;
+function trainingChoiceText(code,q){
+ if(TRAINING_CHOICE_LABELS[code])return TRAINING_CHOICE_LABELS[code];
+ const photos=Array.isArray(q?.photos)?q.photos:[];
+ const idx=photos.findIndex(p=>(typeof p==='string'?p:p?.id)===code);
+ if(idx===0)return 'Залишити поточну';
+ if(idx>0)return `Вибрати обкладинку ${idx+1}`;
+ return code;
+}
+function coverOptionCode(q,photoId,index){
+ const choices=Array.isArray(q?.choices)?q.choices:[];
+ if(choices.includes(photoId))return photoId;
+ const positional=['first','second','third'];
+ if(positional[index]&&choices.includes(positional[index]))return positional[index];
+ if(index===0&&(choices.includes('keep_current')||choices.includes('current')))return choices.includes('current')?'current':'keep_current';
+ const nonUnsure=choices.filter(c=>c!=='unsure'&&c!=='current');
+ if(nonUnsure[index])return nonUnsure[index];
+ return index===0?'keep_current':photoId;
+}
+function trainingRunReportText(module,run){
+ const rep=run&&run.report;
+ if(!rep||typeof rep!=='object')return '';
+ const parts=[];
+ if(module==='covers'&&typeof rep.changed==='number')parts.push(`Змінено обкладинок: ${rep.changed}`);
+ if(typeof rep.collapsed==='number')parts.push(`Згорнуто: ${rep.collapsed}`);
+ if(typeof rep.hidden==='number')parts.push(`Приховано: ${rep.hidden}`);
+ if(typeof rep.named==='number')parts.push(`Названо: ${rep.named}`);
+ if(typeof rep.unchanged==='number'&&parts.length)parts.push(`Без змін: ${rep.unchanged}`);
+ return parts.join(' · ');
 }
 function drawTrainingSummary(data){
  const box=$('#training-summary');
@@ -1948,7 +1978,8 @@ function drawTrainingCards(){
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
-  const status=m.running?progressText:m.pending>0?`${m.pending} запитань чекають`:m.audit?.state==='passed'?`Налаштовано · ${m.rounds||0} раундів`:(m.answers>0||m.rounds>0)?`Навчання: ${m.answers||0} відповідей`:'Не налаштовано';
+  const coverVotes=id==='covers'&&m.answers>0?`${m.answers} збережених виборів`:'';
+  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:'Не налаштовано');
   const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
@@ -2033,6 +2064,16 @@ function drawTrainingRound(conflictNote=''){
   }else{
    stage.innerHTML=`<div class="training-media-item"><img class="training-photo" src="${esc(faceCrop)}" alt="Обличчя для перевірки"></div>`;
   }
+ }else if(r.module==='covers'){
+  const headingText=(q.eventTitle||q.title||q.date)?`${Locale.content(q.eventTitle||q.title)||'Без назви'}${q.date?` · ${fmt(q.date)}`:''}`:'';
+  const cards=photos.map((p,k)=>{
+   const pid=typeof p==='string'?p:p.id;
+   const url=(typeof p==='object'&&p.url)?p.url:`/api/admin/training/photo/${encodeURIComponent(pid)}/preview`;
+   const code=coverOptionCode(q,pid,k);
+   const label=k===0?'Залишити поточну':'Вибрати цю обкладинку';
+   return `<article class="cover-option"><a href="${esc(url)}" target="_blank" rel="noopener"><img class="training-photo" src="${esc(url)}" alt="${k?'Інша обкладинка':'Поточна обкладинка'}"></a><button type="button" class="${k===0?'primary':'text-button'}" data-training-answer="${esc(code)}">${label}</button></article>`;
+  }).join('');
+  stage.innerHTML=`${headingText?`<h4 class="cover-round-heading">${esc(headingText)}</h4>`:''}<div class="cover-grid">${cards}</div>`;
  }else{
   stage.innerHTML=photos.map(id=>{
    const url=`/api/admin/training/photo/${encodeURIComponent(id)}/preview`;
@@ -2052,7 +2093,7 @@ function drawTrainingRound(conflictNote=''){
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';
-  return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
+  return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code,q))}</button>`;
  }).join('');
 }
 function revealTrainingPhotos(){
@@ -2180,7 +2221,7 @@ async function submitTrainingAnswer(answer){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(err.status===409){
    const note=err.body&&err.body.answeredBy
-    ?`Уже відповів(ла) ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'')}.`
+    ?`Уже відповів(ла) ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'',q)}.`
     :(err.message||'Альбом змінився. Показуємо актуальний раунд.');
    await reloadTrainingAndRound(mod,note);
   }else{
@@ -2214,18 +2255,21 @@ async function undoTrainingBack(){
   }
  }finally{trainingBusy=false}
 }
-async function openTrainingRuns(module){
- const box=$('#training-runs');
+async function openTrainingRuns(module,targetSelector='#training-runs'){
+ const box=$(targetSelector);
  if(!box)return;
- $('#training-error').textContent='';
+ if(targetSelector==='#training-runs')$('#training-error').textContent='';
  try{
   const d=await api(`/api/admin/training/${encodeURIComponent(module)}/runs`);
   const runs=Array.isArray(d.runs)?d.runs:[],versions=Array.isArray(d.versions)?d.versions:[];
-  const runsHTML=runs.length?runs.map(run=>`<div class="training-run-row" data-run="${esc(run.id)}"><strong>Прогін №${esc(run.id)}</strong> <span class="muted">Правило v${esc(run.version)} · ${esc(run.state)}</span> ${run.state==='done'?`<button type="button" class="text-button" data-training-undo="${esc(run.id)}" data-module="${esc(module)}" data-rev="${esc(d.revision)}">Скасувати прогін</button>`:''}</div>`).join(''):'<p class="muted">Автоматичних прогонів ще немає.</p>';
-  const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Повернути минуле правило <select id="training-restore-ver">${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Правило v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Повернути минуле правило</button></div>`:'';
+  const runsHTML=runs.length?runs.map(run=>{
+   const report=trainingRunReportText(module,run);
+   return `<div class="training-run-row" data-run="${esc(run.id)}"><strong>Прогін №${esc(run.id)}</strong> <span class="muted">Правило v${esc(run.version)} · ${esc(run.state)}${report?` · ${esc(report)}`:''}</span> ${run.state==='done'?`<button type="button" class="text-button" data-training-undo="${esc(run.id)}" data-module="${esc(module)}" data-rev="${esc(d.revision)}">Скасувати прогін</button>`:''}</div>`;
+  }).join(''):'<p class="muted">Автоматичних прогонів ще немає.</p>';
+  const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Повернути минуле правило <select data-training-restore-ver>${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Правило v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Повернути минуле правило</button></div>`:'';
   box.innerHTML=`<h3>${esc(TRAINING_LABELS[module]||module)} · Історія прогонів</h3>${runsHTML}${restoreHTML}`;
   box.hidden=false;
- }catch(err){$('#training-error').textContent=err.message}
+ }catch(err){if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;else toast(err.message)}
 }
 function hiddenFilterKindLabel(item){
  if(item.kind==='screenshot')return 'Знімок екрана';
@@ -2847,7 +2891,10 @@ $('#training-stage')?.addEventListener('click',ev=>{
   const id=pick.dataset.seriesCover||'';
   trainingSeriesCover=trainingSeriesCover===id?'':id;
   drawTrainingRound();
+  return;
  }
+ const ans=ev.target.closest('[data-training-answer]');
+ if(ans&&!ans.disabled)submitTrainingAnswer(ans.dataset.trainingAnswer);
 });
 $('#training-choices')?.addEventListener('click',ev=>{
  const more=ev.target.closest('[data-training-more]');
@@ -2870,7 +2917,7 @@ function trainingUndoText(r){
  const restored=Number.isInteger(r?.restored)?r.restored:null;
  return (restored==null?'Прогін скасовано.':`Прогін скасовано. Відновлено: ${restored}.`)+(parts.length?` Залишено як є · ${parts.join(' · ')}.`:'');
 }
-async function handleTrainingRunsClick(ev){
+async function handleTrainingRunsClick(ev,targetSelector='#training-runs'){
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
   if(trainingBusy)return;
@@ -2882,19 +2929,26 @@ async function handleTrainingRunsClick(ev){
    const r=await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
    clearTrainingRetry(slot);
    toast(trainingUndoText(r));
-   await openTrainingRuns(mod);
-   await loadTraining();
+   await openTrainingRuns(mod,targetSelector);
+   if(targetSelector==='#training-runs')await loadTraining();
+   else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
-   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
-   else $('#training-error').textContent=err.message;
+   if(err.status===409){
+    await openTrainingRuns(mod,targetSelector);
+    if(targetSelector==='#training-runs')await loadTraining();
+    else await loadCoversTraining();
+    toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.');
+   }else if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;
+   else toast(err.message);
   }finally{trainingBusy=false;undo.disabled=false}
   return;
  }
  const restore=ev.target.closest('[data-training-restore]');
  if(restore){
   if(trainingBusy)return;
-  const ver=Number($('#training-restore-ver')?.value);
+  const box=$(targetSelector);
+  const ver=Number((box?.querySelector('[data-training-restore-ver]')||$('#training-restore-ver'))?.value);
   if(!Number.isInteger(ver))return;
   if(!await askAdmin('training','Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
   trainingBusy=true;restore.disabled=true;
@@ -2904,23 +2958,33 @@ async function handleTrainingRunsClick(ev){
    await api(`/api/admin/training/${encodeURIComponent(mod)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
    clearTrainingRetry(slot);
    toast('Минуле правило повернуто');
-   await openTrainingRuns(mod);
-   await loadTraining();
+   await openTrainingRuns(mod,targetSelector);
+   if(targetSelector==='#training-runs')await loadTraining();
+   else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
-   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.')}
-   else $('#training-error').textContent=err.message;
+   if(err.status===409){
+    await openTrainingRuns(mod,targetSelector);
+    if(targetSelector==='#training-runs')await loadTraining();
+    else await loadCoversTraining();
+    toast(err.message||'Альбом змінився. Перевірте історію прогонів ще раз.');
+   }else if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;
+   else toast(err.message);
   }finally{trainingBusy=false;restore.disabled=false}
  }
 }
-$('#training-runs')?.addEventListener('click',handleTrainingRunsClick);
+$('#training-runs')?.addEventListener('click',ev=>handleTrainingRunsClick(ev,'#training-runs'));
+$('#cover-runs')?.addEventListener('click',ev=>handleTrainingRunsClick(ev,'#cover-runs'));
 document.addEventListener('keydown',ev=>{
- if(activeTool!=='training'||!trainingRound||!trainingRound.question)return;
  if(ev.ctrlKey||ev.metaKey||ev.altKey||ev.repeat)return;
  if(document.querySelector('dialog[open]'))return;
  if(ev.target&&(['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName)||ev.target.isContentEditable))return;
- if(ev.key>='1'&&ev.key<='4'){
+ if(ev.key<'1'||ev.key>'4')return;
+ if(activeTool==='training'&&trainingRound&&trainingRound.question){
   const btn=$(`#training-choices [data-hotkey="${ev.key}"]`);
+  if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
+ }else if(activeTool==='covers'&&coverMode==='training'&&coverTrainingRound&&coverTrainingRound.question){
+  const btn=$(`#cover-candidates [data-hotkey="${ev.key}"]`);
   if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
  }
 });
@@ -2939,11 +3003,168 @@ async function overview(version){
  drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
-let coverState=null,coverOpen=0;
+let coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false;
 const coverPath='/api/admin/event-covers';
+function drawCoversTraining(conflictNote=''){
+ const box=$('#cover-candidates'),progress=$('#cover-progress'),conflict=$('#cover-conflict'),lead=$('#cover-lead');
+ if(lead)lead.textContent='Виберіть фото, яке представляє кожну подію. Ваш вибір навчає правило обкладинок для подій без ручної обкладинки, і кожен автоматичний прогін можна скасувати. Попередні вибори зберігаються.';
+ $('#cover-next').hidden=true;
+ $('#cover-undo').hidden=true;
+ if($('#cover-runs-btn'))$('#cover-runs-btn').hidden=false;
+ if($('#cover-training-link'))$('#cover-training-link').hidden=false;
+ if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
+ box.replaceChildren();
+ const m=coverTrainingMod,r=coverTrainingRound;
+ const savedNote=m&&m.answers>0?`Збережених виборів: ${m.answers}`:'';
+ if(m&&m.running){
+  const prog=m.progress&&m.progress.total?` (${m.progress.done||0} / ${m.progress.total})`:'';
+  progress.textContent=(savedNote?savedNote+' · ':'')+`Оцінювання у фоні…${prog}`;
+  return;
+ }
+ if(!r||!r.question){
+  progress.textContent=savedNote?`${savedNote} · Зараз у цьому раунді немає відкритих запитань.`:'Зараз у цьому раунді немає відкритих запитань.';
+  const b=document.createElement('button');
+  b.type='button';b.className='primary';
+  b.textContent=m&&m.rounds>0?'Ще раунд':'Почати наступний раунд';
+  b.onclick=()=>startCoversTrainingMore();
+  box.append(b);
+  return;
+ }
+ const q=r.question;
+ const pos=q.position||((r.answered||0)+1),tot=r.total||5;
+ progress.textContent=(savedNote?savedNote+' · ':'')+`Запитання ${pos} з ${tot}`;
+ const headingText=(q.eventTitle||q.title||q.date)?`${Locale.content(q.eventTitle||q.title)||'Без назви'}${q.date?` · ${fmt(q.date)}`:''}`:'';
+ if(headingText){
+  const h=document.createElement('h3');
+  h.textContent=headingText;
+  box.append(h);
+ }
+ const list=document.createElement('div');list.className='cover-grid';
+ const photos=Array.isArray(q.photos)?q.photos:[];
+ photos.forEach((p,k)=>{
+  const pid=typeof p==='string'?p:p.id;
+  const url=(typeof p==='object'&&p.url)?p.url:`/api/admin/training/photo/${encodeURIComponent(pid)}/preview`;
+  const code=coverOptionCode(q,pid,k);
+  const item=document.createElement('article');
+  const link=document.createElement('a');
+  link.href=url;link.target='_blank';link.rel='noopener';
+  const img=document.createElement('img');
+  img.alt=k?'Інша обкладинка':'Поточна обкладинка';
+  img.src=url;
+  const button=document.createElement('button');
+  button.type='button';button.className=k?'text-button':'primary';
+  button.dataset.coverAnswer=code;
+  button.textContent=k?'Вибрати цю обкладинку':'Залишити поточну';
+  button.onclick=()=>answerCoversTraining(code);
+  link.append(img);item.append(link,button);list.append(item);
+ });
+ box.append(list);
+ const choices=Array.isArray(q.choices)?q.choices:[];
+ const bar=document.createElement('div');bar.className='training-choices';
+ choices.forEach((code,i)=>{
+  const b=document.createElement('button');
+  b.type='button';b.className='training-choice'+(i===0?' primary':'');
+  b.dataset.coverAnswer=code;b.dataset.hotkey=String(i+1);
+  b.innerHTML=`<span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code,q))}`;
+  b.onclick=()=>answerCoversTraining(code);
+  bar.append(b);
+ });
+ box.append(bar);
+ const foot=document.createElement('div');foot.className='training-round-foot';
+ if(r.answered>0){
+  const back=document.createElement('button');
+  back.type='button';back.className='text-button';back.textContent='Назад';
+  back.onclick=()=>backCoversTraining();
+  foot.append(back);
+ }
+ const later=document.createElement('button');
+ later.type='button';later.className='text-button';later.textContent='На потім';
+ later.onclick=()=>{coverTrainingRound=null;drawCoversTraining()};
+ const done=document.createElement('button');
+ done.type='button';done.className='text-button';done.textContent='Завершити на сьогодні';
+ done.onclick=()=>{coverTrainingRound=null;drawCoversTraining();toast('Збережено. Можна продовжити будь-коли.')};
+ foot.append(later,done);
+ box.append(foot);
+}
+async function loadCoversTraining(conflictNote=''){
+ const [summary,round]=await Promise.all([
+  api('/api/admin/training').catch(()=>null),
+  api('/api/admin/training/covers/round')
+ ]);
+ if(summary&&Array.isArray(summary.modules)){
+  trainingState=summary;
+  coverTrainingMod=summary.modules.find(m=>m.module==='covers')||null;
+ }
+ coverTrainingRound=round;
+ coverMode='training';
+ drawCoversTraining(conflictNote);
+}
+async function startCoversTrainingMore(){
+ if(coverTrainingBusy)return;
+ coverTrainingBusy=true;
+ const slot='covers:more';
+ try{
+  const rev=coverTrainingMod?.revision??coverTrainingRound?.revision??0;
+  const retry=trainingRetryFor(slot);
+  const res=await api('/api/admin/training/covers/more',{revision:rev,retry});
+  clearTrainingRetry(slot);
+  if(res&&res.running===true&&!res.round){
+   coverTrainingRound=null;
+   if(coverTrainingMod)coverTrainingMod.running=true;
+   drawCoversTraining();
+   toast('Оцінювання у фоні…');
+   return;
+  }
+  await loadCoversTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadCoversTraining(err.message||'Альбом змінився. Показуємо актуальний раунд.');
+  else toast(err.message);
+ }finally{coverTrainingBusy=false}
+}
+async function answerCoversTraining(answer){
+ if(coverTrainingBusy||!coverTrainingRound||!coverTrainingRound.question)return;
+ const q=coverTrainingRound.question;
+ coverTrainingBusy=true;
+ const slot='covers:answer';
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/training/covers/answer',{revision:coverTrainingRound.revision,retry,question:q.id,answer});
+  clearTrainingRetry(slot);
+  await loadCoversTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   const note=err.body&&err.body.answeredBy
+    ?`Уже відповів(ла) ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'',q)}.`
+    :(err.message||'Альбом змінився. Показуємо актуальний раунд.');
+   await loadCoversTraining(note);
+  }else toast(err.message);
+ }finally{coverTrainingBusy=false}
+}
+async function backCoversTraining(){
+ if(coverTrainingBusy||!coverTrainingRound||!coverTrainingRound.question)return;
+ const q=coverTrainingRound.question;
+ coverTrainingBusy=true;
+ const slot='covers:back';
+ const retry=trainingRetryFor(slot);
+ try{
+  await api('/api/admin/training/covers/back',{revision:coverTrainingRound.revision,retry,question:q.id});
+  clearTrainingRetry(slot);
+  await loadCoversTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409)await loadCoversTraining(err.message||'Альбом змінився. Показуємо актуальний раунд.');
+  else toast(err.message);
+ }finally{coverTrainingBusy=false}
+}
 function drawCovers(){
  const {card,answered,more,undo}=coverState;
  const box=$('#cover-candidates'),progress=$('#cover-progress');
+ if($('#cover-runs-btn'))$('#cover-runs-btn').hidden=true;
+ if($('#cover-training-link'))$('#cover-training-link').hidden=true;
+ if($('#cover-runs'))$('#cover-runs').hidden=true;
+ if($('#cover-conflict'))$('#cover-conflict').hidden=true;
  const paused=card&&answered>0&&answered%5===0&&coverOpen!==answered;
  $('#cover-next').hidden=!card||!more||paused;
  $('#cover-undo').hidden=!undo;
@@ -2983,6 +3204,18 @@ function drawCovers(){
 }
 async function loadCovers(offset=0,action='',photo=''){
  const section=$('#admin-covers'),epoch=navigation;
+ if(!action&&!offset){
+  section.inert=true;
+  try{
+   await loadCoversTraining();
+   if(epoch!==navigation||workspace.hidden)return;
+   return;
+  }catch(err){
+   if(epoch!==navigation)return;
+   if(err.status!==404){section.inert=false;throw err}
+   coverMode='legacy';
+  }finally{section.inert=false}
+ }
  if(action==='pick'){
   const picked=coverState.card?.photos.find(p=>p.id===photo);
   if(!picked||!await askAdmin('covers','Вибрати цю обкладинку події?','Вибрати цю обкладинку',
@@ -2993,6 +3226,7 @@ async function loadCovers(offset=0,action='',photo=''){
   const result=await api(coverPath+'?offset='+offset,action?{action,offset,photo,
    event:coverState.card?.event,revision:coverState.revision,undo:coverState.undo}:undefined);
   if(epoch!==navigation||workspace.hidden)return;
+  coverMode='legacy';
   coverState=result;
   drawCovers();
  }catch(err){
@@ -3003,6 +3237,7 @@ async function loadCovers(offset=0,action='',photo=''){
 }
 $('#cover-next').onclick=()=>loadCovers(coverState.offset+1);
 $('#cover-undo').onclick=()=>loadCovers(coverState.offset,'undo');
+$('#cover-runs-btn')?.addEventListener('click',()=>openTrainingRuns('covers','#cover-runs'));
 
 const emptyMessages={
  review:'Немає фото для перевірки приватності.',
