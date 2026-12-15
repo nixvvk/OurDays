@@ -46,6 +46,18 @@ class AdminBase(unittest.TestCase):
   status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
 class TrainingTests(AdminBase):
  root_url='/api/admin/training'
+ def test_failed_stage_shows_which_jobs_cannot_start(self):
+  from hosting import processing
+  self.login()
+  with self.server.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   processing.published(db,['sample'])
+   db.commit()
+   for _ in range(3):processing.finish(db,processing.take(db,processing.STAGES),None)
+  jobs=self.request(self.root_url)[1]['jobs']
+  self.assertEqual((jobs['failed'],jobs['blocked']),(1,4))
+  self.assertEqual(set(jobs['blockedModules']),set(processing.STAGES[1:]))
+  self.assertNotIn('sample',str(jobs))
  def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
   api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
   self.assertEqual(self.request(api)[0],401)

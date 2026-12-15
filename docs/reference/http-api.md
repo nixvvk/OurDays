@@ -515,7 +515,7 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 ### Training
 
 #### GET /api/admin/training
-Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Answers exclude unsure and undone responses. Audit includes `state, checked, candidates, errors, bound, target`. A target alone grants no permission. The upload totals in `jobs` are `ready, waiting, background, failed`.
+Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Answers exclude unsure and undone responses. Audit includes `state, checked, candidates, errors, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.

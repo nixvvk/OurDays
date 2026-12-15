@@ -108,6 +108,10 @@ def dashboard(db):
                 waiting=sum(counts.get(k, 0) for k in ('similar', 'document', 'ready')),
                 background=sum(counts.get(k, 0) for k in ('queued', 'processing')),
                 failed=counts.get('error', 0))
+    progress = processing.progress(db)
+    jobs['failed'] += progress.get('failed', 0)
+    jobs['blocked'] = progress.get('blocked', 0)
+    jobs['blockedModules'] = progress.get('blockedModules', [])
     return dict(modules=modules, jobs=jobs)
 
 
