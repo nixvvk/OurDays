@@ -314,6 +314,43 @@ class HomeAlbumTests(unittest.TestCase):
    with self.assertRaisesRegex(SystemExit,'OpenSSL'):self.start(https=True)
   self.assertEqual(list(self.folder.iterdir()),[])
 
+class HomeDesignTests(unittest.TestCase):
+    def test_design_defaults(self):
+        import album_config
+        for name,expected in [(None,'christmas'),('dark','dark'),('unknown','light'),('light','light'),('christmas','christmas')]:
+            data = json.loads(FAMILY.read_text(encoding='utf-8'))
+            data['site']['festive'] = True
+            if name is not None: data['site']['design'] = name
+            site = album_config.Config(data).public()['site']
+            self.assertEqual((site['design'], site['festive']), (expected, expected == 'christmas'))
+
+    def test_themes_get_content_addresses(self):
+        import hashlib, shutil, unittest.mock, refresh_static_frontend as r
+        ROOT = home_album.ROOT
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'source'
+            out = Path(tmp) / 'web'
+            (out / 'assets').mkdir(parents=True)
+            shutil.copytree(ROOT / 'dist', src / 'dist')
+            (src / 'hosting').mkdir()
+            shutil.copyfile(ROOT / 'hosting/agent_upload.py', src / 'hosting/agent_upload.py')
+            pages = ['index.html', 'uk.html', 'upload.html', 'upload-uk.html', 'admin.html', 'admin-uk.html', 'tv.html']
+            for name in pages:
+                with (src / 'dist' / name).open('a', encoding='utf-8') as stream:
+                    stream.write('<link rel="stylesheet" href="/theme-sample.css">')
+            previous = None
+            with unittest.mock.patch.multiple(r, ROOT=src, OUT=out), unittest.mock.patch('build_locales.build'):
+                for content in [b'body{color:navy}', b'body{color:green}']:
+                    (src / 'dist/theme-sample.css').write_bytes(content)
+                    r.frontend('/assets/book.json')
+                    url = '/assets/' + hashlib.sha256(content).hexdigest()[:24] + '.css'
+                    for name in pages:
+                        self.assertIn(url, (out / name).read_text(encoding='utf-8'))
+                    self.assertEqual((out / url[1:]).read_bytes(), content)
+                    if previous: self.assertFalse(previous.exists())
+                    previous = out / url[1:]
+
+
 class PythonVersionTests(unittest.TestCase):
  def test_launchers_reject_an_older_python_before_setup(self):
   import contextlib,runpy,sys

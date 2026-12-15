@@ -774,6 +774,35 @@ class AdminAlbumTests(AdminBase):
   log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('settings','title, festive'));self.assertNotIn('Дім',json.dumps(log,ensure_ascii=False))
   self.assertEqual(self.request('/api/admin/settings',{'title':title})[1]['changed'],[])
   status,r=self.request('/api/admin/settings/reset',{});self.assertEqual(status,200);self.assertEqual(r['site'],{**r['site'],**d['base']})
+ def test_design_choice_and_legacy_settings(self):
+  self.assertEqual(self.request('/api/admin/settings',{'design':'dark'})[0],401)
+  self.login()
+  route='/api/admin/settings'
+  base=self.request(route)[1]['base']
+  self.assertEqual(base['design'],'christmas' if base['festive'] else 'light')
+  store=Store(self.root,self.root/'edits.sqlite3')
+  for festive in (True,False):
+   store.set_setting('site.festive',festive)
+   self.assertEqual(self.request(route)[1]['site']['design'],'christmas' if festive else 'light')
+  for name in ('dark','christmas','light','dark'):
+   status,res=self.request(route,{'design':name})
+   self.assertEqual(status,200,res)
+   self.assertEqual(res['changed'],['design'])
+   self.assertEqual(self.request('/api/settings')[1]['site']['design'],name)
+   self.assertEqual(store.site_settings()['site']['festive'],name=='christmas')
+   with sqlite3.connect(store.db) as db:
+    self.assertEqual(json.loads(db.execute("SELECT value FROM settings WHERE key='site.festive'").fetchone()[0]),name=='christmas')
+  # A page with just the old checkbox can still change a saved design.
+  self.assertEqual(self.request(route,{'festive':True})[1]['site']['design'],'christmas')
+  self.assertEqual(self.request(route,{'festive':False})[1]['site']['design'],'light')
+  self.assertEqual(self.request(route,{'design':'dark','festive':True})[1]['site']['design'],'dark')
+  store.set_setting('site.festive',True)  # a later edit on the previous service version
+  self.assertEqual(store.site_settings()['site']['design'],'christmas')
+  for unknown in ('other',None,[]):
+   self.assertEqual(self.request(route,{'design':unknown})[1]['site']['design'],'light')
+  store.set_setting('site.design','other')
+  self.assertEqual(store.site_settings()['site']['design'],'light')
+  self.assertEqual(self.request(route+'/reset',{})[1]['site']['design'],base['design'])
  def test_settings_refuse_bad_values(self):
   self.login();d=self.request('/api/admin/settings')[1]['site'];source=d['sourceLanguage']
   for bad in ({'title':{source:''}},{'title':{source:'x'*61}},{'caption':{source:'<b>album</b>'}},{'title':{'xx':'Name',source:'Name'}},{'title':'Name'},{'uploadNote':{source:'a\u0000b'}},{'festive':'yes'}):
