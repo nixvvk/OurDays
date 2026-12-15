@@ -99,3 +99,17 @@ test('unfiltered albums keep untagged pictures and one member can be selected al
  assert.deepStrictEqual(visibleEvents(events,{}, {people:['anna'],mode:'all'})[0].photos,[label]);
  assert.deepStrictEqual(visibleEvents(events,{}, {people:['ben']}),[]);
 });
+
+test('unknown-year and year-only events sort cleanly and never invent a day',()=>{
+ assert.strictEqual(dateRange('1975','1975','en-GB','year'),'1975');
+ assert.strictEqual(dateRange('1975','1978','en-GB','year'),'1975 – 1978');
+ assert.strictEqual(dateRange('1975','1975','en-GB'),'1975');
+ assert.strictEqual(dateRange('','','en-GB','unknown'),'');
+ assert.strictEqual(dateRange('','','en-GB'),'');
+ const shown=visibleEvents([
+  {id:'u',start:'',end:'',datePrecision:'unknown',photos:[photo('u1')]},
+  {id:'y',start:'1975',end:'1975',datePrecision:'year',photos:[photo('y1')]},
+  {id:'d',start:'2026-06-01',end:'2026-06-01',photos:[photo('d1')]}
+ ],{});
+ assert.deepStrictEqual(shown.map(e=>e.id),['d','y','u']);
+});

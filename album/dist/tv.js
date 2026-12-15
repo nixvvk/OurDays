@@ -20,7 +20,13 @@
    const cover=photos.find(p=>p.id===e.cover)||photos[0];
    out.push(Object.assign(e,{photos,coverPhoto:cover}));
   }
-  return out.sort((a,b)=>a.start<b.start?1:a.start>b.start?-1:0);
+  return out.sort((a,b)=>{
+   const sa=String(a.start||''),sb=String(b.start||'');
+   if(!sa&&!sb)return 0;
+   if(!sa)return 1;
+   if(!sb)return -1;
+   return sa<sb?1:sa>sb?-1:0;
+  });
  }
  // Grid movement. Returns the new index, or 'up' when leaving the grid from the first row.
  function moveInGrid(index,count,columns,key){
@@ -35,10 +41,18 @@
   }
   return index;
  }
- function dateRange(start,end,locale){
-  const day=s=>new Date(s.slice(0,10)+'T12:00:00');
-  const full={day:'numeric',month:'long',year:'numeric'},a=day(start),b=day(end||start);
-  if(start.slice(0,10)===(end||start).slice(0,10))return a.toLocaleDateString(locale,full);
+ function dateRange(start,end,locale,precision){
+  const s=String(start||'').trim(),e=String(end||start||'').trim();
+  const prec=precision||album.datePrecision(s);
+  if(prec==='unknown'||!s)return '';
+  if(prec==='year'||/^\d{4}$/.test(s)){
+   const sy=s.slice(0,4),ey=e.slice(0,4);
+   return ey&&ey!==sy?sy+' – '+ey:sy;
+  }
+  const day=str=>new Date(str.slice(0,10)+'T12:00:00');
+  const full={day:'numeric',month:'long',year:'numeric'},a=day(s),b=day(e||s);
+  if(Number.isNaN(a.getTime()))return '';
+  if(s.slice(0,10)===(e||s).slice(0,10)||Number.isNaN(b.getTime()))return a.toLocaleDateString(locale,full);
   const sameYear=a.getFullYear()===b.getFullYear(),sameMonth=sameYear&&a.getMonth()===b.getMonth();
   const first=a.toLocaleDateString(locale,sameMonth?{day:'numeric'}:sameYear?{day:'numeric',month:'long'}:full);
   return first+' – '+b.toLocaleDateString(locale,full);
@@ -66,20 +80,21 @@
 
  const ALL='*';
  const state={years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
-              trips:false,people:[],mode:'any',tool:1,loading:false,error:false,previousYear:null};
+              trips:false,people:[],mode:'any',tool:1,loading:false,error:false,previousYear:null,settings:null};
  const player={open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
 
  async function getJSON(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error(url+' '+r.status);return r.json()}
  async function loadYears(token){
   const [library,settings]=await Promise.all([getJSON('/api/library'),getJSON('/api/settings')]);
   if(token!==state.loadToken)return;
+  state.settings=settings;
   family=root.FamilyFilter.fromSettings(settings);
   root.SiteSettings.apply(document,settings);
   const ids=new Set(family.all());
   state.people=state.people.filter(id=>ids.has(id));
   if(!state.people.length)state.mode='any';
   state.tool=Math.min(state.tool,family.members.length+3);
-  state.years=(library.years||[]).filter(y=>y.photos>0);state.loadedAt=Date.now();state.cache.clear();
+  state.years=album.sortYears((library.years||[]).filter(y=>y.photos>0));state.loadedAt=Date.now();state.cache.clear();
  }
  // Cache raw year data so changing a person can bring other photos back.
  // One edits snapshot applies to the whole result, including across years.
@@ -132,10 +147,11 @@
  }
  function stripFor(year){return year===ALL?1:state.years.findIndex(y=>y.year===year)+2}
  function yearAt(i){return i===1?ALL:state.years[i-2].year}
+ function yearTitle(year){return album.yearLabel(year,state.settings,document.documentElement.lang||'en')}
  function renderYears(){
   $('years').innerHTML='<button class="year surprise" data-strip="0">★ Surprise me</button>'+
    '<button class="year" role="tab" data-strip="1">All years</button>'+
-   state.years.map((y,i)=>`<button class="year" role="tab" data-strip="${i+2}">${esc(y.year)}</button>`).join('');
+   state.years.map((y,i)=>`<button class="year" role="tab" data-strip="${i+2}">${esc(yearTitle(y.year))}</button>`).join('');
  }
  // Covers are cropped to 4:3. Hold the crop where the faces are (the photo's focus), as the album page does; without a
  // focus a crop that cuts top and bottom leans to the upper part.
@@ -150,12 +166,13 @@
   $('events').innerHTML=list.map((e,i)=>{
    const c=e.coverPhoto,place=text(e.place||''),title=text(e.title)||'Untitled';
    // Archive titles often already carry their dates; do not repeat them underneath.
-   const line=[title.includes(e.start.slice(0,4))?'':dateRange(e.start,e.end,LOCALE),place].filter(Boolean).join(' · ');
+   const yr=String(e.start||'').slice(0,4);
+   const line=[yr&&title.includes(yr)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision),place].filter(Boolean).join(' · ');
    return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" style="object-position:${coverPosition(c)}" alt=""><span class="count">${e.photos.length}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
   }).join('');
   $('events').scrollTop=0;
   const photos=list.reduce((n,e)=>n+e.photos.length,0);
-  const period=state.year===ALL?'All years':state.year;
+  const period=state.year===ALL?'All years':yearTitle(state.year);
   const kind=state.trips?'trip':'event';
   const names=family.members.filter(m=>state.people.includes(m.id)).map(m=>m.label);
   const who=names.length?' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or '):'';
@@ -183,7 +200,7 @@
   const token=++state.loadToken;
   state.year=year;state.eventIndex=0;state.error=false;state.loading=true;
   state.events=[];$('events').replaceChildren();
-  $('status').textContent=year===ALL?'Loading all years…':`Loading ${year}…`;
+  $('status').textContent=year===ALL?'Loading all years…':`Loading ${yearTitle(year)}…`;
   if(!immediate)await new Promise(resolve=>setTimeout(resolve,250));
   if(token!==state.loadToken)return false;
   if(Date.now()-state.loadedAt>STALE_MS){state.cache.clear();state.loadedAt=Date.now()}
@@ -268,11 +285,13 @@
   const reveal=()=>{
    if(token!==player.token)return;
    next.classList.add('show');current.classList.remove('show');player.front=player.front==='a'?'b':'a';
-   $('caption-text').textContent=`${text(e.title)||''} · ${dateRange(p.date||e.start,p.date||e.start,LOCALE)}`;
+   const slideDate=dateRange(p.date||e.start,p.date||e.start,LOCALE,p.datePrecision||e.datePrecision);
+   $('caption-text').textContent=[text(e.title)||'',slideDate].filter(Boolean).join(' · ');
    $('caption-count').textContent=`${player.p+1} / ${e.photos.length}`;
    $('caption').classList.add('show');
    if(withCard){
-    $('card-title').textContent=text(e.title)||'';$('card-date').textContent=(text(e.title)||'').includes(e.start.slice(0,4))?'':dateRange(e.start,e.end,LOCALE);$('card-place').textContent=text(e.place||'');
+    const ey=String(e.start||'').slice(0,4);
+    $('card-title').textContent=text(e.title)||'';$('card-date').textContent=ey&&(text(e.title)||'').includes(ey)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision);$('card-place').textContent=text(e.place||'');
     $('title-card').classList.add('show');setTimeout(()=>{if(token===player.token)$('title-card').classList.remove('show')},CARD_MS);
    }else $('title-card').classList.remove('show');
    preload(1);schedule(withCard?SLIDE_MS+1500:SLIDE_MS);

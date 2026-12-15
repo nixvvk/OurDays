@@ -1,6 +1,69 @@
 (function(root){
  'use strict';
  const FamilyFilter=typeof module==='object'&&module.exports?require('./family-filter.js'):root.FamilyFilter;
+ const UNKNOWN_YEAR='unknown';
+ const YEAR_ONLY=/^\d{4}$/;
+ function oldPhotosTitle(settings,lang){
+  const titles=settings?.site?.oldPhotosTitle;
+  const pick=titles&&typeof titles==='object'?(titles[lang]||titles[settings?.site?.sourceLanguage]||titles.en||''):'';
+  const text=String(pick||'').trim();
+  if(text)return text;
+  return lang==='uk'?'Старі фото':'Old photos';
+ }
+ function yearLabel(year,settings,lang){
+  return String(year)===UNKNOWN_YEAR?oldPhotosTitle(settings,lang):String(year);
+ }
+ function sortYears(years){
+  return [...(years||[])].sort((a,b)=>{
+   const ay=String(a.year),by=String(b.year);
+   if(ay===UNKNOWN_YEAR&&by===UNKNOWN_YEAR)return 0;
+   if(ay===UNKNOWN_YEAR)return 1;
+   if(by===UNKNOWN_YEAR)return -1;
+   return by.localeCompare(ay);
+  });
+ }
+ function datePrecision(item){
+  if(item&&typeof item==='object'){
+   if(item.datePrecision==='year'||item.datePrecision==='unknown'||item.datePrecision==='exact')return item.datePrecision;
+   const raw=String(item.date??item.start??'').trim();
+   if(!raw)return 'unknown';
+   return YEAR_ONLY.test(raw)?'year':'exact';
+  }
+  const raw=String(item??'').trim();
+  if(!raw)return 'unknown';
+  return YEAR_ONLY.test(raw)?'year':'exact';
+ }
+ function formatDate(date,precision,locale,opts={day:'numeric',month:'long'}){
+  const raw=String(date??'').trim();
+  const prec=precision==='year'||precision==='unknown'||precision==='exact'?precision:datePrecision(raw);
+  if(prec==='unknown'||!raw)return '';
+  if(prec==='year'||YEAR_ONLY.test(raw))return raw.slice(0,4);
+  const parsed=new Date(raw.slice(0,10)+'T12:00:00');
+  if(Number.isNaN(parsed.getTime()))return '';
+  return parsed.toLocaleDateString(locale,opts);
+ }
+ function formatRange(event,locale,opts={day:'numeric',month:'long'}){
+  const prec=datePrecision(event);
+  if(prec==='unknown')return '';
+  const start=String(event?.start??'').trim(),end=String(event?.end??start).trim()||start;
+  if(!start)return '';
+  if(prec==='year'||YEAR_ONLY.test(start)){
+   const sy=start.slice(0,4),ey=end.slice(0,4);
+   return ey&&ey!==sy?`${sy} — ${ey}`:sy;
+  }
+  const a=formatDate(start,'exact',locale,opts),b=formatDate(end,'exact',locale,opts);
+  if(!a)return '';
+  if(start===end||!b)return a;
+  if(start.slice(0,4)!==end.slice(0,4))return `${a} ${start.slice(0,4)} — ${b} ${end.slice(0,4)}`;
+  return `${a} — ${b}`;
+ }
+ function groupKey(event){
+  const prec=datePrecision(event);
+  if(prec==='unknown')return 'unknown';
+  if(prec==='year')return 'year';
+  const m=Number(String(event?.start||'').slice(5,7))-1;
+  return Number.isInteger(m)&&m>=0&&m<12?m:'unknown';
+ }
  const photoPlace=(photo,event)=>photo.place&&photo.place!=='Location on the map'?photo.place:photo.country||event.place||'Location not yet set';
  const photoCountry=(photo,event)=>photo.country||photoPlace(photo,event);
  function visible(event,family,place='all',match='any'){
@@ -31,7 +94,7 @@
  // Title for an event card under a year heading: the year is not repeated, and `dated` says the title already
  // carries its own dates (generated titles such as "Bristol · 7–13 December 2026"), so the card need not show them twice.
  function cardTitle(title,year,months){
-  const text=String(title||''),short=text.replace(new RegExp('[\\s,]+'+year+'\\s*$'),'')||text;
+  const text=String(title||''),y=String(year||''),short=/^\d{4}$/.test(y)?text.replace(new RegExp('[\\s,]+'+y+'\\s*$'),'')||text:text;
   const names=(months||[]).filter(Boolean).map(m=>m.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
   const dated=names.length>0&&new RegExp('\\d\\s+('+names.join('|')+')','u').test(short.toLocaleLowerCase());
   return {title:short,dated};
@@ -69,6 +132,6 @@
   if(shape>frame)return [focus?hold(focus[0],frame/shape):.5,.5];
   return [.5,focus?hold(focus[1],shape/frame):.35];
  }
- const api={photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
+ const api={UNKNOWN_YEAR,oldPhotosTitle,yearLabel,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.AlbumCore=api;
 })(typeof window==='undefined'?this:window);
