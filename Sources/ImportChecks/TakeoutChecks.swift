@@ -83,6 +83,14 @@ func checkTakeoutFolder() async throws {
     try Data(#"{"trashed":true}"#.utf8).write(to: side)
     let edited = try TakeoutLibrary.read(.folder(dir), history: reopened)
     precondition(edited.catalog.shots[0].hidden)
+    precondition(edited.totals.trashed == 1 && edited.totals.archived == 0)
+    try Data(#"{"archived":true,"people":[{"name":"Sky"}]}"#.utf8).write(to: side)
+    try Data([99, 14]).write(to: dir.appendingPathComponent("Unknown.jpg"))
+    try Data("bad".utf8).write(to: dir.appendingPathComponent("Unknown.jpg.json"))
+    let mixed = try TakeoutLibrary.read(.folder(dir), history: reopened)
+    precondition(mixed.totals.trashed == 0 && mixed.totals.archived == 1)
+    precondition(mixed.totals.unlabelled == 1 && mixed.totals.unreadable == 1)
+    precondition(mixed.catalog.shots.first { $0.id != shot.id }?.cards.isEmpty == true)
     for name in ["First.jpg", "Second.jpg"] { try Data([4]).write(to: dir.appendingPathComponent(name)) }
     do {
         _ = try source.image(shot)

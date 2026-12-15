@@ -57,6 +57,10 @@ public struct TakeoutLibrary: Sendable {
     public let zone: TimeZone
     public let archived: Set<String>
     public let copies, conflicts: Int
+    public struct Totals: Sendable {
+        public let trashed, archived, unlabelled, unreadable: Int
+    }
+    public let totals: Totals
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
 
@@ -78,6 +82,7 @@ public struct TakeoutLibrary: Sendable {
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
         var files = [String:TakeoutSource.Entry](), names = [String:Person]()
         var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
+        var unreliable = Set<String>()
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.calendar = Calendar(identifier: .gregorian)
@@ -98,7 +103,11 @@ public struct TakeoutLibrary: Sendable {
                 item.date = item.date ?? taken
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)
-                if meta.match == "ambiguous" || meta.match == "invalid" { conflicts.insert(id) }
+                if meta.match == "ambiguous" || meta.match == "invalid" { unreliable.insert(id) }
+                if unreliable.contains(id) && (!item.cards.isEmpty || !meta.people.isEmpty) {
+                    // A valid sidecar on a second copy cannot override an unresolved restriction.
+                    conflicts.insert(id)
+                }
                 item.needsReview = conflicts.contains(id)
                 item.hidden = item.hidden || meta.trashed == true
                 item.favorite = item.favorite || meta.favorite == true
@@ -124,9 +133,14 @@ public struct TakeoutLibrary: Sendable {
         let visible = sorted.reduce(into: Set<String>()) { if !$1.hidden { $0.formUnion($1.cards) } }
         let people = names.values.filter { visible.contains($0.id) }
             .sorted { ($0.name,$0.id) < ($1.name,$1.id) }
+        let visibleShots = sorted.filter { !$0.hidden }
+        let totals = Totals(trashed: sorted.count - visibleShots.count,
+                            archived: visibleShots.filter { archived.contains($0.id) }.count,
+                            unlabelled: visibleShots.filter { $0.cards.isEmpty }.count,
+                            unreadable: visibleShots.filter { $0.cards.isEmpty && unreliable.contains($0.id) }.count)
         return Self(catalog: Catalog(people: people, shots: sorted), source: source, zone: zone,
                     archived: archived, copies: entries.count - sorted.count, conflicts: conflicts.count,
-                    files: files, secret: secret)
+                    totals: totals, files: files, secret: secret)
     }
 
     /// Embedded capture dates are camera wall times. For a Takeout instant, use the chosen zone.

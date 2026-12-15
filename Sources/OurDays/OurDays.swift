@@ -233,6 +233,10 @@ struct WizardView: View {
                               "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
             if let export = model.source?.takeout {
                 Text(previewText("Exact copies combined: ", "Об'єднано точних копій: ") + String(export.copies))
+                if export.totals.unreadable > 0 {
+                    note(previewText("No names used for photos with ambiguous or unreadable JSON: ",
+                                     "Фото без імен через неоднозначний або пошкоджений JSON: ") + String(export.totals.unreadable), warning: true)
+                }
                 if export.conflicts > 0 {
                     note(previewText("Skipped because the metadata conflicts or could not be read: ",
                                      "Пропущено через конфлікт або помилку читання метаданих: ") + String(export.conflicts), warning: true)
@@ -413,6 +417,12 @@ struct WizardView: View {
             VStack(spacing: 9) {
                 if !model.demo { ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
+                if let t = model.source?.takeout?.totals {
+                    total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
+                    total(previewText("Archived before filters", "В архіві до фільтрації"), t.archived)
+                    total(previewText("Without names", "Без імен"), t.unlabelled)
+                    total(previewText("Of these, unclear or unreadable JSON", "З них із неоднозначним або пошкодженим JSON"), t.unreadable)
+                }
                 total("Selected through a dog or cat", model.plan.pets)
                 if !model.demo && model.policy.includePets {
                     total("Pet previews unavailable", model.library.shots.filter(model.policy.needsPetCheck).count)
@@ -433,7 +443,7 @@ struct WizardView: View {
                         }.onDisappear { model.examplesOpen = false }
                     }
                 }
-                total("Other filters", model.plan[.skip] + model.plan[.hidden])
+                total("Other filters", model.plan[.skip] + (model.source?.takeout == nil ? model.plan[.hidden] : 0))
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
                 }
