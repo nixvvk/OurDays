@@ -74,7 +74,9 @@ class Config:
         note = site.get('uploadNote', {}); _need(isinstance(note, dict) and all(l in langs and isinstance(t, str) and len(t) <= 300 and not re.search(r'[\x00-\x1f<>]', t) for l, t in note.items()), 'site.uploadNote: expected a short line of text per language')
         self.upload_note = dict(note)
         _need(type(site.get('festive', False)) is bool, 'site.festive: expected true or false')
-        self.festive = site.get('festive', False)
+        design = site.get('design', 'christmas' if site.get('festive') else 'light')
+        self.design = design if design in ('light', 'dark', 'christmas') else 'light'
+        self.festive = self.design == 'christmas'
 
         members = data.get('members'); _need(isinstance(members, list) and members, 'members: at least one family member is needed')
         self.members, seen, aliases = [], set(), {}
@@ -129,7 +131,7 @@ class Config:
     def home_on(self, day): return next((h for h in self.homes if h['from'] <= day <= h['until']), None)
     def public(self):
         """What the pages need. No homes and no server address: those stay out of anything a browser downloads."""
-        return {'site': {'title': self.title, 'caption': self.caption, 'uploadNote': self.upload_note, 'sourceLanguage': self.source_language, 'languages': self.languages, 'festive': self.festive},
+        return {'site': {'title': self.title, 'caption': self.caption, 'uploadNote': self.upload_note, 'sourceLanguage': self.source_language, 'languages': self.languages, 'festive': self.festive, 'design': self.design},
                 'members': [{'id': m['id'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {})} for m in self.members]}
     def service(self):
         """What the album service on the server needs. The site build writes it into the web root as family-settings.json,

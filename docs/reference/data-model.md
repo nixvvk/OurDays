@@ -275,6 +275,7 @@ The `settings` table. Values are JSON text.
 |---|---|---|---|
 | `site.title`, `site.caption`, `site.uploadNote` | `{"<language>": "<text>"}` | admin page "Album settings" | Yes: `settings/reset` removes them, the family settings file applies again |
 | `site.festive` | `true` or `false` | admin page | Yes, as above |
+| `site.design` | `light`, `dark` or `christmas` | admin page | Yes, together with the older switch |
 | `members` | list of `{"id", "name": {language: text}, "aliases": [...], "kind"?}` | admin page "Family" | Never: it replaces the family settings file's list |
 | `grouping.homes` | list of `{"id", "name", "place", "lat", "lon", "from", "until"}`. Private: no route returns it. | `shared_edits.py homes-set`, `home_album.py` at start | Yes, by running `homes-set` again |
 | `grouping.awayKm` | number of kilometres, 1 to 1000 (default 60): how far from home a photo counts as away | `homes-set` | Yes |
@@ -288,7 +289,7 @@ The `settings` table. Values are JSON text.
 | `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
 | `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` and the private `drillProof` digest on success | `Backup` | Yes |
 
-A key that the service does not list in `SETTING_KEYS` cannot be set from the admin page (`site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `members` only). The other keys are written by commands or by the service itself.
+A key that the service does not list in `SETTING_KEYS` cannot be set from the admin page (`site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `site.design`, `members` only). The other keys are written by commands or by the service itself.
 
 Settings that live outside the database: the shared setup password hashes (a text file, one per line, at `/etc/family-album/admin-password` or the path in `FAMILY_ALBUM_ADMIN_PASSWORD_FILE`), and the family settings file (`family-settings.json` in the site folder, or `config/family.json` in a checkout). See [settings](settings.md).
 

@@ -46,7 +46,8 @@ Type names: text = a short line (1 to 200 characters, no control characters, no 
 | `site.title` | labels | yes | none | The album's name. | yes |
 | `site.caption` | labels | yes | none | The line under the name. | yes |
 | `site.uploadNote` | labels, each text up to 300 characters (may be empty) | no | `{}` | A line on the "Add photos" page next to the people tags. | yes |
-| `site.festive` | true or false | no | `false` | `true` shows the winter decoration. | yes |
+| `site.festive` | true or false | no | `false` | Older switch. With no design, true means Christmas and false means Light. | yes |
+| `site.design` | `light`, `dark` or `christmas` | no | from `festive` | Unknown values use Light. The explicit design takes precedence in the file. | yes |
 | `members` | list, at least one | yes | none | The family. | yes, except `born` |
 | `members[].id` | text of 1 to 32 characters: a small latin letter, then small letters, digits, `_` or `-` | yes | none | Permanent short id. Unique. Do not change it after photos exist. | yes |
 | `members[].name` | labels | yes | none | Display name per language. A language without its own name shows the source-language name. | yes |
@@ -94,7 +95,7 @@ The admin page ("Just for us", then "Album settings" and "Family") stores its ch
 | Album settings: name | `site.title` | `site.title` |
 | Album settings: caption | `site.caption` | `site.caption` |
 | Album settings: upload note | `site.uploadNote` | `site.uploadNote` |
-| Album settings: festive decoration | `site.festive` | `site.festive` |
+| Album settings design | `site.design` and `site.festive` | `site.design` and `site.festive` |
 | Family: names, aliases, birthdays, order | `members` (whole list) and table `person_birthday` | `members` |
 | Backup: folder | `backup.folder`, `backup.home`, `backup.last` | none |
 
@@ -113,7 +114,7 @@ Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `home
 
 | Setting | Rule |
 |---|---|
-| `site.title`, `site.caption`, `site.uploadNote`, `site.festive` | Each key separately: a value saved on the admin page wins over the file. Editing the file afterwards has no effect on a key that was saved. "Reset to original" on "Album settings" deletes these four values and the file applies again. |
+| `site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `site.design` | Saved settings override the file until reset. Design and the older switch are saved together. Older pages see the switch on only for Christmas. A change of switch on an older service also takes effect on upgrade. |
 | `members` | Once saved on the admin page, the saved list replaces the file's list as a whole. There is no reset. |
 | `homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups` | The file wins on every start of `home_album.py`, which stores them again with `save_homes`. On a managed server they change only when `shared_edits.py homes-set` runs. |
 | `grouping.coastKm`, host names | The file, read when the pages are built (every start of `home_album.py`). |

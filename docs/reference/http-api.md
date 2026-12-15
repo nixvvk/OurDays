@@ -116,7 +116,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 
 - Who: anyone.
 - Response: the album's name and members as the pages need them.
-  - `site`: `title`, `caption`, `uploadNote` (each `{language: text}`), `festive` (boolean), `languages` (list), `sourceLanguage`.
+  - `site`: `title`, `caption`, `uploadNote` (each `{language: text}`), `festive` (boolean), `design` (`light`, `dark` or `christmas`), `languages` (list), `sourceLanguage`.
   - `members`: a list of `{"id", "name": {language: text}, "aliases": [...]}`, plus `"kind": "pet"` for a pet.
 - Values changed on the admin page replace the values of the family settings file. Birthdays are never included.
 
@@ -406,13 +406,13 @@ Request `{"current", "password"}`. Changes the acting administrator's own passwo
 Request `{"name", "current"}`. The last administrator cannot be removed. Response `{"ok", "signedOut", ...accounts}`.
 
 #### GET /api/admin/settings
-Response `{"site": <as /api/settings>, "base": {"title", "caption", "uploadNote", "festive"}}`. `base` holds the values of the family settings file.
+Response `{"site": <as /api/settings>, "base": {"title", "caption", "uploadNote", "festive", "design"}}`. `base` holds the values of the family settings file.
 
 #### POST /api/admin/settings
-Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `festive` (boolean). Limits are 60, 80 and 300 characters. The characters `< >` and control characters are refused. `title` and `caption` need the main language. Response `{"ok", "changed": [...], ...settings}`.
+Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `design` (`light`, `dark` or `christmas`, with unknown values falling back to `light`). Older pages may send `festive` (boolean). An explicit design wins if both are sent. Limits are 60, 80 and 300 characters. The characters `< >` and control characters are refused. `title` and `caption` need the main language. Response `{"ok", "changed": [...], ...settings}`.
 
 #### POST /api/admin/settings/reset
-Request `{}`. Clears the four values saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
+Request `{}`. Clears the settings saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
 
 #### GET /api/admin/members
 Response `{"languages", "sourceLanguage", "members": [{"id", "name", "aliases", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
