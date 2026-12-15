@@ -46,7 +46,7 @@ extension Wizard {
         let work = Task.detached(priority: .utility) {
             let client = try AlbumClient(reviewed.address)
             let saved = try store.load()
-            guard saved.library == reviewed.library, saved.address == reviewed.address,
+            guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),
                   saved.policy == settings, saved.pending == reviewed.pending else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
@@ -62,7 +62,7 @@ extension Wizard {
                 exporting = false
                 sender = nil
                 if let latest = try? store.load(), latest.library == reviewed.library,
-                   latest.address == reviewed.address { history = latest }
+                   latest.address == reviewed.address, latest.matches(album) { history = latest }
             }
             do { sending = try await work.value }
             catch {
@@ -89,9 +89,6 @@ struct AlbumResult: View {
             }
             row("Added", progress.added)
             row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
-            if model.plan[.known] > 0 {
-                row(previewText("Skipped using this Mac’s import history", "Пропущено за історією імпорту на цьому Mac"), model.plan[.known])
-            }
             row("Waiting for a parent’s look", progress.waiting)
             row("Not on this Mac", progress.unavailable)
             row("Failed", progress.failed)

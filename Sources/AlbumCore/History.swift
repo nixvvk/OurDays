@@ -43,9 +43,48 @@ public struct History: Codable, Sendable {
     public private(set) var receipts = [String: Receipt]()
     public init() {}
 
+    private struct Memory: Codable, Sendable {
+        let generation: Int?
+        let aliases: [String:String]
+        let receipts: [String:Receipt]
+    }
+    private var otherAlbums: [String:Memory]?
+    public private(set) var albumId: String?
+    public private(set) var generation: Int?
+
+    public func matches(_ album: AlbumInfo) -> Bool {
+        albumId == album.albumId && generation == album.generation
+    }
+
+    /// Keep library rules and exclusions local. Reuse an unfinished batch
+    /// only in the same album generation, even when the address changed.
+    public mutating func connect(_ newAddress: String, album: AlbumInfo) throws {
+        let same = matches(album) && (albumId != nil || newAddress == address)
+        guard pending == nil || same else { throw TransferError.changed }
+        if !same {
+            if let id = albumId, id != album.albumId {
+                if otherAlbums == nil { otherAlbums = [:] }
+                otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts)
+            }
+            let memory = album.albumId.flatMap { otherAlbums?.removeValue(forKey: $0) }
+            if let memory, memory.generation == album.generation {
+                policy.aliases = memory.aliases
+                receipts = memory.receipts
+            } else {
+                policy.aliases.removeAll()
+                receipts.removeAll()
+            }
+        }
+        address = newAddress
+        albumId = album.albumId
+        generation = album.generation
+    }
+
     public mutating func connect(_ newAddress: String) {
         if newAddress != address {
             address = newAddress
+            albumId = nil
+            generation = nil
             policy.aliases.removeAll()
             receipts.removeAll()
             pending = nil
@@ -57,7 +96,15 @@ public struct History: Codable, Sendable {
         receipts[item.id] = Receipt(revision: revision, result: result)
     }
 
+    /// Import candidates always reach the fresh server check after local exclusions.
     public func applying(to library: Catalog) -> Catalog {
+        var current = library
+        for i in current.shots.indices where current.shots[i].known { current.shots[i].known = false }
+        return current
+    }
+
+    /// Only for a review with independently verified, current visible links.
+    public func markingReceipts(in library: Catalog) -> Catalog {
         var changed = library
         for i in changed.shots.indices {
             let item = changed.shots[i]
@@ -96,6 +143,7 @@ public struct HistoryFile: Sendable {
     public func setAside(_ expected: History) throws -> History {
         var current = try load()
         guard expected.pending != nil, current.library == expected.library,
+              current.albumId == expected.albumId, current.generation == expected.generation,
               current.address == expected.address, current.pending == expected.pending else {
             throw TransferError.changed
         }

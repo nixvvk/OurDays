@@ -27,6 +27,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
 
     public let recordsSenders: Bool?
     public let albumId: String?
+    public let generation: Int?
     public var senderOptions: [Member] {
         recordsSenders == true ? members.filter { $0.kind == "person" } : []
     }
@@ -37,7 +38,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     // Counts can change during an import without changing who receives it.
     public func sameDestination(as other: Self) -> Bool {
         contract == other.contract && album == other.album && members == other.members
-            && albumId == other.albumId && recordsSenders == other.recordsSenders
+            && albumId == other.albumId && generation == other.generation && recordsSenders == other.recordsSenders
     }
 
     public func choices(for card: Person) -> [Member] {
@@ -151,7 +152,9 @@ public struct AlbumClient: Sendable {
 
     public func info() async throws -> AlbumInfo {
         let value = try decode(AlbumInfo.self, await request("import/info"))
-        guard value.contract == 2, !value.album.isEmpty,
+        guard value.albumId?.isEmpty != true,
+              value.generation.map({ value.albumId != nil && $0 >= 0 }) ?? true,
+              value.contract == 2, !value.album.isEmpty,
               Set(value.members.map(\.id)).count == value.members.count,
               value.members.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty && ["person", "pet"].contains($0.kind) })
         else { throw TransferError.contract }

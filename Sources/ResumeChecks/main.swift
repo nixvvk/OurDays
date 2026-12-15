@@ -15,7 +15,7 @@ let person = Person(id: member.id, name: member.name)
 var saved = try store.load()
 if stage == "interrupt" || stage == "pause" {
     precondition(saved.pending == nil && saved.receipts.isEmpty)
-    saved.connect(client.address.url.absoluteString)
+    try saved.connect(client.address.url.absoluteString, album: album)
     saved.policy.rules[person.id] = .include
     saved.policy.aliases[person.id] = member.id
     try store.save(saved)
@@ -44,8 +44,8 @@ var transfer = Transfer(client: client, store: store, history: saved, read: { sh
     if stage == "interrupt" && progress.received == 501 { _exit(73) }
     if stage == "pause" && progress.received == 2 { _exit(73) }
 })
-if stage == "replay" { precondition(ready.isEmpty) }
-let result = try await transfer.run(stage == "replay" ? shots : ready, expected: album)
+if stage == "replay" { precondition(ready.count == shots.count) }
+let result = try await transfer.run(ready, expected: album)
 precondition(stage != "interrupt" && result.failed == 0 && result.unavailable == 0)
 if stage == "replay" { precondition(result.already == shots.count && result.received == 0) }
 let final = try store.load()

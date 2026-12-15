@@ -376,9 +376,6 @@ struct WizardView: View {
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
                 total("Other filters", model.plan[.skip] + model.plan[.hidden])
-                if !model.demo && model.plan[.known] > 0 {
-                    total(previewText("Skipped using this Mac’s import history", "Пропущено за історією імпорту на цьому Mac"), model.plan[.known])
-                }
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
                 }
