@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -258,6 +259,10 @@ try
     // W1: Only together with others (shared 20-case table, Takeout + manual folders, persistence, groups).
     await CheckOnlyTogetherAndGroups(root.FullName);
     Console.WriteLine("Windows Only-together rule (shared 20-case table, Takeout, manual folders, legacy state, groups) passed.");
+
+    // W2: Google Takeout ZIP parts (G2 edge cases) and JSON flags (G3 trashed/archived/favorited).
+    await CheckTakeoutZipAndFlags(root.FullName);
+    Console.WriteLine("Windows Takeout ZIP parts and JSON flags (G2 + G3 edge cases) passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
@@ -1174,6 +1179,9 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     Check(sel.ConflictingRuleMembers().Select(m => m.Id).SequenceEqual(["sky"]), "conflicting labels for same member reported");
 
     sel.ApplyRules();
+    // Conflicting rules for the same member must block sending/comparing, matching the Mac.
+    using (var conflictClient = new AlbumClient(new Simulated()))
+        await Refused(() => conflictClient.Compare(sel, "k"), "conflicting rules for the same member block Compare/Send");
     Check(sel.Count == 3, $"Takeout withOthers expected 3 selected (sky+fern, sky+reed, sky+pip), got {sel.Count}");
     Check(sel.Blocked == 1, $"Takeout KeepOut over two withOthers expected 1 blocked, got {sel.Blocked}");
     Check(sel.SkippedAlone == 3, $"Takeout expected 3 alone-only (alone, two aliases, stranger), got {sel.SkippedAlone}");
@@ -1195,14 +1203,20 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     var sdir = Path.Combine(parentRoot, "w1-state");
     var st = new StateStore(sdir);
     sel.Rules["SkyAlt"].WithOthers = true;
+    sel.SetIncludePets(false);
     st.Save(sel.ExportState());
     var loaded = st.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation);
     Check(loaded != null && loaded.Version == 2 && SavedAlbumState.CurrentVersion == 2, "new state writes version 2 so older v1 builds refuse it safely");
-    Check(loaded!.Rules.Any(r => r.Label == "Sky" && r.WithOthers), "SavedRule persists WithOthers");
+    Check(loaded!.Rules.Any(r => r.Label == "Sky" && r.WithOthers) && !loaded.IncludePets, "SavedRule persists WithOthers and IncludePets");
     var restored = new Selection(lib, dest);
     restored.RestoreFrom(loaded);
+    Check(!restored.IncludePets, "RestoreFrom restores IncludePets=false");
+    restored.SetIncludePets(true);
+    restored.ApplyRules();
     Check(restored.Rules["Sky"].WithOthers && restored.Count == 3 && restored.SkippedAlone == 3,
         "RestoreFrom preserves withOthers rules and selection counts");
+    sel.SetIncludePets(true);
+    sel.ApplyRules();
 
     string legacyJson = """
     {
@@ -1279,6 +1293,401 @@ static async Task CheckOnlyTogetherAndGroups(string parentRoot)
     manual.ReapplyWithOthersToChoices();
     Check(manual.Count == 2 && manual.SkippedAlone == 0, "unticking Reed restores p2 back to chosen");
     await Task.CompletedTask;
+}
+
+static async Task CheckTakeoutZipAndFlags(string parentRoot)
+{
+    static void AddZipEntry(ZipArchive zip, string entryName, string content, DateTimeOffset? mod = null)
+    {
+        var entry = zip.CreateEntry(entryName, CompressionLevel.Fastest);
+        if (mod is { } m) entry.LastWriteTime = m;
+        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+        writer.Write(content);
+    }
+
+    var dir = Path.Combine(parentRoot, "w2-takeout-zips");
+    Directory.CreateDirectory(dir);
+    string part1 = Path.Combine(dir, "takeout-20260101-001.zip");
+    string part2 = Path.Combine(dir, "takeout-20260101-002.zip");
+
+    string longName = "IMG_2024_vacation_very_long_unicode_name_їжак_012345.jpg";
+    string truncatedJson = longName[..46] + ".json";
+    var fixedTime = new DateTimeOffset(2024, 6, 15, 12, 0, 0, TimeSpan.Zero);
+
+    // Part 1: photo whose JSON lives in Part 2; duplicate filename in Album A; trashed photo; Unicode + truncated photo; midnight photo; unsafe entries.
+    using (var z1 = ZipFile.Open(part1, ZipArchiveMode.Create))
+    {
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/cross-part.jpg", "cross-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Album A/shared.jpg", "album-a-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Album A/shared.jpg.json",
+            """{"title":"shared.jpg","people":[{"name":"Sky"}],"archived":true,"favorited":true,"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/trashed-one.jpg", "trash-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/trashed-one.jpg.json",
+            """{"title":"trashed-one.jpg","people":[{"name":"Sky"}],"trashed":true,"archived":false,"favorited":false,"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/" + longName, "long-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg", "mid-bytes", fixedTime);
+        AddZipEntry(z1, "Takeout/Google Photos/Photos from 2024/midnight.jpg.json",
+            """{"title":"midnight.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718494200"}}"""); // 2024-06-15T23:30:00Z
+        // Traversal, absolute path, drive path, and POSIX symlink entries must all be safely rejected/skipped.
+        AddZipEntry(z1, "../escape.jpg", "bad-bytes", fixedTime);
+        AddZipEntry(z1, "/etc/abs-escape.jpg", "abs-bytes", fixedTime);
+        AddZipEntry(z1, @"C:\win-escape.jpg", "win-bytes", fixedTime);
+        var sym = z1.CreateEntry("Takeout/Google Photos/Photos from 2024/link.jpg", CompressionLevel.Fastest);
+        sym.ExternalAttributes = unchecked((int)(0xA1FFu << 16)); // POSIX symlink (0xA000)
+        using (var sw = new StreamWriter(sym.Open(), new UTF8Encoding(false))) sw.Write("symlink-target");
+    }
+
+    // Part 2: JSON for Part 1's cross-part.jpg & truncated Unicode JSON; Album B's shared.jpg with DIFFERENT person; corrupt JSON entry.
+    using (var z2 = ZipFile.Open(part2, ZipArchiveMode.Create))
+    {
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/cross-part.jpg.supplemental-metadata.json",
+            """{"title":"cross-part.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/" + truncatedJson,
+            "{\"title\":\"" + longName + "\",\"people\":[{\"name\":\"Sky\"}],\"favorited\":false,\"photoTakenTime\":{\"timestamp\":\"1718452800\"}}");
+        AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg", "album-b-bytes", fixedTime);
+        AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg.json",
+            """{"title":"shared.jpg","people":[{"name":"Reed"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/bad-meta.jpg", "bad-meta-bytes", fixedTime);
+        AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/bad-meta.jpg.json", "{not valid json");
+    }
+
+    // 1. Scan directory containing complete ZIP parts directly (no extraction required).
+    var lib = Library.Scan(dir, takeout: true);
+    Check(lib.MissingParts == null, "complete Takeout archive has no missing parts");
+    Check(lib.Photos.Count == 7, $"expected 7 ZIP photos (traversal/absolute/symlink skipped), got {lib.Photos.Count}");
+
+    Photo ByEnd(string suffix) => lib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith(suffix, StringComparison.OrdinalIgnoreCase));
+
+    // Cross-part pairing in the same logical directory.
+    var cross = ByEnd("Photos from 2024/cross-part.jpg");
+    Check(cross.Data.Status == Match.Matched && cross.Data.People.SequenceEqual(["Fern"]),
+        "cross-part photo paired with JSON in another ZIP part");
+    Check(cross.Data.Trashed == null && cross.Data.Archived == null && cross.Data.Favorited == null,
+        "absent JSON flags stay null (distinct from false)");
+
+    // Same filename in two different folders never cross-matches.
+    var sharedA = ByEnd("Album A/shared.jpg");
+    var sharedB = ByEnd("Album B/shared.jpg");
+    Check(sharedA.Data.People.SequenceEqual(["Sky"]) && sharedA.Data.Archived == true && sharedA.Data.Favorited == true,
+        "Album A shared.jpg keeps its own metadata and archived/favorited flags");
+    Check(sharedB.Data.People.SequenceEqual(["Reed"]) && sharedB.Data.Archived == null,
+        "Album B shared.jpg keeps its own distinct metadata");
+
+    // Unicode + 46-char truncated JSON + explicit false vs null.
+    var uni = ByEnd(longName);
+    Check(uni.Data.Status == Match.Matched && uni.Data.People.SequenceEqual(["Sky"]) && uni.Data.Favorited == false && uni.Data.Archived == null,
+        "Unicode truncated filename matched and explicit false distinguished from null");
+
+    // Corrupt JSON entry yields Match.Invalid without crashing.
+    var badMeta = ByEnd("bad-meta.jpg");
+    Check(badMeta.Data.Status == Match.Invalid, "corrupt JSON sidecar yields Match.Invalid");
+
+    // 2. G3 flags in Selection: trashed never selected or assignable; archived included by default and toggleable.
+    var members = new[]
+    {
+        new Member("sky", "Sky", ["Sky"], "person", "family"),
+        new Member("fern", "Fern", ["Fern"], "person", "family"),
+        new Member("reed", "Reed", ["Reed"], "person", "relatives")
+    };
+    var server = new ResumeSimulated();
+    using var client = new AlbumClient(server);
+    var dest = new Destination(
+        new Uri("https://w2.home.test/"),
+        new AlbumInfo(2, "Zip Demo", members, AlbumId: "alb-w2", Generation: 1L),
+        new Limits(true, true, true, 5000, 100, ["JPEG", "PNG"]));
+    var sel = new Selection(lib, dest);
+    Check(sel.TrashedCount == 1 && sel.ArchivedCount == 1 && sel.FavoritedCount == 1,
+        $"flag counts expected 1/1/1, got {sel.TrashedCount}/{sel.ArchivedCount}/{sel.FavoritedCount}");
+    var trashedPhoto = ByEnd("trashed-one.jpg");
+    Check(trashedPhoto.Data.Trashed == true && trashedPhoto.Data.Archived == false && trashedPhoto.Data.Favorited == false,
+        "trashed photo flags parsed accurately");
+    Check(!sel.CanChoose(trashedPhoto), "trashed photo cannot be chosen");
+    await Refused(() => { sel.Assign(trashedPhoto, [members[0]]); return Task.CompletedTask; }, "manual Assign refuses trashed photo");
+
+    sel.Rules["Sky"].Include = members[0];
+    sel.Rules["Fern"].Include = members[1];
+    sel.Rules["Reed"].Include = members[2];
+    sel.ApplyRules();
+    Check(sel.Get(trashedPhoto) == null && sel.IsBlocked(trashedPhoto), "trashed photo excluded by ApplyRules");
+    Check(sel.Get(sharedA) != null, "archived photo included by default");
+    Check(sel.Count == 5, $"expected 5 selected with archived on, got {sel.Count}");
+
+    sel.SetIncludeArchived(false);
+    Check(sel.Get(sharedA) == null && sel.Count == 4, "disabling IncludeArchived removes archived photo");
+    sel.SetIncludeArchived(true);
+    sel.ApplyRules();
+    Check(sel.Get(sharedA) != null && sel.Count == 5, "re-enabling IncludeArchived restores archived photo");
+
+    // Midnight capture timestamp shifts date cleanly across time zones.
+    var midnight = ByEnd("midnight.jpg");
+    sel.SetTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2"));
+    Check(sel.EffectiveDate(midnight) == new DateOnly(2024, 6, 16), "midnight UTC photo rolls to next day in UTC+2");
+    sel.SetTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC-2", TimeSpan.FromHours(-2), "UTC-2", "UTC-2"));
+    Check(sel.EffectiveDate(midnight) == new DateOnly(2024, 6, 15), "midnight UTC photo stays previous day in UTC-2");
+
+    // 3. Streaming ZIP entry via Open() + SendWithState without leaving unpacked files, and detecting modified ZIP on resume.
+    string tempPathUsed;
+    using (var stream = cross.Open())
+    {
+        tempPathUsed = stream.Name;
+        using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+        Check(reader.ReadToEnd() == "cross-bytes", "ZIP Photo.Open reads exact entry bytes");
+    }
+    Check(!File.Exists(tempPathUsed), "DeleteOnClose leaves zero unpacked files on disk");
+
+    // Upload ZIP-backed photos through SendWithState (verifying AlbumClient handles Archive-backed photos).
+    var sdir = Path.Combine(parentRoot, "w2-state");
+    var sendSel = new Selection(lib, await client.Connect("https://w2.home.test/"));
+    sendSel.Assign(cross, [sendSel.Album.Info.Members[0]]);
+    var outcome = await client.SendWithState(sendSel, "w2-key", new StateStore(sdir), null, default);
+    Check(outcome.Summary == new Summary(1, 0, 0, 0) && outcome.Skipped.Length == 0, "ZIP-backed photo uploads cleanly via SendWithState");
+
+    // Modifying the ZIP file on disk before Open()/Recheck() triggers Library.Changed().
+    File.AppendAllText(part1, "tamper");
+    await Refused(() => { using var _ = cross.Open(); return Task.CompletedTask; }, "modified ZIP archive detected on Open");
+    lib.ReleaseArchives();
+
+    // 3b. Missing/corrupt part safety ("never guess"): exact sidecars still match, non-exact truncated/title matches become Ambiguous.
+    var incDir = Path.Combine(parentRoot, "w2-incomplete");
+    Directory.CreateDirectory(incDir);
+    string inc1 = Path.Combine(incDir, "takeout-inc-001.zip");
+    string inc3 = Path.Combine(incDir, "takeout-inc-003.zip"); // 002 is missing!
+    string inc4 = Path.Combine(incDir, "takeout-inc-004.zip"); // corrupt ZIP part
+    string sharedPrefix = new string('x', 46);
+    using (var zi1 = ZipFile.Open(inc1, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zi1, "Takeout/Google Photos/Long/" + sharedPrefix + "xx2.jpg", "two-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Long/" + sharedPrefix + ".json",
+            """{"people":[{"name":"Fern"}]}""");
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/Title.jpg", "title-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/extra.json",
+            """{"title":"Title.jpg","people":[{"name":"Sky"}]}""");
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/exact.jpg", "exact-bytes", fixedTime);
+        AddZipEntry(zi1, "Takeout/Google Photos/Other/exact.jpg.json",
+            """{"people":[{"name":"Sky"}]}""");
+    }
+    using (var zi3 = ZipFile.Open(inc3, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zi3, "Takeout/Google Photos/Other/part3.jpg", "p3-bytes", fixedTime);
+    }
+    File.WriteAllText(inc4, "corrupt-zip-header");
+    var incLib = Library.Scan(incDir, takeout: true);
+    Check(incLib.MissingParts != null && incLib.MissingParts.SequenceEqual(["takeout-inc-002.zip"]),
+        "missing part 002 detected in incomplete export");
+    Check(incLib.CorruptEntries >= 1 && incLib.Counts().Contains("takeout-inc-004.zip"),
+        "corrupt part filename named in Counts()");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("xx2.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
+        "truncated sidecar becomes Ambiguous when a ZIP part is missing");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("Title.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
+        "title-only match becomes Ambiguous when a ZIP part is missing");
+    Check(incLib.Photos.Single(p => p.Relative.EndsWith("exact.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Matched,
+        "exact primary sidecar still matches when another part is missing");
+    incLib.ReleaseArchives();
+
+    // 3c. Folder with takeout-*.zip + stray loose photo + unrelated .zip reads takeout-*.zip and reports loose photo separately.
+    var mixDir = Path.Combine(parentRoot, "w2-mixed-downloads");
+    Directory.CreateDirectory(mixDir);
+    File.WriteAllText(Path.Combine(mixDir, "stray-download.jpg"), "stray-loose-photo");
+    using (var zOther = ZipFile.Open(Path.Combine(mixDir, "other-backup.zip"), ZipArchiveMode.Create))
+        AddZipEntry(zOther, "Other/unrelated.jpg", "unrelated-bytes", fixedTime);
+    using (var zTakeout = ZipFile.Open(Path.Combine(mixDir, "takeout-20260201-001.zip"), ZipArchiveMode.Create))
+    {
+        AddZipEntry(zTakeout, "Takeout/Google Photos/Photos from 2025/real.jpg", "real-bytes", fixedTime);
+        AddZipEntry(zTakeout, "Takeout/Google Photos/Photos from 2025/real.jpg.json", """{"people":[{"name":"Sky"}]}""");
+    }
+    var mixLib = Library.Scan(mixDir, takeout: true);
+    Check(mixLib.Photos.Count == 1 && mixLib.Photos[0].Relative.EndsWith("real.jpg", StringComparison.OrdinalIgnoreCase),
+        "takeout-*.zip is read even when a stray loose photo exists, and unrelated other-backup.zip is ignored");
+    Check(mixLib.LoosePhotosIgnored == 1 && mixLib.Counts().Contains("Loose photos in folder"),
+        "stray loose photo count is reported separately");
+    // Sidecar memory cap check.
+    await Refused(() => { Library.ScanArchives(mixLib.ArchivePaths!, default, null, mixDir, maxTotalSidecarBytes: 10); return Task.CompletedTask; },
+        "sidecar memory cap throws clear ImportProblem");
+    mixLib.ReleaseArchives();
+
+    // 3d. One unreadable/corrupt ZIP photo skips with Unreadable and lets good photos finish (including on Resume).
+    var badEntryDir = Path.Combine(parentRoot, "w2-corrupt-entry");
+    Directory.CreateDirectory(badEntryDir);
+    string badEntryZip = Path.Combine(badEntryDir, "takeout-badentry-001.zip");
+    using (var zb = ZipFile.Open(badEntryZip, ZipArchiveMode.Create))
+    {
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good1.jpg", "good-one-bytes-111", fixedTime);
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good1.jpg.json", """{"people":[{"name":"Sky"}]}""");
+        var bad = zb.CreateEntry("Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg", CompressionLevel.Optimal);
+        bad.LastWriteTime = fixedTime;
+        using (var bw = new StreamWriter(bad.Open(), new UTF8Encoding(false)))
+            bw.Write(string.Concat(Enumerable.Range(0, 150).Select(i => $"chunk-{i:D4}-{(i * 7919) % 997}-")));
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg.json", """{"people":[{"name":"Sky"}]}""");
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg", "good-two-bytes-222", fixedTime);
+        AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg.json", """{"people":[{"name":"Sky"}]}""");
+    }
+    // Corrupt the compressed stream bytes right after the local header for corrupt-mid.jpg so deflate throws InvalidDataException.
+    byte[] rawZip = File.ReadAllBytes(badEntryZip);
+    byte[] nameBytes = Encoding.UTF8.GetBytes("corrupt-mid.jpg");
+    int hdrPos = rawZip.AsSpan().IndexOf(nameBytes);
+    Check(hdrPos > 0, "located corrupt-mid.jpg local header");
+    for (int b = hdrPos + nameBytes.Length + 4; b < hdrPos + nameBytes.Length + 60 && b < rawZip.Length; b++)
+        rawZip[b] ^= 0xFF;
+    File.WriteAllBytes(badEntryZip, rawZip);
+
+    var badLib = Library.Scan(badEntryDir, takeout: true);
+    var badServer = new ResumeSimulated();
+    using var badClient = new AlbumClient(badServer, retryDelay: TimeSpan.FromMilliseconds(5));
+    var badSel = new Selection(badLib, await badClient.Connect("https://w2-bad.home.test/"));
+    badSel.Rules["Sky"].Include = badSel.Album.Info.Members[0];
+    badSel.ApplyRules();
+    Check(badSel.Count == 3, "all 3 ZIP photos initially selected");
+    var badState = new StateStore(Path.Combine(parentRoot, "w2-bad-state"));
+    var badOut1 = await badClient.SendWithState(badSel, "w2-bad-key", badState, null, default);
+    Check(badOut1.Summary.Added == 2, $"expected 2 good photos uploaded past 1 corrupt ZIP entry, got {badOut1.Summary.Added}");
+    Check(badOut1.Skipped.Length == 1 && badOut1.Skipped[0].Reason == SkipReason.Unreadable,
+        "corrupt ZIP photo skipped with SkipReason.Unreadable instead of stopping import");
+    // Resume / second run also skips the corrupt photo without failing.
+    var badOut2 = await badClient.SendWithState(badSel, "w2-bad-key", badState, null, default);
+    Check(badOut2.Summary.AlreadyInAlbum == 2 && badOut2.Skipped.Length == 1 && badOut2.Skipped[0].Reason == SkipReason.Unreadable,
+        "second run / resume continues past unreadable ZIP photo cleanly");
+    badLib.ReleaseArchives();
+
+    // 4. Shared 19-row Fixtures/Takeout.json check (reads repo fixture once merged, falls back to agreed contract copy).
+    const string fallbackTakeoutFixture = """
+    {
+      "version": 1,
+      "parts": 2,
+      "zone": "Europe/Helsinki",
+      "counts": {"matched": 12, "ambiguous": 3, "invalid": 1, "missing": 3, "photos": 19, "uniqueBytes": 17},
+      "photos": [
+        {"part": 1, "path": "Year/Park.jpg", "bytesKey": "green", "expected": {"match": "matched", "people": ["Sky"], "day": "2024-01-02", "favorite": true}},
+        {"part": 2, "path": "Other/Park.jpg", "bytesKey": "blue", "expected": {"match": "matched", "people": ["Reed"], "archived": true}},
+        {"part": 1, "path": "Other/Park-edited.jpg", "bytesKey": "edited", "expected": {"match": "matched", "people": ["Reed"], "archived": true}},
+        {"part": 2, "path": "Year/Snow(1).jpg", "bytesKey": "snow", "expected": {"match": "matched", "people": ["Sky"], "trashed": false}},
+        {"part": 1, "path": "Year/Snow(2).jpg", "bytesKey": "snow2", "expected": {"match": "matched", "people": ["Reed"]}},
+        {"part": 1, "path": "Year/Snow(3).jpg", "bytesKey": "snow3", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Cliffs/Été 🌱.heic", "bytesKey": "summer", "expected": {"match": "matched", "people": ["Fern"]}},
+        {"part": 1, "path": "Long/Sunset-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀🌱-day.jpg", "bytesKey": "sunset", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1.jpg", "bytesKey": "one", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2.jpg", "bytesKey": "two", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Other/Title.jpg", "bytesKey": "title", "expected": {"match": "matched", "people": ["Fern"]}},
+        {"part": 1, "path": "Other/Choice.jpg", "bytesKey": "amb", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Other/Bad.png", "bytesKey": "bad", "expected": {"match": "invalid", "people": []}},
+        {"part": 1, "path": "Other/Discard.jpg", "bytesKey": "trash", "expected": {"match": "matched", "people": ["Sky"], "trashed": true}},
+        {"part": 1, "path": "Album/Discard.jpg", "bytesKey": "trash", "expected": {"match": "missing", "people": []}},
+        {"part": 1, "path": "Album/Day.jpg", "bytesKey": "green", "expected": {"match": "matched", "people": ["Reed"], "favorite": false, "archived": false}},
+        {"part": 1, "path": "Album/Fresh.webp", "bytesKey": "unlabeled", "expected": {"match": "missing", "people": []}},
+        {"part": 1, "path": "Year/Pond.jpg", "bytesKey": "pond", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Other/Pond.jpg", "bytesKey": "lake", "expected": {"match": "missing", "people": []}}
+      ],
+      "sidecars": [
+        {"part": 2, "path": "Year/Park.jpg.supplemental-metadata.json", "json": {"people": [{"name": "Sky"}, {"name": "Sky"}], "title": "Park.jpg", "photoTakenTime": {"timestamp": "1704151800"}, "favorited": true}},
+        {"part": 1, "path": "Other/Park.jpg.json", "json": {"people": [{"name": "Reed"}], "archived": true}},
+        {"part": 1, "path": "Year/Snow.jpg.supplemental-metadata(1).json", "json": {"people": [{"name": "Sky"}], "trashed": false}},
+        {"part": 1, "path": "Year/Snow.jpg(2).json", "json": {"people": [{"name": "Reed"}]}},
+        {"part": 1, "path": "Year/Snow.jpg(3).supplemental-metadata.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 2, "path": "Cliffs/Été 🌱.heic.json", "json": {"people": [{"name": "Fern"}]}},
+        {"part": 1, "path": "Long/Sunset-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀🌱.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.json", "json": {"people": [{"name": "Fern"}]}},
+        {"part": 1, "path": "Other/extra.json", "json": {"people": [{"name": "Fern"}], "title": "Title.jpg"}},
+        {"part": 1, "path": "Other/Choice.jpg.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 1, "path": "Other/Choice.jpg.supplemental-metadata.json", "json": {"people": [{"name": "Reed"}]}},
+        {"part": 2, "path": "Other/Bad.png.json", "raw": "{"},
+        {"part": 1, "path": "Other/Discard.jpg.json", "json": {"people": [{"name": "Sky"}], "trashed": true}},
+        {"part": 1, "path": "Album/Day.jpg.json", "json": {"people": [{"name": "Reed"}], "favorited": false, "archived": false}},
+        {"part": 1, "path": "Year/Pond.jpg.json", "json": {"people": [{"name": "Sky"}], "title": "Pond.jpg"}}
+      ]
+    }
+    """;
+
+    static string? FindTakeoutFixture()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            var cur = new DirectoryInfo(start);
+            while (cur != null)
+            {
+                string candidate = Path.Combine(cur.FullName, "Fixtures", "Takeout.json");
+                if (File.Exists(candidate)) return candidate;
+                cur = cur.Parent;
+            }
+        }
+        return null;
+    }
+
+    string sharedJson = FindTakeoutFixture() is { } fp ? File.ReadAllText(fp) : fallbackTakeoutFixture;
+    var sharedDir = Path.Combine(parentRoot, "w2-shared-takeout");
+    Directory.CreateDirectory(sharedDir);
+    using (var doc = JsonDocument.Parse(sharedJson))
+    {
+        var rootEl = doc.RootElement;
+        int partsCount = rootEl.GetProperty("parts").GetInt32();
+        var archives = new Dictionary<int, ZipArchive>();
+        try
+        {
+            for (int partNum = 1; partNum <= partsCount; partNum++)
+            {
+                string p = Path.Combine(sharedDir, $"takeout-shared-{partNum:000}.zip");
+                archives[partNum] = ZipFile.Open(p, ZipArchiveMode.Create);
+            }
+            foreach (var pEl in rootEl.GetProperty("photos").EnumerateArray())
+            {
+                int partNum = pEl.GetProperty("part").GetInt32();
+                string rel = pEl.GetProperty("path").GetString()!;
+                string key = pEl.GetProperty("bytesKey").GetString()!;
+                AddZipEntry(archives[partNum], "Takeout/Google Photos/" + rel, "bytes:" + key, fixedTime);
+            }
+            foreach (var sEl in rootEl.GetProperty("sidecars").EnumerateArray())
+            {
+                int partNum = sEl.GetProperty("part").GetInt32();
+                string rel = sEl.GetProperty("path").GetString()!;
+                string body = sEl.TryGetProperty("raw", out var rawEl)
+                    ? rawEl.GetString()!
+                    : sEl.GetProperty("json").GetRawText();
+                AddZipEntry(archives[partNum], "Takeout/Google Photos/" + rel, body, fixedTime);
+            }
+        }
+        finally
+        {
+            foreach (var a in archives.Values) a.Dispose();
+        }
+
+        var sharedLib = Library.Scan(sharedDir, takeout: true);
+        var expectedCounts = rootEl.GetProperty("counts");
+        Check(sharedLib.Photos.Count == expectedCounts.GetProperty("photos").GetInt32(),
+            $"shared Takeout expected {expectedCounts.GetProperty("photos").GetInt32()} photos, got {sharedLib.Photos.Count}");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Matched) == expectedCounts.GetProperty("matched").GetInt32(),
+            "shared Takeout matched count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Ambiguous) == expectedCounts.GetProperty("ambiguous").GetInt32(),
+            "shared Takeout ambiguous count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Invalid) == expectedCounts.GetProperty("invalid").GetInt32(),
+            "shared Takeout invalid count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Missing) == expectedCounts.GetProperty("missing").GetInt32(),
+            "shared Takeout missing count");
+
+        var helsinki = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "FLE Standard Time" : "Europe/Helsinki");
+        var sharedSel = new Selection(sharedLib, dest);
+        sharedSel.SetTimeZone(helsinki);
+
+        foreach (var pEl in rootEl.GetProperty("photos").EnumerateArray())
+        {
+            string rel = pEl.GetProperty("path").GetString()!;
+            var exp = pEl.GetProperty("expected");
+            var photo = sharedLib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/" + rel, StringComparison.OrdinalIgnoreCase));
+            string gotMatch = photo.Data.Status.ToString().ToLowerInvariant();
+            string wantMatch = exp.GetProperty("match").GetString()!;
+            Check(gotMatch == wantMatch, $"shared Takeout {rel}: expected {wantMatch}, got {gotMatch}");
+            var wantPeople = exp.GetProperty("people").EnumerateArray().Select(x => x.GetString()!).Order(StringComparer.Ordinal).ToArray();
+            var gotPeople = photo.Data.People.Order(StringComparer.Ordinal).ToArray();
+            Check(gotPeople.SequenceEqual(wantPeople), $"shared Takeout {rel}: people mismatch");
+            if (exp.TryGetProperty("day", out var dayEl))
+                Check(sharedSel.EffectiveDate(photo)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) == dayEl.GetString(),
+                    $"shared Takeout {rel}: day mismatch");
+            bool? wantTrash = exp.TryGetProperty("trashed", out var tEl) ? tEl.GetBoolean() : null;
+            bool? wantArch = exp.TryGetProperty("archived", out var aEl) ? aEl.GetBoolean() : null;
+            bool? wantFav = exp.TryGetProperty("favorite", out var fEl) ? fEl.GetBoolean() : null;
+            Check(photo.Data.Trashed == wantTrash, $"shared Takeout {rel}: trashed mismatch");
+            Check(photo.Data.Archived == wantArch, $"shared Takeout {rel}: archived mismatch");
+            Check(photo.Data.Favorited == wantFav, $"shared Takeout {rel}: favorite mismatch");
+        }
+        sharedLib.ReleaseArchives();
+    }
 }
 
 sealed class ResumeSimulated : HttpMessageHandler

@@ -63,6 +63,7 @@ public sealed class Selection
     public string? SenderId { get; private set; }
     public bool SenderChosen { get; private set; }
     public bool IncludePets { get; set; } = true;
+    public bool IncludeArchived { get; private set; } = true;
     public ScanSettings? Scans { get; private set; }
     public Member[] MembersByGroup => Album.Info.Members
         .Select((m, index) => (m, index, rank: Array.IndexOf(Member.GroupOrder, m.EffectiveGroup)))
@@ -79,15 +80,43 @@ public sealed class Selection
     public int StillToCheck => Known.HasValue ? 0 : Count;
     public void ClearComparison() => Known = null;
     public int Blocked => excluded.Count;
+    public int TrashedCount => available.Count(p => p.Data.Trashed == true);
+    public int ArchivedCount => available.Count(p => p.Data.Trashed != true && p.Data.Archived == true);
+    public int FavoritedCount => available.Count(p => p.Data.Trashed != true && p.Data.Favorited == true);
     public int SkippedAlone => aloneOnly.Count;
     public IReadOnlyList<Photo> AlonePhotos => Library.Photos.Where(aloneOnly.ContainsKey).ToArray();
     public bool IsAloneOnly(Photo photo) => aloneOnly.ContainsKey(photo);
     public int Unsupported => Library.Photos.Count - available.Count;
-    public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && !MatchesStartDate(p));
+    public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && p.Data.Trashed != true && !MatchesStartDate(p));
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
-    public bool CanChoose(Photo photo) => available.Contains(photo) && !excluded.Contains(photo) && MatchesStartDate(photo);
-    public bool IsBlocked(Photo photo) => excluded.Contains(photo) || Veto(photo);
+    public bool CanChoose(Photo photo) => available.Contains(photo)
+        && photo.Data.Trashed != true
+        && (IncludeArchived || photo.Data.Archived != true)
+        && !excluded.Contains(photo)
+        && MatchesStartDate(photo);
+    public bool IsBlocked(Photo photo) => excluded.Contains(photo) || photo.Data.Trashed == true || Veto(photo);
     public string DefaultTimeZoneId => defaultZone.Id;
+
+    public void SetIncludeArchived(bool include)
+    {
+        if (IncludeArchived == include) return;
+        ClearComparison();
+        IncludeArchived = include;
+        if (!include)
+        {
+            foreach (var photo in chosen.Keys.Where(p => p.Data.Archived == true).ToArray())
+                chosen.Remove(photo);
+            foreach (var photo in aloneOnly.Keys.Where(p => p.Data.Archived == true).ToArray())
+                aloneOnly.Remove(photo);
+        }
+    }
+
+    public void SetIncludePets(bool include)
+    {
+        if (IncludePets == include) return;
+        ClearComparison();
+        IncludePets = include;
+    }
 
     public bool IsMemberWithOthers(string memberId) => memberWithOthers.GetValueOrDefault(memberId);
 
@@ -322,6 +351,7 @@ public sealed class Selection
         var strictMembers = EffectiveWithOthersMembers();
         foreach (var photo in available)
         {
+            if (photo.Data.Trashed == true) { excluded.Add(photo); continue; }
             var entries = new List<EvaluationEntry>();
             var matched = new List<Member>();
             foreach (var label in photo.Data.People)
@@ -345,6 +375,7 @@ public sealed class Selection
             }
             var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: 1);
             if (outcome == SelectionOutcome.Blocked) { excluded.Add(photo); continue; }
+            if (!IncludeArchived && photo.Data.Archived == true) continue;
             if (!MatchesStartDate(photo)) continue;
             if (outcome == SelectionOutcome.OnlyAlone) { aloneOnly[photo] = null; continue; }
             if (outcome == SelectionOutcome.Ready && matched.Count != 0)
@@ -473,12 +504,16 @@ public sealed class Selection
             Album.Info.AlbumId,
             Album.Info.Generation,
             withOthersMembers is { Length: > 0 } ? withOthersMembers : null,
-            aloneChoices.Length > 0 ? aloneChoices : null);
+            aloneChoices.Length > 0 ? aloneChoices : null,
+            IncludeArchived,
+            IncludePets);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
     {
         ClearComparison();
+        IncludeArchived = saved.IncludeArchived;
+        IncludePets = saved.IncludePets;
         StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
             ? savedStart : null;
@@ -604,6 +639,8 @@ public sealed class Selection
 
     internal Choice[] Reviewed()
     {
+        if (ConflictingRuleMembers().Length > 0)
+            throw new ImportProblem("Give every label for the same person the same rule before sending.");
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
         if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)

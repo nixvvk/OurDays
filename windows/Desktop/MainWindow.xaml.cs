@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived;
 
     public MainWindow() : this(null, null) { }
 
@@ -145,10 +145,19 @@ public partial class MainWindow : Window
                     "Цей звіт залишається на комп’ютері. Тут можна зупинитися або під’єднатися до сімейного альбому.");
                 Report.Text = library.Counts();
                 LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
+                bool missingParts = library.MissingParts is { Length: > 0 };
+                MissingPartsPanel.Visibility = missingParts ? Visibility.Visible : Visibility.Collapsed;
+                if (missingParts)
+                {
+                    MissingPartsText.Text = Strings.T(
+                        $"Missing Takeout archive parts: {string.Join(", ", library.MissingParts!)}. Download the missing parts for accurate people labels, or tick below to import the parts you have.",
+                        $"Бракує частин архіву Takeout: {string.Join(", ", library.MissingParts!)}. Завантажте відсутні частини для точних підписів людей або позначте нижче, щоб імпортувати наявні частини.");
+                    AllowMissingPartsCheck.IsChecked = false;
+                }
                 Samples.Children.Clear();
-                foreach (var photo in library.Photos.Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
+                foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
                 Next.Content = Strings.T("Connect", "Під’єднатися");
-                Next.IsEnabled = library.Photos.Count > 0;
+                Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
                 break;
             case 2:
                 Heading.Text = Strings.T("Who belongs in the album?", "Кого додати до альбому?");
@@ -168,7 +177,9 @@ public partial class MainWindow : Window
                     " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
                 RenderLabels();
                 RenderMemberRules();
+                SyncPetsControl();
                 Next.Content = Strings.T("Review photos", "Переглянути фото");
+                Next.IsEnabled = selection.ConflictingRuleMembers().Length == 0;
                 break;
             case 3:
                 Heading.Text = Strings.T("Review your photos", "Перевірте вибрані фото");
@@ -233,6 +244,13 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MissingPartsToggled(object sender, RoutedEventArgs args)
+    {
+        if (step != 1 || library == null) return;
+        bool missingParts = library.MissingParts is { Length: > 0 };
+        Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
+    }
+
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
     private async void CheckClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: true);
 
@@ -242,7 +260,12 @@ public partial class MainWindow : Window
         if (finished) { Reset(); return; }
         if (step == 2)
         {
-            bool scansMode = selection!.Album.Info.Scans && ScansCheck.IsChecked == true;
+            if (selection!.ConflictingRuleMembers().Length > 0)
+            {
+                Feedback.Text = Strings.TranslateProblem("Give every label for the same person the same rule before sending.");
+                return;
+            }
+            bool scansMode = selection.Album.Info.Scans && ScansCheck.IsChecked == true;
             if (scansMode)
             {
                 int? scanYear = null;
@@ -317,6 +340,7 @@ public partial class MainWindow : Window
                 var path = chosenFolder!;
                 bool takeout = Google.IsChecked == true;
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
+                library?.ReleaseArchives();
                 library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
@@ -351,6 +375,7 @@ public partial class MainWindow : Window
                     StartDateHint.Visibility = Visibility.Collapsed;
                 }
                 SyncStartDateControls();
+                SyncArchivedControls();
                 SyncSenderControls();
                 SyncScansControls();
                 SaveChoices();
@@ -450,6 +475,7 @@ public partial class MainWindow : Window
             Feedback.Text = TextForPreview("Reading saved folder…", "Читаємо збережену папку…");
             bool takeout = pending.Source == "google-takeout";
             Google.IsChecked = takeout;
+            library?.ReleaseArchives();
             library = await Task.Run(() => Library.Scan(pending.Root, takeout, stop), stop);
             Address.Text = saved.Address;
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
@@ -466,6 +492,7 @@ public partial class MainWindow : Window
                 rulesChanged = true;
             }
             SyncStartDateControls();
+            SyncArchivedControls();
             SyncSenderControls();
             SyncScansControls();
             BuildTags();
@@ -627,6 +654,86 @@ public partial class MainWindow : Window
         SaveChoices();
     }
 
+    private void SyncArchivedControls()
+    {
+        syncingArchived = true;
+        try
+        {
+            if (selection == null || (selection.ArchivedCount == 0 && selection.TrashedCount == 0))
+            {
+                ArchivedPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            ArchivedPanel.Visibility = Visibility.Visible;
+            if (selection.ArchivedCount > 0)
+            {
+                IncludeArchivedCheck.Visibility = Visibility.Visible;
+                IncludeArchivedCheck.Content = Strings.T(
+                    $"Include archived Google Photos ({selection.ArchivedCount:N0})",
+                    $"Додавати фото з архіву Google Photos ({selection.ArchivedCount:N0})");
+                IncludeArchivedCheck.IsChecked = selection.IncludeArchived;
+            }
+            else
+            {
+                IncludeArchivedCheck.Visibility = Visibility.Collapsed;
+            }
+            if (selection.TrashedCount > 0)
+            {
+                TrashedHint.Text = Strings.T(
+                    $"{selection.TrashedCount:N0} photos in Google Photos trash are skipped automatically.",
+                    $"Фото в кошику Google Photos ({selection.TrashedCount:N0}) пропускаються автоматично.");
+                TrashedHint.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TrashedHint.Text = "";
+                TrashedHint.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally { syncingArchived = false; }
+    }
+
+    private void ArchivedToggled(object sender, RoutedEventArgs e)
+    {
+        if (syncingArchived || selection == null) return;
+        selection.SetIncludeArchived(IncludeArchivedCheck.IsChecked == true);
+        rulesChanged = true;
+        SaveChoices();
+    }
+
+    private bool syncingPets;
+
+    private void SyncPetsControl()
+    {
+        if (selection == null || !selection.Album.Info.Members.Any(m => m.IsPet))
+        {
+            IncludePetsCheck.Visibility = Visibility.Collapsed;
+            return;
+        }
+        syncingPets = true;
+        try
+        {
+            IncludePetsCheck.Visibility = Visibility.Visible;
+            IncludePetsCheck.Content = Strings.T(
+                "Include pets (and count them with “Only with others”)",
+                "Додавати улюбленців (і враховувати їх для «Тільки разом з іншими»)");
+            IncludePetsCheck.IsChecked = selection.IncludePets;
+        }
+        finally
+        {
+            syncingPets = false;
+        }
+    }
+
+    private void PetsToggled(object sender, RoutedEventArgs e)
+    {
+        if (syncingPets || selection == null) return;
+        selection.SetIncludePets(IncludePetsCheck.IsChecked == true);
+        rulesChanged = true;
+        if (!selection.Library.IsTakeout) selection.ReapplyWithOthersToChoices();
+        SaveChoices();
+    }
+
     private void SyncStartDateControls()
     {
         syncingStartDate = true;
@@ -658,12 +765,13 @@ public partial class MainWindow : Window
     {
         finished = false;
         selection = null;
+        library?.ReleaseArchives();
         library = null;
         marked.Clear();
         dateLabels.Clear();
         visible = [];
         foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
-        MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = Visibility.Collapsed;
+        MissingPartsPanel.Visibility = MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;
@@ -701,5 +809,11 @@ public partial class MainWindow : Window
     {
         try { Process.Start(new ProcessStartInfo(selection!.Album.Address.AbsoluteUri) { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) { Feedback.Text = Strings.T("Open the address above in your browser.", "Відкрийте адресу вище у вашому браузері."); }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        library?.ReleaseArchives();
+        base.OnClosed(e);
     }
 }

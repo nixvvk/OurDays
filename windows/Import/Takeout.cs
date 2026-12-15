@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -6,34 +7,49 @@ namespace OurDays.Import;
 
 public enum Match { Folder, Matched, Missing, Ambiguous, Invalid }
 
-public sealed record Metadata(Match Status, string[] People, DateTimeOffset? TakenAt = null, string? Location = null)
+public sealed record Metadata(
+    Match Status,
+    string[] People,
+    DateTimeOffset? TakenAt = null,
+    string? Location = null,
+    bool? Trashed = null,
+    bool? Archived = null,
+    bool? Favorited = null)
 {
     public static Metadata Empty(Match status) => new(status, []);
 }
 
-// Match within one directory only. A shortened name may belong to more than one photo.
+internal readonly record struct TakeoutSourceItem(string Name, long Length, Func<Stream> OpenRead);
+
+// Match within one logical directory only. A shortened name may belong to more than one photo.
 internal sealed class Takeout
 {
     private sealed record Entry(string Name, string? Title, Metadata Data);
     private readonly Dictionary<string, List<Entry>> byName = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Entry>> byTitle = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> owners = new(StringComparer.OrdinalIgnoreCase);
+    private readonly bool incompleteArchive;
 
     internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop)
+        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false) { }
+
+    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false)
     {
-        foreach (var file in files)
+        this.incompleteArchive = incompleteArchive;
+        foreach (var item in items)
         {
             stop.ThrowIfCancellationRequested();
-            if (Library.IsPhoto(file))
+            string normalizedName = item.Name.Normalize(NormalizationForm.FormC);
+            if (Library.IsPhotoName(normalizedName))
             {
-                foreach (var (key, rank) in Variants(file.Name))
+                foreach (var (key, rank) in Variants(normalizedName))
                     if (rank < 10) owners[key] = owners.GetValueOrDefault(key) + 1;
             }
-            else if (file.Extension.Equals(".json", StringComparison.OrdinalIgnoreCase))
+            else if (Path.GetExtension(normalizedName).Equals(".json", StringComparison.OrdinalIgnoreCase))
             {
-                var entry = Parse(file);
+                var entry = Parse(normalizedName, item.Length, item.OpenRead);
                 Add(byName, entry.Name, entry);
-                if (entry.Title is { Length: > 0 } title) Add(byTitle, title, entry);
+                if (entry.Title is { Length: > 0 } title) Add(byTitle, title.Normalize(NormalizationForm.FormC), entry);
             }
         }
     }
@@ -46,24 +62,39 @@ internal sealed class Takeout
 
     internal Metadata Find(string name)
     {
+        string normalized = name.Normalize(NormalizationForm.FormC);
         var ranks = new Dictionary<Entry, int>();
         void Consider(List<Entry>? entries, int rank)
         {
             if (entries == null) return;
             foreach (var item in entries)
             {
-                int score = rank - (item.Title == name ? 1 : 0);
+                int score = rank - (string.Equals(item.Title?.Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
                 ranks[item] = Math.Min(score, ranks.GetValueOrDefault(item, int.MaxValue));
             }
         }
-        foreach (var (key, rank) in Variants(name)) Consider(byName.GetValueOrDefault(key), rank);
-        Consider(byTitle.GetValueOrDefault(name), 5);
+        foreach (var (key, rank) in Variants(normalized)) Consider(byName.GetValueOrDefault(key), rank);
+        Consider(byTitle.GetValueOrDefault(normalized), 5);
         if (ranks.Count == 0) return Metadata.Empty(Match.Missing);
         int best = ranks.Values.Min();
         var matches = ranks.Where(p => p.Value == best).Select(p => p.Key).ToArray();
-        if (matches.Length != 1 || (owners.GetValueOrDefault(matches[0].Name) > 1 && matches[0].Title != name))
+        if (matches.Length != 1)
             return Metadata.Empty(Match.Ambiguous);
-        return matches[0].Data;
+        var chosen = matches[0];
+        if (incompleteArchive)
+        {
+            // When any part is missing or unreadable, never guess on non-exact, title-only, or owner-dependent matches.
+            bool exactPrimaryName = string.Equals(chosen.Name, normalized + ".json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(chosen.Name, normalized + ".supplemental-metadata.json", StringComparison.OrdinalIgnoreCase);
+            bool hasCompetingCandidates = ranks.Count > 1;
+            if (!exactPrimaryName || hasCompetingCandidates || owners.GetValueOrDefault(chosen.Name) > 1)
+                return Metadata.Empty(Match.Ambiguous);
+            return chosen.Data;
+        }
+        if (owners.GetValueOrDefault(chosen.Name) > 1
+            && !string.Equals(chosen.Title?.Normalize(NormalizationForm.FormC), normalized, StringComparison.OrdinalIgnoreCase))
+            return Metadata.Empty(Match.Ambiguous);
+        return chosen.Data;
     }
 
     private static Dictionary<string, int> Variants(string name)
@@ -101,15 +132,32 @@ internal sealed class Takeout
     private static string? Text(JsonElement obj, string key) =>
         Field(obj, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
-    private static Entry Parse(FileInfo file)
+    private static bool? Flag(JsonElement obj, string key) => Field(obj, key).ValueKind switch
     {
-        var bad = new Entry(file.Name, null, Metadata.Empty(Match.Invalid));
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        _ => null
+    };
+
+    private static Entry Parse(string name, long length, Func<Stream> openRead)
+    {
+        var bad = new Entry(name, null, Metadata.Empty(Match.Invalid));
         try
         {
-            if (file.Length is <= 0 or > 2_097_152) return bad;
-            using var stream = file.OpenRead();
-            if (stream.Length != file.Length) return bad;
-            using var doc = JsonDocument.Parse(stream);
+            if (length is <= 0 or > 2_097_152) return bad;
+            using var stream = openRead();
+            using var buffer = new MemoryStream((int)Math.Min(length, 2_097_152));
+            byte[] chunk = new byte[16384];
+            int total = 0, read;
+            while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                total += read;
+                if (total > 2_097_152) return bad;
+                buffer.Write(chunk, 0, read);
+            }
+            if (total != length) return bad;
+            buffer.Position = 0;
+            using var doc = JsonDocument.Parse(buffer);
             var obj = doc.RootElement;
             if (obj.ValueKind != JsonValueKind.Object) return bad;
             var people = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -133,9 +181,13 @@ internal sealed class Takeout
                     break;
                 }
             }
-            return new Entry(file.Name, Text(obj, "title"), new Metadata(Match.Matched, people.ToArray(), time, location));
+            bool? trashed = Flag(obj, "trashed");
+            bool? archived = Flag(obj, "archived");
+            bool? favorited = Flag(obj, "favorited");
+            return new Entry(name, Text(obj, "title"),
+                new Metadata(Match.Matched, people.ToArray(), time, location, trashed, archived, favorited));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or InvalidDataException)
         {
             return bad;
         }

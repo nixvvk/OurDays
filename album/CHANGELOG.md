@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Windows app: Google Takeout .zip parts read directly
+
+A family no longer has to unpack a Google Takeout export before importing it. The Windows app reads the .zip parts as they are. It matches each photo with the information Google keeps beside it, in the same folder, across parts. If a part is missing or damaged, the app keeps only matches that are certain. A damaged photo is skipped and counted, and the import goes on. Photos in Google's trash are skipped, and archived ones are counted. Checked: the shared Takeout examples and the Windows checks, including a missing part and a damaged photo. No real export used. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Mac app: reading a Google Takeout export (first part)
 
 The Mac app can now read the information Google Takeout keeps beside each photo, from every part of one export: people labels, capture time, place, and the favourite, archived and in-trash marks. It matches a photo to its information only when that is certain. Otherwise it reports the photo as uncertain and does not guess. A shared fictional export checks the Mac and Windows readers against the same expected answers. Choosing an export in the window comes in a later change. Checked: the shared examples, the Mac build and the full local run. No real export or account used. No deployment.

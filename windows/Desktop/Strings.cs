@@ -59,6 +59,8 @@ internal static class Strings
                 "Виберіть принаймні одного члена сім’ї або домашнього улюбленця.",
             "Check the selected photos and exclusions again." =>
                 "Перевірте вибрані фото й винятки ще раз.",
+            "Give every label for the same person the same rule before sending." =>
+                "Виберіть однакове правило для всіх підписів однієї людини перед надсиланням.",
             "Saved import state could not be read. Review your choices again." =>
                 "Не вдалося прочитати збережений стан імпорту. Перевірте вибір ще раз.",
             "Saved import state has an unsupported version. Review your choices again." =>
@@ -71,6 +73,14 @@ internal static class Strings
                 "Введіть чотиризначний рік або виберіть «Рік невідомий».",
             "This album does not support importing scans of old photos yet. Update the album service first." =>
                 "Цей альбом ще не підтримує імпорт сканів старих фото. Спочатку оновіть сервіс альбому.",
+            "Choose at least one Google Takeout ZIP archive." =>
+                "Виберіть принаймні один архів ZIP із Google Takeout.",
+            "The archived photo exceeds the safety size limit." =>
+                "Фото в архіві перевищує безпечне обмеження розміру.",
+            "Could not read this photo from the archive. Check the ZIP file and try again." =>
+                "Не вдалося прочитати це фото з архіву. Перевірте файл ZIP і спробуйте ще раз.",
+            "The Google Takeout metadata files exceed the 256 MB memory safety limit. Split the export into smaller folders and try again." =>
+                "Файли метаданих Google Takeout перевищують безпечне обмеження пам’яті 256 МБ. Розділіть експорт на менші папки й спробуйте ще раз.",
             _ => message
         };
     }
@@ -105,7 +115,7 @@ internal static class Strings
         w.Back.Content = "Назад";
         w.Stop.Content = "Зупинити";
         w.Google.Content = "Google Photos Takeout";
-        w.GoogleDesc.Text = "Спочатку розпакуйте всі частини архіву ZIP в одну папку. Залиште файли JSON поруч із фото, щоб визначити дати, місця й людей.";
+        w.GoogleDesc.Text = "Залиште всі частини архіву ZIP в одній папці (або розпакуйте їх разом). Програма читає частини ZIP напряму й поєднує дати, місця, позначки та людей між частинами.";
         w.FolderRadio.Content = "Папка з фото на цьому ПК";
         w.FolderDesc.Text = "Перегляньте фото в папці та підпапках. Виберіть знімки й позначте членів сім’ї чи улюбленців вручну.";
         w.SourceTryHeading.Text = "Спочатку спробуйте невелику папку";
@@ -113,6 +123,7 @@ internal static class Strings
         w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
         w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
         w.CopyCountsButton.Content = "Скопіювати лише підсумки";
+        w.AllowMissingPartsCheck.Content = "Імпортувати наявні частини";
         w.ScansCheck.Content = "Це скани старих фото?";
         w.ScansHint.Text = "Ігнорувати дати у файлах і вказати один рік для цієї папки або «Рік невідомий».";
         w.ScansUnknownCheck.Content = "Рік невідомий";

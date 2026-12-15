@@ -175,9 +175,16 @@ public sealed class AlbumClient : IDisposable
             try
             {
                 if (item.Choice.Photo.Bytes > maxFileBytes) return SkipReason.TooLarge;
-                var info = new FileInfo(item.Choice.Photo.PathName);
-                if (!info.Exists) return SkipReason.Missing;
-                if (info.Length > maxFileBytes) return SkipReason.TooLarge;
+                if (item.Choice.Photo.Archive is { } zip)
+                {
+                    if (!File.Exists(zip.ArchivePath)) return SkipReason.Missing;
+                }
+                else
+                {
+                    var info = new FileInfo(item.Choice.Photo.PathName);
+                    if (!info.Exists) return SkipReason.Missing;
+                    if (info.Length > maxFileBytes) return SkipReason.TooLarge;
+                }
                 await UploadRaw(endpoint, item, stop).ConfigureAwait(false);
                 return null;
             }
@@ -233,11 +240,20 @@ public sealed class AlbumClient : IDisposable
             {
                 return SkipReason.Unreadable;
             }
+            catch (UnreadablePhotoException)
+            {
+                return SkipReason.Unreadable;
+            }
+            catch (InvalidDataException)
+            {
+                return SkipReason.Unreadable;
+            }
             catch (ImportProblem problem) when (problem.Message == Library.Changed().Message)
             {
                 if (!Directory.Exists(libraryRoot))
                     throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
-                return File.Exists(item.Choice.Photo.PathName) ? SkipReason.Changed : SkipReason.Missing;
+                string backing = item.Choice.Photo.Archive?.ArchivePath ?? item.Choice.Photo.PathName;
+                return File.Exists(backing) ? SkipReason.Changed : SkipReason.Missing;
             }
         }
     }

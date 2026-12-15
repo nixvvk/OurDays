@@ -47,7 +47,7 @@
                             <StackPanel>
                                 <RadioButton x:Name="Google" IsChecked="True" GroupName="Source" FontSize="19"
                                              VerticalContentAlignment="Center" FontWeight="SemiBold" Content="Google Photos Takeout"/>
-                                <TextBlock x:Name="GoogleDesc" Margin="20,7,0,0">Extract all the ZIP parts into one folder first. Keep the JSON files beside the photos so we can match dates, places and people.</TextBlock>
+                                <TextBlock x:Name="GoogleDesc" Margin="20,7,0,0">Keep all ZIP parts in one folder (or extract them together). We read ZIP parts directly and match JSON dates, places, flags and people across parts.</TextBlock>
                             </StackPanel>
                         </Border>
                         <Border Background="#EEF4ED" Padding="22" CornerRadius="12">
@@ -68,6 +68,12 @@
                                 <TextBlock Name="Report" LineHeight="22"/>
                                 <TextBlock Name="LocalStatus" FontWeight="SemiBold" Margin="0,3,0,9"/>
                                 <Button x:Name="CopyCountsButton" HorizontalAlignment="Left" Click="CopyCounts" Content="Copy counts only"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="MissingPartsPanel" Background="#FFF1DF" Padding="12" CornerRadius="8" Margin="0,10,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="MissingPartsText" Foreground="#793C1B" Margin="0,0,0,6"/>
+                                <CheckBox x:Name="AllowMissingPartsCheck" Content="Import the parts I have" Checked="MissingPartsToggled" Unchecked="MissingPartsToggled"/>
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="AlbumAddressHeading" Style="{StaticResource Section}">Your home album address</TextBlock>
@@ -111,7 +117,14 @@
                                 <TextBlock x:Name="StartDateHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <Border x:Name="ArchivedPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <CheckBox x:Name="IncludeArchivedCheck" IsChecked="True" Checked="ArchivedToggled" Unchecked="ArchivedToggled"/>
+                                <TextBlock x:Name="TrashedHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Name="LabelsNote"/>
+                        <CheckBox x:Name="IncludePetsCheck" IsChecked="True" Margin="0,6,0,4" Visibility="Collapsed" Checked="PetsToggled" Unchecked="PetsToggled"/>
                         <TextBlock x:Name="RuleConflictNote" Foreground="#883913" FontSize="13" Margin="0,4,0,6" Visibility="Collapsed"/>
                         <Border x:Name="MemberRulesPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,8,0,8" Visibility="Collapsed">
                             <StackPanel>
