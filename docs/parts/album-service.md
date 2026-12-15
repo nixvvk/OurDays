@@ -16,6 +16,7 @@ Two files make it: `album/hosting/shared_edits.py` (edits, admin, backup, downlo
 ## What it does
 
 - Stores shared edits to events (title, place, notes, hidden photos, removal) with a version number, so two editors cannot overwrite each other.
+- On worker startup, clears unfinished transfers older than a day from the private receiving folder. Files waiting to be processed or retried stay in place. Opening a database for an offline check skips cleanup.
 - Receives photos from the upload page and from import apps. It checks each file, makes clean copies, keeps the original, finds look-alikes and holds back documents and screenshots.
 - Places photos into events, by the day and place of each photo, and keeps the trip rule: a trip holds only photos taken on the trip.
 - Merges the first archive, the uploaded events and the saved edits into the one album the pages see. It leaves hidden photos and removed events out of everything public.

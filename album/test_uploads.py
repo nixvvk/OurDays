@@ -107,6 +107,26 @@ def rgb_profile(adobe=False):
  return bytes(raw)
 
 class UploadTests(unittest.TestCase):
+ def test_worker_start_forgets_old_incomplete_transfers_only(self):
+  import os
+  raw=self.store.root/'raw'
+  old=raw/('a'*32+'.part')
+  fresh=raw/('b'*32+'.part')
+  retry=raw/('c'*32)
+  other=raw/'notes.part'
+  nested=raw/('d'*32+'.part')
+  nested.mkdir()
+  for file in (old,fresh,retry,other):file.write_bytes(b'pending')
+  for file in (old,retry,other):os.utime(file,(1,1))
+  check=UploadStore(self.web,self.store.db,lambda p:{},False)
+  check.close()
+  self.assertTrue(old.exists())
+  service=UploadStore(self.web,self.store.db,lambda p:{})
+  service.close()
+  self.assertFalse(old.exists())
+  self.assertTrue(nested.is_dir())
+  for file in (fresh,retry,other):self.assertEqual(file.read_bytes(),b'pending')
+
  def test_upload_display_profiles_preserve_original_and_fingerprint(self):
   from hosting.uploads import fingerprint
   for label,rgb,profile,expected in (
