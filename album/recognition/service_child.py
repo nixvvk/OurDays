@@ -4,15 +4,25 @@ from pathlib import Path
 import runpy
 import sys
 import threading
+import time
 
 
 def watch_parent():
+    # A blocking read holds the Windows stdin descriptor lock while Python
+    # shuts down. The service keeps its writer open until this process exits.
+    os.set_blocking(0, False)
+
     def monitor():
-        try:
-            while os.read(0, 1):
-                pass
-        finally:
-            os._exit(74)
+        while True:
+            try:
+                if not os.read(0, 1):
+                    break
+            except BlockingIOError:
+                time.sleep(.1)
+            except OSError:
+                break
+        os._exit(74)
+
     threading.Thread(target=monitor, daemon=True).start()
 
 

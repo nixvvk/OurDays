@@ -114,6 +114,18 @@ class IncrementalReader(unittest.TestCase):
                 self.reader.child('read')
             child.kill.assert_called_once()
 
+    def test_worker_exits_while_service_keeps_its_pipe_open(self):
+        helper=Path(read.__file__).with_name('service_child.py')
+        code=("import os,runpy,time; mod=runpy.run_path("+repr(str(helper))+"); "
+              "mod['watch_parent'](); time.sleep(.2); "
+              "raise SystemExit(5 if os.get_blocking(0) else 0)")
+        with subprocess.Popen([sys.executable,'-I','-B','-c',code],stdin=subprocess.PIPE) as worker:
+            try:
+                self.assertEqual(worker.wait(timeout=6),0)
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+
     def test_parent_eof_stops_worker(self):
         helper=Path(read.__file__).with_name('service_child.py')
         code=("import runpy,time; mod=runpy.run_path("+repr(str(helper))+"); "
