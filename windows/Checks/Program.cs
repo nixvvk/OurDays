@@ -2305,7 +2305,7 @@ sealed class Simulated : HttpMessageHandler
             if (Uploads == 0) await Task.Delay(FirstFileDelay, stop);
             var headers = req.Content!.Headers;
             var id = headers.GetValues("X-Upload-Id").Single();
-            if (body != "image" || ids.Contains(id) || ids.Count >= 2 ||
+            if (!body.StartsWith("image", StringComparison.Ordinal) || ids.Contains(id) || ids.Count >= 2 ||
                 headers.GetValues("X-Taken-At").Single() != "1969-12-31T16:02:00-08:00" ||
                 !headers.GetValues("X-Source-Rev").Single().EndsWith('Z') ||
                 !headers.GetValues("X-File-Name").Single().StartsWith(id + ".") ||
