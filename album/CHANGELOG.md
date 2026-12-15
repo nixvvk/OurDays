@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Mac app: reading a Google Takeout export (first part)
+
+The Mac app can now read the information Google Takeout keeps beside each photo, from every part of one export: people labels, capture time, place, and the favourite, archived and in-trash marks. It matches a photo to its information only when that is certain. Otherwise it reports the photo as uncertain and does not guess. A shared fictional export checks the Mac and Windows readers against the same expected answers. Choosing an export in the window comes in a later change. Checked: the shared examples, the Mac build and the full local run. No real export or account used. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — More time for the Mac test jobs
 
 The Mac test jobs on GitHub sometimes stopped at the 30-minute limit before they finished, so a full run looked red for no real failure. Mac jobs now get 45 minutes. Linux and Windows keep 30. The maintainer approved the higher limit. Checked: a full run with every Mac job green. No deployment.
