@@ -489,25 +489,75 @@ static async Task CheckPersistentResume(string parentRoot)
 
 static async Task CheckResilience(string parentRoot)
 {
-    // 1. Damaged/rejected picture (HTTP 400) does not stop the batch; remaining photos succeed and reason is reported in EN & UK.
+    // 1a. A file that exceeds the album's size limit before sending is skipped as TooLarge without uploading it.
     {
-        var folder = Path.Combine(parentRoot, "p2-damaged");
-        var sdir = Path.Combine(parentRoot, "p2-state-damaged");
+        var folder = Path.Combine(parentRoot, "p2-too-large");
+        var sdir = Path.Combine(parentRoot, "p2-state-too-large");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
-        File.WriteAllText(Path.Combine(folder, "b.jpg"), "corrupt-bytes");
+        string bigPath = Path.Combine(folder, "b.jpg");
+        File.WriteAllText(bigPath, "small-at-scan");
         File.WriteAllText(Path.Combine(folder, "c.jpg"), "good-2");
-        var server = new ResumeSimulated { RejectBody = "corrupt-bytes" };
+        var server = new ResumeSimulated();
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        // File grows past the album's 5000-byte limit before sending.
+        File.WriteAllText(bigPath, new string('x', 5001));
+        var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && server.TotalUploads == 2, "oversized file skipped before sending");
+        Check(outcome.Skipped.Length == 1 && outcome.Skipped[0].Reason == SkipReason.TooLarge, "too-large skip reason");
+        Check(SkippedReport.Format(outcome.Skipped, false).Contains("too large") &&
+              SkippedReport.Format(outcome.Skipped, true).Contains("завеликий"), "bilingual too-large report");
+    }
+
+    // 1b. HTTP 400 "Upload interrupted" resends once and succeeds.
+    {
+        var folder = Path.Combine(parentRoot, "p2-interrupted");
+        var sdir = Path.Combine(parentRoot, "p2-state-interrupted");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "good-2");
+        var server = new ResumeSimulated { InterruptedUploads = 1 };
         using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
         var dest = await client.Connect("https://resilient.test");
         var lib = Library.Scan(folder, false);
         var sel = new Selection(lib, dest);
         foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
         var outcome = await client.SendWithState(sel, "win-key", new StateStore(sdir), null, default);
-        Check(outcome.Summary == new Summary(2, 0, 0, 0), "damaged photo skipped while others succeed");
-        Check(outcome.Skipped.Length == 1 && outcome.Skipped[0].Reason == SkipReason.RejectedByAlbum, "damaged skip reason");
-        Check(SkippedReport.Format(outcome.Skipped, false).Contains("damaged") &&
-              SkippedReport.Format(outcome.Skipped, true).Contains("пошкоджений"), "bilingual damaged report");
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && outcome.Skipped.Length == 0 && server.InterruptedUploads == 0,
+            "Upload interrupted 400 resent once and succeeded");
+    }
+
+    // 1c. Any other HTTP 400 (such as low disk space) stops the import with the album's own message and keeps the checkpoint.
+    {
+        var folder = Path.Combine(parentRoot, "p2-low-space");
+        var sdir = Path.Combine(parentRoot, "p2-state-low-space");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "good-1");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "triggers-400");
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "good-2");
+        var server = new ResumeSimulated
+        {
+            RejectBody = "triggers-400",
+            RejectError = "The server is running low on free space"
+        };
+        var st = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 2);
+        var dest = await client.Connect("https://resilient.test");
+        var lib = Library.Scan(folder, false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+        try
+        {
+            await client.SendWithState(sel, "win-key", st, null, default);
+            throw new Exception("400 low on free space did not stop import");
+        }
+        catch (ImportProblem p) when (p.Message == "The server is running low on free space") { }
+        Check(server.FinishCalls == 0, "low-space 400 did not finish the batch");
+        Check(st.Load(dest.Address)?.Pending != null, "low-space 400 kept checkpoint for Resume");
     }
 
     // 2. File in use (locked on Windows with FileShare.None; on Unix verify deleted/vanished mid-upload) does not stop batch.
@@ -596,6 +646,8 @@ sealed class ResumeSimulated : HttpMessageHandler
     public int BatchesCreated, TotalUploads, FinishCalls;
     public int AfterUploads;
     public string? RejectBody;
+    public string RejectError = "The server is running low on free space";
+    public int InterruptedUploads;
     public int TransientDisconnects, Transient503s;
     public Action? OnHitUpload;
     public readonly HashSet<string> FinishedIds = new(StringComparer.Ordinal);
@@ -649,7 +701,12 @@ sealed class ResumeSimulated : HttpMessageHandler
 
         if (path.EndsWith("/files"))
         {
-            if (RejectBody != null && body == RejectBody) return Reply(new { error = "Corrupt image" }, 400);
+            if (InterruptedUploads > 0)
+            {
+                InterruptedUploads--;
+                return Reply(new { error = "Upload interrupted. Please send the file again." }, 400);
+            }
+            if (RejectBody != null && body == RejectBody) return Reply(new { error = RejectError }, 400);
             string id = req.Content!.Headers.GetValues("X-Upload-Id").Single();
             string rev = req.Content.Headers.GetValues("X-Source-Rev").Single();
             batch.Received[id] = rev;

@@ -88,7 +88,7 @@ public enum SkipReason
     Missing,
     Changed,
     Unreadable,
-    RejectedByAlbum
+    TooLarge
 }
 
 public sealed record SkippedFile(string Relative, SkipReason Reason);
@@ -113,9 +113,9 @@ public static class SkippedReport
                 SkipReason.Changed => ukrainian
                     ? $"Пропущено (файл змінився під час надсилання): {n:N0}. Повторіть імпорт, щоб надіслати оновлену версію."
                     : $"Skipped (file changed during upload): {n:N0}. Run import again to send the updated version.",
-                SkipReason.RejectedByAlbum => ukrainian
-                    ? $"Пропущено (пошкоджений або непідтримуваний файл): {n:N0}. Перевірте файл перед повторною спробою."
-                    : $"Skipped (damaged or unsupported picture): {n:N0}. Check the file before trying again.",
+                SkipReason.TooLarge => ukrainian
+                    ? $"Пропущено (завеликий файл для альбому): {n:N0}. Зменште розмір файлу або залиште його поза імпортом."
+                    : $"Skipped (too large for the album): {n:N0}. Reduce the file size or leave it out.",
                 _ => ukrainian
                     ? $"Пропущено (не вдалося прочитати файл): {n:N0}. Перевірте права доступу й повторіть імпорт."
                     : $"Skipped (could not read file): {n:N0}. Check file permissions and run import again."

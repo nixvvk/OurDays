@@ -28,9 +28,28 @@ public sealed class AlbumClient : IDisposable
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
     private sealed record Item(Choice Choice, string Id, string? DateHint);
-    private sealed class StatusProblem(HttpStatusCode code, string message) : Exception(message)
+    private sealed class StatusProblem(HttpStatusCode code, string message, string? serverError = null) : Exception(message)
     {
         public HttpStatusCode Code { get; } = code;
+        public string? ServerError { get; } = serverError;
+    }
+
+    private static string? TryReadAlbumError(byte[] bytes)
+    {
+        if (bytes.Length == 0) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("error", out var err)
+                && err.ValueKind == JsonValueKind.String)
+            {
+                var text = err.GetString()?.Trim();
+                if (!string.IsNullOrEmpty(text)) return text;
+            }
+        }
+        catch (JsonException) { }
+        return null;
     }
     private static ImportProblem Unexpected() => new("Unexpected response from the album. Check its address and import version.");
 
@@ -79,8 +98,13 @@ public sealed class AlbumClient : IDisposable
             {
                 if ((int)response.StatusCode is >= 300 and < 400)
                     throw new ImportProblem("The album redirected the request. Enter the final address directly.");
+                byte[] errBytes = [];
+                try { errBytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is HttpRequestException or IOException) { }
+                var albumError = TryReadAlbumError(errBytes);
                 throw new StatusProblem(response.StatusCode,
-                    $"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.");
+                    albumError ?? $"The album returned HTTP {(int)response.StatusCode}. Check its address and upload settings.",
+                    albumError);
             }
             var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
             return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw Unexpected();
@@ -138,9 +162,10 @@ public sealed class AlbumClient : IDisposable
     }
 
     private async Task<SkipReason?> TryUploadResilient(
-        Uri endpoint, Item item, string libraryRoot, IProgress<string>? progress, CancellationToken stop)
+        Uri endpoint, Item item, string libraryRoot, long maxFileBytes, IProgress<string>? progress, CancellationToken stop)
     {
         bool fileRetried = false;
+        bool interruptedRetried = false;
         int netAttempt = 0;
         while (true)
         {
@@ -149,12 +174,20 @@ public sealed class AlbumClient : IDisposable
                 throw new ImportProblem("The chosen photo folder is no longer available. Reconnect the drive or check the folder, then choose Resume import.");
             try
             {
+                if (item.Choice.Photo.Bytes > maxFileBytes) return SkipReason.TooLarge;
+                var info = new FileInfo(item.Choice.Photo.PathName);
+                if (!info.Exists) return SkipReason.Missing;
+                if (info.Length > maxFileBytes) return SkipReason.TooLarge;
                 await UploadRaw(endpoint, item, stop).ConfigureAwait(false);
                 return null;
             }
-            catch (StatusProblem problem) when (problem.Code == HttpStatusCode.BadRequest)
+            catch (StatusProblem problem) when (problem.Code == HttpStatusCode.BadRequest
+                && !interruptedRetried
+                && problem.ServerError?.Contains("Upload interrupted", StringComparison.OrdinalIgnoreCase) == true)
             {
-                return SkipReason.RejectedByAlbum;
+                interruptedRetried = true;
+                progress?.Report("Connection interrupted — retrying (1 of 1)…");
+                if (retryDelay > TimeSpan.Zero) await Task.Delay(retryDelay, stop).ConfigureAwait(false);
             }
             catch (Exception ex) when (netAttempt < maxRetries && IsTransientProblem(ex, stop))
             {
@@ -466,7 +499,7 @@ public sealed class AlbumClient : IDisposable
                                 readyToFinish.Add(item);
                                 continue;
                             }
-                            var skip = await TryUploadResilient(endpoint, item, review.Library.Root, progress, stop);
+                            var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
                             if (skip is { } reason)
                             {
                                 skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
@@ -534,7 +567,7 @@ public sealed class AlbumClient : IDisposable
             {
                 stop.ThrowIfCancellationRequested();
                 progress?.Report($"Sending photo {++done:N0} of {count:N0}…");
-                var skip = await TryUploadResilient(endpoint, item, review.Library.Root, progress, stop);
+                var skip = await TryUploadResilient(endpoint, item, review.Library.Root, review.Album.Limits.MaxFileBytes, progress, stop);
                 if (skip is { } reason)
                 {
                     skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
