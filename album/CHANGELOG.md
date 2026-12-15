@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Guide: export photos with Google Takeout
+
+Families who move photos from Google Photos had no guide for requesting the export. A new page in `docs/guides/` explains the Takeout settings, the wait, downloading every archive part, and the import on Windows, without sharing the Google account. Checked: the documentation check. No code change, no deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Plain messages from the upload helper
 
 The upload helper printed a Python traceback when given an address that is not the album, or a progress file from another folder or album. It now prints one plain line in English or Ukrainian. The upload guide also includes the album's port in its HTTPS and other addresses. Found by a second rehearsal install with a made-up family. Checked: focused tests and the full run. No deployment.
