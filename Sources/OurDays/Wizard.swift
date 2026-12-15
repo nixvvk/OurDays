@@ -21,6 +21,7 @@ final class Wizard: ObservableObject {
         didSet { plan = policy.plan(library) }
     }
     @Published var plan = Plan()
+    @Published var examplesOpen = false
     @Published var issues: [CardIssue] = []
     private var expected: [String: Person] = [:]
     @Published var album: AlbumInfo? { didSet { clearComparison() } }
@@ -92,10 +93,23 @@ final class Wizard: ObservableObject {
     var shown: [Person] {
         library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
+    var participantCount: Int {
+        let people = library.people.filter { !$0.pet && policy.rules[$0.id]?.selected == true }
+        return Set(people.map { policy.aliases[$0.id] ?? $0.id }).count + (!demo && policy.includePets ? 1 : 0)
+    }
+
+    func reviewDestination() {
+        expected = history.includedCards ?? [:]
+        issues = policy.cardIssues(in: library, previous: expected)
+        needsNaming = nil
+        query = ""
+        stage = .people
+        message = previewText("This album has its own choices. Check the people and pet rules before continuing.",
+                              "Цей альбом має власні налаштування. Перевірте правила для людей і тварин.")
+    }
+
     var allowed: Bool {
-        guard issues.isEmpty, !plan.paused else { return false }
-        if policy.minimum > 1 { return policy.included.count >= policy.minimum }
-        return !policy.included.isEmpty || (!demo && policy.includePets)
+        issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && participantCount >= policy.minimum
     }
 
     // After repairing an inclusion, let the owner reach Rules to adjust a
@@ -134,6 +148,7 @@ final class Wizard: ObservableObject {
         Binding(get: { self.policy.rules[person.id] ?? .neutral }, set: { rule in
             var value = self.policy
             value.rules[person.id] = rule
+            if rule == .neutral { value.aliases.removeValue(forKey: person.id) }
             self.policy = value
         })
     }

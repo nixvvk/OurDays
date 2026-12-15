@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Mac app: "Only together" and distinct members
+
+A family can now mark someone "Only together": their photos are sent only when another chosen person or an allowed pet is also in the picture. Before, two People cards for the same person could count as two people, and a dog in the picture was only used when no chosen person was there. Now members are counted once, a pet takes one place, and Keep out still blocks the whole photo. Skipped photos stay on the Mac; a few can be checked there. Moving to another album keeps only the exclusions. Checked: 20 shared examples at both minimums, the Mac build, import checks and the full local run. No real library used. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — People and pets get display groups
 
 The album, TV and import apps will let a family show or hide whole groups: Family, Relatives, Friends and Pets. The service now keeps a group for every member. Old settings without one load as Family for people and Pets for pets. Older import apps ignore the new optional field. Checked: new tests for old settings, an old editor, invalid pairs and contract 2, plus the full local run. No deployment.

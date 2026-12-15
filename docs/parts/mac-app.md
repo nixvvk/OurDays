@@ -14,7 +14,7 @@ The Mac app is a window with five steps. It reads the People cards of one Apple 
 ## What it does
 
 - Reads the People and pets index of the System Photo Library the person picks, and lists the named cards with photo counts.
-- Lets the person mark each card "Include", "No rule" or "Keep out", and sets further rules (minimum people, start date, favorites, pets).
+- Lets the person mark each person "Include", "Only together", "No rule" or "Keep out", and sets further rules (minimum people, start date, favorites, pets).
 - Connects to the album, matches each included card to an album member, and shows a preview of how many photos are selected.
 - Sends the selected photos to the album in batches and can stop and resume.
 - Writes private local copies and a manifest to a new folder instead of sending.
@@ -59,7 +59,7 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 | 1 | paused | A card the rules use is missing from the People index, or the index could not be read. The whole run pauses. |
 | 2 | hidden | The photo is hidden in Photos. |
 | 3 | blocked | Any person or pet card on the photo is set to "Keep out". This blocks the whole photo, even when an included person is also in it. |
-| 4 | no match | Fewer included people than the minimum. People matched to the same album member count once. A pet card never counts as a person. |
+| 4 | no match or onlyAlone | Each selected member counts once across all their cards. A permitted pet adds one place at most. A lone "Only together" member is counted separately at either minimum. |
 | 5 | skipped | Start date is set and the photo has no capture date or an earlier one; or the photo is a screenshot; or "Only include favorites" is on and the photo is not a favorite. |
 | 6 | held | `needsReview` is set. The real scan never sets this flag. Only the demo library does. |
 | 7 | known | In a real import, selected revisions are checked against the album on this run. Only the demo simulates local matches. |
@@ -67,9 +67,11 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 
 Details:
 
-- "Included people per photo" is "At least one" or "At least two". "At least two" is available only when two or more cards are included. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
+- "Included people per photo" is "At least one" or "At least two". "At least two" needs two distinct selected members, including at most one permitted pet. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
-- "Include dogs and cats" starts off for a new library. Existing saved choices are kept. When on, a photo with no included person and with a dog or cat that Apple's Vision framework detects (label "dog" or "cat", confidence 0.7 or more, on a 512 pixel preview) is also selected, unless the photo is blocked or fails another rule. Such a photo is sent with `pet: true` and may include a mapped pet. See the note under Limits.
+- "Include dogs and cats" starts off. A pet card and a Vision detection together count once. Vision checks only photos whose selection could change. Unknown results add nothing. A permitted pet alone qualifies only at minimum one.
+- "Only together" needs another selected member or an allowed pet. If a label is missing, check up to 12 random skipped examples locally, correct the labels in Photos and refresh. Skipped examples stay on this computer.
+- A different album gets its own choices. Check the rules again when switching destinations. Keep out remains in force. A restored generation requires fresh permission.
 - **Everything** applies the people and privacy rules across all dates. **Since a date** includes the selected day from local midnight and skips earlier and undated photos. The Mac still reads catalog metadata for People and exclusions. People, replacements and album mapping use the largest face in range, falling back to an older or undated example if needed. These crops stay on this Mac with network access off. The date still limits Preview matches, pet checks, export, receipt checks and sending. The separate optional library availability check still covers all visible stills.
 - After connecting to an album with visible pictures and a usable newest day, a Mac with no receipts or pending batch offers a start day 30 calendar days earlier. You can accept it, pick another day or keep Everything. This overlap can catch recent additions. It can miss older pictures that have never been sent. A pending transfer keeps its date range.
 - The "Skip screenshots" switch is on and cannot be turned off.
@@ -79,7 +81,7 @@ Details:
 
 After connecting, the app matches each included card to an album member of the same kind (person or pet). A match needs exactly one member whose name or alias equals the card name, ignoring case and spaces. Otherwise the person chooses a member in the picker "Album member". An unnamed group has no automatic match. A person can include an unnamed group and match it to a member by hand, using a face crop shown on screen. Crops stay on screen.
 
-"Send to album" stays disabled until every included card has a member.
+The picker groups members by family, relatives, friends and pets. Send stays disabled until every included card has a match and all cards mapped to the same member agree on the rule. Resolve conflicts in People.
 
 ### What it reads
 
@@ -118,7 +120,7 @@ The app never sends:
 - the library path or any file path;
 - thumbnails or pet check results (only the `pet` flag of a selected photo).
 
-A photo that the app does not select is never sent. The pet check does read a small preview of photos that have no included person, and the optional iCloud check reads each visible still without keeping it.
+A photo that the app does not select is never sent. The pet check reads a small preview only when a pet could change the result, and the optional iCloud check reads each visible still without keeping it.
 
 The app contacts one origin only. Rules for the address (`AlbumAddress`): `https` with any host, or `http` only with a private IPv4 literal (10.x, 127.x, 172.16 to 172.31, 192.168) or loopback; no path, query, user or fragment; redirects are refused; no cookies; no cache.
 
@@ -134,7 +136,7 @@ One JSON file per library at `~/Library/Application Support/OurDays/<hash>.json`
 
 The optional `includedCards` field remembers local display labels of included cards to help repair a later change. Excluded names and face crops are never written to that field. Older histories with IDs alone still load. The file is written when connecting to an album, when pressing "Preview", before bytes are sent and during sending (after the first file, every 16th file and after each skipped file). The sidebar says "Rules and import history stay on this Mac."
 
-"Start over" clears the window but does not delete this file. Choosing the same library again reloads it. The app stores member matches and receipts by album ID. Moving the album keeps those matches. A replacement album or restored generation needs a fresh check. A pending batch can resume only on the same album generation. For older albums without identity fields, an address change requires checking the mapping again. Local receipts never remove an eligible file from the server check.
+"Start over" clears the window but does not delete this file. Choosing the same library again reloads it. The app stores rules, member matches, local included-card labels and receipts by album ID. Moving the album keeps those matches. A replacement album or restored generation needs a fresh check. A pending batch can resume only on the same album generation. For older albums without identity fields, an address change requires checking the mapping again. Local receipts never remove an eligible file from the server check.
 
 The app also saves, only when the person presses "Save numbers…", a JSON file `OurDays-Check.json` with counts from the Library check.
 
@@ -165,7 +167,7 @@ Exact labels are in quotes.
 | "Check which photos need iCloud" | Library check sheet | Tests each visible still locally without network and discards the data. "Stop" cancels |
 | "Save numbers…" | Library check sheet | Saves `OurDays-Check.json` |
 | "Find a person", "Refresh" | People | Filters the list or rereads Photos. A missing card with a rule opens **Review saved choices** |
-| "Include" / "No rule" / "Keep out" | People, per card | Sets the rule. For unnamed groups the middle option reads "Nobody we need" |
+| "Include" / "Only together" / "No rule" / "Keep out" | People, per card | Sets the rule. For unnamed groups the neutral option reads "Nobody we need" |
 | "Review largest unnamed groups", "Show 20 more", "Hide unnamed groups" | People | Lists unnamed groups with face crops, largest first, 20 at a time |
 | Count line | People | "N included", "N kept out", "N matching photos" |
 | "No, continue with my choices" / "Yes, I need to name someone first" | Privacy | Required answer. "Yes" blocks "Continue" until a refresh. "Refresh and check People" rereads the library |

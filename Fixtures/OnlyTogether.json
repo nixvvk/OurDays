@@ -1,0 +1,34 @@
+{
+  "cards": [
+    {"id": "a", "member": "sky", "rule": "withOthers"},
+    {"id": "a2", "member": "sky", "rule": "withOthers"},
+    {"id": "b", "member": "fern", "rule": "include"},
+    {"id": "b2", "member": "fern", "rule": "include"},
+    {"id": "c", "member": "reed", "rule": "withOthers"},
+    {"id": "d", "member": "pine", "rule": "exclude"},
+    {"id": "n", "member": "lake", "rule": "neutral"},
+    {"id": "p", "member": "pip", "rule": "include", "pet": true}
+  ],
+  "cases": [
+    {"id": "one-restricted", "cards": ["a"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "two-labels-one-member", "cards": ["a", "a2"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "one-included", "cards": ["b"], "pet": false, "includePets": false, "one": "ready", "two": "noMatch"},
+    {"id": "two-included-labels-one-member", "cards": ["b", "b2"], "pet": false, "includePets": false, "one": "ready", "two": "noMatch"},
+    {"id": "two-selected", "cards": ["a", "b"], "pet": false, "includePets": false, "one": "ready", "two": "ready"},
+    {"id": "two-restricted", "cards": ["a", "c"], "pet": false, "includePets": false, "one": "ready", "two": "ready"},
+    {"id": "restricted-and-neutral", "cards": ["a", "n"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "none", "cards": ["n"], "pet": false, "includePets": false, "one": "noMatch", "two": "noMatch"},
+    {"id": "no-labels", "cards": [], "pet": false, "includePets": false, "one": "noMatch", "two": "noMatch"},
+    {"id": "restricted-and-detected-pet", "cards": ["a"], "pet": true, "includePets": true, "one": "ready", "two": "ready"},
+    {"id": "pet-disabled", "cards": ["a"], "pet": true, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "allowed-pet-only", "cards": [], "pet": true, "includePets": true, "one": "ready", "two": "noMatch"},
+    {"id": "pet-card", "cards": ["p"], "pet": false, "includePets": true, "one": "ready", "two": "noMatch"},
+    {"id": "pet-card-and-detection", "cards": ["p"], "pet": true, "includePets": true, "one": "ready", "two": "noMatch"},
+    {"id": "disabled-pet-card", "cards": ["a", "p"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"},
+    {"id": "restricted-and-pet-card", "cards": ["a", "p"], "pet": false, "includePets": true, "one": "ready", "two": "ready"},
+    {"id": "included-and-pet", "cards": ["b"], "pet": true, "includePets": true, "one": "ready", "two": "ready"},
+    {"id": "blocked", "cards": ["a", "b", "d"], "pet": true, "includePets": true, "one": "blocked", "two": "blocked"},
+    {"id": "two-restricted-blocked", "cards": ["a", "c", "d"], "pet": false, "includePets": false, "one": "blocked", "two": "blocked"},
+    {"id": "untagged-and-restricted", "cards": ["a", "unknown"], "pet": false, "includePets": false, "one": "onlyAlone", "two": "onlyAlone"}
+  ]
+}

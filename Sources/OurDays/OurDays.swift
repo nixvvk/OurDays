@@ -205,8 +205,8 @@ struct WizardView: View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle(previewText("Include dogs and cats", "Додавати собак і котів"), isOn: $model.policy.includePets)
             Text(previewText(
-                "Adds photos of any dog or cat, even someone else’s, when no selected person is in the photo. Keep out still applies.",
-                "Додає фото будь-яких собак і котів, навіть чужих, якщо в кадрі немає вибраних людей. Правило виключення діє й далі."))
+                "A pet counts once toward the minimum, even if several dogs or cats appear. Keep out still applies.",
+                "Тварини разом рахуються як один учасник, навіть якщо собак чи котів кілька. Правило виключення діє й далі."))
                 .font(.callout).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -214,8 +214,8 @@ struct WizardView: View {
     private var people: some View {
         Group {
             title("Who should be in the album?",
-                  previewText("Choose Include to select someone’s photos. Keep out skips the whole picture. No rule leaves the choice to the other cards.",
-                              "Виберіть Include, щоб додати фото людини. Keep out виключає весь знімок. No rule залишає вибір за іншими картками."))
+                  previewText("Only together requires another selected person or an allowed pet. Keep out always skips the whole photo.",
+                              "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
             if !model.demo { petOption }
             HStack {
                 TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
@@ -224,7 +224,7 @@ struct WizardView: View {
                 if model.demo { Button("Select sample family") { model.selectExamples() } }
                 Button("Refresh") { Task { await model.refresh() } }
             }
-            if model.policy.included.count < model.policy.minimum && model.policy.minimum > 1 {
+            if model.participantCount < model.policy.minimum && model.policy.minimum > 1 {
                 note(cardText("Choose another person or change the minimum in Rules.",
                               "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
             }
@@ -303,16 +303,21 @@ struct WizardView: View {
     private var rules: some View {
         Group {
             title("Choose your rules.", "Apply these settings to this run. Hidden photos stay out.")
-            if model.policy.minimum > model.policy.included.count && model.policy.minimum > 1 {
+            if model.policy.minimum > model.participantCount && model.policy.minimum > 1 {
                 note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
                               "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
             }
             Picker("Included people per photo", selection: $model.policy.minimum) {
                 Text(cardText("At least one", "Принаймні одна")).tag(1)
-                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.policy.included.count < 2)
+                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2)
             }.fixedSize()
             if !model.demo {
                 ImportDates(model: model)
+            }
+            if model.policy.minimum > 1 {
+                Text(previewText("At least two already applies Only together to everyone.",
+                                 "Правило «Принаймні дві» вже застосовує «Лише разом» до всіх."))
+                    .font(.callout).foregroundStyle(muted)
             }
             Toggle("Skip screenshots", isOn: .constant(true)).disabled(true)
             petOption
@@ -384,6 +389,20 @@ struct WizardView: View {
                 }
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
+                if model.plan[.onlyAlone] > 0 {
+                    total(previewText("Only one selected member recognised", "Упізнано лише одного вибраного учасника"), model.plan[.onlyAlone])
+                    if !model.demo {
+                        DisclosureGroup(previewText("Check skipped examples on this Mac", "Переглянути пропущені приклади на цьому Mac"), isExpanded: $model.examplesOpen) {
+                            if model.examplesOpen {
+                                Text(previewText("If someone was missed, correct the labels in Photos and refresh.",
+                                                 "Якщо когось не впізнано, виправте позначки у Фото й оновіть список."))
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74))]) {
+                                    ForEach(model.plan.alone, id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate) }
+                                }
+                            }
+                        }.onDisappear { model.examplesOpen = false }
+                    }
+                }
                 total("Other filters", model.plan[.skip] + model.plan[.hidden])
                 if model.demo {
                     total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
@@ -484,18 +503,19 @@ private struct PersonRow: View {
             }
             Spacer()
             HStack(spacing: 2) {
-                ForEach(Rule.allCases, id: \.self) { option in
+                ForEach(Rule.allCases.filter { !person.pet || $0 != .withOthers }, id: \.self) { option in
+                    let label = option == .withOthers ? previewText("Only together", "Лише разом") : option.rawValue
                     let selected = option == role
-                    let color = option == .exclude ? rust : (option == .include ? pine : Color.white)
+                    let color = option == .exclude ? rust : (option.selected ? pine : Color.white)
                     Button { role = option } label: {
-                        Text(person.unnamed && option == .neutral ? "Nobody we need" : option.rawValue).font(.callout.weight(.medium))
-                            .frame(width: person.unnamed && option == .neutral ? 125 : 82, height: 30)
+                        Text(person.unnamed && option == .neutral ? "Nobody we need" : label).font(.callout.weight(.medium))
+                            .frame(width: person.unnamed && option == .neutral ? 125 : (option == .withOthers ? 112 : 80), height: 30)
                             .foregroundStyle(selected && option != .neutral ? .white : ink)
                             .background(selected ? color : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(person.name), \(option.rawValue)")
+                    .accessibilityLabel("\(person.name), \(label)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }.padding(3).background(.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))

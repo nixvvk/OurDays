@@ -30,7 +30,7 @@ public struct LinkedPositionReview: Sendable {
     }
 
     private static func eligible(_ shot: Shot, _ history: History, _ policy: Policy) -> Bool {
-        guard policy.evaluate(shot) == .known, let receipt = history.receipts[shot.id],
+        guard policy.conflicts.isEmpty, policy.evaluate(shot) == .known, let receipt = history.receipts[shot.id],
               receipt.result == .confirmed, receipt.revision == shot.revision else { return false }
         return true
     }
