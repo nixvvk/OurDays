@@ -714,7 +714,7 @@ class UploadStore:
   return bool(self.available and self.document_check and self.ocr_function is None)
  @property
  def checking_documents(self):
-  return self.document_reader and not self.document_failed and not self.reader_failures
+  return self.document_reader and not self.document_failed and not self.reader_failed
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
@@ -723,7 +723,7 @@ class UploadStore:
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self.match_hashes=None
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
-  self.reader_version='';self.reader_failures=set()
+  self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
    try:

@@ -3371,6 +3371,57 @@ class BackupTests(AdminBase):
    self.assertIsNone(worker.paths('upload-'+ident,entry)[1])
    self.assertIsNone(worker.paths('upload-../invalid',entry)[1])
 
+ def test_rebuild_commits_cannot_starve_the_final_training_answer(self):
+  from queue import Queue
+  from hosting import document_rounds,training
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  with opened(admin.store.db) as db:
+   card=training.Card(('photo-a',),'border',.5,'event')
+   training.save_round(db,'documents',1,'Fern',[(card,'border')])
+   q=training.pending(db,'documents')[0][0]
+  # Commit one background checkpoint at each snapshot, unless the request
+  # has priority. The blocked checkpoint must see the committed answer.
+  work=Queue()
+  commits=[]
+  def rebuild():
+   while (done:=work.get(timeout=10)) is not None:
+    lock=store.processing_commit
+    owns=lock.acquire(blocking=False)
+    if not owns:
+     done.set()
+     if not lock.acquire(timeout=5):return
+    try:
+     with opened(admin.store.db,timeout=.5) as db:
+      commits.append(db.execute('SELECT closed IS NOT NULL FROM training_round').fetchone()[0])
+      db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',('photo-a',len(commits)))
+    finally:
+     lock.release()
+     done.set()
+  background=threading.Thread(target=rebuild)
+  original=worker.snapshot
+  def during(*args):
+   view=original(*args)
+   done=threading.Event()
+   work.put(done)
+   self.assertTrue(done.wait(5))
+   return view
+  background.start()
+  try:
+   with patch.object(worker,'snapshot',during):
+    status,result=self.request('/api/admin/training/documents/answer',
+       dict(retry='during-rebuild',revision=0,question=q,answer='document'))
+  finally:
+   work.put(None)
+   background.join(6)
+  self.assertFalse(background.is_alive())
+  self.assertEqual(status,200,result)
+  self.assertTrue(result['closed'])
+  self.assertEqual(commits,[1])
+
  def test_document_close_retries_before_writing_and_logs_the_actual_hold(self):
   from hosting import document_rounds,training
   self.server.uploads.processing_handlers.clear()
@@ -3467,7 +3518,7 @@ class BackupTests(AdminBase):
     with self.assertRaises(subprocess.TimeoutExpired):worker.extract(self.root/'media/b.jpg',None)
    self.assertFalse(uploads.checking_documents)
    self.assertEqual(worker.model,original)
-   with patch.object(document_rounds.uploads,'ocr',return_value={}):worker.extract(self.root/'media/b.jpg',None)
+   with patch.object(document_rounds.uploads,'ocr',return_value={}):worker.extract(self.root/'media/c.jpg',None)
    self.assertTrue(uploads.checking_documents)
    uploads.reader_version='upgraded'
    self.assertNotEqual(worker.model,original)

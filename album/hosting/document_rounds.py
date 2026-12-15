@@ -55,6 +55,7 @@ class Documents:
         # A request-local copy. Never replace the worker's catalogue, or a
         # concurrent administrator's inputs, while waiting for the writer.
         view = copy(self)
+        view.reader_id = self.model
         view.events = self.store.events()
         view.index = self.admin.review_index(view.events)
         view.scope = self.eligible(db)
@@ -63,6 +64,8 @@ class Documents:
             WHERE a.module=? AND a.undone IS NULL AND a.answer!='unsure'""", (self.module,))}
         ids.update(json.loads(row[3])['photos'][0] for row in training.pending(db, self.module))
         view.evidence = self.cached(list(ids), view.index)
+        if self.model != view.reader_id:
+            raise FileExistsError
         return view
 
     def targets(self, db):
@@ -73,9 +76,9 @@ class Documents:
             try:
                 uploads.ocr(p, self.uploads.languages, features=features)
             except (OSError, ValueError, subprocess.SubprocessError):
-                self.uploads.reader_failures.add(p.name)
+                self.uploads.reader_failed = True
                 raise
-            self.uploads.reader_failures.discard(p.name)
+            self.uploads.reader_failed = False
         return scores.extract(path, original, read if self.ocr else None)
 
     def paths(self, photo, entry):
@@ -133,7 +136,7 @@ class Documents:
         labels = list(rows)
         values = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _ in labels])
         fitted = scores.fit((values[p], answer) for p, answer in labels if p in values)
-        return dict(fitted, model=self.model) if fitted else prior
+        return dict(fitted, model=getattr(self, 'reader_id', self.model)) if fitted else prior
 
     def decide(self, db, rid, actor):
         # Apply the whole round together so Back never releases or hides anything.

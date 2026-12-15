@@ -3821,7 +3821,12 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import training
     except ImportError:import training
     route=path[len('/api/admin/training/'):]
-    with opened(admin.store.db,timeout=10) as db:
+    # A rebuild can commit twice per photo. Reserve the interval from the
+    # catalogue snapshot through commit, in the same order as review_decide.
+    # Previews and sampling new cards do not need this priority.
+    decision=method=='POST' and route.endswith(('/answer','/restore','/undo','/return','/audit'))
+    guard=admin.import_review_lock if decision else contextlib.nullcontext()
+    with guard,opened(admin.store.db,timeout=10) as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
      if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
      status,result=training.request(admin,db,route,method=='POST',payload)
