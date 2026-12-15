@@ -351,7 +351,11 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
             return None
         job, module, version, cursor, kind, retry, total, attempts = row
         if isinstance(handlers, dict):
-            limit = min(limit, getattr(handlers[module], 'portion', LIMIT))
+            handler = handlers[module]
+            size = getattr(handler, 'portion', LIMIT)
+            if kind == 'run':
+                size = getattr(handler, 'run_portion', size)
+            limit = min(limit, size)
         # The attempt number is already durable. A retry works on a smaller prefix.
         limit = max(1, limit >> min(2, attempts))
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?

@@ -11,6 +11,7 @@ except ImportError:
 class Documents:
     module = 'documents'
     portion = 1
+    run_portion = processing.LIMIT  # Rule passes read cached numbers without opening images.
 
     def __init__(self, admin):
         self.admin = admin

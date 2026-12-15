@@ -163,6 +163,27 @@ class TrainingTests(AdminBase):
     part=q.take(db,q.STAGES)
     self.assertEqual((part.module,part.photos),(module,('upload-sample-a',)))
     q.finish(db,part,lambda conn:None)
+ def test_filter_pass_batches_saved_scores_but_yields_after_each_new_image(self):
+  from contextlib import closing
+  from hosting import processing,document_rounds,training_journal
+  admin=self.server.admin
+  handler=document_rounds.Documents(admin)
+  handlers={'documents':handler}
+  with closing(admin.store.connect()) as db:
+   photos=['photo-a','photo-b','photo-c']
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    training_journal.start(db,'documents',photos)
+   part=processing.take(db,handlers)
+   self.assertEqual(part.photos,tuple(photos))
+   with patch.object(handler,'score',side_effect=AssertionError):
+    self.assertTrue(processing.finish(db,part,handler(part)))
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'rescore-all','documents','cache-test','1',photos)
+   scan=processing.take(db,handlers)
+   self.assertEqual(scan.photos,('photo-a',))
+
  def test_failed_stage_shows_which_jobs_cannot_start(self):
   from hosting import processing
   self.login()
