@@ -76,6 +76,57 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(last, json.loads(json.dumps(plan(self.data, self.readings, self.shape))))
             self.assertEqual(list(folder.glob('.face-*')), [])
 
+    def test_duplicate_or_moved_saved_face_cannot_pass_the_worker_boundary(self):
+        from hosting.people_worker import Reader
+        from hosting.people_input import Snapshot
+        import sys
+        result = self.check(saved(who='a'))
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            reader = Reader(folder/'db', sys.executable, folder)
+            files = {p: (folder/p, 'same') for p in self.readings}
+            def child(module, *args):
+                out = dict(zip(args[::2], args[1::2]))['--output']
+                out.write_text(json.dumps(result), encoding='utf-8')
+            def view():
+                return reader.plan(Snapshot('demo', self.data, files))
+            with patch.object(reader, 'dirty', return_value=[]), patch.object(reader, 'child', child):
+                self.assertEqual(view()['names'], [])
+                result['placements'] *= 2
+                with self.assertRaises(ValueError):
+                    view()
+                result['placements'].pop()
+                result['placements'][0]['ref'] = ['81', 0]
+                with self.assertRaises(ValueError):
+                    view()
+                result['placements'][0]['ref'] = ['80', 0]
+                result['faces'][80]['saved'] = None
+                with self.assertRaises(ValueError):
+                    view()
+
+    def test_new_faces_share_evidence_and_removed_examples_leave_the_cache(self):
+        from .incremental import Links
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)/'links'
+            def compare():
+                with Links(path) as cache:
+                    result = plan(self.data, self.readings, self.shape, links=cache)
+                self.assertEqual(result, plan(self.data, self.readings, self.shape))
+                return result
+            compare()
+            for photo in ('extra-a','extra-b'):
+                self.data['photos'].append(dict(photo=photo,event=photo,year=2024,names=[],named=False))
+                self.readings[photo] = self.readings['80']
+                self.shape[photo] = (800,600)
+            result=compare()
+            self.assertEqual([r['suggestion']['person'] for r in result['faces'][-2:]], ['a','a'])
+            self.data['saved'] = [saved(who='a')]
+            compare()
+            self.data['saved'] = []
+            self.data['photos'][0].update(names=[],named=False)
+            self.data['photos'][5]['event']='new-day'
+            compare()
+
     def test_parent_overrides_and_vetoes(self):
         veto = saved(is_not=['a', 'c'])
         for answer in (veto, saved(nobody=True), saved()):

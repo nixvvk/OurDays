@@ -124,7 +124,31 @@ class Reader:
             self.child('plan', '--faces', self.path, '--input', source, '--output', out, '--links', self.links)
             result = json.loads(out.read_text(encoding='utf-8'))
             if (result['interface'] != 2 or result['rule'] != snapshot.data['rule']['version']
-                    or result['names'] != [] or {r['id'] for r in result['placements']} !=
-                    {r['id'] for r in snapshot.data['saved']}):
+                    or result['names'] != []):
                 raise ValueError
+            verify_placements(snapshot, result)
             return result
+
+
+def verify_placements(snapshot, result):
+    expected = {r['id']: r['photo'] for r in snapshot.data['saved']}
+    found = {}
+    for face in result['faces']:
+        key = face['saved']
+        if face['photo'] not in snapshot.files:
+            raise ValueError
+        if key is not None:
+            if key in found or expected.get(key) != face['photo']:
+                raise ValueError
+            found[key] = [face['photo'], face['index']]
+    for placement in result['placements']:
+        key = placement['id']
+        if expected.pop(key, None) is None:
+            raise ValueError
+        if key in found:
+            if 'unplaced' in placement or placement.get('ref') != found[key]:
+                raise ValueError
+        elif 'ref' in placement or not placement.get('unplaced'):
+            raise ValueError
+    if expected:
+        raise ValueError
