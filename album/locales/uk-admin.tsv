@@ -404,6 +404,13 @@ Low sensitivity	Низька чутливість
 Using the default series rule — it matched more checked examples.	Використовується стандартне правило серій — воно краще збіглося з перевіреними прикладами.
 Other faces	Інші обличчя
 Automatic naming	Автоназивання
+Agreement with library labels (not an auto-name audit):	Збіг із підписами бібліотеки (не перевірка автоназивання):
+Starter rule	Початкове правило
+Family rule	Сімейне правило
+Personal rule	Особисте правило
+no holdout checks yet	ще немає контрольних перевірок
+mismatches 	розбіжностей 
+ per 100)	 на 100)
 Unnamed people groups:	Групи невідомих людей:
 Only checked faces on a card are confirmed immediately; the rest go to short rounds.	Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.
 No unnamed face groups waiting right now.	Зараз немає груп невідомих облич.

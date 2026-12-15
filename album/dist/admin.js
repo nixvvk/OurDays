@@ -1835,6 +1835,22 @@ function nuditySensitivityLine(m){
  if(s.breast)parts.push(`Breast zone: ${level(s.breast)}`);
  return parts.length?parts.join(' · '):'';
 }
+function facesAgreementBlock(m){
+ const rows=m&&Array.isArray(m.agreement)?m.agreement:[];
+ if(!rows.length)return '';
+ const policyLabel=p=>p==='person'?'Personal rule':p==='family'?'Family rule':'Starter rule';
+ const labelOf=id=>{
+  const list=family&&Array.isArray(family.members)?family.members:[];
+  const found=list.find(x=>x&&x.id===id);
+  return found&&found.name?(typeof Locale!=='undefined'&&Locale.content?Locale.content(found.name):(found.name.en||Object.values(found.name)[0]||id)):id;
+ };
+ const items=rows.map(r=>{
+  const who=labelOf(r.member||''),pol=policyLabel(r.policy);
+  const stats=r.per100==null?'no holdout checks yet':`checked ${r.checked||0}, mismatches ${r.wrong||0} (${Number(r.per100).toFixed(1)} per 100)`;
+  return `<li>${esc(`${who}: ${stats} · ${pol}`)}</li>`;
+ }).join('');
+ return `<div class="faces-agreement"><p class="muted training-audit">Agreement with library labels (not an auto-name audit):</p><ul>${items}</ul></div>`;
+}
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
 }
@@ -1893,6 +1909,7 @@ function drawTrainingCards(){
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — it matched more checked examples.</p>':'';
+  const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
@@ -1901,7 +1918,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
@@ -2316,7 +2333,7 @@ function autoNameAuditText(person){
  if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`;
  if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`;
  if(a.state==='running'||a.state==='insufficient')return `${name}: checked ${a.checked||0} of ${a.candidates||0} — not enough data yet.`;
- const pct=v=>Number.isFinite(v)?`${Number(v).toFixed(1)}%`:'—';
+ const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(a.errors||0)===0?'no errors':`errors: ${a.errors}`;
  return `${name}: checked ${a.checked||0} of ${a.candidates||0}, ${errPart}, upper bound ${pct(a.bound)} (target ${pct(a.target)}).`;
 }

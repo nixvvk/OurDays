@@ -1840,5 +1840,16 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.member,'anna');
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
   assert.ok(nodes['#toast'].textContent.includes(lang==='uk'?'призупинено':'paused'));
+
+  // 4. A13 agreement renders clearly as agreement with library labels (never an auto-name audit) and handles per100: null.
+  const agrHtml=ctx.facesAgreementBlock({agreement:[
+   {member:'anna',checked:50,wrong:1,per100:2.0,policy:'person'},
+   {member:'ben',checked:0,wrong:0,per100:null,policy:'starter'}
+  ]});
+  assert.ok(agrHtml.includes(lang==='uk'?'Збіг із підписами бібліотеки':'Agreement with library labels'));
+  assert.ok(agrHtml.includes('2.0'));
+  assert.ok(agrHtml.includes(lang==='uk'?'Особисте правило':'Personal rule'));
+  assert.ok(agrHtml.includes(lang==='uk'?'ще немає контрольних перевірок':'no holdout checks yet'));
+  assert.ok(agrHtml.includes(lang==='uk'?'Початкове правило':'Starter rule'));
  });
 }
