@@ -295,6 +295,40 @@ class ImportHTTPTests(unittest.TestCase):
   sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
   status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
 
+ def test_scan_choices_override_scanner_dates_and_survive_review(self):
+  from unittest.mock import Mock
+  info=self.get('/api/import/info')[1];self.assertTrue(info['scans'])
+  member=info['members'][0]['id'];path='/api/import/batches'
+  spec={'source':'windows-folder','library':'TestBox'}
+  for bad in (None,[],{}, {'year':True},{'year':800},{'year':'1987'},{'year':10000},
+              {'year':1970,'folder':'../Box'}, {'year':1970,'folder':'C:\\Box'}, {'year':None,'folder':'a/b'}):
+   self.assertEqual(self.get(path,dict(spec,scans=bad))[0],400)
+  b=self.get(path,dict(spec,scans={'year':1975,'folder':'Rainy days'}))[1]['id']
+  self.store.screening=Mock()
+  self.store.screening.check.return_value='clear'
+  for tag,seed in [('first',13),('second',20),('private',41),('paper',52)]:
+   self.store.screening.check.return_value='hold' if tag=='private' else 'clear'
+   self.store.ocr_function=LOOKS_LIKE_A_DOCUMENT if tag=='paper' else NOT_A_DOCUMENT
+   self.put(b,tag,base.photo_at(seed,'2024-06-11T08:30:00'),**{'X-Taken-At':'2025-01-02T00:00:00Z'})
+  finish=path+'/'+b+'/finish'
+  items=[{'id':i,'members':[member]} for i in ('first','second','private','paper')]
+  items[1]['scans']={'year':'1970'}
+  self.assertEqual(self.get(finish,{'photos':items})[0],400)
+  items[1]['scans']={'year':None,'folder':'Loose prints'}
+  for _ in range(2):
+   status,result=self.get(finish,{'photos':items})
+   self.assertEqual((status,result.get('added'),result.get('waiting')),(200,2,2),result)
+  self.assertEqual([x['year'] for x in self.get('/api/library')[1]['years']],['2015','1975','unknown'])
+  for year,title,day in [('1975','Rainy days','1975'),('unknown','Loose prints','')]:
+   event=self.get('/api/library/year/'+year)[1]['events'][0]
+   self.assertEqual((event['title'],event['photos'][0]['date']),(title,day))
+  waiting=self.store.held({})
+  self.assertEqual(sorted((r['status'],r['private']) for r in waiting),[('document',False),('similar',True)])
+  self.assertEqual({r['date'] for r in waiting},{'1975'})
+  paper=next(r for r in waiting if r['status']=='document')
+  self.store.held_add(paper['id'],[member])
+  self.assertEqual(len(self.get('/api/library/year/1975')[1]['events'][0]['photos']),2)
+  self.assertNotIn('2024',[x['year'] for x in self.get('/api/library')[1]['years']])
  def test_partial_dates_survive_restart_and_do_not_mix_with_days(self):
   # A batch supplied by an earlier app can lack a capture day entirely.
   from unittest.mock import Mock
@@ -305,10 +339,9 @@ class ImportHTTPTests(unittest.TestCase):
    batch=self.get('/api/import/batches',{'source':'windows-folder','library':'sample'})[1]['id']
    key=f'file-{i}'
    self.put(batch,key,base.photo(i,False) if date is None or len(date)==4 else base.photo_at(i,date))
-   if folder:
-    with self.store.connect() as db:
-     db.execute("UPDATE upload_files SET payload=json_set(payload,'$.date',?,'$.folder',?) WHERE batch=?",(date or '',folder,batch))
-   answer=self.get('/api/import/batches/'+batch+'/finish',{'photos':[{'id':key,'members':[member]}]})
+   item={'id':key,'members':[member]}
+   if folder:item['scans']={'year':int(date) if date else None,'folder':folder}
+   answer=self.get('/api/import/batches/'+batch+'/finish',{'photos':[item]})
    self.assertEqual((answer[0],answer[1].get('added')),(200,1),answer)
    return answer[1]['events'][0]['id']
   unknown=add(12)

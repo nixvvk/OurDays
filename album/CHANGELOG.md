@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The album accepts scans of old photos
+
+The album now tells import apps that it accepts scans. An app can say that a folder, or a single photo, is a scan with a known year or an unknown year. The album then ignores the date the scanner wrote, keeps the photos together under the folder's name in that year or in "Old photos", and keeps the originals. Privacy checks still hold back anything they would hold. Checked: service tests with dated and undated files, a repeated finish, different folders, invalid options, a private hold and a document released later, and a run of the Windows import library against a temporary album. Not checked: the Windows app on a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Correct dates with a preview and Undo
 
 Signed-in administrators can give a photo, a selection or a whole event an exact date, only a year, or "unknown". The preview says how many photos move, including extra frames of a stack, and where they go. The original files stay unchanged, hidden photos stay hidden, and the last correction can be undone. Checked: service tests for a leap day, invalid dates, signed-out requests, part and whole events, a hidden photo, a stack, favourites, a repeated upload, a stale Undo and a backup rehearsal. Not checked: the admin page for it. No deployment.

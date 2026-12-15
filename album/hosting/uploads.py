@@ -1752,15 +1752,38 @@ class UploadStore:
    if member['id']==sender and member.get('kind','person')=='person':
     return {'id':sender,'name':member['name']}
   return {'removed':True}
+ @staticmethod
+ def scans(value):
+  # Explicit null means an unknown year. Absence of the entire option keeps legacy behaviour.
+  if not isinstance(value,dict) or 'year' not in value or set(value)-{'year','folder'}:raise ValueError('Invalid photo list')
+  year=value['year'];label=value.get('folder','Old photos')
+  if year is not None and (type(year) is not int or not 1000<=year<=9999):raise ValueError('Invalid photo list')
+  if (not isinstance(label,str) or not 1<=len(label.strip())<=160 or label.strip() in ('.','..')
+      or not label.isprintable() or any(c in label for c in ('/',chr(92),':'))):raise ValueError('Invalid photo list')
+  return {'year':year,'folder':label.strip()}
+ def scan_dates(self,batch,asked,files):
+  changes=[]
+  for key,f in files.items():
+   options=asked[key].get('scans',batch.get('scans'))
+   if not options or f['status'] not in ('ready','similar','document') or 'members' in f:continue
+   f.update(date=str(options['year'] or ''),folder=options['folder'])
+   changes.append((f['date'],f['folder'],f['id']))
+  if changes:
+   # Record the decision before placement. Held pictures and an interrupted
+   # finish must still use the chosen year when an administrator returns.
+   with self.connect() as con:
+    con.executemany("""UPDATE upload_files SET payload=json_set(payload,'$.date',?,'$.folder',?,'$.dateFrom','scan')
+       WHERE id=? AND status IN ('ready','similar','document')""",changes)
  def create_import(self,payload):
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
   for that library. Nobody types a title: finishing the batch places the photos into events."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
-  if not isinstance(payload,dict) or set(payload)-{'source','library','sender'}:raise ValueError('Invalid batch')
+  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans'}:raise ValueError('Invalid batch')
   source,library=payload.get('source'),payload.get('library')
   if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
   ident=uuid.uuid4().hex;spec={'title':'','place':'','notes':'','target':'','kind':'day','import':{'source':source,'library':library}}
   store=getattr(self,'edits_store',None)
+  if 'scans' in payload:spec['import']['scans']=self.scans(payload['scans'])
   if store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
    if label and 'id' in label:spec['import']['sender']=label['id']
@@ -1971,12 +1994,14 @@ class UploadStore:
    if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
    if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
    asked[item['id']]={'members':sorted(members),'pet':pet}
+   if 'scans' in item:asked[item['id']]['scans']=self.scans(item['scans'])
   with self.lock:
    state=self.batch(ident)
    if 'import' not in state:raise LookupError('Batch not found')
    if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')
    self.adopt(ident,[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate'])
    files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   self.scan_dates(state['import'],asked,files)
    if self.screening:
     # Batches begun before activation cannot publish unchecked items, including adopted files.
     with self.connect() as con:
