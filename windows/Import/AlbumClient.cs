@@ -552,11 +552,18 @@ public sealed class AlbumClient : IDisposable
         int done = count - remaining.Count;
         total = total.Plus(new Summary(0, done, 0, 0));
 
+        static HttpContent BatchCreateBody(string src, string libKey, Selection sel)
+        {
+            if (sel.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(sel.SenderId))
+                return Body(new { source = src, library = libKey, sender = sel.SenderId });
+            return Body(new { source = src, library = libKey });
+        }
+
         foreach (var items in remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();
             var created = await WithRetry(() => Request<Batch>(new(url, "api/import/batches"),
-                Body(new { source, library = key }), HttpStatusCode.Created, stop), progress, stop);
+                BatchCreateBody(source, key, review), HttpStatusCode.Created, stop), progress, stop);
             if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
             string batch = created.Id;
             SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, []));
@@ -605,7 +612,10 @@ public sealed class AlbumClient : IDisposable
             string signature = Library.Digest(url.AbsoluteUri + JsonSerializer.Serialize(items));
             if (!unfinished.TryGetValue(signature, out var batch))
             {
-                var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), Body(new { source, library = key }),
+                HttpContent createBody = review.Album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(review.SenderId)
+                    ? Body(new { source, library = key, sender = review.SenderId })
+                    : Body(new { source, library = key });
+                var created = await CheckedRequest<Batch>(new(url, "api/import/batches"), createBody,
                     HttpStatusCode.Created, stop);
                 if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
                 batch = unfinished[signature] = created.Id;

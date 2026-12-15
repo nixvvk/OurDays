@@ -80,6 +80,15 @@
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
                     <StackPanel Name="PeoplePage" Visibility="Collapsed">
+                        <Border x:Name="SenderPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="SenderLabel" Text="Who is sending these photos?" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="SenderPicker" Width="210" Padding="6" VerticalAlignment="Center" SelectionChanged="SenderPicked" AutomationProperties.Name="Who is sending these photos?"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="SenderHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Text="Shown only to administrators for this import. Remembered for this album and changeable anytime."/>
+                            </StackPanel>
+                        </Border>
                         <Border Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
                             <StackPanel>
                                 <WrapPanel VerticalAlignment="Center">

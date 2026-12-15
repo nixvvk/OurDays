@@ -6,7 +6,7 @@ public sealed record Member(string Id, string Name, string[] Aliases, string Kin
     public override string ToString() => Kind == "pet" ? Name + " (pet)" : Name;
 }
 
-public sealed record AlbumInfo(int Contract, string Album, Member[] Members, int? Photos = null, string? Newest = null)
+public sealed record AlbumInfo(int Contract, string Album, Member[] Members, int? Photos = null, string? Newest = null, bool RecordsSenders = false)
 {
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
@@ -38,6 +38,11 @@ public sealed class Selection
     private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
     private readonly Dictionary<Photo, TimeZoneInfo> tripZones = [];
     public DateOnly? StartDate { get; private set; }
+    public string? SenderId { get; private set; }
+    public bool SenderChosen { get; private set; }
+    public Member[] PersonSenders => Album.Info.Members
+        .Where(m => string.Equals(m.Kind, "person", StringComparison.OrdinalIgnoreCase))
+        .ToArray();
     public int Count => chosen.Count;
     // This selection belongs to one connected album. No answer is different from zero matches.
     public int? Known { get; internal set; }
@@ -79,6 +84,19 @@ public sealed class Selection
             foreach (var photo in chosen.Keys.Where(p => !MatchesStartDate(p)).ToArray())
                 chosen.Remove(photo);
         }
+    }
+
+    public void SetSender(string? memberId)
+    {
+        if (string.IsNullOrWhiteSpace(memberId))
+        {
+            SenderId = null;
+            SenderChosen = true;
+            return;
+        }
+        var match = PersonSenders.FirstOrDefault(m => string.Equals(m.Id, memberId, StringComparison.Ordinal));
+        SenderId = match?.Id;
+        SenderChosen = match != null;
     }
 
     public Selection(Library library, Destination album)
@@ -176,7 +194,9 @@ public sealed class Selection
             existing?.Pending,
             receipts,
             knownFiles,
-            StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            StartDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            SenderId,
+            SenderChosen);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
@@ -185,6 +205,17 @@ public sealed class Selection
         StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
             ? savedStart : null;
+        if (saved.SenderId != null)
+        {
+            var senderMatch = PersonSenders.FirstOrDefault(m => string.Equals(m.Id, saved.SenderId, StringComparison.Ordinal));
+            SenderId = senderMatch?.Id;
+            SenderChosen = senderMatch != null;
+        }
+        else
+        {
+            SenderId = null;
+            SenderChosen = saved.SenderChosen;
+        }
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         foreach (var rule in Rules.Values) { rule.KeepOut = false; rule.Include = null; }
         foreach (var savedRule in saved.Rules)

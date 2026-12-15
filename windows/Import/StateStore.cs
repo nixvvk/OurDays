@@ -39,7 +39,9 @@ public sealed record SavedAlbumState(
     PendingBatch? Pending,
     Dictionary<string, SavedReceipt> Receipts,
     string[]? KnownFiles = null,
-    string? StartDate = null)
+    string? StartDate = null,
+    string? SenderId = null,
+    bool SenderChosen = false)
 {
     public const int CurrentVersion = 1;
 }

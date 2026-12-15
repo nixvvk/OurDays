@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app can say who is sending
+
+When the album records senders, the Windows app asks "Who is sending these photos?" with the family's people and "Rather not say" as the default. The choice is remembered for that album, can be changed at any time, and is sent only with new imports. Only administrators see it. In English and Ukrainian. Checked: on GitHub's Windows computers, including an album without senders, a removed member and saved choices. Not checked: a real PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The reconnect test covers checking and applying names
 
 The reconnect test now runs a temporary made-up album over its own HTTPS and goes through previewing names, applying them, asking again, reading the history and undoing, without sending a picture. Checked: the test on its own and in the full run. No deployment.

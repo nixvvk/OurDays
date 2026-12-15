@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender;
 
     public MainWindow() : this(null, null) { }
 
@@ -302,6 +302,7 @@ public partial class MainWindow : Window
                     StartDateHint.Visibility = Visibility.Collapsed;
                 }
                 SyncStartDateControls();
+                SyncSenderControls();
                 SaveChoices();
                 Filter.SelectedIndex = 0;
                 Search.Clear();
@@ -406,6 +407,8 @@ public partial class MainWindow : Window
             selection = new Selection(library, target);
             selection.RestoreFrom(saved);
             rulesChanged = false;
+            SyncStartDateControls();
+            SyncSenderControls();
             BuildTags();
             ShowStep(4);
         }
@@ -483,6 +486,41 @@ public partial class MainWindow : Window
         byte[] key = File.ReadAllBytes(file);
         if (key.Length != 32) throw new ImportProblem("The local import key is incomplete.");
         return Convert.ToHexString(key);
+    }
+
+    private void SyncSenderControls()
+    {
+        syncingSender = true;
+        try
+        {
+            SenderPicker.Items.Clear();
+            if (selection == null || !selection.Album.Info.RecordsSenders)
+            {
+                SenderPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var people = selection.PersonSenders;
+            SenderPanel.Visibility = people.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            SenderPicker.Items.Add(Strings.T("Rather not say", "Краще не вказувати"));
+            int selectedIndex = 0;
+            for (int i = 0; i < people.Length; i++)
+            {
+                SenderPicker.Items.Add(people[i].Name);
+                if (string.Equals(people[i].Id, selection.SenderId, StringComparison.Ordinal))
+                    selectedIndex = i + 1;
+            }
+            SenderPicker.SelectedIndex = selectedIndex;
+        }
+        finally { syncingSender = false; }
+    }
+
+    private void SenderPicked(object? sender, SelectionChangedEventArgs e)
+    {
+        if (syncingSender || selection == null || !selection.Album.Info.RecordsSenders) return;
+        int idx = SenderPicker.SelectedIndex;
+        var people = selection.PersonSenders;
+        selection.SetSender(idx > 0 && idx <= people.Length ? people[idx - 1].Id : null);
+        SaveChoices();
     }
 
     private void SyncStartDateControls()
