@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The admin page asks "Is everything ready?"
+
+Under Care, administrators see the album's readiness: sign-in, secure connection, free space, backup on another disk, the last restore check, files still waiting, missing originals, and the document and privacy checks. Each shows Done, Needs you, Off or Unknown, with a link to the place to fix it. The upload page now says when the document check is off, so families check their photos themselves. Both pages are in English and Ukrainian. Checked: page tests in both languages, with a missing route and unknown values. Not checked: a phone browser. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app can start from a date
 
 The Windows app reads the capture date inside JPEG and PNG photos while it looks through the folder. A family can choose "Only photos taken on or after" a day. For a computer importing into an album that already has photos, the app suggests 30 days before the album's newest photo. Photos before that day or without a date are left out and counted. A damaged date block is ignored instead of stopping the scan. Checked: on GitHub's Windows computers, with made-up photos in both byte orders, a short damaged block, and new and returning albums. Not checked: the date picker on a real PC. No deployment.

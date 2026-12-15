@@ -746,4 +746,85 @@ for(const lang of ['en','uk']){
   assert.equal(btn.dataset.discardBatch,'b1');
   assert.equal(btn.textContent,lang==='uk'?'Скасувати завантаження':'Discard upload');
  });
+
+ test(lang+' upload page shows document-check notice only when documentCheck is false',async()=>{
+  const run=async statusBody=>{
+   const page=uploadPage(lang,path=>{
+    if(path==='/api/uploads/status')return {status:200,body:statusBody};
+    if(path==='/api/uploads/events')return {status:200,body:{events:[]}};
+    return {status:404,body:{error:'Not found'}};
+   });
+   await page.flush();
+   return page;
+  };
+  const off=await run({enabled:true,indexReady:true,documentCheck:false,maxBatch:300,maxFileBytes:40*1024*1024});
+  assert.equal(off.node('#upload-document-notice').hidden,false);
+  const on=await run({enabled:true,indexReady:true,documentCheck:true,maxBatch:300,maxFileBytes:40*1024*1024});
+  assert.equal(on.node('#upload-document-notice').hidden,true);
+  const missing=await run({enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40*1024*1024});
+  assert.equal(missing.node('#upload-document-notice').hidden,true);
+ });
+
+ test(lang+' admin ready checklist renders all 9 points in order, handles off/unknown/missing, and hides on missing route',()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="care-ready"/);
+  assert.match(html,/id="care-ready-list"/);
+  const makeEl=tag=>({
+   tagName:tag.toUpperCase(),className:'',dataset:{},children:[],textContent:'',hidden:false,href:'',target:'',rel:'',
+   append(...items){this.children.push(...items)},
+   replaceChildren(...items){this.children=[...items]}
+  });
+  const section=makeEl('section'),list=makeEl('ul');
+  section.hidden=true;
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>sel==='#care-ready'?section:sel==='#care-ready-list'?list:prevQuery(sel);
+  ctx.document.createElement=makeEl;
+
+  // Missing/404 route -> shows nothing.
+  ctx.drawReady(null);
+  assert.equal(section.hidden,true);
+  assert.equal(list.children.length,0);
+
+  // Full response out of order, with unknown ID, missing point (originals), count, date, and off checks.
+  ctx.drawReady({points:[
+   {id:'unknownExtra',state:'done'},
+   {id:'privacy',state:'off'},
+   {id:'documents',state:'off'},
+   {id:'waiting',state:'needs',count:4},
+   {id:'restoreCheck',state:'needs',at:'2026-12-14T22:10:10+00:00'},
+   {id:'backupDisk',state:'done'},
+   {id:'space',state:'done'},
+   {id:'secure',state:'needs'},
+   {id:'signIn',state:'done'}
+  ]});
+  assert.equal(section.hidden,false);
+  assert.deepEqual(list.children.map(li=>li.dataset.readyId),
+   ['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy']);
+  assert.deepEqual(list.children.map(li=>li.dataset.readyState),
+   ['done','needs','done','done','needs','needs','unknown','off','off']);
+
+  // Off checks must never be shown as passed/done.
+  for(const id of ['documents','privacy']){
+   const row=list.children.find(li=>li.dataset.readyId===id);
+   assert.ok(row.className.includes('ready-off'));
+   assert.ok(!row.className.includes('ready-done'));
+   const badge=row.children[1].children[0].textContent;
+   assert.equal(badge,lang==='uk'?'Вимкнено':'Off');
+   assert.equal(row.children[1].children.length,1); // no action link when off
+  }
+  // Needs points include count/date and link to their section.
+  const waitingRow=list.children.find(li=>li.dataset.readyId==='waiting');
+  assert.match(waitingRow.children[0].children[1].textContent,/4/);
+  assert.equal(waitingRow.children[1].children[1].href,'#admin-held');
+  const restoreRow=list.children.find(li=>li.dataset.readyId==='restoreCheck');
+  assert.match(restoreRow.children[0].children[1].textContent,/2026/);
+  assert.equal(restoreRow.children[1].children[1].href,'#admin-backup');
+  const secureRow=list.children.find(li=>li.dataset.readyId==='secure');
+  assert.equal(secureRow.children[1].children[1].href,'/https-guide.txt');
+  assert.equal(secureRow.children[1].children[1].target,'_blank');
+  // Missing point (originals) renders as unknown, not done.
+  const origRow=list.children.find(li=>li.dataset.readyId==='originals');
+  assert.equal(origRow.dataset.readyState,'unknown');
+  assert.equal(origRow.children[1].children[0].textContent,lang==='uk'?'Невідомо':'Unknown');
+ });
 }

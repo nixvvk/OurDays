@@ -71,6 +71,7 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 | Suggestion button (for example "Review uploads", "Check photos", "View suggestions") | Opens the matching tool. | n/a |
 | Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). | n/a |
 | "Refresh" | Reloads the counts. | n/a |
+| "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows nine status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, document check, optional privacy check). Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done, and points needing action link to the matching section. Stays hidden when the route is unavailable. | n/a |
 
 #### Sort imports (`#admin-held`)
 

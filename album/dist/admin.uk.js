@@ -25,8 +25,9 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-log','members-list','accounts-list','settings-languages'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
+ const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
  $('#sign-in-hint').open=false;
@@ -1219,16 +1220,88 @@ function drawOverview(library,inbox,groups,copy){
   list.append(row);
  }
 }
+const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
+const READY_KNOWN=new Set(READY_ORDER);
+const READY_STATES=new Set(['done','needs','off','unknown']);
+function normalizeReady(payload){
+ if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
+ const byId=new Map();
+ for(const raw of payload.points){
+  if(!raw||typeof raw!=='object'||typeof raw.id!=='string'||!READY_KNOWN.has(raw.id))continue;
+  const state=typeof raw.state==='string'&&READY_STATES.has(raw.state)?raw.state:'unknown';
+  const item={id:raw.id,state};
+  if((raw.id==='waiting'||raw.id==='originals')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
+  if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
+  byId.set(raw.id,item);
+ }
+ return READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+}
+function readyInfo(point){
+ const n=value=>value.toLocaleString(Locale.locale);
+ const fmtDate=iso=>{const ms=Date.parse(iso);return Number.isNaN(ms)?iso:new Date(ms).toLocaleString(Locale.locale,{dateStyle:'medium',timeStyle:'short'})};
+ const entries={
+  signIn:{title:'Вхід адміністратора',href:'#admin-accounts',action:'Відкрити «Адміністратори»',done:'Захищено паролем адміністратора.',needs:'Встановіть пароль адміністратора.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  secure:{title:'Захищене з’єднання',href:'/https-guide.txt',external:true,action:'Відкрити інструкцію HTTPS',done:'Використовується зашифроване з’єднання HTTPS.',needs:'Відкрийте альбом через HTTPS, щоб паролі залишалися приватними.',off:'На цьому з’єднанні HTTPS не використовується.',unknown:'Зараз не вдалося перевірити.'},
+  space:{title:'Вільне місце на диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Достатньо вільного місця для фото й резервних копій.',needs:'На диску закінчується вільне місце.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:'Зараз не вдалося перевірити.'},
+  restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
+  waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорти»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  documents:{title:'Перевірка документів і знімків екрана',href:'#admin-settings',action:'Відкрити «Налаштування альбому»',done:'Перевіряє нові завантаження на документи й знімки екрана.',needs:'Перевірка документів завершилася помилкою або потребує уваги.',off:'Вимкнено. Перевіряйте завантаження на приватні документи самостійно.',unknown:'Зараз не вдалося перевірити.'},
+  privacy:{title:'Додаткова перевірка приватності',href:'#admin-settings',action:'Відкрити «Налаштування альбому»',done:'Перевіряє нові завантаження на приватний вміст.',needs:'Перевірка приватності завершилася помилкою або потребує уваги.',off:'Вимкнено. Необов’язково — перевіряйте завантаження самостійно.',unknown:'Зараз не вдалося перевірити.'}
+ };
+ return entries[point.id];
+}
+function drawReady(payload){
+ const section=$('#care-ready'),list=$('#care-ready-list');
+ if(!section||!list)return;
+ const points=normalizeReady(payload);
+ list.replaceChildren();
+ if(!points){section.hidden=true;return}
+ const badges={done:'Готово',needs:'Потрібна дія',off:'Вимкнено',unknown:'Невідомо'};
+ for(const point of points){
+  const info=readyInfo(point);
+  const li=document.createElement('li');
+  li.className='ready-item ready-'+point.state;
+  li.dataset.readyId=point.id;
+  li.dataset.readyState=point.state;
+  const text=document.createElement('div');
+  text.className='ready-text';
+  const title=document.createElement('strong');
+  title.textContent=info.title;
+  const detail=document.createElement('small');
+  detail.textContent=info[point.state];
+  text.append(title,detail);
+  const meta=document.createElement('div');
+  meta.className='ready-meta';
+  const badge=document.createElement('span');
+  badge.className='ready-badge';
+  badge.textContent=badges[point.state];
+  meta.append(badge);
+  if(point.state==='needs'&&info.href){
+   const link=document.createElement('a');
+   link.className='ready-link';
+   link.href=info.href;
+   link.textContent=info.action;
+   if(info.external){link.target='_blank';link.rel='noopener noreferrer'}
+   meta.append(link);
+  }
+  li.append(text,meta);
+  list.append(li);
+ }
+ section.hidden=false;
+}
 async function overview(version){
  const optional=async path=>{try{return await api(path)}catch{return null}};
- const [album,inbox,groups,copy]=await Promise.all([
-  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup')
+ const [album,inbox,groups,copy,ready]=await Promise.all([
+  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready')
  ]);
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
  const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
  const readyGroups=groups?.available===false || (groups?.available===true && Number.isInteger(groups.open));
  drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
+ drawReady(ready);
  if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
 let coverState=null,coverOpen=0;

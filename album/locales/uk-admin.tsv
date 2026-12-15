@@ -618,3 +618,48 @@ Discard this unfinished upload?	Скасувати це незавершене �
 Its pictures are set aside privately and any waiting files from this upload are removed.	Його фото буде приватно відкладено, а файли, що очікують із цього завантаження, видалено.
 Upload discarded	Завантаження скасовано
 Additional event photos	Додаткові фото події
+Is everything ready?	Чи все готово?
+Done	Готово
+Needs you	Потрібна дія
+Unknown	Невідомо
+Administrator sign-in	Вхід адміністратора
+Open Administrators	Відкрити «Адміністратори»
+Protected by an administrator password.	Захищено паролем адміністратора.
+Set up an administrator password.	Встановіть пароль адміністратора.
+Could not check right now.	Зараз не вдалося перевірити.
+Secure connection	Захищене з’єднання
+Open HTTPS guide	Відкрити інструкцію HTTPS
+Encrypted HTTPS is in use.	Використовується зашифроване з’єднання HTTPS.
+Open the album over HTTPS to keep passwords private.	Відкрийте альбом через HTTPS, щоб паролі залишалися приватними.
+Not using HTTPS on this connection.	На цьому з’єднанні HTTPS не використовується.
+Free disk space	Вільне місце на диску
+Open Backup	Відкрити «Резервна копія»
+Enough free space for photos and backups.	Достатньо вільного місця для фото й резервних копій.
+Disk space is running low.	На диску закінчується вільне місце.
+Backup on another disk	Резервна копія на іншому диску
+Backups are stored on a separate disk.	Резервні копії зберігаються на окремому диску.
+Choose a backup folder on another disk.	Виберіть теку резервних копій на іншому диску.
+Backups are switched off.	Резервне копіювання вимкнено.
+Last checked: 	Остання перевірка: 
+The latest backup passed its restore check.	Остання резервна копія пройшла перевірку відновлення.
+Check needed. Last checked: 	Потрібна перевірка. Остання перевірка: 
+Run a restore check on the latest backup.	Запустіть перевірку відновлення останньої резервної копії.
+No backup to check yet.	Ще немає резервної копії для перевірки.
+Files still waiting	Файли ще очікують
+Open Sort imports	Відкрити «Розібрати імпорти»
+No uploaded files are waiting to finish.	Немає завантажених файлів, що очікують завершення.
+Files not safely in the album yet: 	Файлів ще не збережено в альбомі: 
+Some uploaded files have not finished yet.	Деякі завантажені файли ще не завершили обробку.
+Missing originals	Відсутні оригінали
+Every published upload has its original stored.	Кожне додане фото має збережений оригінал.
+Published uploads missing an original: 	Доданих фото без збереженого оригіналу: 
+Some published uploads are missing their original file.	У деяких доданих фото відсутній файл оригіналу.
+Document and screenshot check	Перевірка документів і знімків екрана
+Open Album settings	Відкрити «Налаштування альбому»
+Checks new uploads for documents and screenshots.	Перевіряє нові завантаження на документи й знімки екрана.
+Document check failed or needs attention.	Перевірка документів завершилася помилкою або потребує уваги.
+Off. Check uploads for private papers yourself.	Вимкнено. Перевіряйте завантаження на приватні документи самостійно.
+Optional privacy check	Додаткова перевірка приватності
+Checks new uploads for private content.	Перевіряє нові завантаження на приватний вміст.
+Privacy check failed or needs attention.	Перевірка приватності завершилася помилкою або потребує уваги.
+Off. Optional — check uploads yourself.	Вимкнено. Необов’язково — перевіряйте завантаження самостійно.
