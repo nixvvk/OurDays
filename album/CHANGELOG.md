@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Admin page: people groups
+
+The Family section of the admin page now shows members in four groups: Family, Relatives, Friends and Pets. An administrator can move a person between Family, Relatives and Friends and change the order within a group. The groups only change how the album and TV sort and filter people, never who can see what. Saving once regroups the stored order. Checked: page tests in English and Ukrainian, and a local full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — Mac app: "Only together" and distinct members
 
 A family can now mark someone "Only together": their photos are sent only when another chosen person or an allowed pet is also in the picture. Before, two People cards for the same person could count as two people, and a dog in the picture was only used when no chosen person was there. Now members are counted once, a pet takes one place, and Keep out still blocks the whole photo. Skipped photos stay on the Mac; a few can be checked there. Moving to another album keeps only the exclusions. Checked: 20 shared examples at both minimums, the Mac build, import checks and the full local run. No real library used. No deployment.
