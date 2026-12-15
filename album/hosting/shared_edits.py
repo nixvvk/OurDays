@@ -3401,12 +3401,12 @@ class Admin:
   if event is None:
    raise LookupError('Event not found. Refresh the album.')
   reviewed, keepers = self.series_history(db, wider)
-  hidden=self.hidden_ids()
+  hidden=all_hidden=self.hidden_ids()
   active=self.active_stacks(db,reviewed if wider else None,event_id)
   if wider:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,active)
   owners=self.standing_covers(active.get(event_id,{}))
   groups=self.group_event(event, hidden, reviewed, wider)
-  return event,{k:g for k,g in groups.items() if all(owners.get(p,p) in g for p in g)},keepers,active.get(event_id,{})
+  return event,{k:g for k,g in groups.items() if all(owners.get(p,p) in g for p in g)},keepers,active.get(event_id,{}),all_hidden
 
  def album_series_list(self, focus='', *, refresh=False):
   """A resumable all-years review over live events. Only explicit choices are persisted."""
@@ -3452,7 +3452,7 @@ class Admin:
 
  def event_series_list(self, event_id, focus, *, wider=False):
   with self.store.connect() as db:
-   event, groups, keepers, stacks = self.event_candidates(db, event_id, wider=wider)
+   event, groups, keepers, stacks, _ = self.event_candidates(db, event_id, wider=wider)
    groups={i:g for i,g in groups.items() if i not in stacks or i==focus}
    last = db.execute('SELECT id,admin,revision,action,photos FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
    if last and last[3]=='series-collapse':
@@ -3484,14 +3484,20 @@ class Admin:
   try:from . import series_choices
   except ImportError:import series_choices
   # A second admin or a stale tab cannot apply the same suggestion twice.
-  with opened(self.store.db,timeout=10) as db:
-   db.execute('BEGIN IMMEDIATE')
-   # Snapshot before recording the new choice, which itself ends older stacks.
-   event, groups, _, active = self.event_candidates(db, event_id, wider=wider)
-   if album and not undo:
-    reviewed,_=self.series_history(db,True)
-    queue,_=self.scene_pending(db,[event],self.hidden_ids(),reviewed)
-    if queue is not None:groups={i:g for i,(_,g) in queue.items()}
+  with self.import_review_lock,opened(self.store.db,timeout=10) as db:
+   # Read the catalogue and fingerprints before taking a write lock. The
+   # choice itself ends older stacks, so keep their pre-choice membership.
+   for _ in range(4):
+    version=db.execute('PRAGMA data_version').fetchone()
+    event, groups, _, active, all_hidden = self.event_candidates(db, event_id, wider=wider)
+    if album and not undo:
+     reviewed,_=self.series_history(db,True)
+     queue,_=self.scene_pending(db,[event],all_hidden,reviewed)
+     if queue is not None:groups={i:g for i,(_,g) in queue.items()}
+    db.execute('BEGIN IMMEDIATE')
+    if db.execute('PRAGMA data_version').fetchone()==version:break
+    db.rollback()
+   else:raise FileExistsError
    row = db.execute('SELECT payload,revision FROM edits WHERE id=?', (event_id,)).fetchone()
    edit, revision = (json.loads(row[0]), row[1]) if row else ({},0)
    hidden = set(event.get('hiddenPhotos', []))
@@ -3505,7 +3511,7 @@ class Admin:
      raise FileExistsError()
     photos, kept = set(json.loads(last[3])), set(json.loads(last[4]))
     if last[5]=='series-collapse':
-     if photos & self.hidden_ids():raise FileExistsError()
+     if photos & all_hidden:raise FileExistsError()
      series_choices.undo(db,event_id,photos,last[0],self.actor.name,active)
      changed=set()
     else:changed = photos - kept

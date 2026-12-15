@@ -384,7 +384,7 @@ class VersionTests(unittest.TestCase):
                   VALUES('old','day','["a","d","visible"]','done','before','["a"]')""")
    store=Store(folder,path);admin=Admin(store,None);admin.actor.name='Sky'
    event={'photos':[{'id':i} for i in 'abcde'],'hiddenPhotos':['b','c','d','e']}
-   with patch.object(admin,'event_candidates',return_value=(event,{},set())) as candidates:
+   with patch.object(admin,'event_candidates',return_value=(event,{},set(),{},set())) as candidates:
     with opened(path) as db:
      self.assertEqual(dict(db.execute("SELECT photo,reason FROM photo_hold")),dict(b='series',c='series',d='series',e='manual'))
      Store.hold(db,{'c'},'documents','other')

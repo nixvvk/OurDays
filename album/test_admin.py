@@ -2214,6 +2214,31 @@ class SeriesReviewTests(AdminBase):
  def burst_stacks(self):
   events=self.request('/api/library/year/2020')[1]['events']
   return next(e for e in events if e['id']=='burst').get('stacks',[])
+ def test_series_choice_allows_a_real_commit_while_reading_candidates(self):
+  self.login()
+  admin=self.server.admin
+  candidates=admin.event_candidates
+  api='/api/admin/event-series/burst'
+  group=self.request(api)[1]['series'][0]
+  seen=[]
+  def read(db,*args,**kwargs):
+   value=candidates(db,*args,**kwargs)
+   if not seen:
+    with opened(admin.store.db,timeout=.1) as peer:
+     peer.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-other',.75)")
+   seen.append(db.in_transaction)
+   return value
+  with patch.object(admin,'event_candidates',side_effect=read):
+   code,_=self.request(api+'/decide',dict(series=group['id'],keep=['photo-s3']))
+   self.assertEqual(code,200)
+   self.assertGreaterEqual(len(seen),2)
+   seen.clear()
+   token=self.request(api)[1]['undo']
+   seen.clear()
+   self.assertEqual(self.request(api+'/undo',dict(choice=token))[0],200)
+   self.assertGreaterEqual(len(seen),2)
+   self.assertFalse(any(seen))
+  self.assertFalse(self.burst_stacks())
  def test_group_over_a_separated_stack_collapses_and_returns(self):
   self.login()
   api='/api/admin/series/wider'

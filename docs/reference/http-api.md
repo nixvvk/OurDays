@@ -656,7 +656,7 @@ Query `focus` (a group id), `refresh=1` (drop the cache). Response `{"available"
 Request `{"event", "series": "<group id>", "keep": [<photo ids>], "different"?: true, "collapse"?: true, "hide"?: true}`. Offer Collapse only when the list includes top-level `collapse: true`. Older services can hide unticked frames even if the request includes that flag. On a supporting service, unticked frames stay available in an expandable stack by default. Keep at least one frame. Only explicit `hide: true` hides the others and allows an empty selection. Combining Hide and Collapse is invalid. With `different: true`, keep all frames to record separate moments. Response `{"ok", "hidden", "returned"}`.
 
 #### POST /api/admin/series/wider/undo
-Request `{"event", "choice": <id from "undo">}`. Response `{"ok", "hidden", "returned"}`.
+Request `{"event", "choice": <id from "undo">}`. Response `{"ok", "hidden", "returned"}`. A changed stack or stale choice returns 409. Refresh the list before choosing again. Groups missing the cover of a standing stack are omitted in both review views.
 
 #### GET /api/admin/event-series/<event id>
 Query `focus`, `match=wider`. Response `{"available", "collapse": true, "series", "groups", "open", "title", "year", "undo"}`.
