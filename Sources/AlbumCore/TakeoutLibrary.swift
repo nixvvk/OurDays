@@ -4,6 +4,7 @@ import ImageIO
 
 public enum TakeoutSource: Sendable {
     case folder(URL)
+    case archives([URL])
 
     struct Entry: Sendable {
         let path: String
@@ -22,6 +23,7 @@ public enum TakeoutSource: Sendable {
 
     func entries(skipping: inout Set<String>) throws -> [Entry] {
         switch self {
+        case .archives(let parts): return try TakeoutZip.entries(parts)
         case .folder(let url):
             return try TakeoutFolder.entries(url, skipping: &skipping)
         }

@@ -207,8 +207,13 @@ struct WizardView: View {
                            selection: $model.takeoutZone) {
                         ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0) }
                     }
-                    Button(previewText("Choose Takeout folder…", "Вибрати папку Takeout…")) {
-                        Task { await model.chooseTakeout() }
+                    HStack {
+                        Button(previewText("Choose ZIP parts…", "Вибрати ZIP-файли…")) {
+                            Task { await model.chooseTakeout(archives: true) }
+                        }
+                        Button(previewText("Choose Takeout folder…", "Вибрати папку Takeout…")) {
+                            Task { await model.chooseTakeout() }
+                        }
                     }
                 }
             }

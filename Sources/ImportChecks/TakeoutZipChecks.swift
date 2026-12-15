@@ -1,0 +1,71 @@
+import AlbumCore
+import Foundation
+import zlib
+
+private func sampleZip(_ path: String, _ plain: Data, deflate: Bool = false, large: Bool = false) -> Data {
+    var file = Data()
+    func put(_ x: Int, _ count: Int = 2) {
+        for n in 0..<count { file.append(UInt8(truncatingIfNeeded: x >> (n * 8))) }
+    }
+    let crc = plain.withUnsafeBytes { crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt($0.count)) }
+    let content = deflate ? Data([99, 100, 98, 6, 0]) : plain
+    let size = path.utf8.count, marker = 0xffffffff
+    func common() {
+        put(large ? 45 : 20); put(2048); put(deflate ? 8 : 0); put(0,4)
+        put(Int(crc),4); put(large ? marker : content.count,4); put(large ? marker : plain.count,4)
+        put(size); put(large ? 20 : 0)
+    }
+    func name() {
+        file.append(contentsOf: path.utf8)
+        if large { put(1); put(16); put(plain.count,8); put(content.count,8) }
+    }
+    put(0x04034b50,4); common(); name(); file.append(content)
+    let offset = file.count
+    put(0x02014b50,4); put(45); common(); put(0,8); put(0,6); name()
+    let end = file.count
+    if large {
+        put(0x06064b50,4); put(44,8); put(45); put(45); put(0,8); put(1,8); put(1,8)
+        put(end-offset,8); put(offset,8)
+        put(0x07064b50,4); put(0,4); put(end,8); put(1,4)
+    }
+    put(0x06054b50,4); put(0,4); put(large ? 65535 : 1); put(large ? 65535 : 1)
+    put(large ? marker : end-offset,4); put(large ? marker : offset,4); put(0)
+    return file
+}
+
+func checkTakeoutZip() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let urls = (1...3).map { dir.appendingPathComponent("takeout-example-00\($0).zip") }
+    let name = "Summer/Été.jpg"
+    let one = sampleZip(name, Data([1,2,3]), deflate: true, large: true)
+    try one.write(to: urls[0])
+    try sampleZip(name+".json", Data(#"{"people":[{"name":"Sky"}],"favorited":true,"archived":true,"photoTakenTime":{"timestamp":"1704151800"}}"#.utf8)).write(to: urls[1])
+    try sampleZip("Other/Été.jpg", Data([4,5,6])).write(to: urls[2])
+    let history = try HistoryFile(package: urls[0], root: dir, takeout: true).load()
+    func read(_ parts: [URL]) throws -> TakeoutLibrary {
+        try TakeoutLibrary.read(.archives(parts), history: history, zone: .init(identifier:"Europe/Helsinki")!)
+    }
+    func refused(_ parts: [URL]) {
+        do { _ = try read(parts); preconditionFailure("Incomplete or corrupt archive accepted") } catch {}
+    }
+    refused([urls[2],urls[0]])
+    refused([urls[1]])
+    let export = try read(urls.reversed())
+    precondition(export.catalog.shots.count == 2 && export.archived.count == 1)
+    let first = export.catalog.shots.first { $0.favorite }!
+    precondition(!first.cards.isEmpty && export.catalog.shots.filter { $0.cards.isEmpty }.count == 1)
+    precondition(Calendar.current.component(.day, from: first.date!) == 2)
+    var broken = one
+    broken[30 + 20 + name.utf8.count + 1] ^= 16
+    try broken.write(to: urls[0], options: .atomic)
+    refused(urls)
+    do { _ = try export.image(first); preconditionFailure("Replaced part accepted") }
+    catch ImportProblem.changed {} catch { preconditionFailure("Wrong change warning") }
+    try sampleZip("../escape.jpg", Data([0])).write(to: urls[0])
+    refused(urls)
+    try Data(one.dropLast()).write(to: urls[0])
+    refused(urls)
+    print("Takeout split ZIP, ZIP64, CRC, day boundary, Unicode and changed-part checks passed")
+}
