@@ -29,7 +29,7 @@ function showLogin(message=''){
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
- trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';trainingRetryKeys.clear();trainingLastQuestions.clear();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';otherFacesState=null;otherFacesTab='open';autoNameState=null;trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1805,7 +1805,7 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Залишити поточну',
  unsure:'Не знаю'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,autoNameState=null;
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,otherFacesTab='open',autoNameState=null;
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
 const trainingRetryKeys=new Map();
@@ -2262,8 +2262,12 @@ function drawOtherFaces(){
  const box=$('#training-other-faces'),list=$('#other-faces-list'),status=$('#other-faces-status');
  if(!box||!list)return;
  if(!otherFacesState||!Array.isArray(otherFacesState.items)){box.hidden=true;list.replaceChildren();return}
+ for(const btn of document.querySelectorAll('[data-other-tab]'))btn.setAttribute('aria-pressed',btn.dataset.otherTab===otherFacesTab?'true':'false');
  const items=[...otherFacesState.items].sort((a,b)=>(b.photos||0)-(a.photos||0));
- if(status)status.textContent=items.length?`Групи невідомих людей: ${otherFacesState.total||items.length}. Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.`:'Зараз немає груп невідомих облич.';
+ const isSetAside=otherFacesTab==='later'||otherFacesTab==='not_relative';
+ if(status)status.textContent=items.length
+  ?(isSetAside?`Відкладені групи облич: ${otherFacesState.total||items.length}. Будь-яку групу можна будь-коли повернути до «Інших облич».`:`Групи невідомих людей: ${otherFacesState.total||items.length}. Лише позначені на картці обличчя підтверджуються одразу; решта переходять у короткі раунди.`)
+  :(isSetAside?'У цьому списку немає відкладених груп облич.':'Зараз немає груп невідомих облич.');
  const knownMembers=(family?.members||[]).filter(m=>m.kind!=='pet');
  const memberOpts=knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(Locale.member(m.id)||m.name?.[family?.sourceLanguage||'en']||m.id)}</option>`).join('');
  list.innerHTML=items.map(g=>{
@@ -2271,27 +2275,33 @@ function drawOtherFaces(){
   const withNames=(g.oftenWith||[]).map(id=>Locale.member(id)||id).join(', ');
   const faces=(g.faces||[]).slice(0,6);
   const maybe=g.maybeSameAs?`<p class="muted">Можливо, та сама людина: ${esc(g.maybeSameAs.name||g.maybeSameAs.member)}</p>`:'';
-  return `<article class="other-face-card" data-other-group="${esc(g.id)}">
-   <div class="training-card-head"><strong>${photoWord(g.photos||0)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
-   ${withNames?`<p class="muted">Часто разом із: ${esc(withNames)}</p>`:''}
-   ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile"><input type="checkbox" data-other-face="${esc(f.face)}" checked>${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Обличчя для перевірки"><button type="button" class="text-button" data-face-reveal>Показати фото</button>`:`<img src="${esc(cropUrl)}" alt="Обличчя для перевірки">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Сумнівний приклад':''}</small></label>`}).join('')}</div>
-   <div class="other-face-actions">
-    ${knownMembers.length?`<label>Це… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Підтвердити</button>`:''}
+  const count=g.photos||faces.length||0;
+  const actions=isSetAside
+   ?'<button type="button" class="primary" data-other-act="return">Повернути до «Інших облич»</button>'
+   :`${knownMembers.length?`<label>Це… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Підтвердити</button>`:''}
     <label>Нова людина <input type="text" data-other-new-name maxlength="40" placeholder="Name"></label>
     <label>Група <select data-other-new-group><option value="relatives" selected>Родичі</option><option value="family">Родина</option><option value="friends">Друзі</option></select></label>
     <button type="button" class="text-button" data-other-act="new">Додати до родини</button>
     <button type="button" class="text-button" data-other-act="not_relative">Не родич</button>
-    <button type="button" class="text-button" data-other-act="later">На потім</button>
-   </div>
+    <button type="button" class="text-button" data-other-act="later">На потім</button>`;
+  return `<article class="other-face-card" data-other-group="${esc(g.id)}" data-other-photos="${esc(count)}">
+   <div class="training-card-head"><strong>${photoWord(count)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
+   ${withNames?`<p class="muted">Часто разом із: ${esc(withNames)}</p>`:''}
+   ${maybe}
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}" checked>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Обличчя для перевірки"><button type="button" class="text-button" data-face-reveal>Показати фото</button>`:`<img src="${esc(cropUrl)}" alt="Обличчя для перевірки">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Сумнівний приклад':''}</small></label>`}).join('')}</div>
+   <div class="other-face-actions">${actions}</div>
   </article>`;
  }).join('');
  box.hidden=false;
 }
-async function loadOtherFaces(offset=0){
+async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
+ const state=typeof stateOrOffset==='string'?stateOrOffset:otherFacesTab;
+ const offset=typeof stateOrOffset==='number'?stateOrOffset:offsetArg;
+ otherFacesTab=(state==='later'||state==='not_relative')?state:'open';
  $('#training-error').textContent='';
  try{
-  otherFacesState=await api(`/api/admin/people/other-faces?offset=${offset}&limit=24`);
+  const q=otherFacesTab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(otherFacesTab)}`;
+  otherFacesState=await api(`/api/admin/people/other-faces?${q}`);
   drawOtherFaces();
  }catch(err){
   if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
@@ -2302,7 +2312,8 @@ async function decideOtherFace(card,action){
  const id=card.dataset.otherGroup;
  const faces=[...card.querySelectorAll('[data-other-face]:checked')].map(el=>el.dataset.otherFace);
  const slot=`other-faces:${id}:${action}`;
- const payload={id,action,faces,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ const payload={id,action,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ if(action!=='return')payload.faces=faces;
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
   if(!member||!faces.length)return;
@@ -2313,18 +2324,20 @@ async function decideOtherFace(card,action){
   if(!name||!faces.length)return;
   payload.name=name;payload.group=group;
  }else if(action==='not_relative'){
-  if(!await askAdmin('training','Приховати цю групу як «Не родич»?','Не родич',
-   'Ця група зникне з «Інших облич». Її можна буде повернути пізніше.'))return;
+  const item=(otherFacesState?.items||[]).find(x=>x.id===id);
+  const count=item?.photos||Number(card.dataset.otherPhotos)||faces.length||0;
+  if(!await askAdmin('training','Відкласти цю групу як «Не родич»?','Не родич',
+   `Усі ${photoWord(count)} у цій групі буде відкладено з «Інших облич». Цю групу можна будь-коли повернути зі списку «Не родич».`))return;
  }
  $('#training-error').textContent='';
  try{
   await api('/api/admin/people/other-faces/decide',payload);
   clearTrainingRetry(slot);
-  toast('Збережено');
-  await loadOtherFaces();
+  toast(action==='return'?'Повернуто до «Інших облич»':'Збережено');
+  await loadOtherFaces(otherFacesTab);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadOtherFaces();
+  if(err.status===409)await loadOtherFaces(otherFacesTab);
   else $('#training-error').textContent=err.message;
  }
 }
@@ -2409,9 +2422,13 @@ $('#training-cards')?.addEventListener('click',ev=>{
  else if(act==='more')openTrainingRound(mod,true);
  else if(act==='audit')startTrainingAudit(mod);
  else if(act==='hidden')loadTrainingHidden(mod);
- else if(act==='other-faces')loadOtherFaces();
+ else if(act==='other-faces')loadOtherFaces('open');
  else if(act==='autoname')loadAutoName();
  else if(act==='runs')openTrainingRuns(mod);
+});
+$('#other-faces-tabs')?.addEventListener('click',ev=>{
+ const tab=ev.target.closest('[data-other-tab]');
+ if(tab)loadOtherFaces(tab.dataset.otherTab);
 });
 $('#other-faces-list')?.addEventListener('click',ev=>{
  const rev=ev.target.closest('[data-face-reveal]');

@@ -29,7 +29,7 @@ function showLogin(message=''){
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
- trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';trainingRetryKeys.clear();trainingLastQuestions.clear();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';otherFacesState=null;otherFacesTab='open';autoNameState=null;trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1805,7 +1805,7 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Keep current cover',
  unsure:'Not sure'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,autoNameState=null;
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all',trainingSeriesCover='',otherFacesState=null,otherFacesTab='open',autoNameState=null;
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
 const trainingRetryKeys=new Map();
@@ -2262,8 +2262,12 @@ function drawOtherFaces(){
  const box=$('#training-other-faces'),list=$('#other-faces-list'),status=$('#other-faces-status');
  if(!box||!list)return;
  if(!otherFacesState||!Array.isArray(otherFacesState.items)){box.hidden=true;list.replaceChildren();return}
+ for(const btn of document.querySelectorAll('[data-other-tab]'))btn.setAttribute('aria-pressed',btn.dataset.otherTab===otherFacesTab?'true':'false');
  const items=[...otherFacesState.items].sort((a,b)=>(b.photos||0)-(a.photos||0));
- if(status)status.textContent=items.length?`Unnamed people groups: ${otherFacesState.total||items.length}. Only checked faces on a card are confirmed immediately; the rest go to short rounds.`:'No unnamed face groups waiting right now.';
+ const isSetAside=otherFacesTab==='later'||otherFacesTab==='not_relative';
+ if(status)status.textContent=items.length
+  ?(isSetAside?`Set-aside face groups: ${otherFacesState.total||items.length}. You can return any group to Other faces at any time.`:`Unnamed people groups: ${otherFacesState.total||items.length}. Only checked faces on a card are confirmed immediately; the rest go to short rounds.`)
+  :(isSetAside?'No set-aside face groups in this list.':'No unnamed face groups waiting right now.');
  const knownMembers=(family?.members||[]).filter(m=>m.kind!=='pet');
  const memberOpts=knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(Locale.member(m.id)||m.name?.[family?.sourceLanguage||'en']||m.id)}</option>`).join('');
  list.innerHTML=items.map(g=>{
@@ -2271,27 +2275,33 @@ function drawOtherFaces(){
   const withNames=(g.oftenWith||[]).map(id=>Locale.member(id)||id).join(', ');
   const faces=(g.faces||[]).slice(0,6);
   const maybe=g.maybeSameAs?`<p class="muted">Possibly the same person: ${esc(g.maybeSameAs.name||g.maybeSameAs.member)}</p>`:'';
-  return `<article class="other-face-card" data-other-group="${esc(g.id)}">
-   <div class="training-card-head"><strong>${photoWord(g.photos||0)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
-   ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
-   ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile"><input type="checkbox" data-other-face="${esc(f.face)}" checked>${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
-   <div class="other-face-actions">
-    ${knownMembers.length?`<label>This is… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Confirm</button>`:''}
+  const count=g.photos||faces.length||0;
+  const actions=isSetAside
+   ?'<button type="button" class="primary" data-other-act="return">Return to Other faces</button>'
+   :`${knownMembers.length?`<label>This is… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Confirm</button>`:''}
     <label>New person <input type="text" data-other-new-name maxlength="40" placeholder="Name"></label>
     <label>Group <select data-other-new-group><option value="relatives" selected>Relatives</option><option value="family">Family</option><option value="friends">Friends</option></select></label>
     <button type="button" class="text-button" data-other-act="new">Add to family</button>
     <button type="button" class="text-button" data-other-act="not_relative">Not a relative</button>
-    <button type="button" class="text-button" data-other-act="later">Later</button>
-   </div>
+    <button type="button" class="text-button" data-other-act="later">Later</button>`;
+  return `<article class="other-face-card" data-other-group="${esc(g.id)}" data-other-photos="${esc(count)}">
+   <div class="training-card-head"><strong>${photoWord(count)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
+   ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
+   ${maybe}
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}" checked>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
+   <div class="other-face-actions">${actions}</div>
   </article>`;
  }).join('');
  box.hidden=false;
 }
-async function loadOtherFaces(offset=0){
+async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
+ const state=typeof stateOrOffset==='string'?stateOrOffset:otherFacesTab;
+ const offset=typeof stateOrOffset==='number'?stateOrOffset:offsetArg;
+ otherFacesTab=(state==='later'||state==='not_relative')?state:'open';
  $('#training-error').textContent='';
  try{
-  otherFacesState=await api(`/api/admin/people/other-faces?offset=${offset}&limit=24`);
+  const q=otherFacesTab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(otherFacesTab)}`;
+  otherFacesState=await api(`/api/admin/people/other-faces?${q}`);
   drawOtherFaces();
  }catch(err){
   if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
@@ -2302,7 +2312,8 @@ async function decideOtherFace(card,action){
  const id=card.dataset.otherGroup;
  const faces=[...card.querySelectorAll('[data-other-face]:checked')].map(el=>el.dataset.otherFace);
  const slot=`other-faces:${id}:${action}`;
- const payload={id,action,faces,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ const payload={id,action,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ if(action!=='return')payload.faces=faces;
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
   if(!member||!faces.length)return;
@@ -2313,18 +2324,20 @@ async function decideOtherFace(card,action){
   if(!name||!faces.length)return;
   payload.name=name;payload.group=group;
  }else if(action==='not_relative'){
-  if(!await askAdmin('training','Hide this group as not a relative?','Not a relative',
-   'This group will leave Other faces. You can bring it back later.'))return;
+  const item=(otherFacesState?.items||[]).find(x=>x.id===id);
+  const count=item?.photos||Number(card.dataset.otherPhotos)||faces.length||0;
+  if(!await askAdmin('training','Set this group aside as not a relative?','Not a relative',
+   `All ${photoWord(count)} in this group will be set aside from Other faces. You can return this group at any time from the Not a relative list.`))return;
  }
  $('#training-error').textContent='';
  try{
   await api('/api/admin/people/other-faces/decide',payload);
   clearTrainingRetry(slot);
-  toast('Saved');
-  await loadOtherFaces();
+  toast(action==='return'?'Returned to Other faces':'Saved');
+  await loadOtherFaces(otherFacesTab);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadOtherFaces();
+  if(err.status===409)await loadOtherFaces(otherFacesTab);
   else $('#training-error').textContent=err.message;
  }
 }
@@ -2409,9 +2422,13 @@ $('#training-cards')?.addEventListener('click',ev=>{
  else if(act==='more')openTrainingRound(mod,true);
  else if(act==='audit')startTrainingAudit(mod);
  else if(act==='hidden')loadTrainingHidden(mod);
- else if(act==='other-faces')loadOtherFaces();
+ else if(act==='other-faces')loadOtherFaces('open');
  else if(act==='autoname')loadAutoName();
  else if(act==='runs')openTrainingRuns(mod);
+});
+$('#other-faces-tabs')?.addEventListener('click',ev=>{
+ const tab=ev.target.closest('[data-other-tab]');
+ if(tab)loadOtherFaces(tab.dataset.otherTab);
 });
 $('#other-faces-list')?.addEventListener('click',ev=>{
  const rev=ev.target.closest('[data-face-reveal]');

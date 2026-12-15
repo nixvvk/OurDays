@@ -1851,5 +1851,29 @@ for(const lang of ['en','uk']){
   assert.ok(agrHtml.includes(lang==='uk'?'Особисте правило':'Personal rule'));
   assert.ok(agrHtml.includes(lang==='uk'?'ще немає контрольних перевірок':'no holdout checks yet'));
   assert.ok(agrHtml.includes(lang==='uk'?'Початкове правило':'Starter rule'));
+
+  // 5. A14 Other faces supports state=later / state=not_relative with action=return, and Not a relative confirms with actual count.
+  let askedDetail='';
+  ctx.askAdmin=async(_sec,_title,_btn,detail)=>{askedDetail=detail;return true};
+  calls.length=0;
+  await ctx.decideOtherFace({dataset:{otherGroup:'g-big',otherPhotos:'40'},querySelectorAll:()=>[],querySelector:()=>null},'not_relative');
+  assert.match(askedDetail,/40/);
+  assert.equal(calls[0].url,'/api/admin/people/other-faces/decide');
+  assert.equal(calls[0].body.action,'not_relative');
+
+  calls.length=0;
+  await ctx.loadOtherFaces('later');
+  assert.match(calls[0].url,/\/api\/admin\/people\/other-faces\?offset=0&limit=24&state=later$/);
+  assert.match(nodes['#other-faces-list'].innerHTML,/data-other-act="return"/);
+
+  calls.length=0;
+  await ctx.loadOtherFaces('not_relative');
+  assert.match(calls[0].url,/\/api\/admin\/people\/other-faces\?offset=0&limit=24&state=not_relative$/);
+  calls.length=0;
+  await ctx.decideOtherFace({dataset:{otherGroup:'g-big',otherPhotos:'40'},querySelectorAll:()=>[],querySelector:()=>null},'return');
+  assert.equal(calls[0].url,'/api/admin/people/other-faces/decide');
+  assert.equal(calls[0].body.id,'g-big');
+  assert.equal(calls[0].body.action,'return');
+  assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
  });
 }

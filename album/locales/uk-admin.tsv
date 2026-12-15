@@ -419,8 +419,14 @@ Often with:	Часто разом із:
 Uncertain	Сумнівний приклад
 This is…	Це…
 Not a relative	Не родич
-Hide this group as not a relative?	Приховати цю групу як «Не родич»?
-This group will leave Other faces. You can bring it back later.	Ця група зникне з «Інших облич». Її можна буде повернути пізніше.
+Set-aside face groups: 	Відкладені групи облич: 
+. You can return any group to Other faces at any time.	. Будь-яку групу можна будь-коли повернути до «Інших облич».
+No set-aside face groups in this list.	У цьому списку немає відкладених груп облич.
+Return to Other faces	Повернути до «Інших облич»
+Returned to Other faces	Повернуто до «Інших облич»
+Set this group aside as not a relative?	Відкласти цю групу як «Не родич»?
+All 	Усі 
+ in this group will be set aside from Other faces. You can return this group at any time from the Not a relative list.	 у цій групі буде відкладено з «Інших облич». Цю групу можна будь-коли повернути зі списку «Не родич».
 Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.	Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.
 No people ready for automatic naming yet.	Поки ніхто не готовий до автоназивання.
 Automatic naming on	Автоназивання увімкнено
