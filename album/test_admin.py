@@ -122,6 +122,30 @@ class TrainingTests(AdminBase):
    results=list(pool.map(submit,('Fern','Sky')))
   self.assertEqual(sorted(status for status,_ in results),[200,409])
   self.assertEqual(dict(results)[409]['answeredBy'],('Fern','Sky')[[s for s,_ in results].index(200)])
+ def test_removed_input_restarts_a_run_and_an_exhausted_job_stops_reporting_running(self):
+  from hosting import processing as q,training_journal as j,training
+  from contextlib import closing
+  with closing(self.server.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    j.start(db,'documents',['photo-a','photo-b'])
+   lease=q.take(db,{'documents'})
+   with db:q.invalidate(db,['photo-a'])
+   self.assertFalse(q.finish(db,lease,self.fail))
+   self.assertEqual(list(db.execute('SELECT state FROM training_run ORDER BY id')),[('stale',),('running',)])
+   part=q.take(db,{'documents'})
+   self.assertEqual(part.photos,('photo-b',))
+   self.assertNotEqual(part.job,lease.job)
+   with db:q.invalidate(db,['photo-b'])
+   self.assertIsNone(q.take(db,{'documents'}))
+   self.assertFalse(training.dashboard(db)['modules'][0]['running'])
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    j.start(db,'documents',['photo-c'])
+   for _ in range(3):q.finish(db,q.take(db,{'documents'}),None)
+   self.assertEqual(q.progress(db)['failed'],1)
+   self.assertFalse(training.dashboard(db)['modules'][0]['running'])
+
  def test_undo_skips_later_runs_and_manual_edits_even_when_values_match(self):
   from hosting import training_journal as j
   self.login()

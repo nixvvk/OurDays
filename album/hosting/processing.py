@@ -134,8 +134,23 @@ def invalidate(db, photos):
     replacement = {}
     for job, kind, module, cursor, predecessor in jobs:
         db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
+        if kind == 'run':
+            live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
+            if live and db.execute("""SELECT 1 FROM training_run r JOIN processing_job j
+                    ON j.retry='run:'||r.id AND j.module=r.module
+                    WHERE j.id=? AND r.state='running'""", (job,)).fetchone():
+                try:
+                    from . import training_journal
+                except ImportError:
+                    import training_journal
+                remaining = [p for p, in db.execute(
+                    "SELECT photo FROM processing_item WHERE job=?", (job,)) if p not in removed]
+                # The old run and its decisions remain available for undo. A new
+                # snapshot gets a fresh token and never includes the withdrawn file.
+                training_journal.start(db, module, remaining)
+            continue
         if kind != 'index-new':
-            continue  # An explicit run belongs to one fixed snapshot.
+            continue
         # Retain original request receipts. Continue only unfinished publication work,
         # in the same order, including earlier frames still needed by later stages.
         items = [row for row in db.execute(

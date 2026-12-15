@@ -13,6 +13,11 @@ def migrate(db):
         UNIQUE(module,object_type,object_id,version_after))""")
     db.execute('CREATE UNIQUE INDEX training_by_run ON training_action(run,object_type,object_id)')
     db.execute('CREATE UNIQUE INDEX training_signal ON training_answer(module,admin,retry) WHERE signal IS NOT NULL')
+    db.execute("""CREATE TRIGGER training_exhausted AFTER UPDATE OF state ON processing_job
+        WHEN NEW.kind='run' AND NEW.state='failed' BEGIN
+          UPDATE training_run SET state='stale',finished=CAST(strftime('%s','now') AS REAL)
+          WHERE module=NEW.module AND 'run:'||id=NEW.retry AND state='running';
+        END""")
 
 
 def rule(db, module):
