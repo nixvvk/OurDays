@@ -2843,6 +2843,41 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
    self.assertEqual(self.request(path)[1]['filtered'],0)
    self.assertEqual(self.state(ids[-1])[0],'document')
+ def test_restoring_a_privacy_rule_keeps_later_caps_without_the_photos(self):
+  from hosting import screening as s,privacy_rounds,training,training_journal as j
+  admin=self.server.admin
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(admin)
+  private.scope=set()
+  zone,other,_=s.ZONES
+  def values(value):
+   return {**dict.fromkeys(s.FIELDS,0.),zone:value}
+  with opened(admin.store.db) as db:
+   def learn(photo,score,vote):
+    version=j.rule(db,'nudity')[0]
+    training.open_round(db,'nudity',version,'Sky',[training.Card((photo,),'border',1,'day')])
+    q=training.pending(db,'nudity')[0][0]
+    training.answer(db,'nudity',0,version,'Sky',dict(answer=vote,reason='female',question=q,retry=str(q)))
+    private.evidence={photo:values(score)}
+    j.recalculate(admin,db,'nudity',view=private)
+   def active():
+    return json.loads(j.rule(db,'nudity')[1])
+   learn('photo-a',.62,'keep')
+   self.assertEqual(active()['thresholds'][zone],.65)
+   learn('photo-b',.52,'hide')
+   self.assertEqual(active()['ceilings'][zone],.50)
+   private.evidence={}
+   j.recalculate(admin,db,'nudity',2,view=private)
+   self.assertEqual(active()['thresholds'][zone],.50)
+   j.recalculate(admin,db,'nudity',1,view=private)
+   self.assertEqual(active()['ceilings'][zone],.50)
+   learn('photo-c',.60,'keep')
+   self.assertEqual(active()['thresholds'][zone],.50)
+   self.assertEqual(active()['thresholds'][other],.25)
+   with patch.object(privacy_rounds.Privacy,'model','other-reader'):
+    j.recalculate(admin,db,'nudity',1,view=private)
+    self.assertFalse(active())
+
  def test_private_missing_example_does_not_stop_a_new_round_or_lose_the_cap(self):
   from hosting import screening as s,privacy_rounds,training
   self.server.uploads.close()

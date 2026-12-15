@@ -103,6 +103,22 @@ class Privacy(document_rounds.Documents):
             pass
         return None
 
+    @classmethod
+    def protected(cls, db, raw):
+        """Restoring an earlier rule cannot withdraw later safety decisions."""
+        rule = cls.read_rule(raw)
+        if rule is None:
+            return None
+        limits = dict(rule.get('ceilings', dict.fromkeys(screening.ZONES, .70)))
+        for saved, in db.execute("SELECT rule FROM training_rule WHERE module='nudity'"):
+            known = cls.read_rule(saved)
+            if known:
+                for zone in limits:
+                    limits[zone] = min(limits[zone], known['ceilings'][zone])
+        if not rule and min(limits.values()) == .70:
+            return {}
+        return dict(fit((), dict(rule, ceilings=limits)), model=cls.model)
+
     def admit(self, features):
         try:
             with closing(self.store.connect()) as db:
@@ -121,10 +137,13 @@ class Privacy(document_rounds.Documents):
             WHERE a.module=? AND a.undone IS NULL AND a.answer IN ('keep','hide') ORDER BY a.id""",
                                (self.module,)))
         saved = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _, _ in rows])
-        if not saved or self.read_rule(json.dumps(prior)) is None:
+        protected = self.protected(db, json.dumps(prior))
+        if protected is None:
             return prior
+        if not saved:
+            return protected
         examples = ((saved[p], answer, reason) for p, answer, reason in rows if p in saved)
-        return dict(fit(examples, prior), model=self.model)
+        return dict(fit(examples, protected), model=self.model)
 
     def rating(self, values, rule):
         thresholds = rule.get('thresholds', {})
