@@ -235,6 +235,16 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         with closing(sqlite3.connect(readings)) as db:
             db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
         self.assertIn(readings, inventory(service, None)[0])
+        for ext in ('-journal', '-shm', '-wal'):
+            sidecar = readings.with_name(readings.name + ext)
+            sidecar.touch()
+            self.assertIn(sidecar, inventory(service, None)[0])
+            sidecar.unlink()
+        orphan = self.folder / "album.sqlite3.readings-v2.links.sqlite3-wal"
+        orphan.touch()
+        with self.assertRaises(RuntimeError):
+            inventory(service, None)
+        orphan.unlink()
         with closing(sqlite3.connect(readings)) as db:
             db.execute('CREATE TABLE other_data(id)')
         with self.assertRaises(RuntimeError):

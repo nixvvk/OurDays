@@ -38,7 +38,24 @@ def files(database):
 def erase(people, db, photo):
     """Also remove the picture from the rollback reader and disposable readings."""
     base = people.store.db
-    caches = [(p, 'image') for p in (people.original, *(p for p,_ in files(base))) if p != people.path]
+    # Keep the active and rollback generations atomic with the album. An
+    # interrupted cleanup may leave arbitrarily many retired generations.
+    kept = set(db.execute("SELECT active,previous FROM people_generation").fetchone())
+    caches = [(people.original, 'image')] if people.original != people.path else []
+    for path, token in files(base):
+        if path == people.path:
+            continue
+        if token in kept:
+            caches.append((path, 'image'))
+            continue
+        # Both locks are held. Dispose of stale copies one at a time, before
+        # the album writer starts, without consuming an ATTACH slot for each.
+        with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=rw',uri=True)) as old, old:
+            old.execute('PRAGMA trusted_schema=OFF')
+            old.execute('PRAGMA foreign_keys=ON')
+            old.execute('PRAGMA secure_delete=ON')
+            if old.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='image'").fetchone():
+                old.execute('DELETE FROM image WHERE photo=?', (photo,))
     caches.append((Path(str(base)+'.readings-v2.sqlite3'), 'readings'))
     caches.append((Path(str(base)+'.readings-v2.links.sqlite3'), 'ranking'))
     db.execute('PRAGMA foreign_keys=ON')
@@ -111,8 +128,10 @@ class Live:
                         current = index.execute('SELECT version FROM snapshot').fetchone() == (source.version,)
                 except (sqlite3.Error,OSError):
                     pass
-        self.reader.prune(source)
-        with self.admin.import_review_lock, db:
+        with self.admin.import_review_lock, self.people.lock, db:
+            if observed != db.execute(sql).fetchone() or db.execute(busy).fetchone():
+                return
+            self.reader.prune(source)
             db.execute('BEGIN IMMEDIATE')
             if observed != db.execute(sql).fetchone() or db.execute(busy).fetchone():
                 return

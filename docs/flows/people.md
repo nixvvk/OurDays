@@ -36,7 +36,7 @@ A completed review index has its own file. The queue checks it before starting a
 
 ### Optional background updates
 
-With administrator approval, the upload service can run the separate reader on visible pictures. Configure the two absolute paths in the [recognition guide](../../album/recognition/README.md) and restart. Without these settings the service uses the original index. A change to a birthday, name or decision can trigger a new plan without reading unchanged photos. A changed input cancels a stale result. The next fresh plan removes cached readings for photos no longer visible. Permanent deletion clears those readings and the rollback index entry as part of the deletion.
+With administrator approval, the upload service can run the separate reader on visible pictures. Configure the two absolute paths in the [recognition guide](../../album/recognition/README.md) and restart. Without these settings the service uses the original index. A change to a birthday, name or decision can trigger a new plan without reading unchanged photos. A changed input cancels a stale result. The next fresh plan removes cached readings for photos no longer visible. Permanent deletion clears those readings and the rollback index entry. Retired indexes awaiting cleanup are cleared one file at a time. If a change arrives while the reader is planning cleanup, it leaves the cache for the next update.
 
 ## Which source of a name wins
 

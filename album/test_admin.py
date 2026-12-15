@@ -1152,6 +1152,29 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_delete_while_old_reader_files_are_waiting_for_cleanup(self):
+  import shutil
+  from hosting import people_generation as gen
+  from hosting.people_worker import Reader
+  self.login();self.index()
+  store=self.people.store
+  paths=[gen.filename(store.db,'%032x'%n) for n in range(13)]
+  for f in paths:
+   shutil.copyfile(self.people.original,f)
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  reader.save([(p,'stamp','demo','[]',2,2) for p in ('photo-a','photo-b')])
+  links=reader.path.with_suffix('.links.sqlite3')
+  with opened(links) as db:
+   db.execute('CREATE TABLE ranking(member,query,revision,score,examples)')
+   db.execute("INSERT INTO ranking VALUES('anna','photo-a',1,.5,'[]')")
+  self.hide(['photo-a'])
+  self.people.admin.delete('photo-a','photo-a')
+  for f in paths+[self.people.original]:
+   with opened(f) as db:
+    self.assertEqual(db.execute('SELECT photo FROM face ORDER BY photo').fetchall(),[('photo-b',),('photo-c',)])
+  with opened(links) as db:self.assertFalse(db.execute('SELECT 1 FROM ranking').fetchall())
+  with opened(reader.path) as db:self.assertEqual(db.execute('SELECT photo FROM readings').fetchall(),[('photo-b',)])
+
  def test_live_reader_rechecks_revision_outside_the_writer(self):
   from hosting import people_live,processing
   from hosting.people_worker import Reader
@@ -1164,10 +1187,16 @@ class PeopleReviewTests(AdminBase):
     self.assertFalse(db.in_transaction)
     self.birthday('2022')
     return list(source.files)
-   with patch.object(reader,'dirty',during):
+   with patch.object(reader,'dirty',during),patch.object(reader,'prune') as stale:
     engine.poll(db)
+   stale.assert_not_called()
    self.assertFalse(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
-   engine.poll(db)
+   def check_prune(source):
+    self.assertFalse(db.in_transaction)
+    self.assertTrue(self.people.admin.import_review_lock._is_owned())
+    self.assertTrue(self.people.lock._is_owned())
+   with patch.object(reader,'prune',check_prune):
+    engine.poll(db)
    self.assertTrue(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
 
  def test_live_reader_purges_held_readings_and_recovers_from_a_bad_pointer(self):

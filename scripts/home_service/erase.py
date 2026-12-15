@@ -104,6 +104,10 @@ def inventory(service, backup):
                 screening_cache(path)
             elif path.name in {cache.name + ext for ext in ("-wal", "-shm", "-journal")}:
                 require(cache in items and stat.S_ISREG(checked(path)[2]))
+            elif sibling := re.fullmatch(
+                    r"(album[.]sqlite3[.](?:readings-v2(?:[.]links)?|people-v2-[0-9a-f]{32})[.]sqlite3)"
+                    r"-(?:journal|shm|wal)", path.name):
+                require(folder / sibling[1] in items and stat.S_ISREG(checked(path)[2]))
             elif path.name == "album.sqlite3.readings-v2.sqlite3":
                 screening_cache(path,"readings",["photo","stamp","model","faces","width","height"])
             elif path.name == "album.sqlite3.readings-v2.links.sqlite3":
