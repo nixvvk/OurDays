@@ -227,6 +227,20 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         other.write_bytes(b"untouched")
         service = self.retired()
         self.assertEqual(len(list((target / "uploads/originals").iterdir())), 2)
+        cache = self.folder / "album.sqlite3.screening.sqlite3"
+        self.assertIn(cache, inventory(service, None)[0])
+        copy = self.base / "scores"
+        cache.rename(copy)
+        self.assertNotIn(cache, inventory(service, None)[0])
+        cache.write_bytes(b"other data")
+        with self.assertRaises(RuntimeError):
+            inventory(service, None)
+        cache.unlink()
+        cache.mkdir()
+        with self.assertRaises(RuntimeError):
+            inventory(service, None)
+        cache.rmdir()
+        copy.rename(cache)
         self.assertNotIn(target, inventory(service, None)[0])
         with self.assertRaises(RuntimeError):
             inventory(service, self.base)
