@@ -55,7 +55,8 @@ foreach (var url in new[] { "http://album.test", "http://172.32.0.1", "http://8.
 var root = Directory.CreateTempSubdirectory("ourdays-check-");
 try
 {
-    void Write(string name, string? contents = null) => File.WriteAllText(Path.Combine(root.FullName, name), contents ?? ("image:" + name));
+    int fileSeq = 0;
+    void Write(string name, string? contents = null) => File.WriteAllText(Path.Combine(root.FullName, name), contents ?? $"image-{++fileSeq:D4}");
     string valid = """
     {"people":[{"name":"Sky"},{"name":" sky "},null],"photoTakenTime":{"timestamp":"120"},
      "geoData":{"latitude":0,"longitude":0},"geoDataExif":{"latitude":0,"longitude":1}}
