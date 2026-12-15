@@ -2736,6 +2736,13 @@ class HeldInboxTests(AdminBase):
     row=self.request(api+'/round')[1]
    self.assertIn('upload-'+ids[1],answered)
    while processing.work(db,handlers):pass
+   # One ordinary answer covers only the exact photo. An independently
+   # validated two-sided rule can suggest another, never publish it.
+   self.assertEqual({i['id'] for i in self.request(path)[1]['unsure']},{ids[1]})
+   from hosting import document_scores
+   rule=document_scores.fit([({'paper':.38,'identity':1},'document'),({'lines':0},'ordinary')]*10)
+   self.assertIn('document',rule)
+   with db:db.execute("UPDATE training_rule SET rule=? WHERE module='documents' AND version=2",(json.dumps(rule),))
    page=self.request(path)[1]
    self.assertEqual({i['id'] for i in page['unsure']},set(ids[1:3]))
    self.assertEqual(self.request('/api/admin/training/photo/upload-'+ids[1]+'/preview',raw=True)[0],404)
