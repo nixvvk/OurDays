@@ -2537,6 +2537,18 @@ class EventCoverTests(AdminBase):
 
 class SeriesRoundsJourney(AdminBase):
  uploads=True
+ def test_checkpoint_avoids_catalog_lock(self):
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   before=admin.scene_version(db),admin.cover_stamp(db)
+   db.execute('BEGIN IMMEDIATE')
+   # Backup setup can already hold the catalogue lock while waiting for this writer.
+   with patch.object(admin.store,'catalog',side_effect=AssertionError('reversed lock order')):
+    self.assertEqual((admin.scene_version(db),admin.cover_stamp(db)),before)
+    db.execute("INSERT INTO favourites VALUES('photo-b','today')")
+    self.assertNotEqual(admin.scene_version(db),before[0])
+    self.assertNotEqual(admin.cover_stamp(db),before[1])
+
  def extra_events(self,photos):
   result=[]
   for w in range(5):
