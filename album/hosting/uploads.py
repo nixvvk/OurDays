@@ -1193,6 +1193,7 @@ class UploadStore:
     full=self.root/'images'/f'{ident}-full.jpg'
     features={'marker':int(screen),'ocr':int(self.ocr_function is None and not screen)}
     if module:
+     observed=module.observation(full)
      ratio=max(im.width,im.height)/min(im.width,im.height)
      features.update(ratio=ratio,bar=int(im.height>im.width and 2.13<=ratio<=2.20 and bottom_bar(full)))
     visual_scores=None
@@ -1259,7 +1260,7 @@ class UploadStore:
     data['original']=kind
     if module and (not self.screening or visual_scores is not None):
      # Cache availability never grants admission or loses a saved original.
-     with suppress(sqlite3.Error,OSError,ValueError):module.remember(ident,features)
+     with suppress(sqlite3.Error,OSError,ValueError):module.remember(ident,features,observed)
    except OSError:
     retry=True;status='error'
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}

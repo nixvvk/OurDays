@@ -90,13 +90,19 @@ class Documents:
             rule = json.loads(journal.rule(db, self.module)[1])
         return scores.verdict(features, rule)
 
-    def remember(self, ident, features):
+    def observation(self, path):
+        return self.model, scores.stamp(path)
+
+    def remember(self, ident, features, observed):
         path = self.uploads.root/'images'/f'{ident}-full.jpg'
         source = self.uploads.original(ident)
-        self.cache.write('upload-'+ident, self.module, self.model, scores.stamp(path, source), features)
+        stamp = scores.stamp(path, source)
+        if observed == self.observation(path):
+            self.cache.write('upload-'+ident, self.module, observed[0], stamp, features)
 
     def paths(self, photo, entry):
-        path = self.admin.file_of(entry, 'full')
+        path = (self.admin.file_of(entry, 'full') if entry is not None else
+                self.uploads.upload_media(photo[7:], 'full', admin=True, held=True))
         original = None
         if self.uploads and photo.startswith('upload-'):
             original = self.uploads.scoring_original(photo[7:])
@@ -110,10 +116,12 @@ class Documents:
             if index is None:
                 index = self.admin.review_index()
             item = index.get(photo)
-            if not item or item[0].get('deleted'):
+            if item and item[0].get('deleted'):
+                return None
+            if not item and not (self.uploads and photo.startswith('upload-')):
                 return None
             try:
-                return scores.stamp(*self.paths(photo, item[1]))
+                return scores.stamp(*self.paths(photo, item[1] if item else None))
             except (OSError, LookupError):
                 return None
         return self.cache.all(self.module, self.model, ids, current=current)

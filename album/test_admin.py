@@ -2626,9 +2626,14 @@ class HeldInboxTests(AdminBase):
   self.assertEqual((status,data['privacy']),('document','hold'))
   self.assertNotIn('paper',json.dumps(data))
   docs=store.processing_handlers['documents']
-  saved=docs.cache.all('documents',docs.model)['upload-'+ident]
+  saved=docs.cached()['upload-'+ident]
   self.assertEqual((saved['ocr'],saved['paper']),(0,.9))
   self.assertNotIn('erotic',saved)
+  full=store.media(ident,'full')
+  observed=docs.observation(full)
+  full.write_bytes(album_jpeg('c'))
+  docs.remember(ident,saved,observed)
+  self.assertNotIn('upload-'+ident,docs.cached())
   self.assertEqual(self.request(f'/api/upload-media/{ident}/preview',raw=True)[0],404)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at

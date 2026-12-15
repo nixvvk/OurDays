@@ -243,7 +243,9 @@ class DocumentScoreTests(unittest.TestCase):
   ordinary=d.fit([({'dense':1,'lines':12,'words':61},'ordinary')]*80)
   for key in ('bank','mrz'):
    self.assertEqual(d.verdict({key:1,'dense':1},ordinary),'document')
-  self.assertEqual(d.verdict({'dense':1,'lines':12,'words':61},ordinary),'question')
+  # One-sided answers never activate a weaker model.
+  self.assertNotIn('document',ordinary)
+  self.assertEqual(d.verdict({'dense':1,'lines':12,'words':61},ordinary),'document')
   self.assertEqual(d.verdict({'ocr':0,'paper':.7},{}),'document')
   self.assertEqual(d.verdict({'ocr':0,'screen':.9},{}),'screenshot')
   self.assertEqual(d.verdict({'ocr':0,'marker':1},ordinary),'screenshot')
