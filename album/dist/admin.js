@@ -1792,13 +1792,15 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Keep current cover',
  unsure:'Not sure'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingLastQuestion='';
 const trainingRetryKeys=new Map();
-function trainingRetryFor(module,roundId,questionId){
- const key=`${module}:${roundId}:${questionId}`;
- if(!trainingRetryKeys.has(key))trainingRetryKeys.set(key,`tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`);
- return trainingRetryKeys.get(key);
+let trainingRetrySeq=0;
+function trainingRetryFor(slot){
+ if(!trainingRetryKeys.has(slot))trainingRetryKeys.set(slot,`tr-${Date.now().toString(36)}-${(++trainingRetrySeq).toString(36)}-${Math.random().toString(36).slice(2,6)}`);
+ return trainingRetryKeys.get(slot);
 }
+function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
+function isNetworkError(err){return !err||typeof err.status!=='number'}
 function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
  if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${audit.candidates||0} — not enough data yet.`;
@@ -1830,6 +1832,11 @@ function drawTrainingSummary(data){
   btn.hidden=!waiting&&!optionalPending;
   btn.textContent=waiting?`Review ${photoWord(waiting)}`:`Open training (${optionalPending})`;
   btn.onclick=()=>{
+   if(waiting>0){
+    if(location.hash==='#admin-held')openTool(true);
+    else location.hash='#admin-held';
+    return;
+   }
    const target=(data.modules||[]).find(m=>(m.pending||0)>0);
    pendingTrainingModule=target?target.module:'';
    if(location.hash==='#admin-training')loadTraining();
@@ -1842,10 +1849,13 @@ function drawTrainingCards(){
  const container=$('#training-cards');
  if(!container)return;
  if(!trainingState||!Array.isArray(trainingState.modules)){container.replaceChildren();return}
+ const lead=$('#training-lead');
+ const anyPassed=trainingState.modules.some(m=>m.audit?.state==='passed');
+ if(lead)lead.textContent=anyPassed?'Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.':'Short rounds of up to 10 questions teach the album your family’s rules.';
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
-  const status=m.running?'Recalculating in the background…':m.pending>0?`${m.pending} questions waiting`:m.rounds>0?`Configured · ${m.rounds} rounds`:'Not configured yet';
+  const status=m.running?'Scoring in the background…':m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
   const primaryLabel=m.pending>0?'Start round':'Another round';
   const primaryAct=m.pending>0?'round':'more';
   return `<article class="training-card" data-training-module="${esc(id)}">
@@ -1862,12 +1872,29 @@ function drawTrainingCards(){
 function drawTrainingRound(conflictNote=''){
  const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
  if(!box||!stage||!choicesBox)return;
- if(!trainingRound||!trainingRound.question){
+ if(!trainingRound){
   box.hidden=true;stage.replaceChildren();choicesBox.replaceChildren();
   if(conflict){conflict.textContent='';conflict.hidden=true}
   return;
  }
- const r=trainingRound,q=r.question,isPrivate=q.private===true;
+ const r=trainingRound;
+ if(!r.question){
+  if(r.answered>0){
+   box.hidden=false;
+   $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
+   $('#training-round-progress').textContent='Round finished';
+   const backBtn=$('#training-round-back');
+   if(backBtn)backBtn.hidden=false;
+   if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
+   stage.innerHTML='<p class="muted">Round finished. You can step back to your last answer or start another round.</p>';
+   choicesBox.innerHTML=`<button type="button" class="primary" data-training-more="${esc(r.module)}">Another round</button>`;
+   return;
+  }
+  box.hidden=true;stage.replaceChildren();choicesBox.replaceChildren();
+  if(conflict){conflict.textContent='';conflict.hidden=true}
+  return;
+ }
+ const q=r.question,isPrivate=q.private===true;
  box.hidden=false;
  $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
  $('#training-round-progress').textContent=`Question ${q.position||((r.answered||0)+1)} of ${r.total||10}`;
@@ -1913,31 +1940,66 @@ function revealTrainingPhotos(){
  for(const item of stage.querySelectorAll('.is-closed'))item.classList.remove('is-closed');
  for(const btn of document.querySelectorAll('#training-choices [data-training-answer]'))btn.disabled=false;
 }
-async function loadTraining(){
+function scheduleTrainingPoll(version){
+ clearTimeout(refreshTimer);
+ if(activeTool==='training'&&trainingState?.modules?.some(m=>m.running)){
+  refreshTimer=setTimeout(()=>{if(activeTool==='training'&&version===navigation)loadTraining()},20000);
+ }
+}
+async function loadTraining(fromOpenTool=false){
+ const version=navigation;
  $('#training-error').textContent='';
+ if($('#training-retry'))$('#training-retry').hidden=true;
  try{
   trainingState=await api('/api/admin/training');
+  if(version!==navigation)return;
   drawTrainingSummary(trainingState);
   drawTrainingCards();
   $('#admin-training').hidden=false;
+  // Redraw any open card closed when returning to the Training tab.
+  if(fromOpenTool&&trainingRound)drawTrainingRound();
+  scheduleTrainingPoll(version);
   if(pendingTrainingModule){
    const mod=pendingTrainingModule;pendingTrainingModule='';
    await openTrainingRound(mod,false);
   }
  }catch(err){
+  if(version!==navigation)return;
   if(err.status===404){trainingState=null;$('#admin-training').hidden=true;return}
+  if(fromOpenTool)throw err;
+  $('#admin-training').hidden=false;
   $('#training-error').textContent=err.message;
+  if($('#training-retry'))$('#training-retry').hidden=false;
  }
+}
+async function reloadTrainingAndRound(mod,note=''){
+ try{
+  const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  trainingRound=next;
+  drawTrainingRound(note);
+ }catch{
+  trainingRound=null;drawTrainingRound();
+ }
+ await loadTraining();
 }
 async function openTrainingRound(module,createMore=false){
  if(trainingBusy)return;
  trainingBusy=true;$('#training-error').textContent='';
+ const slot=`more:${module}`;
  try{
   let data;
   if(createMore){
    const mod=trainingState?.modules?.find(m=>m.module===module);
-   const retry=trainingRetryFor(module,'more',String(mod?.revision??0));
-   await api(`/api/admin/training/${encodeURIComponent(module)}/more`,{revision:mod?.revision??0,retry});
+   const retry=trainingRetryFor(slot);
+   const moreRes=await api(`/api/admin/training/${encodeURIComponent(module)}/more`,{revision:mod?.revision??0,retry});
+   clearTrainingRetry(slot);
+   if(moreRes&&moreRes.running===true&&!moreRes.round){
+    trainingRound=null;drawTrainingRound();
+    toast('Scoring in the background…');
+    await loadTraining();
+    scheduleTrainingPoll(navigation);
+    return;
+   }
    data=await api(`/api/admin/training/${encodeURIComponent(module)}/round`);
   }else{
    // GET only reads; never creates a new round as a side effect.
@@ -1946,51 +2008,69 @@ async function openTrainingRound(module,createMore=false){
   trainingRound=data;
   if(!data.question){
    drawTrainingRound();
-   toast('No open questions in this round right now.');
+   if(!(data.answered>0))toast('No open questions in this round right now.');
   }else{
    drawTrainingRound();
   }
   if(createMore)await loadTraining();
- }catch(err){$('#training-error').textContent=err.message}
- finally{trainingBusy=false}
+ }catch(err){
+  if(createMore&&!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   await reloadTrainingAndRound(module,err.message||'The album changed. Showing the latest round.');
+  }else{
+   $('#training-error').textContent=err.message;
+  }
+ }finally{trainingBusy=false}
 }
 async function submitTrainingAnswer(answer){
  if(trainingBusy||!trainingRound||!trainingRound.question)return;
  const mod=trainingRound.module,q=trainingRound.question;
  if(q.private===true&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
- const retry=trainingRetryFor(mod,trainingRound.round,q.id);
+ const slot=`answer:${mod}`;
+ const retry=trainingRetryFor(slot);
  try{
   await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,{revision:trainingRound.revision,retry,question:q.id,answer});
-  trainingRetryKeys.delete(`${mod}:${trainingRound.round}:${q.id}`);
+  clearTrainingRetry(slot);
+  trainingLastQuestion=q.id;
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
   trainingRound=next;
   drawTrainingRound();
   await loadTraining();
  }catch(err){
-  if(err.status===409&&err.body&&err.body.answeredBy){
-   const note=`Already answered by ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'')}.`;
-   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
-   trainingRound=next;
-   drawTrainingRound(note);
-   await loadTraining();
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   const note=err.body&&err.body.answeredBy
+    ?`Already answered by ${err.body.answeredBy}: ${trainingChoiceText(err.body.answer||'')}.`
+    :(err.message||'The album changed. Showing the latest round.');
+   await reloadTrainingAndRound(mod,note);
   }else{
    $('#training-error').textContent=err.message;
   }
  }finally{trainingBusy=false}
 }
 async function undoTrainingBack(){
- if(trainingBusy||!trainingRound||!trainingRound.question)return;
- const mod=trainingRound.module,q=trainingRound.question;
+ if(trainingBusy||!trainingRound)return;
+ const mod=trainingRound.module;
+ const qid=trainingRound.question?.id||trainingRound.lastQuestion||trainingLastQuestion;
+ if(!qid&&!(trainingRound.answered>0))return;
  trainingBusy=true;$('#training-error').textContent='';
- const retry=trainingRetryFor(mod,'back',q.id);
+ const slot=`back:${mod}`;
+ const retry=trainingRetryFor(slot);
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:q.id});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:qid||''});
+  clearTrainingRetry(slot);
   trainingRound=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
   drawTrainingRound();
   await loadTraining();
- }catch(err){$('#training-error').textContent=err.message}
- finally{trainingBusy=false}
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){
+   await reloadTrainingAndRound(mod,err.message||'The album changed. Showing the latest round.');
+  }else{
+   $('#training-error').textContent=err.message;
+  }
+ }finally{trainingBusy=false}
 }
 async function openTrainingRuns(module){
  const box=$('#training-runs');
@@ -2005,6 +2085,7 @@ async function openTrainingRuns(module){
   box.hidden=false;
  }catch(err){$('#training-error').textContent=err.message}
 }
+$('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
  const act=b.dataset.trainingAct,mod=b.dataset.module;
@@ -2016,6 +2097,8 @@ $('#training-stage')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
 });
 $('#training-choices')?.addEventListener('click',ev=>{
+ const more=ev.target.closest('[data-training-more]');
+ if(more&&!more.disabled){openTrainingRound(more.dataset.trainingMore,true);return}
  const b=ev.target.closest('[data-training-answer]');
  if(b&&!b.disabled)submitTrainingAnswer(b.dataset.trainingAnswer);
 });
@@ -2025,31 +2108,51 @@ $('#training-round-done')?.addEventListener('click',()=>{trainingRound=null;draw
 $('#training-runs')?.addEventListener('click',async ev=>{
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
+  if(trainingBusy)return;
+  if(!await askAdmin('training-undo','Undo this run?','Undo this run','Reverses this automatic run without overwriting newer decisions.'))return;
+  trainingBusy=true;undo.disabled=true;
+  const mod=undo.dataset.module,runId=undo.dataset.trainingUndo,slot=`undo:${mod}:${runId}`;
   try{
-   const retry=trainingRetryFor(undo.dataset.module,'undo',undo.dataset.trainingUndo);
-   await api(`/api/admin/training/${encodeURIComponent(undo.dataset.module)}/runs/${encodeURIComponent(undo.dataset.trainingUndo)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
+   const retry=trainingRetryFor(slot);
+   await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
+   clearTrainingRetry(slot);
    toast('Run undone');
-   await openTrainingRuns(undo.dataset.module);
+   await openTrainingRuns(mod);
    await loadTraining();
-  }catch(err){$('#training-error').textContent=err.message}
+  }catch(err){
+   if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'The album changed. Check run history again.')}
+   else $('#training-error').textContent=err.message;
+  }finally{trainingBusy=false}
   return;
  }
  const restore=ev.target.closest('[data-training-restore]');
  if(restore){
+  if(trainingBusy)return;
   const ver=Number($('#training-restore-ver')?.value);
   if(!Number.isInteger(ver))return;
+  if(!await askAdmin('training-restore','Restore previous rule?','Restore previous rule',`Switches this module back to Rule v${ver}.`))return;
+  trainingBusy=true;restore.disabled=true;
+  const mod=restore.dataset.trainingRestore,slot=`restore:${mod}`;
   try{
-   const retry=trainingRetryFor(restore.dataset.trainingRestore,'restore',String(ver));
-   await api(`/api/admin/training/${encodeURIComponent(restore.dataset.trainingRestore)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
+   const retry=trainingRetryFor(slot);
+   await api(`/api/admin/training/${encodeURIComponent(mod)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
+   clearTrainingRetry(slot);
    toast('Previous rule restored');
-   await openTrainingRuns(restore.dataset.trainingRestore);
+   await openTrainingRuns(mod);
    await loadTraining();
-  }catch(err){$('#training-error').textContent=err.message}
+  }catch(err){
+   if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(err.status===409){await openTrainingRuns(mod);await loadTraining();toast(err.message||'The album changed. Check run history again.')}
+   else $('#training-error').textContent=err.message;
+  }finally{trainingBusy=false}
  }
 });
 document.addEventListener('keydown',ev=>{
  if(activeTool!=='training'||!trainingRound||!trainingRound.question)return;
- if(ev.target&&['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName))return;
+ if(ev.ctrlKey||ev.metaKey||ev.altKey||ev.repeat)return;
+ if(document.querySelector('dialog[open]'))return;
+ if(ev.target&&(['INPUT','TEXTAREA','SELECT'].includes(ev.target.tagName)||ev.target.isContentEditable))return;
  if(ev.key>='1'&&ev.key<='4'){
   const btn=$(`#training-choices [data-hotkey="${ev.key}"]`);
   if(btn&&!btn.disabled){ev.preventDefault();btn.click()}
@@ -2170,7 +2273,7 @@ async function openTool(move=false){
  try{
   switch(key){
    case 'overview':await overview(version);break;
-   case 'training':await loadTraining();break;
+   case 'training':await loadTraining(true);break;
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;

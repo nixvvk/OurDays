@@ -170,8 +170,9 @@
  </section>
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Навчання</h2>
-  <p class="muted">Короткі раунди до 10 запитань навчають альбом правил вашої родини. Кожен автоматичний прогін можна скасувати.</p>
+  <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
   <p id="training-error" role="alert"></p>
+  <button type="button" class="text-button" id="training-retry" hidden>Спробувати ще раз</button>
   <div id="training-cards" class="training-cards"></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Назад</button><button type="button" class="text-button" id="training-round-later">На потім</button><button type="button" class="text-button" id="training-round-done">Завершити на сьогодні</button></div></div>

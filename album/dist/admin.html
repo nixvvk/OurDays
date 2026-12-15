@@ -170,8 +170,9 @@
  </section>
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Training</h2>
-  <p class="muted">Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.</p>
+  <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
   <p id="training-error" role="alert"></p>
+  <button type="button" class="text-button" id="training-retry" hidden>Try again</button>
   <div id="training-cards" class="training-cards"></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Back</button><button type="button" class="text-button" id="training-round-later">Later</button><button type="button" class="text-button" id="training-round-done">Finish for today</button></div></div>

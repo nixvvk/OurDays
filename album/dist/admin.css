@@ -629,9 +629,9 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .checking #round-description{font-size:14px}
  .people-mode:has(.checking) .admin-gate{margin:12px 0}
 }
-.admin-photo .private-reveal{display:block;width:100%;aspect-ratio:4/3;border:0;border-radius:12px;padding:1rem;background:var(--green-dark);color:var(--ink-on-dark);cursor:pointer;font:inherit;font-weight:650}
-.admin-photo .private-reveal:hover{background:var(--green-dark-hover)}
-.admin-photo [hidden]{display:none!important}
+.admin-photo .private-reveal,.training-media-item .private-reveal{display:block;width:100%;aspect-ratio:4/3;border:0;border-radius:12px;padding:1rem;background:var(--green-dark);color:var(--ink-on-dark);cursor:pointer;font:inherit;font-weight:650}
+.admin-photo .private-reveal:hover,.training-media-item .private-reveal:hover{background:var(--green-dark-hover)}
+.admin-photo [hidden],.training-media-item [hidden]{display:none!important}
 .held-card [data-held-date]{display:block;width:100%;font:inherit;margin:.3rem 0}
 .group-tabs{display:flex;flex-wrap:wrap;gap:.25rem;padding:.25rem;background:var(--surface-group-tabs);border-radius:14px;width:fit-content;margin:1rem 0}
 .group-tabs a{display:flex;align-items:center;justify-content:center;flex:1 1 auto;padding:.65rem 1rem;border-radius:11px;color:var(--green-tab-ink);font-weight:650;text-decoration:none}

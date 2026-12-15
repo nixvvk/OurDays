@@ -297,6 +297,18 @@ Move down	Перемістити нижче
 No one in this group yet.	У цій групі поки нікого немає.
 Training	Навчання
 Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.	Короткі раунди до 10 запитань навчають альбом правил вашої родини. Кожен автоматичний прогін можна скасувати.
+Short rounds of up to 10 questions teach the album your family’s rules.	Короткі раунди до 10 запитань навчають альбом правил вашої родини.
+Scoring in the background…	Оцінювання у фоні…
+Learning:	Навчання:
+answers	відповідей
+Round finished	Раунд завершено
+Round finished. You can step back to your last answer or start another round.	Раунд завершено. Можна повернутися до останньої відповіді або почати ще один раунд.
+The album changed. Showing the latest round.	Альбом змінився. Показуємо актуальний раунд.
+The album changed. Check run history again.	Альбом змінився. Перевірте історію прогонів ще раз.
+Undo this run?	Скасувати цей прогін?
+Reverses this automatic run without overwriting newer decisions.	Скасовує цей автоматичний прогін без перезапису новіших рішень.
+Restore previous rule?	Повернути минуле правило?
+Switches this module back to Rule v	Повертає цей модуль до правила v
 Private content	Приватний вміст
 People	Люди
 Document	Документ
@@ -311,7 +323,6 @@ Confirm	Підтвердити
 Someone else	Це інша людина
 Not checked yet — suggestions only.	Ще не перевірено — лише підказки.
 Not configured yet	Не налаштовано
-Recalculating in the background…	Перерахунок у фоні…
 Another round	Ще раунд
 Run history	Історія прогонів
 Restore previous rule	Повернути минуле правило

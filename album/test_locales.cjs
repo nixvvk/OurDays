@@ -31,14 +31,15 @@ function adminPage(lang,search=''){
  const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
  const links=Array.from(html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g),
   ([,href,tool])=>({dataset:{tool},href}));
+ const docListeners={};
  const document={
-  addEventListener(){},querySelector(){return {addEventListener(){}}},
+  addEventListener(type,fn){(docListeners[type] ||= []).push(fn)},querySelector(){return {addEventListener(){}}},
   querySelectorAll(selector){return selector==='[data-tool]'?links:[]}
  };
  const ctx={document,Locale:load(lang).L,window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
- return {ctx,html,links};
+ return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){
  test(lang+' pending transfers belong to the completed backup',()=>{
@@ -1358,5 +1359,123 @@ for(const lang of ['en','uk']){
   assert.equal(nodes['#training-runs'].hidden,false);
   assert.match(nodes['#training-runs'].innerHTML,/data-training-undo="run-9"/);
   assert.match(nodes['#training-runs'].innerHTML,/data-training-restore="nudity"/);
+ });
+
+ test(lang+' admin training N4 covers 404 vs 500, held-button target, Learning label, retry key freshness, stale 409 recovery, round finished, and hotkey guards',async()=>{
+  const {ctx,docListeners}=adminPage(lang);
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''},
+   querySelector(){return null},querySelectorAll(){return []},onclick:null
+  });
+  const nodes={
+   '#admin-training':el(),'#training-lead':el(),'#training-cards':el(),'#training-round':el(),
+   '#training-stage':el(),'#training-choices':el(),'#training-conflict':el(),'#training-runs':el(),
+   '#training-error':el(),'#training-retry':el(),'#training-round-title':el(),'#training-round-progress':el(),
+   '#training-round-back':el(),'#training-summary':el(),'#training-summary-lead':el(),
+   '#training-summary-detail':el(),'#training-summary-review':el(),'#toast':el()
+  };
+  const keyListeners=[];
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+
+  // 1. Held-uploads summary button (waiting > 0) navigates to #admin-held (Sort imports), NOT #admin-training.
+  ctx.location.hash='#admin-overview';
+  ctx.drawTrainingSummary({jobs:{ready:40,waiting:3,background:0,failed:0},modules:[{module:'documents',pending:2}]});
+  nodes['#training-summary-review'].onclick();
+  assert.equal(ctx.location.hash,'#admin-held');
+
+  // 2. 404 hides #admin-training; 500 throws on fromOpenTool=true and shows #training-retry on direct call.
+  ctx.fetch=async()=>({ok:false,status:404,json:async()=>({error:'Not found'})});
+  await ctx.loadTraining(true);
+  assert.equal(nodes['#admin-training'].hidden,true);
+
+  ctx.fetch=async()=>({ok:false,status:500,json:async()=>({error:'Internal server error'})});
+  await assert.rejects(()=>ctx.loadTraining(true),/Internal server error/);
+  await ctx.loadTraining(false);
+  assert.equal(nodes['#admin-training'].hidden,false);
+  assert.equal(nodes['#training-retry'].hidden,false);
+
+  // 3. Learning label when audit.state !== 'passed', and lead text drops "Every automatic pass can be undone".
+  let rev=10, staleOnce=true, failNetOnce=false;
+  const seenBackKeys=[], seenAnswerRevs=[];
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+   if(url==='/api/admin/training'){
+    return res(200,{modules:[
+     {module:'documents',revision:rev,version:1,rounds:2,answers:14,pending:0,state:'ready',audit:{state:'insufficient',checked:10,candidates:100,errors:0,bound:null,target:5.0},running:false}
+    ],jobs:{}});
+   }
+   if(url==='/api/admin/training/documents/round'){
+    if(rev===12)return res(200,{module:'documents',revision:12,round:'r1',total:10,answered:10,question:null,lastQuestion:'q10'});
+    return res(200,{module:'documents',revision:rev,round:'r1',total:10,answered:2,question:{id:'q3',position:3,kind:'documents',photos:['p3'],choices:['document','ordinary','unsure'],private:true}});
+   }
+   if(url==='/api/admin/training/documents/answer'){
+    seenAnswerRevs.push(body.revision);
+    if(staleOnce){staleOnce=false;rev=11;return res(409,{error:'Stale revision'})}
+    rev=12;
+    return res(200,{ok:true,revision:12});
+   }
+   if(url==='/api/admin/training/documents/back'){
+    seenBackKeys.push(body.retry);
+    if(failNetOnce){failNetOnce=false;throw new TypeError('Network failed')}
+    rev=11;
+    return res(200,{ok:true,revision:11});
+   }
+   return res(404,{error:'Not found'});
+  };
+  await ctx.loadTraining();
+  assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Навчання: 14 відповідей':'Learning: 14 answers'));
+  assert.ok(!nodes['#training-lead'].textContent.includes(lang==='uk'?'автоматичний прогін':'Every automatic pass'));
+
+  // 4. Stale 409 WITHOUT answeredBy reloads revision (10 -> 11) so next submit succeeds (11 -> 12) and shows Round finished with Back visible!
+  await ctx.openTrainingRound('documents',false);
+  nodes['#training-stage'].querySelector=()=>null;
+  await ctx.submitTrainingAnswer('document');
+  assert.deepEqual(seenAnswerRevs,[10]);
+  assert.equal(nodes['#training-conflict'].hidden,false);
+  await ctx.submitTrainingAnswer('document');
+  assert.deepEqual(seenAnswerRevs,[10,11]);
+  assert.equal(nodes['#training-round'].hidden,false);
+  assert.ok(nodes['#training-round-progress'].textContent.includes(lang==='uk'?'Раунд завершено':'Round finished'));
+  assert.equal(nodes['#training-round-back'].hidden,false);
+
+  // 5. Retry key reuses SAME key on network error, clears on HTTP reply, and mints FRESH key on next Back!
+  failNetOnce=true;
+  await ctx.undoTrainingBack(); // network error -> key kept
+  await ctx.undoTrainingBack(); // retries with SAME key -> succeeds -> key cleared
+  await ctx.undoTrainingBack(); // fresh Back -> MUST mint a NEW key
+  assert.equal(seenBackKeys.length,3);
+  assert.equal(seenBackKeys[0],seenBackKeys[1],'network retry must reuse same retry key');
+  assert.notEqual(seenBackKeys[1],seenBackKeys[2],'new Back action must mint a fresh retry key');
+
+  // 6. Re-opening the Training tab (fromOpenTool=true) redraws any open private card closed (data-src only, no src).
+  nodes['#training-stage'].innerHTML='<img src="/api/admin/training/photo/p3/preview">';
+  await ctx.loadTraining(true);
+  assert.match(nodes['#training-stage'].innerHTML,/data-src=/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+
+  // 7. Hotkeys 1-4: live keydown dispatch ignores ctrlKey/metaKey/altKey/repeat/open dialog/contentEditable, triggers on plain '1'.
+  vm.runInContext(`activeTool='training'`,ctx);
+  let clicked=0,dialogOpen=false;
+  const hotkeyBtn={disabled:false,click(){clicked++}};
+  const prevQ=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>{
+   if(sel==='dialog[open]')return dialogOpen?{}:null;
+   if(sel==='#training-choices [data-hotkey="1"]')return hotkeyBtn;
+   return prevQ(sel);
+  };
+  const fire=ev=>{for(const fn of docListeners.keydown||[])fn({preventDefault(){},...ev})};
+  fire({key:'1',ctrlKey:true});
+  fire({key:'1',metaKey:true});
+  fire({key:'1',altKey:true});
+  fire({key:'1',repeat:true});
+  fire({key:'1',target:{tagName:'DIV',isContentEditable:true}});
+  dialogOpen=true;fire({key:'1'});dialogOpen=false;
+  assert.equal(clicked,0,'guarded keydowns must never trigger hotkey answer');
+  fire({key:'1'});
+  assert.equal(clicked,1,'plain key 1 triggers hotkey answer');
  });
 }
