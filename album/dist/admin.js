@@ -1807,7 +1807,7 @@ function trainingAuditLine(audit){
  if(!audit||audit.state==='none')return 'Not checked yet — suggestions only.';
  const total=audit.planned??audit.candidates??0;
  if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`;
- if(audit.state==='paused')return `Paused after a confirmed error (${audit.errors||1}) — suggestions only.`;
+ if(audit.state==='paused')return (audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.';
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
  return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`;
@@ -1868,7 +1868,8 @@ function drawTrainingCards(){
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
-  const status=m.running?'Scoring in the background…':m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
+  const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Scoring in the background (${m.progress.done||0} of ${m.progress.total})…`:'Scoring in the background…';
+  const status=m.running?progressText:m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
   const primaryLabel=m.pending>0?'Start round':'Another round';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
@@ -1876,15 +1877,16 @@ function drawTrainingCards(){
   const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>':'';
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
+  const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const hasAuditCandidates=(m.audit?.candidates||m.audit?.planned||0)>0;
-  const auditBtn=isFilterMod&&!m.running&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
+  const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${sensNote}${missNote}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
@@ -1909,7 +1911,8 @@ function drawTrainingRound(conflictNote=''){
    $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
    $('#training-round-progress').textContent='Round finished';
    const backBtn=$('#training-round-back');
-   if(backBtn)backBtn.hidden=false;
+   const lastStack=trainingLastQuestions.get(r.module);
+   if(backBtn)backBtn.hidden=!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
    if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
    stage.innerHTML='<p class="muted">Round finished. You can step back to your last answer or start another round.</p>';
    choicesBox.innerHTML=`<button type="button" class="primary" data-training-more="${esc(r.module)}">Another round</button>`;
@@ -2034,6 +2037,7 @@ async function openTrainingRound(module,createMore=false){
    // GET only reads; never creates a new round as a side effect.
    data=await api(`/api/admin/training/${encodeURIComponent(module)}/round`);
   }
+  if(!(data.answered>0))trainingLastQuestions.delete(module);
   trainingRound=data;
   if(!data.question){
    drawTrainingRound();
@@ -2057,18 +2061,20 @@ async function submitTrainingAnswer(answer){
  const isPrivate=q.private===true||mod==='documents'||mod==='nudity';
  if(isPrivate&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
- const slot=`answer:${mod}:${q.id}:${answer}`;
+ const reason=mod==='nudity'&&answer==='hide'?($('#nudity-hide-reason')?.value||''):'';
+ const validReason=reason==='female'||reason==='male'||reason==='breast'?reason:'';
+ const slot=`answer:${mod}:${q.id}:${answer}:${validReason}`;
  const retry=trainingRetryFor(slot);
  const payload={revision:trainingRound.revision,retry,question:q.id,answer};
- if(mod==='nudity'&&answer==='hide'){
-  const reason=$('#nudity-hide-reason')?.value;
-  if(reason==='female'||reason==='male'||reason==='breast')payload.reason=reason;
- }
+ if(validReason)payload.reason=validReason;
  try{
   await api(`/api/admin/training/${encodeURIComponent(mod)}/answer`,payload);
   clearTrainingRetry(slot);
-  trainingLastQuestions.set(mod,q.id);
+  const stack=trainingLastQuestions.get(mod)||[];
+  if(!stack.length||stack[stack.length-1]!==q.id)stack.push(q.id);
+  trainingLastQuestions.set(mod,stack);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  if(!next||!(next.answered>0))trainingLastQuestions.delete(mod);
   trainingRound=next;
   drawTrainingRound();
   await loadTraining();
@@ -2087,14 +2093,17 @@ async function submitTrainingAnswer(answer){
 async function undoTrainingBack(){
  if(trainingBusy||!trainingRound)return;
  const mod=trainingRound.module;
- const qid=trainingRound.question?.id||trainingRound.lastQuestion||trainingLastQuestions.get(mod)||'';
- if(!qid&&!(trainingRound.answered>0))return;
+ const stack=trainingLastQuestions.get(mod)||[];
+ const qid=trainingRound.lastQuestion||(stack.length?stack[stack.length-1]:null)||trainingRound.question?.id||null;
+ if(!qid)return;
  trainingBusy=true;$('#training-error').textContent='';
- const slot=`back:${mod}`;
+ const slot=`back:${mod}:${qid}`;
  const retry=trainingRetryFor(slot);
  try{
-  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:qid||''});
+  await api(`/api/admin/training/${encodeURIComponent(mod)}/back`,{revision:trainingRound.revision,retry,question:qid});
   clearTrainingRetry(slot);
+  if(stack.length&&stack[stack.length-1]===qid)stack.pop();
+  if(!stack.length)trainingLastQuestions.delete(mod);
   trainingRound=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
   drawTrainingRound();
   await loadTraining();

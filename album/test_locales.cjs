@@ -1562,7 +1562,7 @@ for(const lang of ['en','uk']){
     return res(200,{
      modules:[
       {module:'documents',revision:3,version:1,rounds:1,answers:10,pending:1,state:'ready',ocr:false,hiddenCount:2,audit:{state:'passed',checked:60,candidates:200,errors:0,bound:4.8,target:5.0},running:false},
-      {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:1,state:'ready',hiddenCount:1,audit:{state:'none',candidates:80},running:false}
+      {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:0,state:'idle',hiddenCount:1,audit:{state:'none',candidates:80},running:false}
      ],
      jobs:{}
     });
@@ -1627,8 +1627,14 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/training/documents/audit')return res(200,{ok:true,revision:4});
    if(url==='/api/admin/training')return res(200,{modules:[{module:'documents',revision:4,version:1,rounds:1,answers:10,pending:10,state:'ready',ocr:true,hiddenCount:0,audit:{state:'running',planned:60,checked:0,errors:0,bound:null,target:0.05},running:false},{module:'nudity',revision:5,version:1,rounds:1,answers:8,pending:1,state:'ready',sensitivity:{female:'medium',male:'low',breast:'high'},modelMisses:2,hiddenCount:0,audit:{state:'none'},running:false}],jobs:{}});
    if(url==='/api/admin/training/documents/round')return res(200,{module:'documents',revision:4,round:'audit-1',total:10,answered:0,question:{id:'aq-1',position:1,kind:'audit',photos:['p-a1'],choices:['document','ordinary','unsure'],private:true}});
-   if(url==='/api/admin/training/nudity/round')return res(200,{module:'nudity',revision:5,round:'n-1',total:10,answered:0,question:{id:'nq-1',position:1,kind:'nudity',photos:['p-n1'],choices:['hide','keep','unsure'],private:true}});
+   if(url==='/api/admin/training/nudity/round'){
+    const answered=calls.some(c=>c.url==='/api/admin/training/nudity/answer');
+    return res(200,answered
+     ?{module:'nudity',revision:6,round:'n-1',total:10,answered:1,question:{id:102,position:2,kind:'nudity',photos:['p-n2'],choices:['hide','keep','unsure'],private:true}}
+     :{module:'nudity',revision:5,round:'n-1',total:10,answered:0,question:{id:101,position:1,kind:'nudity',photos:['p-n1'],choices:['hide','keep','unsure'],private:true}});
+   }
    if(url==='/api/admin/training/nudity/answer')return res(200,{ok:true,revision:6});
+   if(url==='/api/admin/training/nudity/back')return res(200,{ok:true,revision:7});
    return res(404,{error:'Not found'});
   };
   await ctx.startTrainingAudit('documents');
@@ -1636,6 +1642,11 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].url,'/api/admin/training/documents/audit');
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
   assert.ok(nodes['#training-round-title'].textContent.includes(lang==='uk'?'Перевірка':'Verification'));
+
+  // Neutral paused line when paused by a new version or return (errors: 0).
+  assert.ok(ctx.trainingAuditLine({state:'paused',errors:0}).includes(lang==='uk'?'Перевірку призупинено':'Verification paused'));
+  // Start verification stays hidden while a round is already pending.
+  assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="audit" data-module="nudity"/);
 
   // A9 nudity card shows plain-language sensitivity (no numeric scores) and optional hide reason.
   assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Висока чутливість':'High sensitivity'));
@@ -1646,5 +1657,12 @@ for(const lang of ['en','uk']){
   calls.length=0;
   await ctx.submitTrainingAnswer('hide');
   assert.equal(calls[0].body.reason,'breast');
+
+  // Back sends the previously answered question ID (101), not the next unanswered question (102).
+  calls.length=0;
+  await ctx.undoTrainingBack();
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].url,'/api/admin/training/nudity/back');
+  assert.equal(calls[0].body.question,101);
  });
 }
