@@ -1978,6 +1978,24 @@ class HeldInboxTests(AdminBase):
   p=self.request(api+'/preview',rule)[1];self.assertEqual(p['moved'],0)
   self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket']))[0],200)
   self.assertEqual(before,u.events())
+ def test_apply_homes_while_a_quality_score_arrives(self):
+  from hosting import home_rules
+  self.login()
+  api='/api/admin/homes/'
+  body={'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  preview=self.request(api+'preview',body)[1]
+  original=home_rules.regroup
+  pending=[True]
+  def regroup(*args):
+   result=original(*args)
+   if pending:
+    pending.pop()
+    with opened(self.server.store.db) as db:db.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',0.5)")
+   return result
+  with patch.object(home_rules,'regroup',side_effect=regroup):
+   code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
+  self.assertFalse(pending)
+  self.assertEqual(code,200,receipt)
  def test_private_homes_preview_apply_undo(self):
   api='/api/admin/homes';u=self.server.uploads
   for path in ('','/preview','/apply','/undo'):

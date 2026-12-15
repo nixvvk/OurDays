@@ -101,7 +101,7 @@ def regroup(db, uploads, group, homes):
     return counts,original,result
 
 
-def change(admin, db, action, body, stamp):
+def change(admin, db, action, body, stamp, *, retry=True):
     uploads = getattr(admin.store,'uploads',None)
     if not uploads:
         raise LookupError('Event not found')
@@ -134,6 +134,10 @@ def change(admin, db, action, body, stamp):
         if action=='apply':
             db.execute('BEGIN IMMEDIATE')
         if db.execute('PRAGMA data_version').fetchone()!=version:
+            # One fresh calculation after an unrelated write. Still require the original ticket.
+            db.rollback()
+            if retry:
+                return change(admin, db, action, body, stamp, retry=False)
             raise FileExistsError
         if action=='preview':
             return dict(counts,ticket=ticket)
