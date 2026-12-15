@@ -154,6 +154,9 @@ def place(photos, readings, dimensions, people, hints, saved):
             result['unplaced'] = 'not_in_plan'
             continue
         w, h = dimensions[p]
+        if w is None and h is None and not readings[p]:
+            result['unplaced'] = 'missing'
+            continue
         if any(type(n) is not int or n <= 0 for n in (w, h)):
             raise ValueError
         if abs(w*entry['height'] - h*entry['width'])*100 > h*entry['width']:

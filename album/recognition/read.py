@@ -8,13 +8,13 @@ import sqlite3
 from pathlib import Path
 from threading import local
 
-from .opencv import Extractor, SFACE, YUNET, _checked
+from .pins import VERSION
 
-VERSION = "boxes-3:" + YUNET + SFACE
 WORKER = local()
 
 
 def models(folder):
+    from .opencv import SFACE, YUNET, _checked
     paths = (folder / "face_detection_yunet_2023mar.onnx",
              folder / "face_recognition_sface_2021dec.onnx")
     for path, digest in zip(paths, (YUNET, SFACE)):
@@ -22,14 +22,21 @@ def models(folder):
     return paths
 
 
-def picture(path, weights):
+def load_model(weights):
     if not hasattr(WORKER, "model"):
+        from .opencv import Extractor
         WORKER.model = Extractor(*weights)
         WORKER.model.cv.setNumThreads(1)
-    model = WORKER.model
+    return WORKER.model
+
+
+def picture(path, weights):
+    model = load_model(weights)
     # Reading bytes first avoids logging private paths from native decoders.
     import numpy as np
     image = model.cv.imdecode(np.frombuffer(path.read_bytes(), np.uint8), model.cv.IMREAD_COLOR)
+    if image is None:
+        raise ValueError('Unreadable picture')
     h, w = image.shape[:2]
     _, readings = model.extract(image)
     return w, h, [dict(x=(x + dx / 2) / w, y=(y + dy / 2) / h, size=max(dx, dy) / max(w, h),
@@ -39,8 +46,8 @@ def picture(path, weights):
             if 0 <= x + dx / 2 <= w and 0 <= y + dy / 2 <= h]
 
 
-def run(target, source, weights, workers=2, only=False, reader=picture):
-    if not 1 <= workers <= 4 or target.is_symlink():
+def run(target, source, weights, workers=2, only=False, reader=picture, partial=False):
+    if not 1 <= workers <= 4 or target.is_symlink() or partial and (target.exists() or only):
         raise ValueError
     jobs = {}
     with source.open(encoding="utf-8") as lines:
@@ -74,16 +81,26 @@ def run(target, source, weights, workers=2, only=False, reader=picture):
 
         def one(k):
             path, stamp = jobs[k]
+            if partial and reader is picture:
+                load_model(weights)  # a failed installation fails the job, not every photo
             try:
                 before = path.stat()
-                width, height, values = reader(path, weights)
+                try:
+                    width, height, values = reader(path, weights)
+                except ValueError:
+                    if partial:
+                        return k, stamp, None, None, 0, '[]'
+                    raise
                 if any(type(n) is not int or n <= 0 for n in (width, height)):
                     raise ValueError
                 after = path.stat()
                 if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
                     raise ValueError
                 return k, stamp, width, height, len(values), json.dumps(values, allow_nan=False)
+            except (MemoryError, ImportError):
+                raise
             except Exception:
+                # A temporary read error or unavailable detector must be retried.
                 return None
 
         with concurrent.futures.ThreadPoolExecutor(workers) as pool:
@@ -91,16 +108,21 @@ def run(target, source, weights, workers=2, only=False, reader=picture):
                 for result in pool.map(one, dirty[start:start + 128]):
                     counts["read"] += 1
                     if result is None:
+                        if partial:
+                            db.rollback()
+                            return 3
                         counts["failed"] += 1
                         continue
                     k, stamp, width, height, n, data = result
+                    if width is None:
+                        counts["failed"] += 1
                     db.execute("INSERT INTO readings(photo,stamp,model,faces,width,height) VALUES(?,?,?,?,?,?)",
                                (k, stamp, VERSION, data, width, height))
                     counts["faces"] += n
                 print(json.dumps(counts), flush=True)
         if not dirty:
             print(json.dumps(counts), flush=True)
-        if counts["failed"]:
+        if counts["failed"] and not partial:
             db.rollback()
             return 3
         db.commit()
@@ -112,7 +134,7 @@ def main():
     for arg in ("list", "faces", "models"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--only-these", action="store_true")
+    parser.add_argument("--partial", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if hasattr(os, "nice"):
         with contextlib.suppress(OSError):
@@ -123,7 +145,7 @@ def main():
     except (OSError, ValueError):
         return 2
     try:
-        return run(args.faces, args.list, weights, args.workers, args.only_these)
+        return run(args.faces, args.list, weights, args.workers, partial=args.partial)
     except (Exception, KeyboardInterrupt):
         return 3
 

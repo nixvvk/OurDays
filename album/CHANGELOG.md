@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Face readings run in a separate, limited process
+
+New and changed photos can now be read for faces by a separate process. That process gets no secrets from the album service, keeps no files after a stop, and tries a photo again after a temporary read error. It is not switched on for the live album yet. Checked: the recognition and service tests on Linux and Windows. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — The new face reader starts from your explicit answers only
 
 The new face reader is not switched on yet. It learns only from faces you confirmed or rejected. "Later" and "open again" no longer count as a refusal, and when you change your mind, your newest answer is used. Checked: the service tests through the admin interface. No deployment.

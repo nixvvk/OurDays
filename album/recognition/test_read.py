@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 try:
+    import numpy  # the orientation test requires the optional package
     from .read import run, models
 except ModuleNotFoundError as e:
     if e.name != 'numpy':

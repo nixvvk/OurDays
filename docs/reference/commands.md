@@ -282,7 +282,7 @@ Optional people recognition. They run in a separate environment from the album, 
 |---|---|
 | `recognition.models --models DIR [--fetch]` | Verify the two pinned model files; `--fetch` downloads missing ones. Exit 0, or 2 on a missing or wrong file. |
 | `recognition.build_index --db FILE --webroot DIR --detector FILE --recognizer FILE [--workers N]` | Build the people index beside a stopped album. |
-| `recognition.read --faces PATH --list LIST --models DIR [--workers N] [--only-these]` | Read faces for a list of photos into a private table. Exit 0, 2 (models), 3 (failure). |
+| `recognition.read --faces PATH --list LIST --models DIR [--workers N]` | Read faces for a list of photos into a private table. Exit 0, 2 (models), 3 (failure). |
 | `recognition.plan --faces FACES --input IN.json --output OUT.json` | Plan review cards from readings. Exit 0 or 3. |
 | `recognition.prepare_checks --webroot DIR --db FILE [--save] [--expected-pools U C]` | Prepare one review draw; prints counts, saves only with `--save`. |
 | `recognition.standin GEOMETRY OUT` | Dry run on the made-up demo's face positions (from `local_album.py --demo-positions`). |

@@ -3,7 +3,7 @@ title: People flow
 summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin.py]
+sources: [album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin.py]
 verified: f4e97d8
 ---
 
@@ -27,6 +27,8 @@ An administrator who wants the family filter ("Anna", "Leo") to find more photos
 The service prepares a separate snapshot of visible photos and saved decisions. A confirmation, dismissal or refusal is tied to a saved face position on a particular revision of a photo. When that position cannot be placed, the photo is withheld from planning. Replacing the file invalidates its old positions until they can be placed again. Later and Reopen leave a face eligible. A refusal still applies after reopening. A later confirmation of that same person supersedes the refusal until undone. Conflicting confirmations, or a dismissal and a confirmation on the same position, withhold the photo and count separately from missing positions. Favourites alone do not change the snapshot.
 
 Birth dates limit eligibility without sending dates of birth to the reader. A shared alias, an unknown label or a pet label cannot turn a group photo into a single-person example. Building the snapshot leaves the working index, names and manual decisions untouched.
+
+The offline reader is still disconnected from live album requests. It works in a separate process and receives a temporary list of new or changed files. Every result must match its requested photo, revision and model. The service validates dimensions, positions and face prints before updating the private cache in a single transaction. An incomplete batch or reader failure leaves the last good readings in place. An unreadable image has no faces or dimensions in the cache. It is retried when its revision changes. The worker exits when its parent closes the pipe. A later update checks for leftover private scratch files older than 15 minutes. The original index stays separate.
 
 ## Which source of a name wins
 
