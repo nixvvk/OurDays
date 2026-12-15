@@ -362,6 +362,94 @@ class TrainingTests(AdminBase):
    self.assertFalse(audit.approved(db,'nudity',admin))
    self.assertEqual(audit.status(db,'nudity')['state'],'insufficient')
 
+ def test_verified_filter_run_return_overlap_and_undo(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as journal
+  admin=self.server.admin
+  self.login()
+  api=self.root_url+'/documents'
+  hidden=self.root_url+'/hidden'
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  index=admin.review_index()
+  with closing(admin.store.connect()) as db:
+   for photo in index:worker.score(photo,index[photo][1])
+   with db:run=journal.start(db,'documents',list(index))
+   while processing.work(db,{'documents':worker}):pass
+   self.assertEqual(self.request(hidden)[1]['total'],0)
+   self.assertEqual(self.request(self.root_url)[1]['modules'][0]['audit']['candidates'],3)
+   self.assertEqual(self.request(api+'/audit',dict(revision=0,retry='start'))[0],200)
+   for i in range(3):
+    q=self.request(api+'/round')[1]
+    result=self.request(api+'/answer',dict(revision=q['revision'],retry='doc'+str(i),
+        question=q['question']['id'],answer='document'))[1]
+   while processing.work(db,{'documents':worker}):pass
+   page=self.request(hidden+'?module=documents&limit=2&offset=0')[1]
+   self.assertEqual((page['total'],len(page['items'])),(3,2))
+   self.assertTrue(all(i['private'] and i['run']==result['run'] for i in page['items']))
+   self.assertTrue(set(index)<=admin.hidden_ids())
+   self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],200)
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    admin.decide_holds(db,admin.store.events(),'manual',{'photo-a'},set(),'Sky')
+   req=dict(module='documents',photos=['photo-a'],revision=page['revision'],retry='return')
+   received=self.request(hidden+'/return',req)
+   self.assertEqual(received,self.request(hidden+'/return',req))
+   self.assertEqual((received[1]['returned'],received[1]['stillHidden']),(1,1))
+   self.assertEqual(self.request(hidden+'/return',dict(req,retry='other'))[0],409)
+   item=self.request(self.root_url)[1]['modules'][0]
+   self.assertEqual((item['audit']['state'],item['hiddenCount']),('paused',2))
+   undo=self.request(api+'/runs/'+str(result['run'])+'/undo',dict(revision=item['revision'],retry='undo'))[1]
+   self.assertEqual((undo['restored'],len(undo['skipped'])),(2,1))
+   self.assertEqual(set(admin.hidden_ids()),{'photo-a'})
+   self.assertEqual(self.request(hidden)[1]['total'],0)
+   self.assertEqual(self.request(self.root_url+'/photo/photo-a/preview',raw=True)[0],404)
+   self.assertIn('file:photo-a',worker.audit_pool(db)[1])
+
+ def test_new_photo_uses_verified_version_only_and_never_rehides_a_return(self):
+  from contextlib import closing
+  from hosting import document_rounds,processing,training_journal as journal
+  self.login()
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  worker.extract=lambda path,original:dict(dense=1)
+  api=self.root_url+'/documents'
+  hidden=self.root_url+'/hidden'
+  worker.score('photo-a',admin.review_index()['photo-a'][1])
+  with closing(admin.store.connect()) as db:
+   def drain():
+    while processing.work(db,{'documents':worker}):pass
+   def arrived(photo,key):
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     processing.enqueue(db,'index-new','documents',key,'generation',[photo])
+    drain()
+   def verify(key):
+    module=self.request(self.root_url)[1]['modules'][0]
+    self.assertEqual(self.request(api+'/audit',dict(revision=module['revision'],retry=key))[0],200)
+    q=self.request(api+'/round')[1]
+    self.assertEqual(q['total'],1)
+    self.assertEqual(self.request(api+'/answer',dict(revision=q['revision'],question=q['question']['id'],
+                     answer='document',retry=key+'-ok'))[0],200)
+    drain()
+   verify('first')
+   arrived('photo-b','second')
+   page=self.request(hidden)[1]
+   self.assertEqual(page['total'],2)
+   req=dict(module='documents',photos=['photo-b'],revision=page['revision'],retry='return')
+   self.assertEqual(self.request(hidden+'/return',req)[0],200)
+   arrived('photo-c','third')
+   self.assertEqual(admin.hidden_ids(),{'photo-a'})
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    journal.recalculate(admin,db,'documents')
+   drain()
+   verify('new-rule')
+   arrived('photo-b','second-again')
+   self.assertEqual(admin.hidden_ids(),{'photo-a','photo-c'})
+   self.cookie=''
+   self.assertEqual(self.request(hidden)[0],401)
+   self.assertEqual(self.request(self.root_url+'/photo/photo-c/preview',raw=True)[0],401)
  def test_get_is_private_read_only_and_retries_do_not_duplicate(self):
   api=self.root_url;module=api+'/documents';photo=api+'/photo/photo-a/preview'
   self.assertEqual(self.request(api)[0],401)

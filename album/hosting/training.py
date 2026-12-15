@@ -7,9 +7,9 @@ import re
 import time
 
 try:
-    from . import filter_audit, processing, training_journal as journal
+    from . import filter_audit, filter_holds, processing, training_journal as journal
 except ImportError:
-    import filter_audit, processing, training_journal as journal
+    import filter_audit, filter_holds, processing, training_journal as journal
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -106,6 +106,12 @@ def dashboard(db, admin=None):
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
         if m in filter_audit.FILTERS:
             audit = filter_audit.status(db, m, admin)
+            provider = getattr(admin, 'training_candidates', {}).get(m)
+            if provider and not audit['planned']:
+                pool, seen = provider(db)
+                audit['candidates'] = len({v[1] for v in pool.values()} - seen)
+                if rev and version > 1:
+                    audit['state'] = 'paused'
         rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
             AND NOT EXISTS(SELECT 1 FROM training_question WHERE round=training_round.id AND kind='audit')""",
                             (m,)).fetchone()[0]
@@ -118,6 +124,8 @@ def dashboard(db, admin=None):
                             pending=count, state='review' if count else 'idle', audit=audit, running=running or bool(job)))
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
+        if m in filter_audit.FILTERS:
+            modules[-1]['hiddenCount'] = sum(key == m for key, _ in filter_holds.active(db))
         if m == 'nudity':
             try:
                 from . import privacy_rounds
@@ -337,6 +345,11 @@ def request(admin, db, route, post, data):
     if not route and not post:
         db.execute('BEGIN')
         return 200, dashboard(db, admin)
+    returning = route == 'hidden/return' and post
+    if returning:
+        module = data.get('module')
+        if module not in filter_audit.FILTERS:
+            raise ValueError('Invalid request')
     if module not in CHOICES:
         raise LookupError('Not found')
     state = 'SELECT revision,version FROM training_module WHERE module=?'
@@ -377,10 +390,18 @@ def request(admin, db, route, post, data):
             WHERE module=? AND question=? AND undone IS NULL""", (module, question)).fetchone()
         if other:
             return 409, dict(answeredBy=other[0], answer=other[1], revision=rev)
+    if returning:
+        rev = filter_holds.revision(filter_holds.active(db))
     if rev != data['revision']:
         raise FileExistsError
     result = dict(ok=True, revision=rev+1)
-    if action == 'audit':
+    if returning:
+        photos = data.get('photos')
+        if (not isinstance(photos, list) or not 1 <= len(photos) <= 96
+                or not all(isinstance(p, str) for p in photos) or len(photos) != len(set(photos))):
+            raise ValueError('Invalid photo list')
+        result.update(filter_holds.release(admin, db, module, photos, actor))
+    elif action == 'audit':
         if pending(db, module):
             raise FileExistsError
         result['round'] = filter_audit.start(db, module, version, actor, prepared)
@@ -431,4 +452,8 @@ def preview(admin, db, photo):
             worker = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}).get(module)
             if worker and hasattr(worker, 'waiting') and photo in worker.waiting(db):
                 return worker.uploads.upload_media(photo[7:], 'preview', admin=True, held=True)
+    if any(p == photo for _, p in filter_holds.active(db)):
+        item = admin.review_index().get(photo)
+        if item and not item[0].get('deleted'):
+            return admin.file_of(item[1], 'preview')
     raise LookupError('Photo not found')
