@@ -12,9 +12,9 @@ import threading
 from PIL import Image
 
 try:
-    from . import uploads
+    from . import uploads, screening
 except ImportError:
-    import uploads
+    import uploads, screening
 
 
 FIELDS = ('ocr', 'lines', 'words', 'unique', 'height', 'mrz', 'bank', 'identity', 'billing',
@@ -107,8 +107,12 @@ class Cache:
         self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))
 
     def write(self, photo, module, model, fingerprint, scores):
-        if module != 'documents' or any(k not in FIELDS or type(v) not in (int, float)
-                                         or not math.isfinite(v) for k, v in scores.items()):
+        fields = FIELDS if module == 'documents' else screening.FIELDS
+        if module not in ('documents', 'nudity') or any(
+                k not in fields or type(v) not in (int, float) or not math.isfinite(v)
+                for k, v in scores.items()):
+            raise ValueError('Invalid request')
+        if module == 'nudity' and (set(scores) != set(fields) or not all(0 <= v <= 1 for v in scores.values())):
             raise ValueError('Invalid request')
         def save(db):
             # Replace only this photo. Another worker may be finishing

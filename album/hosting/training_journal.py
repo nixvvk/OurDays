@@ -177,6 +177,15 @@ def recalculate(admin, db, module, restore=None, *, view=None):
         if not row:
             raise ValueError('Invalid request')
         encoded, count = row
+        if module == 'nudity':
+            try:
+                from .privacy_rounds import Privacy
+            except ImportError:
+                from privacy_rounds import Privacy
+            protected = Privacy.protected(db, encoded)
+            if protected is None:
+                raise ValueError('Invalid request')
+            encoded = json.dumps(protected, allow_nan=False)
     else:
         count = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
             AND undone IS NULL AND answer!='unsure'""", (module,)).fetchone()[0]

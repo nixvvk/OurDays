@@ -2843,6 +2843,182 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
    self.assertEqual(self.request(path)[1]['filtered'],0)
    self.assertEqual(self.state(ids[-1])[0],'document')
+ def test_restoring_a_privacy_rule_keeps_later_caps_without_the_photos(self):
+  from hosting import screening as s,privacy_rounds,training,training_journal as j
+  admin=self.server.admin
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(admin)
+  private.scope=set()
+  zone,other,_=s.ZONES
+  def values(value):
+   return {**dict.fromkeys(s.FIELDS,0.),zone:value}
+  with opened(admin.store.db) as db:
+   def learn(photo,score,vote):
+    version=j.rule(db,'nudity')[0]
+    training.open_round(db,'nudity',version,'Sky',[training.Card((photo,),'border',1,'day')])
+    q=training.pending(db,'nudity')[0][0]
+    training.answer(db,'nudity',0,version,'Sky',dict(answer=vote,reason='female',question=q,retry=str(q)))
+    private.evidence={photo:values(score)}
+    j.recalculate(admin,db,'nudity',view=private)
+   def active():
+    return json.loads(j.rule(db,'nudity')[1])
+   learn('photo-a',.62,'keep')
+   self.assertEqual(active()['thresholds'][zone],.65)
+   learn('photo-b',.52,'hide')
+   self.assertEqual(active()['ceilings'][zone],.50)
+   private.evidence={}
+   j.recalculate(admin,db,'nudity',2,view=private)
+   self.assertEqual(active()['thresholds'][zone],.50)
+   j.recalculate(admin,db,'nudity',1,view=private)
+   self.assertEqual(active()['ceilings'][zone],.50)
+   learn('photo-c',.60,'keep')
+   self.assertEqual(active()['thresholds'][zone],.50)
+   self.assertEqual(active()['thresholds'][other],.25)
+   with patch.object(privacy_rounds.Privacy,'model','other-reader'):
+    j.recalculate(admin,db,'nudity',1,view=private)
+    self.assertFalse(active())
+
+ def test_private_missing_example_does_not_stop_a_new_round_or_lose_the_cap(self):
+  from hosting import screening as s,privacy_rounds,training
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(self.server.admin)
+  a,b,_=s.ZONES
+  old=dict.fromkeys(s.FIELDS,0.)
+  old[a]=.47
+  prior=dict(privacy_rounds.fit([(old,'hide','female')]),model=private.model)
+  with opened(self.server.admin.store.db) as db:
+   for photo,ans,reason in [('photo-a','hide','female'),('photo-b','keep','male')]:
+    rid=training.open_round(db,'nudity',1,'Sky',[training.Card((photo,),'border',1,'day')])
+    q=training.pending(db,'nudity')[0][0]
+    training.answer(db,'nudity',0,1,'Sky',dict(answer=ans,reason=reason,question=q,retry=str(q)))
+   private.evidence={'photo-b':{**old,b:.52}}
+   changed=private.learn(db,prior)
+   self.assertEqual(changed['thresholds'][b],.55)
+   self.assertEqual(changed['ceilings'][a],.45)
+   self.assertNotIn('.47',json.dumps(changed))
+   self.assertNotIn('.52',json.dumps(changed))
+
+ def test_private_round_hides_one_and_releases_only_its_own_reason(self):
+  from hosting import privacy_rounds,training
+  admin=self.server.admin
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(admin)
+  with opened(admin.store.db) as db:
+   for reason in ('manual','nudity'):
+    admin.decide_holds(db,admin.store.events(),reason,{'photo-b'},set(),'Sky')
+   cards=[training.Card((p,),'border',1,'day') for p in ('photo-a','photo-b')]
+   rid=training.open_round(db,'nudity',1,'Sky',cards)
+   db.commit()
+   for _ in range(2):
+    q=training.current(db,'nudity',0)['question']
+    training.answer(db,'nudity',0,1,'Sky',dict(question=q['id'],retry=str(q['id']),
+        answer='hide' if q['photos']==['photo-a'] else 'keep'))
+   db.commit()
+   view=private.snapshot(db)
+   db.execute('BEGIN IMMEDIATE')
+   view.decide(db,rid,'Sky')
+   self.assertEqual(set(db.execute("SELECT photo,reason FROM photo_hold WHERE released IS NULL")),
+                    {('photo-a','nudity'),('photo-b','manual')})
+
+ def test_unavailable_private_reader_retains_document_verdict_and_review_path(self):
+  from hosting import screening,privacy_rounds
+  from test_uploads import photo_at
+  store=self.server.uploads
+  admin=self.server.admin
+  scores=dict.fromkeys(screening.FIELDS,0.)
+  scores['paper']=.90
+  class Reader:
+   def check(self,path):return screening.admission(scores)
+   def exchange(self,path):return scores
+   def close(self):pass
+  store.screening=Reader()
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  private=privacy_rounds.Privacy(admin)
+  store.processing_handlers={'nudity':private}
+  with patch.object(private,'admit',return_value='unavailable'):
+   batch,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  store.close()
+  with patch.object(admin.store,'connect',side_effect=sqlite3.OperationalError('busy')):
+   self.assertEqual(private.admit(scores),'unavailable')
+  with opened(admin.store.db) as db:
+   self.assertIn('upload-'+ident,private.waiting(db))
+   self.assertEqual(self.state(ident)[0],'document')
+   private.decide_waiting(db,'upload-'+ident,'hide')
+  self.assertNotIn('privacyReview',store.sender_batch(batch)['files'][0])
+
+ def test_privacy_close_uses_prepared_evidence_and_respects_the_learned_zone(self):
+  from hosting import screening as s,training,privacy_rounds
+  store=self.server.uploads
+  admin=self.server.admin
+  admin.actor.name='Fern'
+  store.close()
+  private=privacy_rounds.Privacy(admin)
+  values=dict.fromkeys(s.FIELDS,0.)
+  values[s.ZONES[0]]=.52
+  private.extract=lambda *_:values.copy()
+  private.index=admin.review_index()
+  private.score('photo-a',private.index['photo-a'][1])
+  values[s.ZONES[0]]=.34
+  private.score('photo-b',private.index['photo-b'][1])
+  with opened(admin.store.db) as db:
+   c=training.Card(('photo-a',),'border',1,'event')
+   with db:training.save_round(db,'nudity',1,'Fern',[(c,'border')])
+   q=training.pending(db,'nudity')[0][0]
+   prior=private.cache.all
+   def read(*args,**kwargs):
+    self.assertFalse(db.in_transaction)
+    return prior(*args,**kwargs)
+   with patch.object(private.cache,'all',read),db:
+    post=dict(retry='first',revision=0,answer='keep',question=q,reason='female')
+    self.assertTrue(training.request(admin,db,'nudity/answer',True,post)[1]['closed'])
+   self.assertEqual(private.admit(values)[0],'clear')
+   cards={c.photos[0]:c for c in private.candidates(db)[1]}
+   self.assertEqual(cards['photo-b'].kind,'sure-no')
+   with db:db.execute("UPDATE training_rule SET rule='broken' WHERE module='nudity' AND version=2")
+   self.assertEqual(private.admit(values),'unavailable')
+
+ def test_privacy_round_on_held_upload_reuses_scores_without_publishing(self):
+  from contextlib import closing
+  from hosting import screening,processing
+  from test_uploads import photo_at
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  values=dict.fromkeys(screening.FIELDS,0.)
+  values.update(paper=.9,erotic=.85)
+  class Reader:
+   calls=0
+   def check(self,path):
+    self.calls+=1
+    return screening.admission(values)
+   def close(self):pass
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  store.screening=Reader()
+  batch,ident=self.send(photo_at(52,'2020-05-04T11:00:00'))
+  store.close()
+  photo='upload-'+ident
+  with closing(admin.store.connect()) as db:
+   while processing.work(db,store.processing_handlers):pass
+   api='/api/admin/training/nudity'
+   row=self.request(api+'/round')[1]
+   self.assertEqual(row['question']['photos'],[photo])
+   self.assertTrue(row['question']['private'])
+   self.assertNotIn('0.85',json.dumps(row))
+   self.assertEqual(self.request('/api/admin/training/photo/'+photo+'/preview',raw=True)[0],200)
+   post=dict(retry='answer',revision=row['revision'],question=row['question']['id'],answer='keep')
+   self.assertEqual(self.request(api+'/answer',dict(post,reason='random'))[0],400)
+   self.assertTrue(self.request(api+'/answer',post)[1]['closed'])
+   while processing.work(db,store.processing_handlers):pass
+   self.assertEqual(store.screening.calls,1)
+   self.assertEqual(self.state(ident)[0],'document')
+   self.assertEqual(self.state(ident)[1]['privacy'],'clear')
+   self.assertEqual(self.request(f'/api/upload-media/{ident}/full',raw=True)[0],404)
+   self.assertEqual(self.request('/api/admin/held?category=ordinary')[1]['filtered'],0)
+   modules=self.request('/api/admin/training')[1]['modules']
+   row=next(i for i in modules if i['module']=='nudity')
+   self.assertTrue(row['enabled'])
+   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='high'))
+   self.assertNotIn('thresholds',row)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at
   store=self.server.uploads
