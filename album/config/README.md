@@ -24,6 +24,7 @@ Passing the file path prevents `album_config.py` from falling back to `family.ex
 | `members[].name` | Display name per language. Photos store the source-language name, so changing that one needs a data migration. |
 | `members[].aliases` | Every name this person has in the family's photo libraries (People cards). Matching ignores case. An alias can belong to one person only. |
 | `members[].born` | Optional birth date kept in the file for reference. Nothing in the code reads it; birthdays used by People review are entered on the admin page. |
+| `members[].group` | Optional display group. People use `family` (default), `relatives` or `friends`. A pet always uses `pets`. The order within each group follows this list. |
 | `members[].kind` | Optional: `"pet"` for the family's dog or cat. Left out, the member is a person. Import apps are told which is which (`IMPORT.md`). |
 | `homes[]` | Where the family lived and when: `id` (short, small latin letters), `name` (used in titles), `place` (place label), `lat`/`lon` of the city, `from`/`until` dates or `null` for open-ended. Periods must not overlap. Photos taken near home are grouped by week; farther away they form trips. |
 | `grouping.awayKm` | Distance from home beyond which photos count as a trip, from 1 to 2000 km. Default 60. Saved administrator rules survive restart. The explicit homes-set command replaces them and retires the last grouping Undo. |

@@ -11,7 +11,7 @@ One file, `config/family.json`, replaces the names, homes and addresses that use
 """
 import datetime as dt, json, os, re, unicodedata
 from pathlib import Path
-from hosting.home_rules import MAX_AWAY_KM
+from hosting.home_rules import MAX_AWAY_KM, member_group
 
 CONFIG_DIR = Path(__file__).resolve().parent / 'config'
 DEFAULT = CONFIG_DIR / 'family.json'
@@ -94,7 +94,11 @@ class Config:
                 _need(aliases.get(key, m['id']) == m['id'], f'{where}.aliases: "{a}" already belongs to "{aliases.get(key)}"')
                 aliases[key] = m['id']
             kind = m.get('kind', 'person'); _need(kind in ('person', 'pet'), f'{where}.kind: expected "person" or "pet"')
-            self.members.append({'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born'), 'kind': kind})
+            try:
+                group = member_group(m)
+            except ValueError as error:
+                raise ConfigError(f'{where}.group: expected pets for a pet or family, relatives or friends for a person') from error
+            self.members.append({'group': group, 'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born'), 'kind': kind})
         self._aliases = aliases
 
         homes = data.get('homes', []); _need(isinstance(homes, list), 'homes: expected a list')
@@ -135,7 +139,7 @@ class Config:
     def public(self):
         """What the pages need. No homes and no server address: those stay out of anything a browser downloads."""
         return {'site': {'title': self.title, 'caption': self.caption, 'uploadNote': self.upload_note, 'oldPhotosTitle': self.old_photos, 'sourceLanguage': self.source_language, 'languages': self.languages, 'festive': self.festive, 'design': self.design},
-                'members': [{'id': m['id'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {})} for m in self.members]}
+                'members': [{'id': m['id'], 'group': m['group'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {})} for m in self.members]}
     def service(self):
         """What the album service on the server needs. The site build writes it into the web root as family-settings.json,
         so it is downloadable on the home network: no homes. `hosts` are the names the server answers to, which

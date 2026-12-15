@@ -354,6 +354,7 @@ class PeopleReviewTests(AdminBase):
   status,added=self.request(self.route+'/relative',{'name':'Mel'})
   self.assertEqual(status,200,added)
   m=added['id']
+  self.assertEqual(self.server.store.site_settings()['members'][-1]['group'],'relatives')
   self.assertEqual(self.request(self.route+'/relative',{'name':'Mel'})[0],400)
   self.step(initial,'confirm',['1'],m,409)
   state=self.request(self.route+'?view=discover')[1]

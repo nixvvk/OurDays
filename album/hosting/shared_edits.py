@@ -84,6 +84,11 @@ def apply_design(site,changed):
   design=legacy_design(changed['site.festive'])
  site['design']=design if design in DESIGNS else 'light'
  site['festive']=site['design']=='christmas'
+def member_group(member,previous=None):
+ try:from . import home_rules
+ except ImportError:import home_rules
+ return home_rules.member_group(member,previous)
+
 def family_file(webroot):
  """The family settings the site was built from: `<webroot>/family-settings.json` on the server (written by the site
  build) or `config/family.json` in a checkout."""
@@ -229,7 +234,7 @@ class Store:
   for key in ('title','caption','uploadNote','oldPhotosTitle'):
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
-  return {'site':{k:site[k] for k in ('title','caption','uploadNote','oldPhotosTitle','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
+  return {'site':{k:site[k] for k in ('title','caption','uploadNote','oldPhotosTitle','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'group':member_group(m),'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
  @staticmethod
  def approved_names(db):
   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
@@ -1967,7 +1972,7 @@ class Admin:
    name=req.get('name')
    if not isinstance(name,str) or not name.strip():raise ValueError('Invalid name')
    member='person-'+os.urandom(6).hex()
-   new={'id':member,'name':{live['site']['sourceLanguage']:name},'aliases':[]}
+   new={'id':member,'name':{live['site']['sourceLanguage']:name},'aliases':[],'group':req.get('group','relatives')}
    self.save_members([*live['members'],new])
    return {'id':member,'name':name.strip()}
  def save_members(self,wanted):
@@ -2004,7 +2009,8 @@ class Admin:
     # deliberately blank value should clear a date.
     born=birth_date(m.get('birthday',prior.get(m['id'],'')))
     if born:birthdays[m['id']]=born
-   members.append({'id':m['id'],'name':name,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {})})
+   group=member_group(dict(m,kind=kind),old.get(m['id']))
+   members.append({'id':m['id'],'name':name,'group':group,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {})})
   # A name that photos carry cannot be dropped: those photos would silently lose the person.
   use=self.name_use()
   for m in old.values():
@@ -2024,7 +2030,7 @@ class Admin:
   if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
-   if prior!=dict(db.execute('SELECT member,born FROM person_birthday')):raise FileExistsError()
+   if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError()
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))
@@ -3493,7 +3499,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=isinstance(self.connection,ssl.SSLSocket))
-     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'scans':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
+     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'scans':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
