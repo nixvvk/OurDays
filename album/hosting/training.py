@@ -111,6 +111,8 @@ def dashboard(db, admin=None):
     handlers = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}) if admin else None
     progress = processing.progress(db, handlers)
     jobs['failed'] += progress.get('failed', 0)
+    if 'revision' in progress:
+        jobs['revision'] = progress['revision']
     jobs['blocked'] = progress.get('blocked', 0)
     jobs['blockedModules'] = progress.get('blockedModules', [])
     return dict(modules=modules, jobs=jobs)
@@ -181,6 +183,7 @@ def back(db, module, actor, question):
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
+        db.execute('BEGIN')
         return 200, dashboard(db, admin)
     if module not in CHOICES:
         raise LookupError('Not found')

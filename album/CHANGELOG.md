@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Retry failed background work
+
+When background processing fails, an administrator can retry it, and it continues where it stopped instead of starting again. If someone removed a photo in the meantime, that photo is skipped and the rest is still processed. Checked: the service tests, including two administrators retrying at once. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Background work no longer holds up uploads or overrides choices
 
 New uploads take priority over background processing, and no background step can run for more than ten minutes at a time; a step that runs over retries in smaller pieces. Results for photo series and event covers are thrown away if someone hid a photo, deleted an event, voted for a cover or decided on a series while they were being computed. Editing a title or a note does not interrupt the work. Checked: the service tests and repeated race probes. No deployment.
