@@ -2041,7 +2041,7 @@ class AdminUploadTests(AdminBase):
    if not release.wait(12):raise TimeoutError
    return lambda db:None
   def admit(path):
-   entered.append(('admission',store.model_slot.locked()))
+   entered.append(('admission',release.is_set()))
    read.set()
    return {'suspected':False,'reason':''}
   store.ocr_function=admit
@@ -2059,7 +2059,10 @@ class AdminUploadTests(AdminBase):
    with closing(self.server.store.connect()) as db:
     db.execute('BEGIN IMMEDIATE')
     db.rollback()
-   self.assertFalse(read.wait(.1))
+   self.assertTrue(store.model_waiting.wait(6))
+   self.assertFalse(read.is_set())
+   with closing(self.server.store.connect()) as db:
+    self.assertEqual(db.execute("SELECT status FROM upload_files WHERE batch=?",(batch,)).fetchone()[0],'queued')
   finally:release.set()
   self.assertTrue(read.wait(6))
   self.assertEqual(entered,[('worker',True),('admission',True)])

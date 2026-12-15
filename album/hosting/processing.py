@@ -1,6 +1,6 @@
 """One album queue. Inference runs between transactions. Only finish may commit results."""
 from contextlib import closing, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import sqlite3
 import threading
 import hashlib
@@ -69,15 +69,23 @@ def observe(db):
                 END""")
 
 
-def inputs(db, photos, module=None):
+def event_inputs(db, scope=None):
+    """Include edits to other frames of the event, even outside this portion."""
+    events, members = scope or (None, None)
+    def rows(sql, keys=events):
+        return tuple(row for row in db.execute(sql) if keys is None or row[0] in keys)
+    return (
+        rows('SELECT id,revision FROM edits ORDER BY id'),
+        rows('SELECT event,id,photo FROM event_cover_vote ORDER BY event,id'),
+        rows('SELECT event,max(id) FROM event_series_choices GROUP BY event ORDER BY event'),
+        rows('SELECT event,id,state,decided_at FROM series ORDER BY event,id'),
+        rows('SELECT photo,reason,source,at FROM photo_hold WHERE released IS NULL ORDER BY photo,reason,source,at', members),
+    )
+
+
+def inputs(db, photos, module=None, scope=None):
     if module in ('series', 'covers'):
-        # The static archive can still live outside SQLite. Compare only the
-        # event decisions affecting these modules, including vote replacement.
-        edits = tuple(db.execute("""SELECT id,json_extract(payload,'$.deleted'),json_extract(payload,'$.cover')
-            FROM edits WHERE json_extract(payload,'$.deleted') OR json_extract(payload,'$.cover') IS NOT NULL
-            ORDER BY id"""))
-        votes = tuple(db.execute('SELECT id,event,photo FROM event_cover_vote ORDER BY id'))
-        return inputs(db, photos), edits, votes
+        return inputs(db, photos), event_inputs(db, scope)
     return tuple((p, rev) for p, rev in db.execute("""SELECT photo,rev FROM processing_input
         WHERE photo IN (SELECT value FROM json_each(?)) ORDER BY photo""", (json.dumps(photos),)))
 
@@ -227,6 +235,7 @@ class Portion:
     kind: str
     retry: str
     last: bool
+    scope: tuple | None = None
 
 
 def routes(handlers):
@@ -242,7 +251,7 @@ def routes(handlers):
     return result
 
 
-def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
+def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=False):
     registered = routes(handlers)
     if not registered or not 1 <= limit <= LIMIT:
         return None
@@ -263,7 +272,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
                       token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
         placeholders = ','.join('(?,?)' for _ in registered)
         values = tuple(value for pair in registered for value in pair)
-        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total FROM processing_job j
+        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total,j.attempts FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
                     AND (j.kind,j.module) IN (VALUES {placeholders})
@@ -272,21 +281,25 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True):
                     (*values, rebuilders(registered))).fetchone()
         if not row:
             return None
-        job, module, version, cursor, kind, retry, total = row
+        job, module, version, cursor, kind, retry, total, attempts = row
+        # The attempt number is already durable. A retry works on a smaller prefix.
+        limit = max(1, limit >> min(2, attempts))
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
             AND position>=? ORDER BY position LIMIT ?""", (job, cursor, limit)))
         token = secrets.token_hex(16)
         db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
-        return Portion(job, module, version, cursor, moment + MAX_SECONDS, photos, current, token,
-                       inputs(db, photos, module), kind, retry, cursor+len(photos) == total)
+        start = time.monotonic() if clock is None else clock
+        return Portion(job, module, version, cursor, start + MAX_SECONDS, photos, current, token,
+                       inputs(db, photos, None if defer_events or cursor+len(photos)<total else module), kind, retry, cursor+len(photos) == total)
 
 
-def expired(db, part, now):
-    if now < part.deadline:
+def expired(db, part, clock):
+    if (time.monotonic() if clock is None else clock) < part.deadline:
         return False
     if epoch(db) == part.epoch:
-        db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,state='failed'
+        db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,
+                      state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END
                       WHERE id=? AND token=? AND state='working'""", (part.job, part.token))
     return True
 
@@ -296,11 +309,11 @@ def renew(db, part, *, clock=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         now = time.time() if clock is None else clock
-        if expired(db, part, now):
+        if expired(db, part, clock):
             return False
         return epoch(db) == part.epoch and bool(db.execute("""UPDATE processing_job SET expiry=?
             WHERE id=? AND token=? AND state='working' AND expiry>?""",
-            (min(now + LEASE, part.deadline), part.job, part.token, now)).rowcount)
+            (now + LEASE, part.job, part.token, now)).rowcount)
 
 
 @contextmanager
@@ -309,7 +322,7 @@ def heartbeat(db, part, guard):
     stopped = threading.Event()
 
     def pulse():
-        while not stopped.wait(min(LEASE/3, max(.05, part.deadline-time.time()))):
+        while not stopped.wait(min(LEASE/3, max(.05, part.deadline-time.monotonic()))):
             try:
                 with guard, closing(sqlite3.connect(path, timeout=5)) as other:
                     if not renew(other, part):
@@ -347,7 +360,7 @@ def finish(db, part, apply, *, clock=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         moment = time.time() if clock is None else clock
-        if epoch(db) != part.epoch or expired(db, part, moment):
+        if epoch(db) != part.epoch or expired(db, part, clock):
             return False
         row = db.execute("""SELECT total,attempts FROM processing_job WHERE id=? AND token=? AND state='working'
                             AND expiry>? AND cursor=? AND version=?""",
@@ -363,7 +376,7 @@ def finish(db, part, apply, *, clock=None):
         if removed:
             invalidate(db, removed)
             return False
-        if part.inputs != inputs(db, part.photos, part.module):
+        if part.inputs != inputs(db, part.photos, part.module if part.last else None, part.scope):
             db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
                          WHERE id=?""", (part.job,))
             return False
@@ -384,20 +397,50 @@ def finish(db, part, apply, *, clock=None):
         return True
 
 
+def scope_events(db, part, handler):
+    # These workers prepare their event plan on the final portion. Resolve
+    # the whole incoming job against the catalogue outside any writer.
+    if part.module not in ('series', 'covers') or not part.last:
+        return part
+    scope = None
+    if part.kind == 'index-new' and hasattr(handler, 'admin'):
+        ids = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?', (part.job,))}
+        events, members = set(), set()
+        for event in handler.admin.store.events():
+            photos = {p['id'] for p in event['photos']}
+            if not ids.isdisjoint(photos):
+                events.add(event['id'])
+                members.update(photos)
+        scope = events, members
+    return replace(part, scope=scope, inputs=(part.inputs, event_inputs(db, scope)))
+
+
 def work(db, handlers, guard=None, *, admission=True, model_slot=None):
     """Each handler computes outside the lock and returns a small database callback."""
     registered = routes(handlers)
     guard = guard or nullcontext()
     with guard:
-        part = take(db, registered, admission=admission)
+        part = take(db, registered, admission=admission, defer_events=True)
     if not part:
         return False
     try:
         handler = registered[part.kind, part.module]
         heavy = part.module in ('documents', 'nudity', 'faces') and getattr(handler, 'uses_model', True)
-        slot = model_slot if heavy and model_slot is not None else nullcontext()
-        with heartbeat(db, part, guard), slot:
-            apply = handler(part) if time.time() < part.deadline else None
+        slot = model_slot if heavy else None
+        if slot is not None and not slot.acquire(timeout=1):
+            # No inference started. Give this turn back without charging a retry.
+            with guard, db:
+                db.execute("""UPDATE processing_job SET state='queued',token=NULL,expiry=NULL,attempts=attempts-1
+                              WHERE id=? AND token=? AND state='working'""", (part.job, part.token))
+            return False
+        try:
+            part = replace(part, deadline=time.monotonic()+MAX_SECONDS)
+            with heartbeat(db, part, guard):
+                part = scope_events(db, part, handler)
+                apply = handler(part)
+        finally:
+            if slot is not None:
+                slot.release()
         with guard:
             return finish(db, part, apply)
     except Exception:

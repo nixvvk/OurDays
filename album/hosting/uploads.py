@@ -770,7 +770,7 @@ class UploadStore:
   self.thread=None
   self.processing_handlers={}
   self.processing_commit=threading.RLock()
-  self.model_slot=threading.Lock()
+  self.model_slot=threading.Lock();self.model_waiting=threading.Event()
   self.processing_error=False;self.processing_thread=None
   if start_worker:
    self.clear_old_transfers()
@@ -1117,7 +1117,15 @@ class UploadStore:
    if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
   # Wait only after claiming and releasing the database. A queued upload
   # prevents the background thread from taking another portion.
-  with self.model_slot:return self._inspect_claim(row)
+  if not self.model_slot.acquire(timeout=1):
+   # Stay visibly queued and private. Never bypass a check to free the worker.
+   with self.connect() as con:
+    con.execute("UPDATE upload_files SET status='queued' WHERE id=? AND status='processing'",(row['id'],))
+   self.model_waiting.set()
+   return False
+  self.model_waiting.clear()
+  try:return self._inspect_claim(row)
+  finally:self.model_slot.release()
  def _inspect_claim(self,row):
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None
   try:
