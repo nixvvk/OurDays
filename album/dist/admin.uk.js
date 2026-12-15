@@ -1838,13 +1838,23 @@ function trainingRetryFor(slot){
 }
 function clearTrainingRetry(slot){trainingRetryKeys.delete(slot)}
 function isNetworkError(err){return !err||typeof err.status!=='number'}
-// A new check needs fresh candidates and no sample already drawn; the service refuses anything else with 409.
-function canStartTrainingAudit(audit){return (audit?.candidates||0)>0&&!audit?.planned}
+// A new check needs enough fresh candidates to reach audit.minimum (when set) and no sample already drawn.
+function canStartTrainingAudit(audit){
+ const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:1;
+ return (audit?.candidates||0)>=min&&!audit?.planned;
+}
 function trainingAuditLine(audit){
- if(!audit||audit.state==='none')return 'Ще не перевірено — лише підказки.';
+ const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:0;
+ if(!audit||audit.state==='none'){
+  if(min>0&&(audit?.candidates||0)<min)return `Замало фото для перевірки (${audit?.candidates||0} з ${min}) — лише підказки.`;
+  return 'Ще не перевірено — лише підказки.';
+ }
  const total=audit.planned??audit.candidates??0;
+ if(min>0&&audit.state!=='running'&&audit.state!=='paused'&&total<min){
+  return `Замало фото для перевірки (${audit.checked||0} з ${min}) — лише підказки.`;
+ }
  // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
- const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':' Нових фото для перевірки поки немає.';
+ const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':min>0&&(audit.candidates||0)<min?` Замало фото для перевірки (${audit.candidates||0} з ${min}).`:' Нових фото для перевірки поки немає.';
  if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`+exhausted;
  if(audit.state==='paused')return ((audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}) — лише підказки.`:'Перевірку призупинено — лише підказки до нової перевірки.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
@@ -3511,11 +3521,27 @@ $('#series-training-link')?.addEventListener('click',()=>{
 });
 $('#series-compact').onclick=()=>compactScenes();
 $('#stacks-run').onclick=()=>compactScenes();
-$('#stacks-undo').onclick=async()=>{
+function stacksUndoText(r){
+ const parts=[`Розкрито стосів: ${r.removed||0}`];
+ if(Number.isInteger(r?.restored)&&r.restored>0)parts.push(`Відновлено раніших стосів: ${r.restored}`);
+ const skipped=Array.isArray(r?.skipped)?r.skipped:[];
+ if(skipped.length){
+  const count=reason=>skipped.filter(x=>x&&x.reason===reason).length;
+  const reasons=[];
+  const later=count('laterEdit'),undone=count('laterUndo'),changed=skipped.length-later-undone;
+  if(later)reasons.push(`пізніше змінила людина: ${later}`);
+  if(undone)reasons.push(`вже повернуто під час скасування новішого прогону: ${undone}`);
+  if(changed)reasons.push(`змінено після цього прогону: ${changed}`);
+  parts.push(`Залишено як є: ${skipped.length} (${reasons.join(' · ')})`);
+ }
+ return parts.join(' · ');
+}
+async function undoLastStacksRun(){
  if(!stacks.last||!await askAdmin('stacks','Скасувати останній автоматичний запуск?','Скасувати групування',
-  `Усі фото з цих стосів (${stacks.last.stacks}) знову відображатимуться окремо. Нічого не буде приховано чи видалено.`))return;
- try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(`Розкрито стосів: ${r.removed}`);await loadStacks()}catch(err){toast(err.message)}
-};
+  `Стоси з цього запуску (${stacks.last.stacks}) буде скасовано. Раніші стоси повернуться як були, а фото, які були окремо, знову показуватимуться окремо. Групи, змінені пізніше, залишаться як є. Нічого не буде приховано чи видалено.`))return;
+ try{const r=await api('/api/admin/stacks/undo',{batch:stacks.last.batch});toast(stacksUndoText(r));await loadStacks()}catch(err){toast(err.message)}
+}
+$('#stacks-undo').onclick=undoLastStacksRun;
 $('#stacks-list').addEventListener('click',async ev=>{
  const row=ev.target.closest('.stack-row');if(!row)return;const frame=ev.target.closest('.stack-frame'),act=ev.target.closest('[data-stack-act]');
  try{

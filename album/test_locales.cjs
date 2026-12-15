@@ -2724,4 +2724,65 @@ for(const lang of ['en','uk']){
   await ctx.answerCoversTraining('first');
   assert.ok(calls.some(c=>c.url==='/api/admin/training/covers/answer'),'a new answer is sent after coming back');
  });
+
+ test(lang+' admin stacks undo explains restored earlier stacks with skipped groups and filter cards show too few photos below audit.minimum',async()=>{
+  const uk=lang==='uk';
+  const {ctx}=adminPage(lang);
+  const el=()=>({hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},replaceChildren(){this.innerHTML='';this.textContent=''}});
+  const nodes={
+   '#training-cards':el(),'#training-lead':el(),'#toast':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+
+  // (a) Stacks undo confirmation says earlier stacks come back (fails on old "will show separately again" copy)
+  // and toast surfaces restored earlier stacks and skipped group reasons.
+  let dialogDetail='';
+  ctx.askAdmin=async(_s,_title,_btn,detail)=>{dialogDetail=detail;return true};
+  ctx.loadStacks=async()=>{};
+  ctx.fetch=async(url)=>url==='/api/admin/stacks/undo'
+   ?res(200,{ok:true,removed:4,restored:2,skipped:[
+    {type:'partition',id:'g1',reason:'laterEdit'},
+    {type:'partition',id:'g2',reason:'laterUndo'},
+    {type:'partition',id:'g3',reason:'changed'}
+   ]})
+   :res(404,{error:'Not found'});
+  vm.runInContext(`stacks={last:{batch:'scene-0123456789abcdef01234567',stacks:4}};`,ctx);
+  await ctx.undoLastStacksRun();
+  assert.ok(dialogDetail.includes(uk?'Раніші стоси повернуться':'Earlier stacks come back'),dialogDetail);
+  assert.ok(!dialogDetail.includes(uk?'Усі фото з цих стосів':'Every photo in these stacks'),dialogDetail);
+  const toastText=nodes['#toast'].textContent;
+  assert.ok(toastText.includes(uk?'Розкрито стосів: 4':'Stacks opened: 4'),toastText);
+  assert.ok(toastText.includes(uk?'Відновлено раніших стосів: 2':'Earlier stacks restored: 2'),toastText);
+  assert.ok(toastText.includes(uk?'Залишено як є: 3':'Left as they are: 3'),toastText);
+  assert.ok(toastText.includes(uk?'пізніше змінила людина: 1':'changed later by a person: 1'),toastText);
+  assert.ok(toastText.includes(uk?'вже повернуто під час скасування новішого прогону: 1':'already changed back when a newer run was undone: 1'),toastText);
+  assert.ok(toastText.includes(uk?'змінено після цього прогону: 1':'changed since this run: 1'),toastText);
+
+  // (b) Filter-holds card below audit.minimum says "Too few photos to check yet" (never pass/fail) and hides Start verification.
+  const tooFewPhrase=uk?'Замало фото для перевірки':'Too few photos to check yet';
+  const noneFew=ctx.trainingAuditLine({state:'none',candidates:12,planned:0,minimum:60});
+  assert.ok(noneFew.includes(tooFewPhrase)&&noneFew.includes('12')&&noneFew.includes('60'),noneFew);
+  assert.equal(ctx.canStartTrainingAudit({state:'none',candidates:12,planned:0,minimum:60}),false);
+  assert.equal(ctx.canStartTrainingAudit({state:'none',candidates:60,planned:0,minimum:60}),true);
+
+  const insuffFew=ctx.trainingAuditLine({state:'insufficient',checked:15,planned:15,candidates:15,errors:0,bound:0.18,target:0.05,minimum:60});
+  assert.ok(insuffFew.includes(tooFewPhrase)&&insuffFew.includes('15')&&insuffFew.includes('60'),insuffFew);
+  assert.doesNotMatch(insuffFew,/%/);
+
+  const pausedFew=ctx.trainingAuditLine({state:'paused',errors:0,planned:0,candidates:20,minimum:60});
+  assert.ok(pausedFew.includes(tooFewPhrase)&&pausedFew.includes('20')&&pausedFew.includes('60'),pausedFew);
+
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:2,version:1,rounds:1,answers:10,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'none',checked:0,planned:0,candidates:12,minimum:60,errors:0,bound:null,target:0.05}},
+   {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:0,state:'idle',hiddenCount:0,running:false,
+    audit:{state:'none',checked:0,planned:0,candidates:60,minimum:60,errors:0,bound:null,target:0.05}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  const cardsHtml=nodes['#training-cards'].innerHTML;
+  assert.ok(cardsHtml.includes(tooFewPhrase),cardsHtml);
+  assert.doesNotMatch(cardsHtml,/data-training-act="audit" data-module="documents"/);
+  assert.match(cardsHtml,/data-training-act="audit" data-module="nudity"/);
+ });
 }

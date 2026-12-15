@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Clearer undo for photo stacks, and honest "too few photos" for filters
+
+The admin page now says that undoing automatic grouping brings back earlier stacks and leaves groups you changed later alone. It reports what was restored and what was left. A filter with fewer than 60 photos to check says so instead of offering a check it could never pass. Checked: the page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the pages agent and merged by the reviewer.
 ## 2026-12-15 — The new face reader can plan suggestions offline
 
 The new reader can prepare face suggestions from saved readings. It never shows a name on its own, never suggests someone you rejected for that face, and leaves out people who were not yet born when the photo was taken. It is not connected to the live album yet. Checked: the recognition tests on Linux and Windows, and a 10,000-face cleanup test. No deployment.
