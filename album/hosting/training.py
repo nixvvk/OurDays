@@ -131,9 +131,12 @@ def open_round(db, module, version, actor, cards):
     return rid
 
 
-def read(db, module, route, revision):
+def read(db, module, route, revision, actor):
     if route == 'round':
-        return current(db, module, revision)
+        result = current(db, module, revision)
+        last = last_answer(db, module)
+        can_back = bool(last and last[2] == actor)
+        return dict(result, canBack=can_back, lastQuestion=last[1] if can_back else None)
     if route == 'runs':
         return dict(revision=revision,
                     runs=[dict(id=k, version=v, state=s, report=json.loads(r)) for k, v, s, r in db.execute(
@@ -158,10 +161,14 @@ def answer(db, module, revision, version, actor, payload):
     return False
 
 
-def back(db, module, actor, question):
-    last = db.execute("""SELECT a.id,a.question,a.admin FROM training_answer a JOIN training_question q ON q.id=a.question
+def last_answer(db, module):
+    return db.execute("""SELECT a.id,a.question,a.admin FROM training_answer a JOIN training_question q ON q.id=a.question
         JOIN training_round r ON q.round=r.id WHERE r.module=? AND r.closed IS NULL AND a.undone IS NULL
         ORDER BY a.id DESC LIMIT 1""", (module,)).fetchone()
+
+
+def back(db, module, actor, question):
+    last = last_answer(db, module)
     if not last or last[1:] != (question, actor):
         raise FileExistsError
     db.execute('UPDATE training_answer SET undone=? WHERE id=?', (time.time(), last[0]))
@@ -176,7 +183,7 @@ def request(admin, db, route, post, data):
     db.execute('BEGIN IMMEDIATE' if post else 'BEGIN')
     rev, version = db.execute('SELECT revision,version FROM training_module WHERE module=?', (module,)).fetchone()
     if not post:
-        return 200, read(db, module, action, rev)
+        return 200, read(db, module, action, rev, admin.actor.name)
     actor, retry = admin.actor.name, data.get('retry')
     if not isinstance(retry, str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}', retry) or type(data.get('revision')) is not int:
         raise ValueError('Invalid request')

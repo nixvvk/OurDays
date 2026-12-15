@@ -530,7 +530,7 @@ All training writes take an integer `revision` and a fresh string `retry` for ea
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.
 
 #### POST /api/admin/training/<module>/back
-Add `question` to retract your latest answer while it is still the most recent in the open round.
+After a reload, GET the round again. When `canBack` is true, send the returned `lastQuestion` as `question` to retract your latest answer. Other administrators receive null for that ID. A stale revision or a closed round returns 409.
 
 #### GET /api/admin/training/<module>/runs
 Returns `{revision, runs, versions}`. Each run carries `id, version, state, report`.

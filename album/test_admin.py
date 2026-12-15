@@ -84,11 +84,17 @@ class TrainingTests(AdminBase):
   self.assertEqual(sent[0],200)
   self.assertEqual(sent,self.request(module+'/answer',answer))
   self.assertEqual(self.request(preview)[0],404)
+  resumed=self.request(module+'/round')[1]
+  self.assertEqual((resumed['canBack'],resumed['lastQuestion']),(True,card['id']))
+  self.assertNotEqual(resumed['question']['id'],resumed['lastQuestion'])
   with patch.object(self.server.admin,'who',return_value='Fern'):
+   other=self.request(module+'/round')[1]
+   self.assertEqual((other['canBack'],other['lastQuestion']),(False,None))
    status,other=self.request(module+'/answer',dict(answer,retry='other',answer='document'))
    self.assertEqual((status,other['answer'],other['answeredBy']),(409,'unsure',''))
    self.assertEqual(self.request(module+'/back',{'retry':'back','revision':2,'question':card['id']})[0],409)
   self.assertEqual(self.request(module+'/back',{'retry':'back','revision':2,'question':card['id']})[0],200)
+  self.assertFalse(self.request(module+'/round')[1]['canBack'])
   for n in range(2):
    q=self.request(module+'/round')[1]['question']
    self.assertEqual(self.request(module+'/answer',dict(answer,retry=str(n),revision=3+n,question=q['id']))[0],200)
