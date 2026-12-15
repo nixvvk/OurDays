@@ -234,7 +234,9 @@ New passwords need at least 10 characters.
 
 #### Activity log (`#admin-history`)
 
-A table of the last 200 recorded actions: time, administrator, what happened, event title, photo id. It records ids and actions, never passwords, texts or folder names. It has no buttons. Edits made on the album page are not in it.
+When the service supports import senders, the top of this section lists recorded imports with who sent each one (`Sent by NAME`, `Sent by a removed member`, or `Sender not recorded`) and offers "Hide everything from this import" (which asks for a count preview first and leaves photos also sent in another import visible) plus "Undo hiding this import". Sort imports cards also display the sender when recorded. The album and TV pages never receive or show sender information.
+
+Below that sits a table of the last 200 recorded actions: time, administrator, what happened, event title, photo id. It records ids and actions, never passwords, texts or folder names. Edits made on the album page are not in it.
 
 #### Footer
 

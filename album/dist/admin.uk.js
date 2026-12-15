@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення',design:'Оформлення альбому'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -25,9 +25,11 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-log','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
+ const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
+ importsData=null;
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
@@ -120,6 +122,69 @@ function render(){
  $('#admin-log').innerHTML=data.log.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
  }
 }
+// Format the private sender of an import for administrators only.
+function senderLabel(sender){
+ if(sender&&sender.removed)return 'Надіслано видаленим учасником';
+ if(sender&&sender.name){
+  const name=String(sender.name[Locale.lang]||sender.name.en||sender.name.uk||(sender.id?Locale.member(sender.id):'')).trim();
+  if(name)return `Надіслано: ${name}`;
+ }
+ return 'Відправника не вказано';
+}
+let importsData=null;
+function renderImports(){
+ const box=$('#admin-imports'),list=$('#admin-imports-list');
+ const rows=importsData?.imports||[];
+ box.hidden=!rows.length;
+ if(!rows.length){list.replaceChildren();return}
+ list.innerHTML=rows.map(imp=>{
+  const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
+  const who=senderLabel(imp.sender);
+  const count=Number(imp.photos)||0;
+  return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Скасувати приховування цього імпорту</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Приховати все з цього імпорту</button>`:'')}</div></div>`;
+ }).join('');
+}
+async function loadImports(){
+ try{importsData=await api('/api/admin/imports')}
+ catch(err){if(err.status!==404)throw err;importsData={imports:[]}}
+ renderImports();
+}
+async function hideImport(batch,button){
+ if(button)button.disabled=true;
+ try{
+  const preview=await api('/api/admin/imports/preview',{batch});
+  const count=Number(preview.count)||0,shared=Number(preview.shared)||0;
+  if(!count){
+   toast(shared?`Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (${shared}).`:'У цьому імпорті не залишилося видимих фото для приховування.');
+   return false;
+  }
+  const details=[`Буде приховано фото: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото».`,shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const result=await askAdmin('history',`Приховати фото з цього імпорту (${count})?`,'Приховати все з цього імпорту',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
+  if(result){
+   toast(`Приховано фото: ${result.count}`);
+   data=await api('/api/admin/hidden');render();await loadImports();
+   return true;
+  }
+  return false;
+ }catch(err){toast(err.message);return false}
+ finally{if(button&&button.isConnected)button.disabled=false}
+}
+async function undoImport(batch,undo,button){
+ if(button)button.disabled=true;
+ try{
+  const result=await api('/api/admin/imports/undo',{batch,undo});
+  toast(`Повернуто фото: ${result.count}`);
+  data=await api('/api/admin/hidden');render();await loadImports();
+  return true;
+ }catch(err){toast(err.message);return false}
+ finally{if(button&&button.isConnected)button.disabled=false}
+}
+$('#admin-imports-list').addEventListener('click',ev=>{
+ const hideBtn=ev.target.closest('[data-import-hide]');
+ if(hideBtn)return hideImport(hideBtn.dataset.importHide,hideBtn);
+ const undoBtn=ev.target.closest('[data-import-undo]');
+ if(undoBtn)return undoImport(undoBtn.closest('[data-import-batch]').dataset.importBatch,undoBtn.dataset.importUndo,undoBtn);
+});
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Можливі документи','Схоже на документ'],sensitive:['Можливо інтимні фото','Можливо інтимне']};
 let review=null;const reviewPicked=new Set();
@@ -161,6 +226,7 @@ function renderHeld(){
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
+   ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small>Перевірте окремо, перш ніж показати іншим.</small>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
@@ -1455,6 +1521,7 @@ async function openTool(move=false){
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;
+   case 'history':data=await api('/api/admin/hidden');if(version===navigation){render();await loadImports()}break;
    default:data=await api('/api/admin/hidden');if(version===navigation)render();
   }
   if(version!==navigation)return;

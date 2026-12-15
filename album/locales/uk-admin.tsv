@@ -554,6 +554,21 @@ Only the cover will stay visible. You can restore the other photos later from Hi
 Return all	Повернути всі
 The file stays on the server. You cannot restore this photo from here or upload it again.	Файл залишиться на сервері. Це фото неможливо повернути звідси чи завантажити знову.
 Hide the selected photos permanently (	Приховати вибрані фото назавжди (
+Hid photos from an import	Приховано фото з імпорту
+Returned photos from a hidden import	Повернуто фото з прихованого імпорту
+Imports	Імпорти
+See who sent each import. Hiding an import hides only its visible photos that were not also sent in another import.	Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.
+Sent by a removed member	Надіслано видаленим учасником
+Sent by 	Надіслано: 
+Sender not recorded	Відправника не вказано
+Undo hiding this import	Скасувати приховування цього імпорту
+Hide everything from this import	Приховати все з цього імпорту
+No photos to hide. Photos also in another import stay visible (	Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (
+There are no visible photos left to hide from this import.	У цьому імпорті не залишилося видимих фото для приховування.
+Photos to hide: 	Буде приховано фото: 
+. You can undo this step or restore them later from Hidden photos.	. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото».
+Photos also sent in another import will stay visible: 	Фото, які також надіслані в іншому імпорті, залишаться видимими: 
+Hide photos from this import (	Приховати фото з цього імпорту (
 Archive photos (	Фото з архіву (
 ) will stay hidden permanently. Their files stay on the server.	) будуть приховані назавжди. Файли залишаться на сервері.
 Restore “	Повернути «

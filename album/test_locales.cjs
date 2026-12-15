@@ -303,6 +303,98 @@ for(const lang of ['en','uk']){
   delete inbox.people;
   assert(!plan().rows.some(t=>t.key==='discover'));
  });
+ test(lang+' admin shows import senders and hides an import with count preview and undo',async()=>{
+  const {ctx,links,html}=adminPage(lang);
+  assert.match(html,/id="admin-imports"/);
+  assert.match(html,/id="admin-imports-list"/);
+  const fields=new Map();
+  function node(key){
+   if(!fields.has(key))fields.set(key,{dataset:{},classList:{add(){},remove(){},toggle(){}},querySelector:node,
+    replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(k){delete this[k]},scrollIntoView(){},focus(){},textContent:'',innerHTML:'',hidden:false});
+   return fields.get(key);
+  }
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>node(sel)||prevQuery(sel);
+  for(const link of links)link.querySelector=selector=>({textContent:link.dataset.tool,cloneNode(){return selector}});
+  const form=node('form'),dialog=node('#admin-confirm'),ok=node('#confirm-ok');
+  form.elements={current:node('input')};
+  dialog.showModal=()=>{dialog.open=true};
+  dialog.close=()=>{dialog.open=false;dialog.onclose()};
+  // Check senderLabel for named member, removed member, and missing sender.
+  assert.equal(ctx.senderLabel({id:'anna',name:{en:'Anna',uk:'Анна'}}),lang==='uk'?'Надіслано: Анна':'Sent by Anna');
+  assert.equal(ctx.senderLabel({removed:true}),lang==='uk'?'Надіслано видаленим учасником':'Sent by a removed member');
+  assert.equal(ctx.senderLabel(null),lang==='uk'?'Відправника не вказано':'Sender not recorded');
+  // Sort imports cards show sender when present (including null) and omit when absent.
+  const heldResponse={available:true,total:3,filtered:3,offset:0,page:48,counts:{copy:0,frame:0,unsure:3},totals:{document:0},unsure:[
+   {id:'p1',date:'2026-06-01',thumb:'/t1',full:'/f1',batch:'b1',sender:{id:'anna',name:{en:'Anna',uk:'Анна'}}},
+   {id:'p2',date:'2026-06-02',thumb:'/t2',full:'/f2',batch:'b2',sender:null},
+   {id:'p3',date:'2026-06-03',thumb:'/t3',full:'/f3'}
+  ]};
+  // Activity log imports list: preview count first, then hide, then undo, plus shared-only zero-count and 404 fallback.
+  const importRows=[
+   {batch:'b1',created:'2026-06-01T10:00:00Z',sender:{id:'anna',name:{en:'Anna',uk:'Анна'}},photos:4,undo:null},
+   {batch:'b2',created:'2026-06-02T10:00:00Z',sender:null,photos:2,undo:null}
+  ];
+  const calls=[];
+  let status404=false;
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;
+   calls.push({url,body});
+   if(url.startsWith('/api/admin/held'))return {ok:true,status:200,json:async()=>heldResponse};
+   if(url==='/api/admin/imports')return status404?{ok:false,status:404,json:async()=>({error:'Not found'})}:{ok:true,status:200,json:async()=>({imports:importRows})};
+   if(url==='/api/admin/imports/preview'&&body.batch==='b1')return {ok:true,status:200,json:async()=>({count:3,shared:1,ticket:'tk-1'})};
+   if(url==='/api/admin/imports/preview'&&body.batch==='b2')return {ok:true,status:200,json:async()=>({count:0,shared:2,ticket:'tk-2'})};
+   if(url==='/api/admin/imports/hide'){
+    importRows[0]={...importRows[0],photos:0,undo:'undo-1'};
+    return {ok:true,status:200,json:async()=>({count:3,undo:'undo-1'})};
+   }
+   if(url==='/api/admin/imports/undo'){
+    importRows[0]={...importRows[0],photos:4,undo:null};
+    return {ok:true,status:200,json:async()=>({count:3})};
+   }
+   if(url==='/api/admin/hidden')return {ok:true,status:200,json:async()=>({years:[],total:0,removedEvents:[],log:[]})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};
+  await ctx.loadHeld();
+  const heldHtml=node('#held-unsure').innerHTML;
+  assert.match(heldHtml,lang==='uk'?/Надіслано: Анна/:/Sent by Anna/);
+  assert.match(heldHtml,lang==='uk'?/Відправника не вказано/:/Sender not recorded/);
+  assert.equal((heldHtml.match(/class="held-sender"/g)||[]).length,2);
+  await ctx.loadImports();
+  assert.equal(node('#admin-imports').hidden,false);
+  const listHtml=node('#admin-imports-list').innerHTML;
+  assert.match(listHtml,lang==='uk'?/Надіслано: Анна/:/Sent by Anna/);
+  assert.match(listHtml,lang==='uk'?/Відправника не вказано/:/Sender not recorded/);
+  assert.match(listHtml,/data-import-hide="b1"/);
+  // Zero-count (all shared) preview stops before /hide.
+  assert.equal(await ctx.hideImport('b2'),false);
+  assert.ok(!calls.some(c=>c.url==='/api/admin/imports/hide'));
+  assert.match(node('#toast').textContent,/2/);
+  // Non-zero preview shows count & shared count in confirm dialog, then hides and shows Undo.
+  const hidePromise=ctx.hideImport('b1');
+  await new Promise(r=>setImmediate(r));
+  assert.equal(dialog.open,true);
+  assert.match(node('#confirm-title').textContent,/3/);
+  assert.match(node('#confirm-text').textContent,/3/);
+  assert.match(node('#confirm-text').textContent,/1/);
+  await form.onsubmit({preventDefault(){},submitter:ok});
+  assert.equal(await hidePromise,true);
+  assert.deepEqual(calls.find(c=>c.url==='/api/admin/imports/hide').body,{batch:'b1',ticket:'tk-1'});
+  assert.match(node('#admin-imports-list').innerHTML,/data-import-undo="undo-1"/);
+  assert.doesNotMatch(node('#admin-imports-list').innerHTML,/data-import-hide="b1"/);
+  assert.equal(vm.runInContext("actionName({action:'hide-import'})",ctx),lang==='uk'?'Приховано фото з імпорту':'Hid photos from an import');
+  assert.equal(vm.runInContext("actionName({action:'undo-import'})",ctx),lang==='uk'?'Повернуто фото з прихованого імпорту':'Returned photos from a hidden import');
+  // Clicking Undo restores the hidden import.
+  assert.equal(await ctx.undoImport('b1','undo-1'),true);
+  assert.deepEqual(calls.find(c=>c.url==='/api/admin/imports/undo').body,{batch:'b1',undo:'undo-1'});
+  assert.doesNotMatch(node('#admin-imports-list').innerHTML,/data-import-undo/);
+  assert.match(node('#admin-imports-list').innerHTML,/data-import-hide="b1"/);
+  // Older server returning 404 hides the imports block cleanly.
+  status404=true;
+  await ctx.loadImports();
+  assert.equal(node('#admin-imports').hidden,true);
+ });
 }
 
 // Exercise the upload page with a minimal DOM model for review cards and batch controls.
