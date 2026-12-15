@@ -2897,10 +2897,10 @@ class BackupTests(AdminBase):
    with db:
     db.execute('BEGIN IMMEDIATE')
     run=j.start(db,'documents',['photo-a','photo-b'])
-   first=q.take(db,{'documents'},limit=1)
+   first=q.take(db,{('run','documents')},limit=1)
    def save(con,key):j.record(con,'documents','hold',key,'suggest',False,True,run=run,expected=0)
    self.assertTrue(q.finish(db,first,lambda con:save(con,'photo-a')))
-   old=q.take(db,{'documents'},limit=1)
+   old=q.take(db,{('run','documents')},limit=1)
   self.keeper.set_folder(str(self.folder))
   self.assertTrue(self.keeper.run()['ok'])
   marker=self.copy()/'ALBUM-BACKUP.json'
@@ -2920,13 +2920,13 @@ class BackupTests(AdminBase):
   store=Store(self.root,restored)
   with closing(store.connect()) as db:
    self.assertEqual(set(Store.active_holds(db)),{'photo-c'})
-   self.assertIsNone(q.take(db,{'documents'}))
+   self.assertIsNone(q.take(db,{('run','documents')}))
    Backup(store).initialize_generation()
    self.assertFalse(q.finish(db,old,self.fail))
-   part=q.take(db,{'documents'},limit=1)
+   part=q.take(db,{('run','documents')},limit=1)
    self.assertEqual(part.photos,('photo-b',))
    self.assertTrue(q.finish(db,part,lambda con:save(con,'photo-b')))
-   self.assertIsNone(q.take(db,{'documents'}))
+   self.assertIsNone(q.take(db,{('run','documents')}))
    self.assertEqual(db.execute('SELECT count(*) FROM training_action WHERE run=?',(run,)).fetchone()[0],2)
    self.assertEqual(db.execute("SELECT state FROM training_run WHERE id=?",(run,)).fetchone()[0],'done')
    from hosting import processing_backup as pb
