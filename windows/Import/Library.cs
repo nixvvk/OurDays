@@ -357,7 +357,7 @@ public sealed record Library(
         IProgress<int>? progress = null,
         string? logicalRoot = null,
         long maxTotalSidecarBytes = MaxTotalSidecarBytes) =>
-        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes);
+        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes, otherZipCount: 0);
 
     internal static Library ScanArchivesCore(
         IEnumerable<string> zipPaths,
@@ -365,7 +365,8 @@ public sealed record Library(
         IProgress<int>? progress,
         string? logicalRoot,
         int loosePhotosIgnored,
-        long maxTotalSidecarBytes)
+        long maxTotalSidecarBytes,
+        int otherZipCount = 0)
     {
         var files = zipPaths
             .Select(p => new FileInfo(Path.GetFullPath(p)))
@@ -518,7 +519,8 @@ public sealed record Library(
             loosePhotosIgnored,
             dupCount,
             conflicts.Length > 0 ? conflicts : null,
-            rawCopy)
+            rawCopy,
+            OtherZipsIgnored: otherZipCount)
         {
             ArchivePool = pool
         };
@@ -566,7 +568,7 @@ public sealed record Library(
                 }
             }
             if (takeoutZips.Count > 0)
-                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes);
+                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount);
         }
 
         var pending = new Stack<DirectoryInfo>();

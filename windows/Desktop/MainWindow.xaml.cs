@@ -24,6 +24,11 @@ public partial class MainWindow : Window
     private SavedAlbumState? pendingResume;
     private int step;
     private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived;
+    private ExactCompareResult? exactCompare;
+    private string? exactAdminCookie;
+    private HashSet<string>? exactMatchedIds;
+    private HashSet<string>? exactDisputedIds;
+    private bool exactApplied;
 
     public MainWindow() : this(null, null) { }
 
@@ -87,26 +92,50 @@ public partial class MainWindow : Window
 
     private static string UncheckedStatus => TextForPreview("Not checked yet", "Ще не перевірено");
 
+    private void ClearExactSession()
+    {
+        exactCompare = null;
+        exactMatchedIds = null;
+        exactDisputedIds = null;
+        exactApplied = false;
+        AdminPasswordBox.Clear();
+        if (exactAdminCookie is { } cookie && selection != null)
+        {
+            exactAdminCookie = null;
+            _ = client.SignOutAdmin(selection.Album.Address, cookie);
+        }
+        else
+        {
+            exactAdminCookie = null;
+        }
+    }
+
     private void ShowComparison()
     {
         var review = selection!;
         string status = review.ExactMatch is { Available: true } exact
             ? TextForPreview(
-                $"Already in album (0 bytes)  ·  {exact.AlreadyInAlbum:N0}\nNew names to add  ·  {exact.NamesToAdd:N0}\nPhotos to upload  ·  {exact.NeedUpload:N0}"
-                + (exact.UnresolvedOrHidden > 0 ? $"\nNeeds separate review  ·  {exact.UnresolvedOrHidden:N0}" : ""),
-                $"Уже в альбомі (0 байт)  ·  {exact.AlreadyInAlbum:N0}\nНових імен додати  ·  {exact.NamesToAdd:N0}\nНових фото надіслати  ·  {exact.NeedUpload:N0}"
-                + (exact.UnresolvedOrHidden > 0 ? $"\nПотребують окремої перевірки  ·  {exact.UnresolvedOrHidden:N0}" : ""))
+                $"Already in album (0 bytes)  ·  {exact.AlreadyInAlbum:N0}\nNew names to add  ·  {exact.NamesToAdd:N0}\nExisting photos to link  ·  {exact.LinksOnly:N0}\nPhotos to upload  ·  {exact.NeedUpload:N0}"
+                + (exact.UnresolvedOrHidden > 0 ? $"\nNeeds separate review  ·  {exact.UnresolvedOrHidden:N0}" : "")
+                + (exactCompare is { Skipped.Count: > 0 } ? $"\nUnreadable or in use during check  ·  {exactCompare.Skipped.Count:N0}" : ""),
+                $"Уже в альбомі (0 байт)  ·  {exact.AlreadyInAlbum:N0}\nНових імен додати  ·  {exact.NamesToAdd:N0}\nЗв’язати наявні фото  ·  {exact.LinksOnly:N0}\nНових фото надіслати  ·  {exact.NeedUpload:N0}"
+                + (exact.UnresolvedOrHidden > 0 ? $"\nПотребують окремої перевірки  ·  {exact.UnresolvedOrHidden:N0}" : "")
+                + (exactCompare is { Skipped.Count: > 0 } ? $"\nНечитабельні або зайняті під час перевірки  ·  {exactCompare.Skipped.Count:N0}" : ""))
             : review.Known is int known
                 ? TextForPreview($"Known to this album from this library  ·  {known:N0}\nNo matching import record  ·  {review.Count - known:N0}",
                     $"Альбом уже отримав із цієї медіатеки  ·  {known:N0}\nБез запису про попередній імпорт  ·  {review.Count - known:N0}")
                 : UncheckedStatus;
         ComparisonStatus.Text = status + TextForPreview($"\nStill to check  ·  {review.StillToCheck:N0}",
             $"\nЗалишилось перевірити  ·  {review.StillToCheck:N0}");
-        string exactNotice = review.Album.Info.SupportsExactComparison
-            ? ""
-            : TextForPreview(
-                " Exact comparison by file checksum is unavailable on this connection, so the exact number of matches before sending is unknown.",
-                " Точне порівняння за контрольною сумою файлу недоступне на цьому з’єднанні, тому точне число збігів до надсилання невідоме.");
+        string exactNotice = exactApplied
+            ? TextForPreview(
+                " Links and names have been applied. Press Send to album when ready to upload only the remaining new photos.",
+                " Зв’язки й імена застосовано. Натисніть «Надіслати в альбом», коли будете готові завантажити лише нові фото.")
+            : review.Album.Info.SupportsExactComparison
+                ? ""
+                : TextForPreview(
+                    " Exact comparison by file checksum is unavailable on this connection, so the exact number of matches before sending is unknown.",
+                    " Точне порівняння за контрольною сумою файлу недоступне на цьому з’єднанні, тому точне число збігів до надсилання невідоме.");
         ComparisonNote.Text = TextForPreview(
             "The check sends only the source type, library and photo IDs, and edit times. No pictures are sent. " +
             "Matches include photos held for review. A new PC or a moved folder can miss matches even if the photos are in the album.",
@@ -114,10 +143,28 @@ public partial class MainWindow : Window
             "Враховуються й фото на розгляді. На новому ПК або після переміщення папки збігів може не бути, навіть якщо фото вже в альбомі.") + exactNotice;
         CheckAlbum.Content = TextForPreview("Check this album", "Перевірити альбом");
         CheckAlbum.Visibility = review.Known.HasValue ? Visibility.Collapsed : Visibility.Visible;
+        if (review.Album.Info.SupportsExactComparison)
+        {
+            ExactPanel.Visibility = Visibility.Visible;
+            ExactHeading.Text = TextForPreview(
+                "Already imported on another computer? Compare exact file checksums (administrator sign-in):",
+                "Уже імпортували на іншому комп’ютері? Порівняйте контрольні суми файлів (вхід адміністратора):");
+            CheckExactButton.Content = TextForPreview("Compare by checksum", "Порівняти за контрольною сумою");
+            bool canApply = exactCompare is { Pages.Count: > 0 } && !exactApplied
+                && (exactCompare.Summary.LinksOnly > 0 || exactCompare.Summary.NamesToAdd > 0);
+            ApplyExactButton.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
+            ApplyExactButton.Content = TextForPreview("Apply links and names", "Застосувати зв’язки й імена");
+        }
+        else
+        {
+            ExactPanel.Visibility = Visibility.Collapsed;
+            ApplyExactButton.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ShowStep(int number)
     {
+        if (step == 4 && number != 4) ClearExactSession();
         selection?.ClearComparison();
         step = number;
         Feedback.Text = "";
@@ -279,6 +326,124 @@ public partial class MainWindow : Window
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
     private async void CheckClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: true);
 
+    private async void CheckExactClick(object sender, RoutedEventArgs args)
+    {
+        if (active != null || step != 4 || finished || selection == null) return;
+        string password = AdminPasswordBox.Password;
+        if (string.IsNullOrEmpty(password))
+        {
+            Feedback.Text = Strings.T(
+                "Enter the administrator password to compare by checksum.",
+                "Введіть пароль адміністратора для порівняння за контрольною сумою.");
+            return;
+        }
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = false;
+        Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        var stop = operation.Token;
+        try
+        {
+            var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
+            Feedback.Text = Strings.T("Signing in as administrator…", "Входимо як адміністратор…");
+            string cookie = await client.SignInAdmin(selection.Album.Address, AdminNameBox.Text, password, stop);
+            AdminPasswordBox.Clear();
+            var compared = await client.CompareExactBySha(selection, ProfileKey(), cookie, progress, stop);
+            exactAdminCookie = cookie;
+            exactCompare = compared;
+            exactApplied = false;
+            if (compared.Pages.Count == 0)
+            {
+                exactMatchedIds = new HashSet<string>(compared.MatchedIds, StringComparer.Ordinal);
+                exactDisputedIds = new HashSet<string>(compared.DisputedIds, StringComparer.Ordinal);
+            }
+            else
+            {
+                exactMatchedIds = null;
+                exactDisputedIds = null;
+            }
+            Feedback.Text = "";
+            ShowComparison();
+        }
+        catch (Exception ex)
+        {
+            AdminPasswordBox.Clear();
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
+                OperationCanceledException when stop.IsCancellationRequested => TextForPreview("Check stopped.", "Перевірку зупинено."),
+                HttpRequestException or OperationCanceledException =>
+                    Strings.T(
+                        "Could not reach the album. Check its address, trusted certificate and network connection, then try again.",
+                        "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім спробуйте ще раз."),
+                _ => Strings.T(
+                    "Exact comparison could not be completed. Try again.",
+                    "Не вдалося завершити точне порівняння. Спробуйте ще раз.")
+            };
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = true;
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void ApplyExactClick(object sender, RoutedEventArgs args)
+    {
+        if (active != null || step != 4 || finished || selection == null || exactCompare == null || exactApplied || exactAdminCookie == null)
+            return;
+        var s = exactCompare.Summary;
+        string prompt = Strings.T(
+            $"Approve updates to photos already in the album?\n\nExisting photos to link: {s.LinksOnly:N0}\nNew names to add: {s.NamesToAdd:N0}\nImage bytes sent in this step: 0\n\nNo new photos are uploaded until you press “Send to album” afterwards.",
+            $"Підтвердити оновлення для фото, які вже є в альбомі?\n\nЗв’язати наявні фото: {s.LinksOnly:N0}\nДодати нових імен: {s.NamesToAdd:N0}\nПередано байтів зображень на цьому кроці: 0\n\nНові фото не завантажуються, доки ви окремо не натиснете «Надіслати в альбом».");
+        if (MessageBox.Show(this, prompt, "Our Days", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            return;
+
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = false;
+        Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        var stop = operation.Token;
+        try
+        {
+            var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
+            var applied = await client.ApplyExactUpdates(selection, ProfileKey(), exactAdminCookie, exactCompare, progress, stop);
+            exactMatchedIds = applied.MatchedIds;
+            exactDisputedIds = applied.DisputedIds;
+            exactApplied = true;
+            Feedback.Text = Strings.T(
+                $"Linked {applied.LinksAdded:N0} photos and added {applied.NamesAdded:N0} names (0 image bytes sent).",
+                $"Зв’язано фото: {applied.LinksAdded:N0}, додано імен: {applied.NamesAdded:N0} (передано 0 байтів зображень).");
+            ShowComparison();
+        }
+        catch (Exception ex)
+        {
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
+                OperationCanceledException when stop.IsCancellationRequested => TextForPreview("Stopped.", "Зупинено."),
+                HttpRequestException or OperationCanceledException =>
+                    Strings.T(
+                        "Could not reach the album. Check its address, trusted certificate and network connection, then try again.",
+                        "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім спробуйте ще раз."),
+                _ => Strings.T(
+                    "Could not apply links and names. Compare again and retry.",
+                    "Не вдалося застосувати зв’язки й імена. Порівняйте ще раз і повторіть спробу.")
+            };
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = true;
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private async Task RunStep(bool checkOnly)
     {
         if (active != null || (checkOnly && (step != 4 || finished))) return;
@@ -429,6 +594,7 @@ public partial class MainWindow : Window
             }
             else if (checkOnly)
             {
+                ClearExactSession();
                 Feedback.Text = TextForPreview("Checking previous imports…", "Перевіряємо попередні імпорти…");
                 await client.Compare(selection!, ProfileKey(), stop);
                 Feedback.Text = "";
@@ -436,20 +602,28 @@ public partial class MainWindow : Window
             }
             else
             {
+                var preMatched = exactMatchedIds;
+                var disputed = exactDisputedIds;
+                int disputedCount = disputed?.Count ?? 0;
                 selection!.ClearComparison();
                 ShowComparison();
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
-                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop);
+                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop, preMatched, disputed);
+                ClearExactSession();
                 var result = outcome.Summary;
                 finished = true;
                 ShowStep(4);
                 string resumeNote = outcome.Resume.Note(IsUkrainian);
                 string skippedNote = SkippedReport.Format(outcome.Skipped, IsUkrainian);
+                string disputedNote = disputedCount > 0
+                    ? Strings.T($"\n{disputedCount:N0} need separate review on the album", $"\nПотребують окремої перевірки в альбомі: {disputedCount:N0}")
+                    : "";
                 Details.Text = Strings.T(
                     $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
                     (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : ""),
                     $"Додано: {result.Added:N0}\nУже є в альбомі або оброблено раніше: {result.AlreadyInAlbum:N0}\nОчікує на розгляд: {result.Waiting:N0}\nНе вдалося додати: {result.Failed:N0}" +
                     (result.Failed > 0 ? "\nПеревірте відсутні дати або пошкоджені файли перед повторною спробою." : "")) +
+                    disputedNote +
                     (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote) +
                     (string.IsNullOrEmpty(skippedNote) ? "" : "\n" + skippedNote);
             }
@@ -803,6 +977,7 @@ public partial class MainWindow : Window
 
     private void Reset()
     {
+        ClearExactSession();
         finished = false;
         selection = null;
         library?.ReleaseArchives();
@@ -853,6 +1028,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        active?.Cancel();
+        ClearExactSession();
         library?.ReleaseArchives();
         base.OnClosed(e);
     }

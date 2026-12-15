@@ -1871,7 +1871,8 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
             && server.UploadedImageBytes - bytesBeforeStep3 == Encoding.UTF8.GetByteCount(newPhotoBytes),
             $"{tag} step 3: uploaded exact bytes of only the 1 new photo");
 
-        // Hidden/disputed album photo returns opaque 'review' without disclosing details or uploading bytes.
+        // Hidden album photo is NEVER disclosed by preview (returns 'unverified', matching import_update.py candidates()),
+        // uploads, and is marked duplicate by the album without adding a new photo.
         var hiddenDir = Path.Combine(parentRoot, $"g4-{tag}-hidden");
         Directory.CreateDirectory(hiddenDir);
         string hiddenPayload = $"hidden-secret-photo-{tag}";
@@ -1880,14 +1881,112 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
         var hiddenLib = Library.Scan(hiddenDir, takeout: false);
         var hiddenSel = new Selection(hiddenLib, await client.Connect(url.AbsoluteUri));
         hiddenSel.Assign(hiddenLib.Photos[0], [sky]);
-        long bytesBeforeHidden = server.UploadedImageBytes;
         var hiddenOut = await client.SendWithExactMatch(hiddenSel, $"key-H-{tag}", cookie, stateB, null, default);
-        Check(hiddenOut.UnresolvedOrHidden == 1 && hiddenOut.UploadedImageBytes == 0 && server.UploadedImageBytes == bytesBeforeHidden,
-            $"{tag}: hidden/disputed photo stays opaque and uploads 0 bytes");
+        Check(hiddenOut.AlreadyMatched == 0 && hiddenOut.UnresolvedOrHidden == 0
+            && hiddenOut.Upload.Summary.Added == 0 && hiddenOut.Upload.Summary.AlreadyInAlbum == 1,
+            $"{tag}: hidden photo is never disclosed in preview and server marks upload as duplicate");
+
+        // Disputed album match returns 'review', uploads 0 bytes, and is counted separately from AlreadyInAlbum!
+        var disputedDir = Path.Combine(parentRoot, $"g4-{tag}-disputed");
+        Directory.CreateDirectory(disputedDir);
+        string disputedPayload = $"disputed-match-photo-{tag}";
+        server.SeedDisputedSha(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(disputedPayload))).ToLowerInvariant());
+        File.WriteAllText(Path.Combine(disputedDir, "disputed.jpg"), disputedPayload);
+        var disputedLib = Library.Scan(disputedDir, takeout: false);
+        var disputedSel = new Selection(disputedLib, await client.Connect(url.AbsoluteUri));
+        disputedSel.Assign(disputedLib.Photos[0], [sky]);
+        long bytesBeforeDisputed = server.UploadedImageBytes;
+        var disputedOut = await client.SendWithExactMatch(disputedSel, $"key-D-{tag}", cookie, stateB, null, default);
+        Check(disputedOut.UnresolvedOrHidden == 1 && disputedOut.UploadedImageBytes == 0
+            && server.UploadedImageBytes == bytesBeforeDisputed
+            && disputedOut.Upload.Summary.AlreadyInAlbum == 0,
+            $"{tag}: disputed match uploads 0 bytes and is NOT counted in AlreadyInAlbum");
     }
 
     await RunBidirectional("win-to-clean", simulateDisconnect: false);
     await RunBidirectional("reverse-with-disconnect", simulateDisconnect: true);
+
+    // 2b. Multi-page apply against realistic catalogRevision bump on apply (PageSize = 2, 5 photos = 3 pages!)
+    {
+        var mpServer = new ExactUpdateSimulated { PageSize = 2 };
+        using var mpClient = new AlbumClient(mpServer, retryDelay: TimeSpan.FromMilliseconds(5));
+        var mpUrl = new Uri("https://mp.home.test/");
+        var mpAlbum = await mpClient.Connect(mpUrl.AbsoluteUri);
+        var mpSky = mpAlbum.Info.Members.Single(m => m.Id == "sky");
+        var mpFern = mpAlbum.Info.Members.Single(m => m.Id == "fern");
+
+        var mpDirA = Path.Combine(parentRoot, "w3-mp-a");
+        var mpDirB = Path.Combine(parentRoot, "w3-mp-b");
+        Directory.CreateDirectory(mpDirA);
+        Directory.CreateDirectory(mpDirB);
+        for (int i = 1; i <= 5; i++)
+        {
+            string body = $"multi-page-photo-payload-{i}-" + new string('M', 40 + i);
+            File.WriteAllText(Path.Combine(mpDirA, $"a-{i}.jpg"), body);
+            File.WriteAllText(Path.Combine(mpDirB, $"b-{i}.jpg"), body);
+        }
+        var mpLibA = Library.Scan(mpDirA, takeout: false);
+        var mpSelA = new Selection(mpLibA, mpAlbum);
+        foreach (var p in mpLibA.Photos) mpSelA.Assign(p, [mpSky]);
+        await mpClient.SendWithState(mpSelA, "mp-key-a", new StateStore(Path.Combine(parentRoot, "w3-mp-state-a")), null, default);
+        long bytesAfterMpA = mpServer.UploadedImageBytes;
+
+        var mpCookie = await mpClient.SignInAdmin(mpUrl, "Admin", "pass");
+        var mpLibB = Library.Scan(mpDirB, takeout: false);
+        var mpSelB = new Selection(mpLibB, await mpClient.Connect(mpUrl.AbsoluteUri));
+        foreach (var p in mpLibB.Photos) mpSelB.Assign(p, [mpSky, mpFern]);
+
+        // Preview all 3 pages, then explicitly approve and apply page-by-page (each page bumps catalogRevision!).
+        var compared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b", mpCookie);
+        Check(compared.Pages.Count == 3 && compared.Summary.AlreadyInAlbum == 5 && compared.Summary.NamesToAdd == 5,
+            $"multi-page preview should produce 3 pages for 5 photos at PageSize=2, got {compared.Pages.Count}");
+        var applied = await mpClient.ApplyExactUpdates(mpSelB, "mp-key-b", mpCookie, compared);
+        Check(applied.LinksAdded == 5 && applied.NamesAdded == 5,
+            $"multi-page apply should link 5 and add 5 names without 409, got links={applied.LinksAdded} names={applied.NamesAdded}");
+        var sendAfterApply = await mpClient.SendWithState(mpSelB, "mp-key-b",
+            new StateStore(Path.Combine(parentRoot, "w3-mp-state-b")), null, default,
+            applied.MatchedIds, applied.DisputedIds);
+        Check(mpServer.UploadedImageBytes == bytesAfterMpA && sendAfterApply.Summary.AlreadyInAlbum == 5,
+            "multi-page send after apply uploads 0 bytes");
+
+        // Stale catalogRevision between Preview and Apply on page 0 is rejected cleanly (never silently applies changed plan).
+        var staleCompared = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-stale", mpCookie);
+        mpServer.BumpRevision();
+        await Refused(() => mpClient.ApplyExactUpdates(mpSelB, "mp-key-b-stale", mpCookie, staleCompared),
+            "stale preview before page 0 apply must be refused");
+
+        // Bad row index from server is rejected cleanly.
+        mpServer.ForceBadIndex = true;
+        await Refused(() => mpClient.CompareExactBySha(mpSelB, "mp-key-b-badidx", mpCookie),
+            "out-of-order preview row index must be rejected");
+        mpServer.ForceBadIndex = false;
+
+        // VerifyAlbum catches Scans or RecordsSenders change while ignoring CatalogRevision.
+        var verifySel = new Selection(mpLibB, await mpClient.Connect(mpUrl.AbsoluteUri));
+        verifySel.Assign(mpLibB.Photos[0], [mpSky]);
+        mpServer.BumpRevision();
+        await mpClient.Compare(verifySel, "mp-verify-rev", default); // CatalogRevision bump alone is allowed
+        mpServer.AdvertiseScans = true;
+        await Refused(() => mpClient.Compare(verifySel, "mp-verify-scans", default),
+            "VerifyAlbum must refuse when Scans flag changes");
+        mpServer.AdvertiseScans = false;
+        mpServer.AdvertiseRecordsSenders = true;
+        await Refused(() => mpClient.Compare(verifySel, "mp-verify-senders", default),
+            "VerifyAlbum must refuse when RecordsSenders flag changes");
+        mpServer.AdvertiseRecordsSenders = false;
+
+        // Unreadable / locked photo during SHA compare is skipped as FileInUse without stopping the remaining photos!
+        string lockedPath = Path.Combine(mpDirB, "b-1.jpg");
+        using (var exclusiveLock = new FileStream(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var partialCompare = await mpClient.CompareExactBySha(mpSelB, "mp-key-b-locked", mpCookie);
+            Check(partialCompare.Skipped.Count == 1 && partialCompare.Skipped[0].Reason == SkipReason.FileInUse,
+                $"locked photo during SHA compare should be skipped as FileInUse, got {partialCompare.Skipped.Count}");
+            Check(partialCompare.Summary.AlreadyInAlbum == 4,
+                $"remaining 4 readable photos should still match during SHA compare, got {partialCompare.Summary.AlreadyInAlbum}");
+        }
+        await mpClient.SignOutAdmin(mpUrl, mpCookie);
+    }
 
     // 3. When exact comparison is unavailable (plain HTTP / older server), honestly report unknown matches.
     var httpServer = new ExactUpdateSimulated { AdvertiseExact = false };
@@ -1899,12 +1998,18 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
     await Refused(() => httpClient.CompareExactBySha(httpSel, "k", "cookie"), "exact compare refused when unavailable");
     Check(httpSel.ExactMatch is { Available: false }, "ExactMatch records Available=false when unavailable");
 
-    // 4. Closed archive pool refuses late thumbnail reads without reopening handles.
+    // 4. Closed archive pool refuses late thumbnail reads AND TryUploadResilient catches ObjectDisposedException cleanly.
+    var poolSel = new Selection(dedupLib, await dedupClient.Connect("https://g4.home.test/"));
+    poolSel.Assign(dedupLib.Photos.First(p => poolSel.CanChoose(p)), [poolSel.Album.Info.Members[0]]);
     dedupLib.ReleaseArchives();
     bool closedPoolThrew = false;
     try { using var _ = dedupLib.Photos[0].Open(); }
     catch (ObjectDisposedException) { closedPoolThrew = true; }
     Check(closedPoolThrew, "ZipArchivePool refuses reads after ReleaseArchives()");
+    var disposedSend = await dedupClient.SendWithState(poolSel, "disposed-key",
+        new StateStore(Path.Combine(parentRoot, "w3-disposed-state")), null, default);
+    Check(disposedSend.Skipped.Length == 1 && disposedSend.Skipped[0].Reason == SkipReason.Unreadable,
+        "TryUploadResilient catches ObjectDisposedException from closed pool without crashing");
 
     // 5. Locked ZIP part (e.g. antivirus sharing lock) yields SkipReason.FileInUse (retryable), not permanent Unreadable.
     var lockDir = Path.Combine(parentRoot, "w3-locked-zip");
@@ -1929,7 +2034,7 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
     }
     lockLib.ReleaseArchives();
 
-    // 6. Folder with only non-Takeout .zip files reports "Other .zip files were not opened".
+    // 6. Non-Takeout .zip files report "Other .zip files were not opened" BOTH alone AND alongside takeout-*.zip parts!
     var otherZipDir = Path.Combine(parentRoot, "w3-other-zips");
     Directory.CreateDirectory(otherZipDir);
     using (var zo = ZipFile.Open(Path.Combine(otherZipDir, "holiday-backup.zip"), ZipArchiveMode.Create))
@@ -1937,26 +2042,42 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
     var otherLib = Library.Scan(otherZipDir, takeout: true);
     Check(otherLib.OtherZipsIgnored == 1 && otherLib.Counts().Contains("Other .zip files were not opened"),
         "non-Takeout .zip files are not opened and Counts() reports it");
+
+    using (var zt = ZipFile.Open(Path.Combine(otherZipDir, "takeout-mixed-001.zip"), ZipArchiveMode.Create))
+        AddZip(zt, "Takeout/Google Photos/Photos from 2025/a.jpg", "takeout-bytes", t1);
+    var mixedZipLib = Library.Scan(otherZipDir, takeout: true);
+    Check(mixedZipLib.Photos.Count == 1 && mixedZipLib.OtherZipsIgnored == 1
+        && mixedZipLib.Counts().Contains("Other .zip files were not opened"),
+        "non-Takeout .zip files are also reported when takeout-*.zip parts are found");
+    mixedZipLib.ReleaseArchives();
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler
 {
     private sealed record StoredPhoto(string Target, string Sha, HashSet<string> Members);
-    private sealed record PendingToken(List<(string Ref, string Target, string AssetId, string Rev, string Source, string Library, string[] MissingMembers, bool Link)> Items);
+    private sealed record PendingToken(long CatalogRevision, List<(string Ref, string Target, string AssetId, string Rev, string Source, string Library, string[] MissingMembers, bool Link)> Items);
 
     private readonly Dictionary<string, StoredPhoto> bySha = new(StringComparer.Ordinal);
     private readonly HashSet<string> hiddenShas = new(StringComparer.Ordinal);
+    private readonly HashSet<string> disputedShas = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Source, string Library, string AssetId), (string Rev, string Target)> links = new();
     private readonly Dictionary<string, (List<(string Id, string Sha, long Bytes)> Files, bool Published)> batches = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PendingToken> previewTokens = new(StringComparer.Ordinal);
+    private readonly Queue<string> tokenOrder = new();
     private readonly Dictionary<string, (int Photos, int Names, int Links)> appliedOps = new(StringComparer.Ordinal);
     private long catalogRev = 10;
     public bool AdvertiseExact { get; set; } = true;
+    public bool AdvertiseScans { get; set; }
+    public bool AdvertiseRecordsSenders { get; set; }
+    public int PageSize { get; set; } = 2000;
+    public bool ForceBadIndex { get; set; }
     public int TransientDisconnects { get; set; }
     public int TotalUploads { get; private set; }
     public long UploadedImageBytes { get; private set; }
 
     public void SeedHiddenSha(string sha) => hiddenShas.Add(sha);
+    public void SeedDisputedSha(string sha) => disputedShas.Add(sha);
+    public void BumpRevision() => catalogRev++;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
     {
@@ -1971,10 +2092,12 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
                     album = "G4 Album",
                     albumId = "alb-g4",
                     generation = 7L,
+                    scans = AdvertiseScans,
+                    recordsSenders = AdvertiseRecordsSenders,
                     update = 1,
                     updateModes = new[] { "names", "exact" },
                     catalogRevision = catalogRev,
-                    pageSize = 2000,
+                    pageSize = PageSize,
                     members = new[]
                     {
                         new { id = "sky", name = "Sky", aliases = new[] { "Sky" }, kind = "person", group = "family" },
@@ -1988,6 +2111,8 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
                 album = "G4 Album",
                 albumId = "alb-g4",
                 generation = 7L,
+                scans = AdvertiseScans,
+                recordsSenders = AdvertiseRecordsSenders,
                 members = new[]
                 {
                     new { id = "sky", name = "Sky", aliases = new[] { "Sky" }, kind = "person", group = "family" },
@@ -2003,6 +2128,8 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
             resp.Headers.Add("Set-Cookie", "album_admin=valid-admin-cookie; Path=/; HttpOnly; SameSite=Strict");
             return resp;
         }
+        if (path == "/api/admin/logout")
+            return JsonOk(new { ok = true });
         if (path == "/api/admin/import/update/preview")
         {
             if (!request.Headers.TryGetValues("Origin", out var origins) || origins.FirstOrDefault() != request.RequestUri.GetLeftPart(UriPartial.Authority))
@@ -2011,48 +2138,60 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
             var root = doc.RootElement;
-            if (root.GetProperty("catalogRevision").GetInt64() != catalogRev)
+            long reqRev = root.GetProperty("catalogRevision").GetInt64();
+            if (reqRev != catalogRev)
                 return new HttpResponseMessage(HttpStatusCode.Conflict);
             string source = root.GetProperty("source").GetString()!;
             string library = root.GetProperty("library").GetString()!;
             var token = "tok-" + Guid.NewGuid().ToString("N")[..12];
-            var pending = new PendingToken([]);
+            var pending = new PendingToken(reqRev, []);
             var results = new List<object>();
             int idx = 0;
             foreach (var p in root.GetProperty("photos").EnumerateArray())
             {
+                int rowIndex = ForceBadIndex ? idx + 1 : idx;
+                idx++;
                 string id = p.GetProperty("id").GetString()!;
                 string rev = p.GetProperty("rev").GetString()!;
                 string sha = p.GetProperty("sha").GetString()!;
                 var wanted = p.GetProperty("members").EnumerateArray().Select(x => x.GetString()!).ToArray();
+                // Real import_update.py drops hidden/purged photos from candidates(), so preview answers 'unverified'.
                 if (hiddenShas.Contains(sha))
                 {
-                    results.Add(new { index = idx++, status = "review" });
+                    results.Add(new { index = rowIndex, status = "unverified" });
+                    continue;
+                }
+                if (disputedShas.Contains(sha))
+                {
+                    results.Add(new { index = rowIndex, status = "review" });
                     continue;
                 }
                 bool hasLink = links.TryGetValue((source, library, id), out var linked);
                 bool hasExact = bySha.TryGetValue(sha, out var stored);
                 if (!hasLink && !hasExact)
                 {
-                    results.Add(new { index = idx++, status = "unverified" });
+                    results.Add(new { index = rowIndex, status = "unverified" });
                     continue;
                 }
                 if (hasLink && (!hasExact || linked.Target != stored!.Target || linked.Rev != rev))
                 {
-                    results.Add(new { index = idx++, status = "review" });
+                    results.Add(new { index = rowIndex, status = "review" });
                     continue;
                 }
                 var missing = wanted.Where(m => !stored!.Members.Contains(m)).ToArray();
                 if (missing.Length == 0 && hasLink)
                 {
-                    results.Add(new { index = idx++, status = "unchanged" });
+                    results.Add(new { index = rowIndex, status = "unchanged" });
                     continue;
                 }
-                string refCode = "ref-" + idx + "-" + Guid.NewGuid().ToString("N")[..8];
+                string refCode = "ref-" + rowIndex + "-" + Guid.NewGuid().ToString("N")[..8];
                 pending.Items.Add((refCode, stored!.Target, id, rev, source, library, missing, !hasLink));
-                results.Add(new { index = idx++, status = "add", members = missing, link = !hasLink, @ref = refCode });
+                results.Add(new { index = rowIndex, status = "add", members = missing, link = !hasLink, @ref = refCode });
             }
             previewTokens[token] = pending;
+            tokenOrder.Enqueue(token);
+            while (tokenOrder.Count > 16)
+                previewTokens.Remove(tokenOrder.Dequeue());
             return JsonOk(new { token, lifetime = 1800, results });
         }
         if (path == "/api/admin/import/update/apply")
@@ -2068,8 +2207,9 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
             if (appliedOps.TryGetValue(op, out var existing))
                 return JsonOk(new { photos = existing.Photos, names = existing.Names, links = existing.Links });
             string token = root.GetProperty("token").GetString()!;
+            if (!previewTokens.TryGetValue(token, out var pending) || pending.CatalogRevision != catalogRev)
+                return new HttpResponseMessage(HttpStatusCode.Conflict);
             var refs = root.GetProperty("refs").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
-            var pending = previewTokens[token];
             int photos = 0, names = 0, linksAdded = 0;
             foreach (var item in pending.Items.Where(i => refs.Contains(i.Ref)))
             {
@@ -2136,7 +2276,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
                 string id = p.GetProperty("id").GetString()!;
                 var members = p.GetProperty("members").EnumerateArray().Select(x => x.GetString()!).ToHashSet(StringComparer.Ordinal);
                 var file = b.Files.Single(f => f.Id == id);
-                if (!bySha.ContainsKey(file.Sha))
+                if (!bySha.ContainsKey(file.Sha) && !hiddenShas.Contains(file.Sha))
                 {
                     bySha[file.Sha] = new StoredPhoto("upload-" + id, file.Sha, members);
                     added++;

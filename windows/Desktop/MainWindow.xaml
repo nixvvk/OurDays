@@ -190,6 +190,15 @@
                                 <TextBlock Name="ComparisonStatus" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
                                 <TextBlock Name="ComparisonNote" Margin="0,7,0,4"/>
                                 <Button Name="CheckAlbum" HorizontalAlignment="Left" Click="CheckClick"/>
+                                <StackPanel x:Name="ExactPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="ExactHeading" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <TextBox x:Name="AdminNameBox" Width="150" Margin="0,0,8,4" AutomationProperties.Name="Administrator name (optional)" ToolTip="Administrator name (leave blank for shared password)"/>
+                                        <PasswordBox x:Name="AdminPasswordBox" Width="170" Padding="8,6" Margin="0,0,8,4" AutomationProperties.Name="Administrator password"/>
+                                        <Button x:Name="CheckExactButton" Click="CheckExactClick"/>
+                                    </WrapPanel>
+                                    <Button x:Name="ApplyExactButton" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="ApplyExactClick" Visibility="Collapsed"/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Border x:Name="Notice" Background="#F9EBE1" CornerRadius="10" Padding="16">
