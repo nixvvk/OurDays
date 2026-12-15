@@ -56,7 +56,7 @@ def fresh_pool(db, member, pool):
     seen = db.execute("""SELECT s.face,s.photo FROM person_sample s
                JOIN person_audit a USING(member,rule) WHERE s.member=? AND s.number<a.planned
                UNION ALL SELECT face,photo FROM person_rejected WHERE member=?
-               UNION ALL SELECT face,photo FROM person_system WHERE member=? AND control=2""",
+               UNION ALL SELECT face,photo FROM person_system WHERE member=? AND control IN (2,3)""",
                (member, member, member)).fetchall()
     ids = {i for i, _ in seen}
     photos = {p for _, p in seen}
@@ -123,7 +123,9 @@ def check(db, member, rule, answers):
             if a == 'no':
                 remove(db,member,i)
             else:
-                db.execute("UPDATE person_system SET control=? WHERE face=?",(0 if a=='yes' else 2,i))
+                # Only unseen (0) system names may become future controls.
+                # Reserve both unsure (2) and accepted (3) for sample exclusion.
+                db.execute("UPDATE person_system SET control=? WHERE face=?",(3 if a=='yes' else 2,i))
         return
     db.executemany('UPDATE person_sample SET answer=? WHERE member=? AND rule=? AND face=?',
                    ((a,member,rule,i) for i,a in answers))

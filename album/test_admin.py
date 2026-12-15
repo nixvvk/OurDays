@@ -57,6 +57,27 @@ class FaceAuditTests(unittest.TestCase):
   with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],995)
   self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],5)
+ def test_answered_controls_are_not_blind_examples_after_a_pause(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  fresh=a.fresh_pool(db,'m',self.pool)
+  a.install(db,'m','r',fresh)
+  controls=dict(a.page(db,'m','r'))
+  self.assertEqual(len(controls),5)
+  a.check(db,'m','r',[(i,'yes' if n else 'unsure') for n,i in enumerate(controls)])
+  self.assertFalse(a.page(db,'m','r'))
+  victim=next(i for i in fresh if i not in controls)
+  a.remove(db,'m',victim)
+  self.assertEqual(self.status()['state'],'paused')
+  # A rebuilt index can assign a different integer to the same picture.
+  moved={i+1000:p for i,p in fresh.items()}
+  again=a.fresh_pool(db,'m',moved)
+  self.assertTrue(set(controls.values()).isdisjoint(again.values()))
+  self.assertEqual(len(again),len(fresh)-6)
+  self.assertTrue(set(controls).isdisjoint(dict(a.page(db,'m','r'))))
+  self.assertEqual(a.fresh_pool(db,'other',moved),moved)
  def test_undersized_and_uncertain(self):
   a,db=self.a,self.db
   a.start(db,'m','r',{1:'p'})
