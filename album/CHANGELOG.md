@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — An administrator can preview name updates without sending photos
+
+An import app can ask, over the album's own HTTPS and with an administrator signed in, which names it would add to photos already in the album. It sends only identifiers, and optionally exact checksums. The album answers per photo with "add", "unchanged", "review" or "unverified", and never matches hidden or removed photos or names that were rejected before. Nothing is saved yet. Checked: a replacement computer with made-up records, exclusions, exact and unresolved matches, with no photo sent. Not checked: saving, the Mac and Windows screens. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The album remembers its design
 
 An administrator's choice of Light, Dark or Christmas is now saved for the whole album. The older Christmas switch keeps working in both directions, so an older version of the service still shows the right season. Theme stylesheets get a new address when they change, so pages refresh. The controls on the admin page follow separately. Checked: home builds, old and invalid settings, administrator saves and public reads, with a made-up album. Not checked: real TVs. No deployment.

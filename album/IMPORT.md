@@ -168,9 +168,9 @@ For the drawn weekend in `../demo`, start it with that weekend's family: `python
 - An edited photo arrives as a second picture; the earlier one stays until a parent removes it.
 - A member's `kind` is set in the family settings file; the admin page keeps it but cannot change it yet.
 
-## Contract 3 proposal for reconnecting a library
+## Checking an existing album without sending photos
 
-**Design for review only.** Implement the contract 2 exchange above in current clients. The routes below do not exist on the current service. Sending new photos stays a separate choice. An import still finishes using the rules above, including the usual holds for photos requiring review.
+**Preview only.** This service supports a read-only comparison on direct HTTPS. It advertises `updateModes` and the page fields there. Only services with `update:1` also support the approvals described below. An app must wait for that flag before offering an approval. Sending new photos stays a separate choice. An import still finishes using the rules above, including the usual holds for photos requiring review.
 
 ### What the album can prove today
 
@@ -217,7 +217,7 @@ Return one result per input, in order. With `names`, accept an unchanged, verifi
 
 Treat each proposed member as a page-local reference. The server generates an ID and validates the whole proposed family with the **same validator as Admin → Family**, both when checking and immediately before applying. This includes the member limit, language, name length, characters, kind, alias collisions and protection of existing names and birthdays. Reject duplicate references or collisions with existing IDs. Only create a member when an approved addition needs it. Use the returned real ID on subsequent pages.
 
-### Approve names and links together
+### Proposed approval of names and links together
 
 After explicit administrator approval, POST to `apply` with the selected references and a unique operation ID. The client must retain the exact approved request in memory for retries.
 

@@ -2,6 +2,7 @@
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
 import argparse,base64,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
 from http.cookies import SimpleCookie
+import ssl
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
@@ -13,7 +14,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
@@ -1896,7 +1897,8 @@ class Admin:
    return {'id':member,'name':name.strip()}
  def save_members(self,wanted):
   with self.people.lock:return self._save_members(wanted)
- def _save_members(self,wanted):
+ before_birth=staticmethod(before_birth)
+ def validate_members(self,wanted):
   live=self.store.site_settings();languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
   if not isinstance(wanted,list) or not 1<=len(wanted)<=40:raise ValueError('At least one family member is needed')
   clean=lambda t,limit:(' '.join(t.split()) if isinstance(t,str) and len(t)<=limit and not re.search(r'[\x00-\x1f\x7f<>,]',t) else None)
@@ -1937,6 +1939,10 @@ class Admin:
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+  return live,old,prior,birthdays,members
+ def _save_members(self,wanted):
+  live,old,prior,birthdays,members=self.validate_members(wanted)
+  source=live['site']['sourceLanguage']
   if members==live['members'] and prior==birthdays:return {'ok':True,'changed':[],**self.members()}
   new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and (new[i]!=old[i] or prior.get(i)!=birthdays.get(i))]
   if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
@@ -3318,7 +3324,8 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     return self.reply(200,{**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
+     extra=self.server.name_checks.info() if isinstance(self.connection,ssl.SSLSocket) else {}
+     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person')} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -3386,6 +3393,9 @@ class Handler(BaseHTTPRequestHandler):
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
   token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
+   if path=='/api/admin/import/update/preview':
+    if not isinstance(self.connection,ssl.SSLSocket) or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
+     return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
    payload={}
    if method=='POST':
@@ -3401,6 +3411,10 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='POST' and path=='/api/admin/import/update/preview' and hasattr(self.server,'name_checks'):
+    try:answer=self.server.name_checks.preview(token,payload)
+    except (ValueError,TypeError):return self.reply(400,{'error':'Invalid request'},robots)
+    return self.reply(200,answer,robots)
    if method=='GET' and path=='/api/admin/uploads/batches' and getattr(self.server,'uploads',None):
     return self.reply(200,{'batches':self.server.uploads.list_batches(unfinished=True)},robots)
    discard=re.fullmatch('/api/admin/uploads/batches/([a-f0-9]{32})/discard',path)
@@ -3562,6 +3576,11 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   # Members changed on the admin page win over the family settings file the upload checks started with.
   live=server.store.site_settings();server.uploads.set_members(live['members'],live['site']['sourceLanguage'])
  server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup
+ if uploads:
+  try:from .import_update import Checks
+  except ImportError:from import_update import Checks
+  if not server.backup.read('albumId'):server.backup.album_id()
+  server.name_checks=Checks(server.admin)
  return server
 if __name__=='__main__':
  for stream in (sys.stdout,sys.stderr):  # a letter the console cannot show is printed as \\uXXXX instead of stopping the command

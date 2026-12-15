@@ -1,6 +1,6 @@
 # Our Days album service
 
-Two Python files make the service: `shared_edits.py` (the album's shared edits, the admin page, backups, downloads) and `uploads.py` (receiving, checking and publishing uploaded photos). They run on the home server as one process that listens on 127.0.0.1:8767, behind the web server that serves the pages. Python packages are listed in `requirements.txt`.
+The service uses `shared_edits.py` (the album's shared edits, the admin page, backups, downloads), `import_update.py` (private comparison of existing imports) and `uploads.py` (receiving, checking and publishing uploaded photos). They run on the home server as one process that listens on 127.0.0.1:8767, behind the web server that serves the pages. Python packages are listed in `requirements.txt`.
 
 Before testing a branch, follow the [isolated demo guide](STAGING.md). Keep production on a reviewed main revision.
 ## Check the running version

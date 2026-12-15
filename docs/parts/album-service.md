@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: f4e97d8
 ---
 
@@ -11,7 +11,7 @@ verified: f4e97d8
 
 The album service is one Python process that holds everything the family changes: edits to events, uploaded photos, favourites, administrators, backups and decisions. It answers the album pages, the upload page, import apps, the admin page and the TV view through an HTTP API on the home network.
 
-Two files make it: `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
+The service uses `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler), `album/hosting/import_update.py` (private comparison of existing imports) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
 
 ## What it does
 

@@ -353,6 +353,14 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 - Who: anyone. Needs uploads.
 - Response: `{"contract": 2, "recordsSenders": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
+On direct HTTPS, discovery also returns `updateModes` (names and exact), `albumId`, `generation`, `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
+
+### POST /api/admin/import/update/preview
+
+Only over the album's own HTTPS connection, with an administrator session and a matching HTTPS Origin. Send the album identity, generation, catalogue revision, source and library, and up to 2,000 photos as JSON within 2 MiB. The [import contract](../../album/IMPORT.md#check-for-changes) gives the field names, optional new members and exact-match consent rules.
+
+The response has one ordered result per photo. Only `add` supplies an opaque reference. A changed or disputed match calls for review. Unavailable matches return only the index and `unverified`. The selection expires after 30 minutes at the latest and can be displaced by newer checks. Checking saves no profiles, links or receipts. Recheck after a stale page (409). Invalid input returns 400, an absent session 401, and a disallowed origin or connection 403.
+
 ### POST /api/import/known
 
 - Who: anyone.
