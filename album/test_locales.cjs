@@ -2603,5 +2603,18 @@ for(const lang of ['en','uk']){
   assert.equal(calls.length,0,'no reload after a late answer');
   assert.equal(vm.runInContext('coverLastQuestions.length',ctx),0);
   assert.equal(vm.runInContext('coverMode',ctx),'legacy');
+  // Leaving the screen while an answer is in flight never leaves the round locked.
+  await ctx.loadCovers();
+  assert.equal(vm.runInContext('coverMode',ctx),'training');
+  hold=new Promise(r=>{release=()=>r(res(200,{ok:true,revision:6}))});
+  const leftAnswer=ctx.answerCoversTraining('first');
+  vm.runInContext(`navigation++`,ctx);
+  release();await leftAnswer;
+  assert.equal(vm.runInContext('coverTrainingBusy',ctx),false,'the in-flight flag is released after a tool switch');
+  hold=null;
+  await ctx.loadCovers();
+  calls.length=0;
+  await ctx.answerCoversTraining('first');
+  assert.ok(calls.some(c=>c.url==='/api/admin/training/covers/answer'),'a new answer is sent after coming back');
  });
 }

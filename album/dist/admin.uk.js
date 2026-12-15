@@ -2931,22 +2931,26 @@ function trainingUndoText(r){
 }
 async function handleTrainingRunsClick(ev,targetSelector='#training-runs'){
  const tool=targetSelector==='#cover-runs'?'covers':'training';
+ const epoch=navigation;
  const undo=ev.target.closest('[data-training-undo]');
  if(undo){
   if(trainingBusy)return;
   if(!await askAdmin(tool,'Скасувати цей прогін?','Скасувати прогін','Скасовує цей автоматичний прогін без перезапису новіших рішень.'))return;
+  if(epoch!==navigation)return;
   trainingBusy=true;undo.disabled=true;
   const mod=undo.dataset.module,runId=undo.dataset.trainingUndo,slot=`undo:${mod}:${runId}`;
   try{
    const retry=trainingRetryFor(slot);
    const r=await api(`/api/admin/training/${encodeURIComponent(mod)}/runs/${encodeURIComponent(runId)}/undo`,{revision:Number(undo.dataset.rev)||0,retry});
    clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    toast(trainingUndoText(r));
    await openTrainingRuns(mod,targetSelector);
    if(targetSelector==='#training-runs')await loadTraining();
    else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    if(err.status===409){
     await openTrainingRuns(mod,targetSelector);
     if(targetSelector==='#training-runs')await loadTraining();
@@ -2964,18 +2968,21 @@ async function handleTrainingRunsClick(ev,targetSelector='#training-runs'){
   const ver=Number((box?.querySelector('[data-training-restore-ver]')||$('#training-restore-ver'))?.value);
   if(!Number.isInteger(ver))return;
   if(!await askAdmin(tool,'Повернути минуле правило?','Повернути минуле правило',`Повертає цей модуль до правила v${ver}.`))return;
+  if(epoch!==navigation)return;
   trainingBusy=true;restore.disabled=true;
   const mod=restore.dataset.trainingRestore,slot=`restore:${mod}`;
   try{
    const retry=trainingRetryFor(slot);
    await api(`/api/admin/training/${encodeURIComponent(mod)}/restore`,{revision:Number(restore.dataset.rev)||0,retry,version:ver});
    clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    toast('Минуле правило повернуто');
    await openTrainingRuns(mod,targetSelector);
    if(targetSelector==='#training-runs')await loadTraining();
    else await loadCoversTraining();
   }catch(err){
    if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(epoch!==navigation)return;
    if(err.status===409){
     await openTrainingRuns(mod,targetSelector);
     if(targetSelector==='#training-runs')await loadTraining();
@@ -3120,7 +3127,7 @@ async function refreshCoversTraining(epoch,note=''){
 async function startCoversTrainingMore(){
  if(coverTrainingBusy)return;
  const epoch=navigation;
- coverTrainingBusy=true;coverTrainingPaused=false;
+ const mine={};coverTrainingBusy=mine;coverTrainingPaused=false;
  const rev=coverTrainingMod?.revision??coverTrainingRound?.revision??0;
  const slot=`covers:more:${rev}`;
  try{
@@ -3141,7 +3148,7 @@ async function startCoversTrainingMore(){
   if(epoch!==navigation)return;
   if(err.status===409)await refreshCoversTraining(epoch,err.message||'Альбом змінився. Показуємо актуальний раунд.');
   else toast(err.message);
- }finally{if(epoch===navigation)coverTrainingBusy=false}
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
 }
 async function answerCoversTraining(answer){
  if(coverTrainingBusy||coverTrainingPaused||!coverTrainingRound||!coverTrainingRound.question)return;
@@ -3150,7 +3157,7 @@ async function answerCoversTraining(answer){
  if(!Array.isArray(q.choices)||!q.choices.includes(answer))return;
  if(q.private===true&&answer!=='unsure'&&$('#cover-candidates')?.querySelector('[data-cover-reveal]'))return;
  const epoch=navigation;
- coverTrainingBusy=true;
+ const mine={};coverTrainingBusy=mine;
  const slot=`covers:answer:${q.id}:${answer}`;
  const retry=trainingRetryFor(slot);
  try{
@@ -3168,7 +3175,7 @@ async function answerCoversTraining(answer){
     :(err.message||'Альбом змінився. Показуємо актуальний раунд.');
    await refreshCoversTraining(epoch,note);
   }else toast(err.message);
- }finally{if(epoch===navigation)coverTrainingBusy=false}
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
 }
 // Back retracts this administrator's latest answer: the service's lastQuestion, else the newest one answered here.
 async function backCoversTraining(){
@@ -3177,7 +3184,7 @@ async function backCoversTraining(){
  const target=r.lastQuestion||coverLastQuestions[coverLastQuestions.length-1]||null;
  if(!target)return;
  const epoch=navigation;
- coverTrainingBusy=true;coverTrainingPaused=false;
+ const mine={};coverTrainingBusy=mine;coverTrainingPaused=false;
  const slot=`covers:back:${target}`;
  const retry=trainingRetryFor(slot);
  try{
@@ -3191,7 +3198,7 @@ async function backCoversTraining(){
   if(epoch!==navigation)return;
   if(err.status===409)await refreshCoversTraining(epoch,err.message||'Альбом змінився. Показуємо актуальний раунд.');
   else toast(err.message);
- }finally{if(epoch===navigation)coverTrainingBusy=false}
+ }finally{if(coverTrainingBusy===mine)coverTrainingBusy=false}
 }
 $('#cover-candidates')?.addEventListener('click',ev=>{
  if(coverMode!=='training')return;
