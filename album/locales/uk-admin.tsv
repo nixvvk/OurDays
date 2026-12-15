@@ -6,7 +6,7 @@
 ) for good?	) назавжди?
 ) will appear in the album again.	), знову з’являться в альбомі.
  shown, 	 показано, 
- tucked)	 сховано в стопку)
+ tucked)	 у стосі)
 , password changed on	, пароль змінено
 . Events with hidden photos:	. Подій із прихованими фото:
 . Returned:	. Повернено:
@@ -79,7 +79,7 @@ Collapse into stack (	Згорнути в стос (
 Keep all separately	Залишити всі окремо
 Hide extra frames (	Приховати зайві кадри (
 Hide extra frames	Приховати зайві кадри
-More series rounds	Ще раунд серій
+More series rounds	Ще раунди серій
 Marked as different moments	Позначено як різні миті
 All frames kept separately	Усі кадри залишено окремо
 Series collapsed into a stack	Серію згорнуто в стос
@@ -166,7 +166,7 @@ Signed in	Вхід
 Signed in as	Ви увійшли як
 Signed in as an administrator.	Ви увійшли як адміністратор.
 Signed out	Вихід
-Shown in stack	Показано в стопці
+Shown in stack	Показано в стосі
 Tagged on:	Позначено на:
 The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.	Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.
 The photo will appear again in the event	Фото знову з’явиться в події
@@ -191,7 +191,7 @@ What happened	Дія
 will appear again in the event	знову з’являться в події
 will appear again in their events, and everyone who opens the album will see them. The picture shows the first of them.	знову з’являться у своїх подіях, і їх побачать усі, хто відкриває альбом. На зображенні перше з них.
 will be deleted from the home server. This cannot be undone, and they cannot be uploaded again.	буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться.
-Tucked in stack	У стопці за обкладинкою
+Tucked in stack	У стосі за обкладинкою
 Wrong password	Неправильний пароль
 You are signed in with the shared password that was set when the album was installed. Create your own account with a name: the log will then show who did what, and you can change the password here. Once it is created the shared password stops working, and you sign in again by name.	Зараз вхід за спільним паролем, який задали під час встановлення альбому. Створіть власний обліковий запис з іменем: тоді в журналі буде видно, хто що зробив, а пароль можна буде змінювати тут. Після створення спільний пароль перестане діяти, і потрібно буде увійти знову вже за іменем.
 You are signed out.	Ви вийшли.

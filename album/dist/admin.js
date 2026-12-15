@@ -1225,7 +1225,7 @@ async function decideSeries(how){
  try {
   const path = eventReview ? eventReviewUrl('/decide') : albumSeriesPath+'/decide';
   const r = await api(path,{event:s.event,series:s.id,keep,different:how==='all',collapse:!wantsHide&&how!=='all',hide:wantsHide});
-  toast(wantsHide && r.hidden ? `Frames hidden: ${r.hidden}. Returned: ${r.returned||0}.` : how==='all' ? 'Marked as different moments' : keep.length===s.photos.length ? 'All frames kept separately' : 'Series collapsed into a stack');
+  toast(wantsHide ? `Frames hidden: ${r.hidden||0}. Returned: ${r.returned||0}.` : how==='all' ? 'Marked as different moments' : keep.length===s.photos.length ? 'All frames kept separately' : 'Series collapsed into a stack');
   await loadSeries();
   if (!eventReview) {
    if(series.compact&&(series.compact.newAnswers>=10||!series.open))await compactScenes(false,true);
