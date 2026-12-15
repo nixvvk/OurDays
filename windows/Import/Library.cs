@@ -36,6 +36,7 @@ internal sealed class ZipArchivePool : IDisposable
 
     private readonly object poolGate = new();
     private readonly Dictionary<string, CachedPart> parts = new(StringComparer.OrdinalIgnoreCase);
+    private bool disposed;
 
     public FileStream ExtractToTransientFile(ZipLocation zip, long expectedBytes, string extension)
     {
@@ -49,6 +50,8 @@ internal sealed class ZipArchivePool : IDisposable
         CachedPart part;
         lock (poolGate)
         {
+            if (disposed)
+                throw new ObjectDisposedException(nameof(ZipArchivePool));
             if (parts.TryGetValue(zip.ArchivePath, out var existing))
             {
                 if (existing.Length != zip.ArchiveBytes || existing.Modified != zip.ArchiveModified)
@@ -64,10 +67,11 @@ internal sealed class ZipArchivePool : IDisposable
                 {
                     existing = new CachedPart(zip.ArchivePath, zip.ArchiveBytes, zip.ArchiveModified);
                 }
-                catch (Exception ex) when (ex is InvalidDataException or IOException)
+                catch (InvalidDataException ex)
                 {
                     throw new UnreadablePhotoException("Could not read this photo from the archive.", ex);
                 }
+                // Let IOException (e.g. antivirus/sharing lock) propagate so AlbumClient retries and reports FileInUse.
                 parts[zip.ArchivePath] = existing;
             }
             part = existing;
@@ -118,6 +122,7 @@ internal sealed class ZipArchivePool : IDisposable
     {
         lock (poolGate)
         {
+            disposed = true;
             foreach (var p in parts.Values) p.Dispose();
             parts.Clear();
         }
@@ -213,7 +218,8 @@ public sealed record Library(
     int LoosePhotosIgnored = 0,
     int DuplicateCount = 0,
     DuplicateConflict[]? DuplicateConflicts = null,
-    IReadOnlyList<Photo>? RawPhotos = null)
+    IReadOnlyList<Photo>? RawPhotos = null,
+    int OtherZipsIgnored = 0)
 {
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
     public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
@@ -526,6 +532,7 @@ public sealed record Library(
         var root = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         ValidateLocalPath(root);
 
+        int otherZipCount = 0;
         if (takeout)
         {
             // Look for takeout-*.zip parts first so a stray loose photo in Downloads never hides the Takeout export,
@@ -548,6 +555,7 @@ public sealed record Library(
                         else if (item is FileInfo file)
                         {
                             if (IsTakeoutZipName(file.Name)) takeoutZips.Add(file.FullName);
+                            else if (file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) otherZipCount++;
                             else if (IsPhoto(file) && file.Length > 0) loosePhotoCount++;
                         }
                     }
@@ -607,7 +615,8 @@ public sealed record Library(
             return new Library(root.FullName, takeout, deduped, skipped,
                 DuplicateCount: dupCount,
                 DuplicateConflicts: conflicts.Length > 0 ? conflicts : null,
-                RawPhotos: rawCopy);
+                RawPhotos: rawCopy,
+                OtherZipsIgnored: otherZipCount);
         }
         return new Library(root.FullName, takeout, photos, skipped);
     }
@@ -743,6 +752,8 @@ public sealed record Library(
             }
             if (LoosePhotosIgnored > 0)
                 output.AppendLine($"Loose photos in folder (not part of Takeout ZIPs; import separately if needed)   {LoosePhotosIgnored}");
+            if (OtherZipsIgnored > 0)
+                output.AppendLine($"Other .zip files were not opened   {OtherZipsIgnored}");
             if (DuplicateCount > 0)
                 output.AppendLine($"Exact duplicates merged   {DuplicateCount}");
             if (DuplicateConflicts is { Length: > 0 })

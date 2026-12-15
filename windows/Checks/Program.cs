@@ -1898,6 +1898,45 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
     httpSel.Assign(dedupLib.Photos.First(p => httpSel.CanChoose(p)), [httpAlbum.Info.Members[0]]);
     await Refused(() => httpClient.CompareExactBySha(httpSel, "k", "cookie"), "exact compare refused when unavailable");
     Check(httpSel.ExactMatch is { Available: false }, "ExactMatch records Available=false when unavailable");
+
+    // 4. Closed archive pool refuses late thumbnail reads without reopening handles.
+    dedupLib.ReleaseArchives();
+    bool closedPoolThrew = false;
+    try { using var _ = dedupLib.Photos[0].Open(); }
+    catch (ObjectDisposedException) { closedPoolThrew = true; }
+    Check(closedPoolThrew, "ZipArchivePool refuses reads after ReleaseArchives()");
+
+    // 5. Locked ZIP part (e.g. antivirus sharing lock) yields SkipReason.FileInUse (retryable), not permanent Unreadable.
+    var lockDir = Path.Combine(parentRoot, "w3-locked-zip");
+    Directory.CreateDirectory(lockDir);
+    string lockZip = Path.Combine(lockDir, "takeout-lock-001.zip");
+    using (var zl = ZipFile.Open(lockZip, ZipArchiveMode.Create))
+    {
+        AddZip(zl, "Takeout/Google Photos/Photos from 2025/locked.jpg", "locked-photo-bytes", t1);
+        AddZip(zl, "Takeout/Google Photos/Photos from 2025/locked.jpg.json", """{"people":[{"name":"Sky"}]}""", t1);
+    }
+    var lockLib = Library.Scan(lockDir, takeout: true);
+    var lockServer = new ResumeSimulated();
+    using var lockClient = new AlbumClient(lockServer, retryDelay: TimeSpan.FromMilliseconds(5));
+    var lockSel = new Selection(lockLib, await lockClient.Connect("https://lock.home.test/"));
+    lockSel.Rules["Sky"].Include = lockSel.Album.Info.Members[0];
+    lockSel.ApplyRules();
+    using (var exclusive = new FileStream(lockZip, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        var lockOut = await lockClient.SendWithState(lockSel, "lock-key", new StateStore(Path.Combine(parentRoot, "w3-lock-state")), null, default);
+        Check(lockOut.Skipped.Length == 1 && lockOut.Skipped[0].Reason == SkipReason.FileInUse,
+            $"locked ZIP part should yield SkipReason.FileInUse, got {(lockOut.Skipped.Length == 1 ? lockOut.Skipped[0].Reason.ToString() : "none")}");
+    }
+    lockLib.ReleaseArchives();
+
+    // 6. Folder with only non-Takeout .zip files reports "Other .zip files were not opened".
+    var otherZipDir = Path.Combine(parentRoot, "w3-other-zips");
+    Directory.CreateDirectory(otherZipDir);
+    using (var zo = ZipFile.Open(Path.Combine(otherZipDir, "holiday-backup.zip"), ZipArchiveMode.Create))
+        AddZip(zo, "inside.jpg", "bytes", t1);
+    var otherLib = Library.Scan(otherZipDir, takeout: true);
+    Check(otherLib.OtherZipsIgnored == 1 && otherLib.Counts().Contains("Other .zip files were not opened"),
+        "non-Takeout .zip files are not opened and Counts() reports it");
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler

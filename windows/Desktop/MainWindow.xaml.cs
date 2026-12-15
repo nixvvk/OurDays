@@ -156,19 +156,27 @@ public partial class MainWindow : Window
                     "Цей звіт залишається на комп’ютері. Тут можна зупинитися або під’єднатися до сімейного альбому.");
                 Report.Text = library.Counts();
                 LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
-                bool missingParts = library.MissingParts is { Length: > 0 };
-                MissingPartsPanel.Visibility = missingParts ? Visibility.Visible : Visibility.Collapsed;
-                if (missingParts)
+                bool incomplete = NeedsIncompleteArchiveOptIn(library);
+                MissingPartsPanel.Visibility = incomplete ? Visibility.Visible : Visibility.Collapsed;
+                if (incomplete)
                 {
-                    MissingPartsText.Text = Strings.T(
-                        $"Missing Takeout archive parts: {string.Join(", ", library.MissingParts!)}. Download the missing parts for accurate people labels, or tick below to import the parts you have.",
-                        $"Бракує частин архіву Takeout: {string.Join(", ", library.MissingParts!)}. Завантажте відсутні частини для точних підписів людей або позначте нижче, щоб імпортувати наявні частини.");
+                    var parts = new List<string>();
+                    if (library.MissingParts is { Length: > 0 })
+                        parts.Add(Strings.T($"Missing Takeout archive parts: {string.Join(", ", library.MissingParts)}.",
+                            $"Бракує частин архіву Takeout: {string.Join(", ", library.MissingParts)}."));
+                    if (library.UnreadableParts is { Length: > 0 })
+                        parts.Add(Strings.T($"Unreadable Takeout archive parts: {string.Join(", ", library.UnreadableParts)}.",
+                            $"Нечитабельні частини архіву Takeout: {string.Join(", ", library.UnreadableParts)}."));
+                    parts.Add(Strings.T(
+                        "Download or replace the affected parts for accurate people labels, or tick below to import the parts you have.",
+                        "Завантажте або замініть пошкоджені частини для точних підписів людей або позначте нижче, щоб імпортувати наявні частини."));
+                    MissingPartsText.Text = string.Join(" ", parts);
                     AllowMissingPartsCheck.IsChecked = false;
                 }
                 Samples.Children.Clear();
                 foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
                 Next.Content = Strings.T("Connect", "Під’єднатися");
-                Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
+                Next.IsEnabled = CanContinueFromAlbumStep();
                 break;
             case 2:
                 Heading.Text = Strings.T("Who belongs in the album?", "Кого додати до альбому?");
@@ -255,11 +263,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private static bool NeedsIncompleteArchiveOptIn(Library? lib) =>
+        lib != null && ((lib.MissingParts is { Length: > 0 }) || (lib.UnreadableParts is { Length: > 0 }));
+
+    private bool CanContinueFromAlbumStep() =>
+        library != null && library.Photos.Count > 0
+        && (!NeedsIncompleteArchiveOptIn(library) || AllowMissingPartsCheck.IsChecked == true);
+
     private void MissingPartsToggled(object sender, RoutedEventArgs args)
     {
         if (step != 1 || library == null) return;
-        bool missingParts = library.MissingParts is { Length: > 0 };
-        Next.IsEnabled = library.Photos.Count > 0 && (!missingParts || AllowMissingPartsCheck.IsChecked == true);
+        Next.IsEnabled = CanContinueFromAlbumStep();
     }
 
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
@@ -357,6 +371,13 @@ public partial class MainWindow : Window
             }
             else if (step == 1)
             {
+                if (!CanContinueFromAlbumStep())
+                {
+                    Feedback.Text = Strings.T(
+                        "Some archive parts are missing or unreadable. Tick “Import the parts I have” to continue.",
+                        "Деякі частини архіву відсутні або нечитабельні. Позначте «Імпортувати наявні частини», щоб продовжити.");
+                    return;
+                }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
@@ -466,7 +487,7 @@ public partial class MainWindow : Window
         {
             active = null;
             Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
-            Next.IsEnabled = step != 1 || library!.Photos.Count > 0;
+            Next.IsEnabled = step != 1 || CanContinueFromAlbumStep();
             Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
         }
     }
@@ -489,6 +510,14 @@ public partial class MainWindow : Window
             library?.ReleaseArchives();
             library = await Task.Run(() => Library.Scan(pending.Root, takeout, stop), stop);
             Address.Text = saved.Address;
+            if (NeedsIncompleteArchiveOptIn(library))
+            {
+                ShowStep(1);
+                Feedback.Text = Strings.T(
+                    "Some archive parts are missing or unreadable. Tick “Import the parts I have” to continue.",
+                    "Деякі частини архіву відсутні або нечитабельні. Позначте «Імпортувати наявні частини», щоб продовжити.");
+                return;
+            }
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
             var target = await client.Connect(saved.Address, stop);
             selection = new Selection(library, target);
@@ -528,7 +557,7 @@ public partial class MainWindow : Window
         {
             active = null;
             Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
-            Next.IsEnabled = step != 1 || (library != null && library.Photos.Count > 0);
+            Next.IsEnabled = step != 1 || CanContinueFromAlbumStep();
             Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
         }
     }
