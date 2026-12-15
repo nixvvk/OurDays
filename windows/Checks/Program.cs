@@ -1444,6 +1444,146 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     // Modifying the ZIP file on disk before Open()/Recheck() triggers Library.Changed().
     File.AppendAllText(part1, "tamper");
     await Refused(() => { using var _ = cross.Open(); return Task.CompletedTask; }, "modified ZIP archive detected on Open");
+
+    // 4. Shared 19-row Fixtures/Takeout.json check (reads repo fixture once merged, falls back to agreed contract copy).
+    const string fallbackTakeoutFixture = """
+    {
+      "version": 1,
+      "parts": 2,
+      "zone": "Europe/Helsinki",
+      "counts": {"matched": 12, "ambiguous": 3, "invalid": 1, "missing": 3, "photos": 19, "uniqueBytes": 17},
+      "photos": [
+        {"part": 1, "path": "Year/Park.jpg", "bytesKey": "green", "expected": {"match": "matched", "people": ["Sky"], "day": "2024-01-02", "favorite": true}},
+        {"part": 2, "path": "Other/Park.jpg", "bytesKey": "blue", "expected": {"match": "matched", "people": ["Reed"], "archived": true}},
+        {"part": 1, "path": "Other/Park-edited.jpg", "bytesKey": "edited", "expected": {"match": "matched", "people": ["Reed"], "archived": true}},
+        {"part": 2, "path": "Year/Snow(1).jpg", "bytesKey": "snow", "expected": {"match": "matched", "people": ["Sky"], "trashed": false}},
+        {"part": 1, "path": "Year/Snow(2).jpg", "bytesKey": "snow2", "expected": {"match": "matched", "people": ["Reed"]}},
+        {"part": 1, "path": "Year/Snow(3).jpg", "bytesKey": "snow3", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Cliffs/Été 🌱.heic", "bytesKey": "summer", "expected": {"match": "matched", "people": ["Fern"]}},
+        {"part": 1, "path": "Long/Sunset-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀🌱-day.jpg", "bytesKey": "sunset", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1.jpg", "bytesKey": "one", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx2.jpg", "bytesKey": "two", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Other/Title.jpg", "bytesKey": "title", "expected": {"match": "matched", "people": ["Fern"]}},
+        {"part": 1, "path": "Other/Choice.jpg", "bytesKey": "amb", "expected": {"match": "ambiguous", "people": []}},
+        {"part": 1, "path": "Other/Bad.png", "bytesKey": "bad", "expected": {"match": "invalid", "people": []}},
+        {"part": 1, "path": "Other/Discard.jpg", "bytesKey": "trash", "expected": {"match": "matched", "people": ["Sky"], "trashed": true}},
+        {"part": 1, "path": "Album/Discard.jpg", "bytesKey": "trash", "expected": {"match": "missing", "people": []}},
+        {"part": 1, "path": "Album/Day.jpg", "bytesKey": "green", "expected": {"match": "matched", "people": ["Reed"], "favorite": false, "archived": false}},
+        {"part": 1, "path": "Album/Fresh.webp", "bytesKey": "unlabeled", "expected": {"match": "missing", "people": []}},
+        {"part": 1, "path": "Year/Pond.jpg", "bytesKey": "pond", "expected": {"match": "matched", "people": ["Sky"]}},
+        {"part": 1, "path": "Other/Pond.jpg", "bytesKey": "lake", "expected": {"match": "missing", "people": []}}
+      ],
+      "sidecars": [
+        {"part": 2, "path": "Year/Park.jpg.supplemental-metadata.json", "json": {"people": [{"name": "Sky"}, {"name": "Sky"}], "title": "Park.jpg", "photoTakenTime": {"timestamp": "1704151800"}, "favorited": true}},
+        {"part": 1, "path": "Other/Park.jpg.json", "json": {"people": [{"name": "Reed"}], "archived": true}},
+        {"part": 1, "path": "Year/Snow.jpg.supplemental-metadata(1).json", "json": {"people": [{"name": "Sky"}], "trashed": false}},
+        {"part": 1, "path": "Year/Snow.jpg(2).json", "json": {"people": [{"name": "Reed"}]}},
+        {"part": 1, "path": "Year/Snow.jpg(3).supplemental-metadata.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 2, "path": "Cliffs/Été 🌱.heic.json", "json": {"people": [{"name": "Fern"}]}},
+        {"part": 1, "path": "Long/Sunset-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀🌱.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 1, "path": "Long/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.json", "json": {"people": [{"name": "Fern"}]}},
+        {"part": 1, "path": "Other/extra.json", "json": {"people": [{"name": "Fern"}], "title": "Title.jpg"}},
+        {"part": 1, "path": "Other/Choice.jpg.json", "json": {"people": [{"name": "Sky"}]}},
+        {"part": 1, "path": "Other/Choice.jpg.supplemental-metadata.json", "json": {"people": [{"name": "Reed"}]}},
+        {"part": 2, "path": "Other/Bad.png.json", "raw": "{"},
+        {"part": 1, "path": "Other/Discard.jpg.json", "json": {"people": [{"name": "Sky"}], "trashed": true}},
+        {"part": 1, "path": "Album/Day.jpg.json", "json": {"people": [{"name": "Reed"}], "favorited": false, "archived": false}},
+        {"part": 1, "path": "Year/Pond.jpg.json", "json": {"people": [{"name": "Sky"}], "title": "Pond.jpg"}}
+      ]
+    }
+    """;
+
+    static string? FindTakeoutFixture()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            var cur = new DirectoryInfo(start);
+            while (cur != null)
+            {
+                string candidate = Path.Combine(cur.FullName, "Fixtures", "Takeout.json");
+                if (File.Exists(candidate)) return candidate;
+                cur = cur.Parent;
+            }
+        }
+        return null;
+    }
+
+    string sharedJson = FindTakeoutFixture() is { } fp ? File.ReadAllText(fp) : fallbackTakeoutFixture;
+    var sharedDir = Path.Combine(parentRoot, "w2-shared-takeout");
+    Directory.CreateDirectory(sharedDir);
+    using (var doc = JsonDocument.Parse(sharedJson))
+    {
+        var rootEl = doc.RootElement;
+        int partsCount = rootEl.GetProperty("parts").GetInt32();
+        var archives = new Dictionary<int, ZipArchive>();
+        try
+        {
+            for (int partNum = 1; partNum <= partsCount; partNum++)
+            {
+                string p = Path.Combine(sharedDir, $"takeout-shared-{partNum:000}.zip");
+                archives[partNum] = ZipFile.Open(p, ZipArchiveMode.Create);
+            }
+            foreach (var pEl in rootEl.GetProperty("photos").EnumerateArray())
+            {
+                int partNum = pEl.GetProperty("part").GetInt32();
+                string rel = pEl.GetProperty("path").GetString()!;
+                string key = pEl.GetProperty("bytesKey").GetString()!;
+                AddZipEntry(archives[partNum], "Takeout/Google Photos/" + rel, "bytes:" + key, fixedTime);
+            }
+            foreach (var sEl in rootEl.GetProperty("sidecars").EnumerateArray())
+            {
+                int partNum = sEl.GetProperty("part").GetInt32();
+                string rel = sEl.GetProperty("path").GetString()!;
+                string body = sEl.TryGetProperty("raw", out var rawEl)
+                    ? rawEl.GetString()!
+                    : sEl.GetProperty("json").GetRawText();
+                AddZipEntry(archives[partNum], "Takeout/Google Photos/" + rel, body, fixedTime);
+            }
+        }
+        finally
+        {
+            foreach (var a in archives.Values) a.Dispose();
+        }
+
+        var sharedLib = Library.Scan(sharedDir, takeout: true);
+        var expectedCounts = rootEl.GetProperty("counts");
+        Check(sharedLib.Photos.Count == expectedCounts.GetProperty("photos").GetInt32(),
+            $"shared Takeout expected {expectedCounts.GetProperty("photos").GetInt32()} photos, got {sharedLib.Photos.Count}");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Matched) == expectedCounts.GetProperty("matched").GetInt32(),
+            "shared Takeout matched count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Ambiguous) == expectedCounts.GetProperty("ambiguous").GetInt32(),
+            "shared Takeout ambiguous count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Invalid) == expectedCounts.GetProperty("invalid").GetInt32(),
+            "shared Takeout invalid count");
+        Check(sharedLib.Photos.Count(p => p.Data.Status == Match.Missing) == expectedCounts.GetProperty("missing").GetInt32(),
+            "shared Takeout missing count");
+
+        var helsinki = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "FLE Standard Time" : "Europe/Helsinki");
+        var sharedSel = new Selection(sharedLib, dest);
+        sharedSel.SetTimeZone(helsinki);
+
+        foreach (var pEl in rootEl.GetProperty("photos").EnumerateArray())
+        {
+            string rel = pEl.GetProperty("path").GetString()!;
+            var exp = pEl.GetProperty("expected");
+            var photo = sharedLib.Photos.Single(p => p.Relative.Replace('\\', '/').EndsWith("/" + rel, StringComparison.OrdinalIgnoreCase));
+            string gotMatch = photo.Data.Status.ToString().ToLowerInvariant();
+            string wantMatch = exp.GetProperty("match").GetString()!;
+            Check(gotMatch == wantMatch, $"shared Takeout {rel}: expected {wantMatch}, got {gotMatch}");
+            var wantPeople = exp.GetProperty("people").EnumerateArray().Select(x => x.GetString()!).Order(StringComparer.Ordinal).ToArray();
+            var gotPeople = photo.Data.People.Order(StringComparer.Ordinal).ToArray();
+            Check(gotPeople.SequenceEqual(wantPeople), $"shared Takeout {rel}: people mismatch");
+            if (exp.TryGetProperty("day", out var dayEl))
+                Check(sharedSel.EffectiveDate(photo)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) == dayEl.GetString(),
+                    $"shared Takeout {rel}: day mismatch");
+            bool? wantTrash = exp.TryGetProperty("trashed", out var tEl) ? tEl.GetBoolean() : null;
+            bool? wantArch = exp.TryGetProperty("archived", out var aEl) ? aEl.GetBoolean() : null;
+            bool? wantFav = exp.TryGetProperty("favorite", out var fEl) ? fEl.GetBoolean() : null;
+            Check(photo.Data.Trashed == wantTrash, $"shared Takeout {rel}: trashed mismatch");
+            Check(photo.Data.Archived == wantArch, $"shared Takeout {rel}: archived mismatch");
+            Check(photo.Data.Favorited == wantFav, $"shared Takeout {rel}: favorite mismatch");
+        }
+    }
 }
 
 sealed class ResumeSimulated : HttpMessageHandler
