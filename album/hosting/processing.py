@@ -75,10 +75,34 @@ def published(db, photos):
 
 
 def invalidate(db, photos):
-    # Invalidate the affected plans, never unrelated jobs or caption-only changes.
-    db.executemany("""UPDATE processing_job SET state='stale',token=NULL,expiry=NULL
-        WHERE state IN ('working','queued') AND id IN (SELECT job FROM processing_item WHERE photo=?)""",
-        ((p,) for p in photos))
+    # Fence the old result even when the worker is already computing it.
+    removed = set(photos)
+    if not removed:
+        return
+    jobs = db.execute("""SELECT id,kind,module,cursor,predecessor FROM processing_job
+        WHERE state IN ('working','queued') AND id IN (
+          SELECT job FROM processing_item WHERE photo IN (SELECT value FROM json_each(?)))
+        ORDER BY id""", (json.dumps(sorted(removed)),)).fetchall()
+    replacement = {}
+    for job, kind, module, cursor, predecessor in jobs:
+        db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
+        if kind != 'index-new':
+            continue  # An explicit run belongs to one fixed snapshot.
+        # Retain original request receipts. Continue only unfinished publication work,
+        # in the same order, including earlier frames still needed by later stages.
+        items = [row for row in db.execute(
+            "SELECT position,photo FROM processing_item WHERE job=? ORDER BY position", (job,))
+            if row[1] not in removed]
+        done = sum(position < cursor for position, _ in items)
+        prior = replacement.get(predecessor, predecessor)
+        if done == len(items):
+            replacement[job] = prior
+            continue
+        ids = [photo for _, photo in items]
+        version = hashlib.sha256(json.dumps([job, ids]).encode()).hexdigest()
+        new = enqueue(db, kind, module, 'continue:' + str(job), version, ids, prior)
+        db.execute("UPDATE processing_job SET cursor=? WHERE id=?", (done, new))
+        replacement[job] = new
 
 
 def progress(db):
@@ -146,8 +170,10 @@ def finish(db, part, apply, *, clock=None):
             state = 'failed' if row[1] >= 3 else 'queued'
             db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state=? WHERE id=?", (state, part.job))
             return False
-        if any(db.execute("SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone() for p in part.photos):
-            invalidate(db, part.photos)
+        removed = [p for p in part.photos if db.execute(
+            "SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone()]
+        if removed:
+            invalidate(db, removed)
             return False
         apply(db)
         cursor = part.cursor + len(part.photos)

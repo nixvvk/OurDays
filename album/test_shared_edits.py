@@ -69,6 +69,31 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertEqual(q.progress(self.db),{'stale':1})
   self.assertIsNone(q.take(self.db,{'documents'}))
 
+ def test_removed_photo_fences_its_lease_but_other_photos_finish_in_order(self):
+  q,db=self.queue,self.db
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   q.published(db,['a','b','c','d'])
+  handlers=set(q.STAGES)
+  first=q.take(db,handlers,limit=1)
+  self.assertEqual(first.photos,('upload-a',))
+  self.assertTrue(q.finish(db,first,lambda db:None))
+  old=q.take(db,handlers)
+  with db:q.invalidate(db,['upload-b'])
+  self.assertFalse(q.finish(db,old,self.fail))
+  next_part=q.take(db,handlers)
+  self.assertIsNotNone(next_part)
+  self.assertEqual((next_part.module,next_part.photos),('documents',('upload-c','upload-d')))
+  # A second deletion before commit must invalidate only the removed input.
+  with db:db.execute("INSERT INTO admin_purged VALUES('upload-c','sample','upload','today')")
+  self.assertFalse(q.finish(db,next_part,self.fail))
+  for module in q.STAGES:
+   work=q.take(db,handlers)
+   self.assertEqual((work.module,work.photos),(module,('upload-d',) if module=='documents' else ('upload-a','upload-d')))
+   self.assertTrue(q.finish(db,work,lambda db:None))
+  self.assertIsNone(q.take(db,handlers))
+  self.assertEqual(q.progress(db),{'done':5,'stale':10})
+
  def test_child_priority_never_changes_the_parent(self):
   import os
   argv,kwargs=self.queue.worker_command(['worker','--check'])
