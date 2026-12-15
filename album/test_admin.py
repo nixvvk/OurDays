@@ -971,6 +971,22 @@ class ReviewListTests(AdminBase):
   # keeping a photo leaves it in the album and closes only that kind of proposal
   self.assertEqual(self.request('/api/admin/review/decide',{'kind':'document','photos':['photo-b'],'action':'keep'})[1]['changed'],0);self.assertIn('photo-b',self.visible())
   r=self.request('/api/admin/review')[1]['kinds'];self.assertEqual(r['document']['total'],0);self.assertEqual(r['sensitive']['total'],1)
+ def test_unrelated_score_writes_during_a_decision(self):
+  self.login()
+  self.propose(('sensitive','photo-b',.8))
+  events=self.server.store.events
+  pending=[1,2]
+  def scan():
+   result=events()
+   if pending:
+    with opened(self.server.store.db) as db:
+     db.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',?)",(pending.pop()/4,))
+   return result
+  with patch.object(self.server.store,'events',side_effect=scan):
+   status,result=self.request('/api/admin/review/decide',dict(kind='sensitive',photos=['photo-b'],action='hide'))
+  self.assertEqual(status,200,result)
+  self.assertNotIn('photo-b',self.visible())
+  self.assertEqual(result['changed'],1)
  def test_independent_hides_in_both_orders(self):
   self.login()
   for photo,first,other in [('photo-a','document','sensitive'),('photo-b','sensitive','document')]:
@@ -2075,7 +2091,7 @@ class HeldInboxTests(AdminBase):
   body={'homes':[],'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
   preview=self.request(api+'preview',body)[1]
   original=home_rules.regroup
-  pending=[True]
+  pending=[True,True]
   def regroup(*args):
    result=original(*args)
    if pending:

@@ -2275,13 +2275,20 @@ class Admin:
    elif not want and photo in hidden:hidden.remove(photo)
    else:continue
    self.store.save(e['id'],{'hiddenPhotos':hidden,'revision':edits.get(e['id'],{}).get('revision',0)},admin=True)
- def unhide(self,photos,*,cleanup=False):
-  """Explicit admin restore clears every reason and projection together."""
-  with opened(self.store.db,timeout=10) as db:
+ def locked_events(self,db):
+  # Quality scores may land while reading a large album. Discard that
+  # snapshot and retry outside the write transaction, with a firm bound.
+  for _ in range(4):
    version=db.execute('PRAGMA data_version').fetchone()
    events=self.store.events()
    db.execute('BEGIN IMMEDIATE')
-   if db.execute('PRAGMA data_version').fetchone()!=version:raise FileExistsError
+   if db.execute('PRAGMA data_version').fetchone()==version:return events
+   db.rollback()
+  raise FileExistsError
+ def unhide(self,photos,*,cleanup=False):
+  """Explicit admin restore clears every reason and projection together."""
+  with opened(self.store.db,timeout=10) as db:
+   events=self.locked_events(db)
    # Deleted uploads leave stale ids in event edits. Only the purge path may tidy them.
    if not cleanup and photos&self.store.purged(db):raise FileExistsError
    if getattr(self.store,'uploads',None):
@@ -2395,11 +2402,8 @@ class Admin:
   if kind not in REVIEW_KINDS or action not in ('hide','keep'):raise ValueError('Invalid review decision')
   if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
   with opened(self.store.db,timeout=10) as db:
-   version=db.execute('PRAGMA data_version').fetchone()
-   events=self.store.events()
+   events=self.locked_events(db)
    index=self.review_index(events)
-   db.execute('BEGIN IMMEDIATE')
-   if db.execute('PRAGMA data_version').fetchone()!=version:raise FileExistsError
    pending={i for i, in db.execute("SELECT photo FROM review_items WHERE kind=? AND state='open'",(kind,))}
    chosen=set(photos)&pending&index.keys()
    if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
@@ -3504,10 +3508,8 @@ class Admin:
   # An empty list is a valid choice: none of the frames stays.
   if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
   with opened(self.store.db,timeout=10) as db:
-   version=db.execute('PRAGMA data_version').fetchone()
-   current=self.store.events()
-   db.execute('BEGIN IMMEDIATE')
-   if db.execute('PRAGMA data_version').fetchone()!=version or set(members)&self.store.purged(db):raise FileExistsError
+   current=self.locked_events(db)
+   if set(members)&self.store.purged(db):raise FileExistsError
    if not db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=? AND state='open'",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident)).rowcount:raise FileExistsError
    hide,back,_=self.decide_holds(db,current,'series',set(members)-set(keep),set(keep),who)
   events={f['id']:f['e']['id'] for f in frames}
