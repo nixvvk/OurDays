@@ -1,15 +1,15 @@
 ---
 title: Training and post-import processing
-summary: What the admin Training page does on main today (processing summary, short rounds, two administrators, closed private cards, independent hold reasons) and which parts of post-import processing are still to come.
+summary: What the admin Training page and post-import processing do on main today (processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, collapse by default, per-group undo, and stack-correction learning) and what is still coming later.
 type: flow
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
-verified: 81fc4d6
+sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/filter_audit.py, album/hosting/filter_holds.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
+verified: cc7e665
 ---
 
 # Training and post-import processing
 
-The album screens uploads before publication. The Training page lets administrators answer short rounds, check progress and revisit earlier decisions. Opening the page does not answer any questions. The service can prepare the next round in the background.
+The album screens uploads before publication and runs post-import organisation in the background. The Training page lets administrators answer short rounds, verify filters, review automatic holds, undo runs and check progress without losing any original photo. Opening the page never answers questions or changes the album.
 
 ## Who and goal
 
@@ -27,50 +27,66 @@ flowchart LR
     D --> E
     E --> F["Short round, read only until answered"]
     F --> G["Answer with revision and retry key, or Back"]
+    G --> H["Verified filter holds or per-group series pass"]
+    H --> I["Hidden by filter return or per-group Undo"]
 ```
 
 ## On main now
 
-### Processing summary
+### Processing summary and background queue
 
-The Training page opens with a summary of the latest uploads: photos ready in the album, files held for a decision, background work, optional improvements and technical failures. Failed background jobs can be queued again.
+The Overview and Training pages show a summary of recent uploads and background work: photos ready in the album, files held for a decision, background scoring, optional improvements, technical failures (`jobs.failed`), and any downstream stages waiting behind a failed job (`jobs.blocked`, `jobs.blockedModules`). When failed jobs exist (`jobs.revision` present), administrators can queue them again with **Retry failed jobs** (`POST /api/admin/processing/retry`).
 
-Five module cards follow:
-- Documents and screenshots
-- Private content
-- Similar photos
-- People
-- Event covers
+Background work runs from a durable queue on the home server (`processing.py`) with per-portion limits and event-edit fencing so manual event changes are never overwritten. A restore epoch ensures results from a worker started before a restore are rejected after it.
+
+Five module cards appear on the Training page:
+- **Documents and screenshots**
+- **Private content**
+- **Similar photos**
+- **People**
+- **Event covers**
 
 ### Short rounds
 
-- Opening a round only reads it (`GET /api/admin/training/<module>/round`). New imports and answers can make the next round available automatically. Ask for another with `POST /more`.
-- A round has at most 10 cards. It offers **Later** and **Finish for today**, and keys `1–4` on a computer.
-- Every answer carries the current revision and a retry key. If another administrator already answered the same card, the page shows who answered and what they chose, and moves on without counting it twice.
-- **Back** undoes only your own last answer, and only while the round is open.
-- Private cards (documents and private content) keep the image address in `data-src` and fetch nothing until the administrator taps **Show photo**.
+- Opening a round only reads it (`GET /api/admin/training/<module>/round`). New imports and answers can prepare the next round automatically; ask for another with **Another round** (`POST /more`).
+- Each round has at most 10 cards, offers **Later** and **Finish for today**, and supports desktop keys `1–4`.
+- Every answer carries the current `revision` and a `retry` key. If another administrator already answered the same card, the page shows who answered and what they chose (`409`) and advances without counting it twice.
+- **Back** (`POST /back`) uses `canBack` and `lastQuestion` to undo only your own last answer while the round is open. A finished round is reversed through **Run history**.
+- Private cards (documents and private content) keep the image address in `data-src` and fetch zero bytes until the administrator taps **Show photo**. Switching tabs, logging out, or advancing to the next card closes them again.
 
 ### Independent hold reasons
 
-A photo can be held for more than one reason at once: a manual hide, a privacy check, a document check, a series choice or an import. Choosing "Keep" on one check releases only that check's reason. If another reason still holds the photo, it stays hidden, and the reply says how many are still hidden. Only **Hidden photos** restores a photo everywhere. See [Hide, restore and delete](hide-restore-delete.md).
+A photo can be held for more than one reason at once (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`). Choosing "Keep" on one check or returning a photo from **Hidden by filter** releases only that check's reason. If another reason still holds the photo, it stays hidden and the reply reports `stillHidden`. Global restore lives only in **Hidden photos**. See [Hide, restore and delete](hide-restore-delete.md).
 
-### Background queue
+### Filter rounds, verification, automatic holds, and Hidden by filter
 
-Background work uses a durable queue on the home server. A restore epoch makes sure that results from a worker started before a restore are rejected after it.
+- **Documents and screenshots (`documents`)** brings held documents into short rounds (with a notice when text recognition / `tesseract` is not installed). Marking a held item as ordinary releases only the document hold once the round closes; any manual or privacy hold remains in force.
+- **Private content (`nudity`)** learns three independent zone thresholds (female, male, breast) from short private rounds, with an optional hide reason and plain-language sensitivity labels (no numeric scores shown). When the local screening worker is turned off or misses photos, the card states so plainly; screening never fails open.
+- **Independent verification (`POST /api/admin/training/<module>/audit`)**: before a filter may hide anything automatically, it must pass a separate check on a fixed random sample drawn from a frozen pool of eligible groups (excluding groups used for tuning).
+  - A pass requires at least `minimum` (60) checked groups, zero errors, and a one-sided 95% upper error bound of at most 5% for that frozen population.
+  - Answering **Not sure** counts as an error and is also tracked separately. While a check is running, errors and the bound stay withheld until the final page closes. Confirmed hides take effect when each page closes, even if the check fails. Verification answers do not teach the filter.
+  - When fewer than `minimum` (60) eligible photos exist, the filter stays in suggestions-only mode rather than showing a pass or fail. A changed reader or a restored copy of a checked rule cannot inherit permission.
+- **Automatic holds and Hidden by filter (`GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return`)**:
+  - Once verified, automatic holds apply only to the unreviewed rest of that frozen audit pool, re-checked at commit time against the current rule, reader and policy. New arrivals still go through their own import admission checks.
+  - Held items appear in **Hidden by filter** with closed previews (`data-src` until **Show photo**). Returning a photo releases only that filter's hold (reporting `stillHidden` if another hold remains), teaches the filter never to hide that photo again, and pauses automatic holds for that filter until it is verified again (an already-running verification continues).
+  - Undoing a filter run restores any previous review inbox suggestion and never records a human Keep vote.
 
 ### Similar photos
 
-A [series round](series.md#short-rounds) samples up to ten bursts. Choosing a cover leaves every other frame accessible. Only a separate, confirmed Hide action changes visibility. A background pass respects manual decisions. Undo skips groups changed since the pass.
+See [Series flow](series.md) for the full matching rules. On `main` today:
 
-### Checking filters
-
-Administrators can review automatic holds in Hidden by filter. Returning a photo releases only that filter's hold. A filter must pass a separate verification before it can hide anything automatically. That check applies only to the tested population. New arrivals still pass through admission checks.
+- **Collapse by default; hide only on request.** In **Review groups** (both all-years and per-event views), **Collapse into a stack** is the primary action: ticked frames stay visible and unticked frames stay expandable behind the nearest selected frame, with nothing hidden. **Hide extra frames** is a separate action that requires explicit confirmation. Both series endpoints advertise `collapse: true` so older services are never asked to collapse.
+- **Short rounds across five widths.** A [series round](series.md#short-rounds) samples up to two bursts from each of five width bands (`width-1` closest through `width-5` most varied), at most two groups per event. Choices are **Collapse into one** (`compact`, with an optional cover photo pick from the group), **Keep all** (`all`), **Different moments** (`different`), and **Not sure** (`unsure`). After three rounds (or when no new questions remain), a background pass checks the events for that run.
+- **Learned rule with tie-safe fallback.** The service reserves whole events (one fifth normally, up to one third for small rounds) for held-out checks, excluding overlapping photos from training. Updating the rule requires at least 8 choices of each kind for training and at least 8 independent check answers covering both choices. A tie or worse score keeps the starting rule unchanged and sets `fallback: true`, showing *"Using the default series rule — the learned rule did not beat it on checked examples."*
+- **Undo per group.** Every automatic series pass is journalled per connected group (`scene_journal.py`). Undoing a run (`POST /api/admin/stacks/undo` or **Run history**) restores the prior stacks for each unchanged group and skips only groups touched by later human edits, cover changes, holds, purges or a newer undo — reporting `removed`, `restored`, and `skipped` reasons (`laterEdit`, `laterUndo`, `changed`).
+- **Learning from deliberate stack and cover corrections.** Explicit stack actions — separating a stack (`separate`), hiding extra frames (`hide`), and changing a stack's shown cover photo (`cover`) — each record one current signal per stack (latest cover wins; general photo hides never count; undo removes the signal from future training). Ten active manual signals can trigger a background pass when no round is open. Cover learning uses held-out events (at least 8 training examples and 8 independent checks, keeping the starting rule on a tie). Once the series rule is ready, a new import revisits only groups containing a new photo.
 
 ## Coming later
 
-- **People.** Planned: an **Other faces** list, a per-person automatic naming switch that is off until that person's check passes, **Set by the system** names with **Remove name**, and **Forget** for people who are not relatives.
-- **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
-- **Older backups and Forget.** Forget requests will be kept outside the files a restore replaces. Restoring an older backup will then pause recognition until an administrator applies the later Forget requests again or clears recognition data.
+The admin page already renders controls for the remaining stages where safe and hides or falls back cleanly until their service routes land:
+
+- **People (`#217`–`#229`).** Second face reader, **Other faces** discovery service, held-out library-label tuning, per-person blind verification and explicit **Automatic naming** switch, **Set by the system** removal, and **Forget** (including keeping Forget requests outside replaced backup files so restoring an older backup pauses recognition until later Forgets are applied again or recognition data is cleared).
+- **Event covers (`#230`–`#231`).** Training cover rounds that keep earlier votes and never overwrite a manually chosen cover. Activated once `/api/admin/training` advertises `questions: true` on the `covers` module; until then the existing Event covers screen stays active.
 
 ## Backup and restore
 

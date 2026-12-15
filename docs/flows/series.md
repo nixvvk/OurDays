@@ -3,8 +3,8 @@ title: Series flow
 summary: How the album finds near-identical photos, groups them into stacks, chooses the photo shown, asks the administrator about doubtful groups, and what it never hides by itself.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/Series.md, docs/Series.md, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/test_admin.py]
-verified: f4e97d8
+sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/Series.md, docs/Series.md, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/test_admin.py]
+verified: cc7e665
 ---
 
 # Series flow
