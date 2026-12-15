@@ -1516,7 +1516,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         var bad = zb.CreateEntry("Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg", CompressionLevel.Optimal);
         bad.LastWriteTime = fixedTime;
         using (var bw = new StreamWriter(bad.Open(), new UTF8Encoding(false)))
-            bw.Write(string.Concat(Enumerable.Range(0, 400).Select(i => $"chunk-{i:D4}-{(i * 7919) % 997}-")));
+            bw.Write(string.Concat(Enumerable.Range(0, 150).Select(i => $"chunk-{i:D4}-{(i * 7919) % 997}-")));
         AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/corrupt-mid.jpg.json", """{"people":[{"name":"Sky"}]}""");
         AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg", "good-two-bytes-222", fixedTime);
         AddZipEntry(zb, "Takeout/Google Photos/Photos from 2025/good2.jpg.json", """{"people":[{"name":"Sky"}]}""");
