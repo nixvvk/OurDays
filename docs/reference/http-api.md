@@ -688,6 +688,30 @@ Request `{"revision": "<from the last answer>", "offset"?, "action": "pick", "ev
 
 These routes answer `{"available": false}` (state) or `404` (pictures) when no index exists. The index is made by the recognition worker.
 
+#### GET /api/admin/people/auto-name
+
+An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
+
+#### POST /api/admin/people/auto-name/audit
+
+Send `member`, `revision` and a unique `retry` key on each write. Reuse the key when retrying the same request. After a pause or inconclusive check, `audit.remaining` counts fresh candidates. A new check requires enough unused pictures for the whole sample. Earlier answers stay separate. A passed check still requires an administrator to enable automatic naming.
+
+#### GET /api/admin/people/auto-name/check
+
+With `member`, returns the revision, audit and current questions. Control questions are independent of the recent names page.
+
+#### POST /api/admin/people/auto-name/check
+
+Add `answers` in page order with one string `face` and one `answer` per item. Answers are `yes`, `no` or `unsure`. A confirmed control error pauses automatic naming for that member.
+
+#### POST /api/admin/people/auto-name/toggle
+
+Add the boolean `enabled`. Enabling requires a passed check for the current rule and person.
+
+#### POST /api/admin/people/auto-name/remove
+
+Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically.
+
 #### GET /api/admin/people/other-faces
 
 With administrator access, request `offset` and `limit` (up to 24 groups). The optional `state` is `open`, `later` or `not_relative`. Returns a revision, total and items in descending photo count. Each item lists its id, photo and event counts, years, companion ids and up to six faces. Crops require an administrator session. Keep face ids as strings.

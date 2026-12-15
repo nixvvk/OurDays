@@ -516,6 +516,26 @@ class PersonalNamingTests(AdminBase):
   with opened(store.db) as db:
    self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],1)
 
+ def test_new_blind_cohort_from_a_failed_check(self):
+  from contextlib import closing
+  from hosting import auto_name,face_audit
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db,closing(auto_name.read_index(admin.people.path)) as index:
+   rules,_=auto_name.candidates.inventory(index,db)
+   rule=rules['anna']
+   old={i+10000:f'earlier-{i}' for i in range(100)}
+   face_audit.start(db,'anna',rule,old)
+   for n in range(10):
+    page=face_audit.page(db,'anna',rule)
+    face_audit.check(db,'anna',rule,[(i,'unsure' if not n else 'yes') for i,p in page])
+  def status():return self.request(self.api+'?member=anna')[1]['people'][0]['audit']
+  self.assertEqual(status()['state'],'insufficient')
+  self.post('audit')
+  self.assertEqual((status()['state'],status()['checked']),('running',0))
+  self.assertEqual(status()['remaining'],10)
+
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)
@@ -546,7 +566,21 @@ class PersonalNamingTests(AdminBase):
    self.assertTrue(card['paused'])
    self.assertFalse(card['enabled'])
    self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],109)
-   row=card['recent'][0]
+   shown=[]
+   for start,count in ((0,50),(50,50),(100,9)):
+    cards=self.request(self.api+f'?member=anna&offset={start}')[1]['people']
+    self.assertEqual(len(cards),1)
+    row=cards[0]
+    self.assertEqual((row['total'],len(row['recent'])),(109,count))
+    self.assertEqual(row['nextOffset'],start+50 if start<100 else None)
+    shown.extend(row['recent'])
+   self.assertEqual(len({s['face'] for s in shown}),109)
+   for query in ('?offset=50','?member=anna&offset=-1','?member=anna&offset=0&offset=50'):
+    self.assertEqual(self.request(self.api+query)[0],400)
+   row=shown[-1]
+   panel=self.request(self.api)[1]
+   body=dict(member='anna',retry='oversize',revision=panel['revision'],photo=row['photo'],face=str(2**63))
+   self.assertEqual(self.request(self.api+'/remove',body)[0],400)
    self.post('remove',face=row['face'],photo=row['photo'])
    self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],2)
    self.index()

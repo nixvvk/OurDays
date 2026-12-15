@@ -3884,8 +3884,13 @@ class Handler(BaseHTTPRequestHandler):
     except ImportError:import auto_name
     action=automatic[1] or ''
     if method=='GET' and action in ('','check'):
-     member=parse_qs(urlsplit(self.path).query).get('member',[''])[0]
-     return self.reply(200,auto_name.request(admin,action,member),robots)
+     query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+     member=query.get('member',[''])[0]
+     offsets=query.get('offset',['0'])
+     if (len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]) or len(query.get('member',[]))>1
+         or ('offset' in query and (action or not member))):
+      raise ValueError('Invalid request')
+     return self.reply(200,auto_name.request(admin,action,member,offset=int(offsets[0])),robots)
     if method=='POST' and action:
      return self.reply(200,auto_name.request(admin,action,payload.get('member'),payload),robots)
    if method=='POST' and path=='/api/admin/people/relative':return self.reply(200,admin.add_relative(payload),robots)

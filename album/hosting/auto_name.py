@@ -46,7 +46,7 @@ def stamp(people, db):
             db.execute("SELECT count(*),max(rowid) FROM person_system").fetchone())
 
 
-def request(admin, action, member, payload=None):
+def request(admin, action, member, payload=None, *, offset=0):
     if not isinstance(member,str) or not member and action:
         raise ValueError('Invalid member')
     people,actor = admin.people,admin.actor.name
@@ -83,18 +83,31 @@ def request(admin, action, member, payload=None):
                             crop=f'/api/admin/people/{i}/crop',private=p in private,eventTitle=event.get('title',''))
 
             def status(m):
-                return audit.status(db,m,rules.get(m,''),len(pools.get(m,{})))
+                remaining = len(audit.fresh_pool(db,m,pools.get(m,{})))
+                result = audit.status(db,m,rules.get(m,''),remaining)
+                return dict(result,remaining=remaining)
 
             if not action:
                 rows = []
                 language = admin.store.site_settings()['site']['sourceLanguage']
                 for m,profile in people.members.items():
+                    if member and m != member:
+                        continue
                     info = status(m)
-                    recent = [item(i,p) for i,p in db.execute("""SELECT face,photo FROM person_system
-                                WHERE member=? ORDER BY created DESC,face LIMIT 50""",(m,))
-                              if people.frames.get(i,(None,))[0]==p]
-                    controls = db.execute('SELECT count(*) FROM person_system WHERE member=? AND control=1',(m,)).fetchone()[0]
+                    # Page after eligibility checks so a hidden photo cannot
+                    # create a hole or disclose itself through the totals.
+                    controls = total = 0
+                    recent = []
+                    for i,p,c in db.execute("""SELECT face,photo,control FROM person_system
+                                 WHERE member=? ORDER BY created DESC,face""",(m,)):
+                        if p not in people.visible or people.frames.get(i,(None,))[0]!=p:
+                            continue
+                        controls += c == 1
+                        if offset <= total < offset+50:
+                            recent.append(item(i,p))
+                        total += 1
                     rows.append(dict(member=m,name=profile['name'][language],controls=controls,
+                                     total=total,nextOffset=offset+50 if total>offset+50 else None,
                                      enabled=audit.enabled(db,m,rules.get(m,'')),
                                      paused=info['state']=='paused',audit=info,recent=recent))
                 return dict(revision=version,people=rows)
@@ -108,7 +121,8 @@ def request(admin, action, member, payload=None):
             removals = {}
             if action=='remove':
                 face = payload.get('face')
-                if not isinstance(face,str) or not re.fullmatch('[1-9][0-9]{0,17}',face):
+                if (not isinstance(face,str) or not re.fullmatch('[1-9][0-9]{0,18}',face)
+                        or int(face) > 2**63-1):
                     raise ValueError('Invalid face')
                 removals[int(face)] = payload.get('photo')
             if action=='check':
@@ -136,7 +150,7 @@ def request(admin, action, member, payload=None):
                 if rev!=ready and not (action=='remove' or action=='toggle' and payload.get('enabled') is False):
                     raise FileExistsError
                 if action=='audit':
-                    if len(pools.get(member,{}))<100:
+                    if status(member)['remaining']<100:
                         raise FileExistsError
                     audit.start(db,member,rule,pools[member])
                 elif action=='toggle':
