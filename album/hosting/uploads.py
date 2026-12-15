@@ -715,7 +715,7 @@ class UploadStore:
   # fallback (or a demo callback) is not evidence that Tesseract runs.
   self.document_check=self.available and ocr_function is None
   self.document_failed=False;self.privacy_ok=None
-  with self.connect() as con:
+  with closing(self.connect()) as con, con:
    con.executescript('''
     CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
     CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);

@@ -95,9 +95,15 @@ class ProcessingQueueTests(unittest.TestCase):
   self.assertEqual(q.progress(db),{'done':5,'stale':10})
 
  def test_hold_move_merge_date_and_people_fence_just_the_current_inputs(self):
+  import sqlite3
   from hosting.uploads import UploadStore
-  uploads=UploadStore(self.store.webroot,self.store.db,start_worker=False)
+  from contextlib import closing
+  # Check deterministic close even on systems that allow deleting an open file.
+  schema_connection=self.enterContext(closing(sqlite3.connect(self.store.db)))
+  with patch.object(UploadStore,'connect',return_value=schema_connection):
+   uploads=UploadStore(self.store.webroot,self.store.db,start_worker=False)
   self.addCleanup(uploads.close)
+  with self.assertRaises(sqlite3.ProgrammingError):schema_connection.execute('SELECT 1')
   db,q=self.db,self.queue
   with db:
    for name in ('one','two'):
