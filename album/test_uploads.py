@@ -764,17 +764,27 @@ class SeveralModelTests(unittest.TestCase):
   self.assertEqual(group_features(photos,prints),[2,4,4.0,8.0,8.0,5.0,5.0])
   self.assertIsNone(group_features(photos,{'a':prints['a']}))
   self.assertIsNone(group_features([photos[0],{'id':'b','date':''}],prints))
- def test_model_is_learned_only_from_enough_decisions_and_separates_tight_from_loose(self):
-  from hosting.uploads import fit_several,several_probability,SEVERAL_DEFAULT,SEVERAL_MIN_DECISIONS
+ def test_early_bias_balanced_weights_and_held_out_fallback(self):
+  from hosting.uploads import fit_several,several_probability,SEVERAL_DEFAULT,scene_model
   tight=[2,2,2.0,5.0,5.0,2.0,2.0];loose=[5,24,18.0,40.0,30.0,50.0,20.0]
-  rows=[(tight,n%20==0) for n in range(SEVERAL_MIN_DECISIONS)]+[(loose,n%2==0) for n in range(SEVERAL_MIN_DECISIONS)]
-  self.assertIsNone(fit_several(rows[:50]))
-  self.assertIsNone(fit_several([(tight,False)]*SEVERAL_MIN_DECISIONS))
-  model=fit_several(rows);self.assertEqual(model['decisions'],len(rows))
-  self.assertLess(several_probability(model,tight),.15);self.assertGreater(several_probability(model,loose),.35)
-  # The built-in model stacks a tight pair and leaves a long, varied burst alone.
-  self.assertLess(several_probability(SEVERAL_DEFAULT,[2,3,3.0,6.0,6.0,2.0,2.0]),.15)
-  self.assertGreater(several_probability(SEVERAL_DEFAULT,[8,30,20.0,45.0,35.0,60.0,25.0]),.15)
+  self.assertEqual(scene_model([]),SEVERAL_DEFAULT)
+  for n in (1,7,30):
+   initial=scene_model([(tight,True)]*n)
+   self.assertEqual(initial['weights'],SEVERAL_DEFAULT['weights'])
+   self.assertGreater(initial['bias'],SEVERAL_DEFAULT['bias'])
+  rows=[(tight,False),(loose,True)]*8
+  self.assertIsNone(fit_several(rows[:-1]))
+  learned=fit_several(rows)
+  self.assertEqual(learned['decisions'],16)
+  self.assertNotEqual(learned['weights'],SEVERAL_DEFAULT['weights'])
+  self.assertAlmostEqual(learned['starter'],40/56)
+  self.assertLess(several_probability(learned,tight),.15)
+  self.assertGreater(several_probability(learned,loose),.35)
+  self.assertLess(fit_several(rows*10)['starter'],learned['starter'])
+  bad=scene_model(rows*2,validation=[(tight,True),(loose,False)])
+  self.assertEqual(bad['weights'],SEVERAL_DEFAULT['weights'])
+  self.assertTrue(bad['fallback'])
+  self.assertEqual(scene_model(rows),scene_model(rows))
 
 def photo_at(seed,date,place=None):
  """A test picture with a capture date and, when `place` is given, coordinates."""

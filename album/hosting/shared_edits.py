@@ -2946,16 +2946,16 @@ class Admin:
 
  def several_model(self, db, events):
   """The "would this family keep more than one frame?" model: learned from the family's own decisions once there are enough, the built-in one until then."""
-  try:from .uploads import group_features,fit_several,SEVERAL_DEFAULT
-  except ImportError:from uploads import group_features,fit_several,SEVERAL_DEFAULT
+  try:from .uploads import group_features,scene_model
+  except ImportError:from uploads import group_features,scene_model
   key=db.execute('SELECT max(id),count(*) FROM event_series_choices').fetchone()
   if getattr(self,'several_cache',None) and self.several_cache[0]==key:return self.several_cache[1]
   index={p['id']:p for e in events for p in e['photos']};data=[]
-  for encoded,kept in db.execute('SELECT photos,kept FROM event_series_choices').fetchall():
+  for encoded,kept,event in db.execute("SELECT photos,kept,event FROM event_series_choices WHERE action!='series-different' ORDER BY id").fetchall():
    members=json.loads(encoded);kept=json.loads(kept) if kept else []
    if kept and all(i in index for i in members):
-    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1))
-  model=fit_several(data) or SEVERAL_DEFAULT;self.several_cache=(key,model)
+    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1,event))
+  model=scene_model(data);self.several_cache=(key,model)
   return model
 
  def stack_run(self, batch='', seconds=15, apply=True):
@@ -3048,18 +3048,19 @@ class Admin:
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    keepers.update(r[0] for r in version[4])
    rows={r[0]:r for r in version[3]}
-   choices=db.execute("SELECT photos,kept FROM event_series_choices WHERE kept!='' ORDER BY id").fetchall()
+   answers=db.execute("SELECT count(*) FROM event_series_choices").fetchone()[0]
+   choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
   events=self.review_events();hidden=self.hidden_ids()
   index={p['id']:p for e in events for p in e['photos']}
   data=[]
-  for group,answer in choices:
+  for group,answer,event_id in choices:
    keys=json.loads(group);kept=json.loads(answer)
    if kept and all(i in index for i in keys):
     photos=[index[i] for i in keys]
     features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
-    if features:data.append((features,len(kept)>1))
+    if features:data.append((features,len(kept)>1,event_id))
   model=engine.scene_model(data)
   # Use only framing from an existing, opted-in index. Never read vectors or write crops.
   boxes={}
@@ -3129,7 +3130,7 @@ class Admin:
      after.append((ident,eid,cover,members[1],batch,json.dumps(members),round(chance,4),stamp,cover))
      gain+=len(part)-1
     settled+=1
-  report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':len(data)}
+  report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
   if not apply:return report
   with self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')

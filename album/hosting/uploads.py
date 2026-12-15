@@ -198,25 +198,30 @@ def group_features(photos,fingerprints):
 
 # "Would this family keep more than one frame of the group?" A small logistic model over group_features.
 # These starting values were fitted to 1,065 decisions of one family (numbers only); once a family has decided
-# enough groups itself, fit_several learns from its own decisions instead.
+# enough groups itself, fit_several learns from its own decisions with a gradually decreasing starter weight.
 SEVERAL_DEFAULT={'mean':[2.6441,16.6948,14.7157,32.5715,29.6732,5.3765,4.1296],'scale':[1.0237,5.3042,3.6558,10.0807,8.1274,6.9363,5.2251],
  'weights':[0.7713,0.3347,-0.1237,0.0419,-0.0152,-0.042,0.2078],'bias':-1.9661,'decisions':0}
-SEVERAL_MIN_DECISIONS=200  # decided groups, with at least SEVERAL_MIN_EACH of each answer, before a family's own model is used
-SEVERAL_MIN_EACH=20
-def fit_several(rows,steps=300,rate=.5,penalty=.01):
- """rows: [(group_features, kept_more_than_one)]. Returns the model, or None when there are too few decisions to learn from."""
+SEVERAL_MIN_EACH=8
+
+def fit_several(rows,steps=80,rate=.18,penalty=.01):
+ """Fit in the starter coordinates, then shrink toward the shipped parameters."""
  rows=[(f,bool(y)) for f,y in rows if f];positive=sum(y for _,y in rows)
- if len(rows)<SEVERAL_MIN_DECISIONS or min(positive,len(rows)-positive)<SEVERAL_MIN_EACH:return None
- size=len(rows[0][0]);mean=[sum(f[k] for f,_ in rows)/len(rows) for k in range(size)]
- scale=[math.sqrt(sum((f[k]-mean[k])**2 for f,_ in rows)/len(rows)) or 1 for k in range(size)]
- data=[([(f[k]-mean[k])/scale[k] for k in range(size)],y) for f,y in rows];weights=[0.]*size;bias=0.
+ if min(positive,len(rows)-positive)<SEVERAL_MIN_EACH:return None
+ base=SEVERAL_DEFAULT
+ data=[([max(-4,min(4,(v-m)/s)) for v,m,s in zip(f,base['mean'],base['scale'])],y) for f,y in rows]
+ weights=base['weights'][:];bias=base['bias']
  for _ in range(steps):
-  slope=[0.]*size;lift=0.
+  slope=[0.]*len(weights);lift=0.
   for x,y in data:
    error=1/(1+math.exp(-max(-30,min(30,bias+sum(w*v for w,v in zip(weights,x))))))-y;lift+=error
-   for k in range(size):slope[k]+=error*x[k]
-  weights=[w-rate*(g/len(data)+penalty*w) for w,g in zip(weights,slope)];bias-=rate*lift/len(data)
- return {'mean':[round(v,4) for v in mean],'scale':[round(v,4) for v in scale],'weights':[round(v,4) for v in weights],'bias':round(bias,4),'decisions':len(rows)}
+   for k,v in enumerate(x):slope[k]+=error*v
+  weights=[w-rate*(g/len(data)+penalty*(w-initial)) for w,g,initial in zip(weights,slope,base['weights'])]
+  bias-=rate*lift/len(data)
+ starter=40/(40+len(rows))
+ def mix(a,b):return starter*a+(1-starter)*b
+ return {**base,'weights':list(map(mix,base['weights'],weights)),'bias':mix(base['bias'],bias),
+         'decisions':len(rows),'starter':starter}
+
 def several_probability(model,features):
  """Chance (0-1) that more than one frame of the group is worth keeping."""
  score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
@@ -337,15 +342,29 @@ def scene_partition(ids,prints,details,quality,protected,probability):
    bins[c].append(k)
  return list(bins.values())
 
-def scene_model(rows):
- """Start from the shipped model. Early answers adjust it without fitting noisy weights."""
- learned=fit_several(rows)
- if learned:return learned
- rows=[(f,y) for f,y in rows if f]
- if not rows:return SEVERAL_DEFAULT
- # Regularise the intercept toward the starter model, one small update per answer.
- residual=sum(float(y)-several_probability(SEVERAL_DEFAULT,f) for f,y in rows)
- return {**SEVERAL_DEFAULT,'decisions':len(rows),'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(rows))))}
+def scene_model(rows,validation=None):
+ """Early votes move only the intercept. Keep a whole event together for evaluation."""
+ usable=[r for r in rows if r[0]]
+ if not usable:return SEVERAL_DEFAULT
+ if validation is None:
+  validation=[]
+  events=sorted({r[2] for r in usable if len(r)>2},key=lambda k:hashlib.sha256(k.encode()).digest())
+  if len(events)>=5:
+   reserved=set(events[:len(events)//5])
+   train=[r for r in usable if len(r)<3 or r[2] not in reserved]
+   if min(sum(bool(r[1])==choice for r in train) for choice in (True,False))>=SEVERAL_MIN_EACH:
+    validation=[r[:2] for r in usable if len(r)>2 and r[2] in reserved]
+    usable=train
+ pairs=[r[:2] for r in usable]
+ model=fit_several(pairs)
+ if model is None:
+  residual=sum(float(y)-several_probability(SEVERAL_DEFAULT,f) for f,y in pairs)
+  model={**SEVERAL_DEFAULT,'decisions':len(pairs),
+         'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(pairs))))}
+ if validation:
+  def loss(m):return sum((several_probability(m,f)-float(y))**2 for f,y in validation)
+  if loss(model)>loss(SEVERAL_DEFAULT):return {**SEVERAL_DEFAULT,'fallback':True}
+ return model
 
 def sharpness(path):
  """How much fine detail a picture holds, measured on a copy reduced to 640 px so frames of different sizes compare. Higher is sharper."""
