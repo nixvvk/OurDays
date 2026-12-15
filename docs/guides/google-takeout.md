@@ -54,7 +54,7 @@ Do this on a computer with enough free disk space for your photo library (if you
 
 ## 4. Prepare the folder and open Our Days
 
-1. **Keep all `.zip` parts together in one folder** (on versions of the Our Days import app with direct Takeout ZIP reading, you can pick the folder containing `takeout-...-001.zip`, `takeout-...-002.zip`, and so on directly without unpacking; if your version expects an extracted folder, extract all `.zip` parts into one single folder and merge them when asked so `Takeout/Google Photos/...` keeps every `.json` file next to its photo).
+1. **Keep all `.zip` parts together in one folder** (the Windows app reads the folder containing `takeout-...-001.zip`, `takeout-...-002.zip`, and so on directly, without unpacking; you can also extract all parts into one single folder, merging them when asked, so `Takeout/Google Photos/...` keeps every `.json` file next to its photo).
    - Check that you have enough free space before downloading (and before extracting, if unpacking), and keep the folder on a local disk.
 2. Open the **Our Days** import app on Windows and choose **Google Photos Takeout**, then pick the folder containing your Takeout `.zip` parts or extracted `Takeout` / `Google Photos` folder.
 3. Wait for the local scan to finish. Nothing is uploaded during scanning—the app only counts photos, reads `.json` dates/places/people, and checks supported formats (JPEG, PNG, HEIC, HEIF, WebP).
@@ -73,6 +73,6 @@ Do this on a computer with enough free disk space for your photo library (if you
 - **Your Google account stays yours.** Never share your Google password, Takeout download links or raw Takeout archives with anyone else or upload them to an assistant or cloud service.
 - **No originals are modified.** Our Days reads your Takeout folder read-only and leaves your Google Photos account untouched.
 - **Photos in both a year folder and an album folder:** Google Takeout often exports the same photo twice (once in `Photos from YYYY` and once in an album folder). The home album detects exact duplicates by file hash so duplicates are never published twice.
-- **Missing dates or people:** If a photo's `.json` sidecar was missing (for example, because one `.zip` part was not extracted), the app falls back to EXIF dates inside the image and lets you tag people manually during review.
+- **Missing dates or people:** If a `.zip` part is missing, the app names the missing parts and sends nothing unless you choose to import the parts you have. Photos whose `.json` sidecar is not there use the EXIF date inside the image and need people tagged by hand during review.
 - **Google Photos favourites:** Favourites marked in Google Photos are not carried over into the family album (the import contract has no favourite field); family members mark favourites inside Our Days instead.
 - **Private photos and screenshots:** Review your selection before sending. Common screenshot filenames are skipped locally, and the home album checks uploads for documents and screenshots (and private content when the optional local privacy check is enabled). See [First import](../flows/import.md) for the full list of checks.
