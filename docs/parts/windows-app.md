@@ -78,6 +78,8 @@ For Takeout the engine pairs each photo with a JSON sidecar in the same folder o
 - `photoTakenTime.timestamp`, as an instant;
 - `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range.
 
+A Takeout export can also hold other Google products, such as `Takeout/Drive/` or `Takeout/Fit/`. When the ZIP parts or the chosen folder contain a Google Photos folder (`Google Photos`, or a localized name such as `Google Фото`, directly or under `Takeout/`), the app reads only that folder, never opens the other products' files, and reports their photos and JSON files as "Other Google products not read".
+
 The report on the Album page lists these counts: photos found, files skipped, Matched, Missing, Ambiguous and Invalid sidecars, photos with labels, photos with sidecar dates, photos with sidecar locations. It contains no names or paths.
 
 ### Selection rules
