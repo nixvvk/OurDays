@@ -198,6 +198,25 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(other.read_bytes(), b"untouched")
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_retire_with_legacy_windows_output(self):
+        service = self.retired()
+        folder = self.base / "Альбом"
+        self.folder.rename(folder)
+        self.folder = folder
+        self.config["folder"] = str(folder)
+        write(self.root / "config.json", self.config)
+        service = manager.Manager(self.root)
+        buffer = io.BytesIO()
+        output = io.TextIOWrapper(buffer, encoding="cp1252", errors="strict", write_through=True)
+        with patch("sys.stdout", output), patch("sys.stdin", io.StringIO("no\n")):
+            self.assertFalse(erase(service))
+        message = buffer.getvalue().decode("cp1252")
+        self.assertIn("Permanently remove", message)
+        self.assertIn("album.sqlite3", message)
+        self.assertIn(ascii(str(folder / "album.sqlite3")), message)
+        self.assertEqual(message.count("Type ERASE to confirm"), 1)
+        self.assertTrue((self.folder / "album.sqlite3").is_file())
+
     def test_retire_cancel_links_changes_and_certificates(self):
         service = self.retired()
         ca = self.folder / "https/ca.crt"

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import sys
 
 from .host import read
 
@@ -93,15 +94,32 @@ def inventory(service, backup):
     return items, keep
 
 
+def console_output():
+    # Windows pipes can use a legacy code page even with a Unicode terminal.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+
+
+def display_path(path):
+    # Don't turn distinct folder names into the same row of question marks.
+    text = str(path)
+    try:
+        text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except UnicodeEncodeError:
+        return ascii(text)
+    return text
+
+
 def erase(service, backup=None):
+    console_output()
     items, keep = inventory(service, backup)
     print("Permanently remove / Видалити назавжди")
     print("Site, database, uploads, originals and settings / Сайт, база даних, знімки, оригінали й налаштування")
     for path, entries in items.items():
-        print(f"  {path}  ({sum(stat.S_ISREG(i[2]) for _, i in entries)} files / файлів)")
+        print(f"  {display_path(path)}  ({sum(stat.S_ISREG(i[2]) for _, i in entries)} files / файлів)")
     print("Keep computer settings, releases, address and certificates / Зберегти системні налаштування, версії, адресу й сертифікати")
     for path in keep:
-        print(" ", path)
+        print(" ", display_path(path))
     if backup is None:
         print("Keep all backups / Зберегти всі резервні копії")
     else:
