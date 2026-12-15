@@ -73,7 +73,7 @@ sequenceDiagram
 
 ### On Windows
 
-1. Person: chooses "Google Photos Takeout" or "Photo folder on this PC" and a folder. The folder is scanned in place (including JPEG/PNG EXIF dates and Takeout sidecars).
+1. Person: chooses "Google Photos Takeout" or "Photo folder on this PC" and a folder. For step-by-step instructions on requesting and downloading a Google Photos export, see [Export your photos from Google Photos (Google Takeout)](../guides/google-takeout.md). The folder is scanned in place (including JPEG/PNG EXIF dates and Takeout sidecars).
 2. Person: reads the counts, optionally presses "Copy counts only", then pastes the album address and presses "Connect".
 3. On Step 3 ("Who belongs in the album?"): when the album advertises `recordsSenders: true`, the person can pick "Who is sending these photos?" or leave "Rather not say" (remembered per album, visible only to administrators). When the album advertises `scans: true`, the person can tick "Are these scans of old photos?" to ignore scanner dates and give the folder one year or "Year unknown". On a PC without history, a start date 30 days before the album's newest visible photo may be suggested. For Takeout, the person maps each Google label to an album member or "Keep out" ("Keep out" blocks the whole photo); for an ordinary folder no labels exist.
 4. Person: reviews the photos page by page, ticks photos, ticks members and presses "Apply to checked". Nothing starts selected.
