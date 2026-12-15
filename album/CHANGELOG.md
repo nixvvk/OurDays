@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The TV follows the album's design
+
+The TV menus now follow the design chosen in Album settings: Light gives a calm light menu readable from the sofa, Dark keeps the dark menu, and Christmas adds gold touches, a fir branch and a still row of lights. Nothing on the TV moves, so slow TVs stay fast, and slideshows always stay plain black. The TV picks up a change when it opens, wakes or refreshes. Checked: page tests for contrast, motion, the slideshow and outside files, and a look in a browser with made-up settings. Not checked: a real TV. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-15 — The Windows app recognises a restored album
 
 The Windows app now remembers each album by its id, not its address. When an album has been restored from a backup, the app keeps the family's choices but forgets what it thought was already sent and any unfinished import, so it checks again. Older saved choices carry over without their history. Checked: on GitHub's Windows computers, with a moved address, a restore, a second album and an old save. Not checked: a real PC. No deployment.
