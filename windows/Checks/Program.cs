@@ -1501,7 +1501,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     Check(mixLib.LoosePhotosIgnored == 1 && mixLib.Counts().Contains("Loose photos in folder"),
         "stray loose photo count is reported separately");
     // Sidecar memory cap check.
-    await Refused(() => { Library.ScanArchivesCore(mixLib.ArchivePaths!, default, null, mixDir, 0, maxTotalSidecarBytes: 10); return Task.CompletedTask; },
+    await Refused(() => { Library.ScanArchives(mixLib.ArchivePaths!, default, null, mixDir, maxTotalSidecarBytes: 10); return Task.CompletedTask; },
         "sidecar memory cap throws clear ImportProblem");
     mixLib.ReleaseArchives();
 

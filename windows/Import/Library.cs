@@ -199,7 +199,7 @@ public sealed record Library(
     int LoosePhotosIgnored = 0)
 {
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
-    internal const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
+    public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
     private const int MaxExifReadBytes = 65536;
     internal ZipArchivePool? ArchivePool { get; init; }
 
@@ -332,8 +332,9 @@ public sealed record Library(
         IEnumerable<string> zipPaths,
         CancellationToken stop = default,
         IProgress<int>? progress = null,
-        string? logicalRoot = null) =>
-        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: MaxTotalSidecarBytes);
+        string? logicalRoot = null,
+        long maxTotalSidecarBytes = MaxTotalSidecarBytes) =>
+        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes);
 
     internal static Library ScanArchivesCore(
         IEnumerable<string> zipPaths,
