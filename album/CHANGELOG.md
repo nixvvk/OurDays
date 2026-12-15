@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Other faces and automatic naming on the admin page
+
+The admin page is ready for two new face screens, which appear once the album service offers them. Other faces groups recurring unnamed faces so you can name only the ones you have looked at. Automatic naming shows for each person how well a check went and can be switched on only after that person's check has passed; nothing turns on by itself, and any name the system set can be removed with one click. Checked: 130 page tests, in English and Ukrainian, and a browser rehearsal at phone width. No deployment.
+
+Requested by the maintainer. Built by the coding agents and merged by the reviewer.
 ## 2026-12-15 — Windows import reads only Google Photos from Takeout
 
 A Google Takeout download can include Drive, Fit and other Google products next to Google Photos. The Windows import app now reads only the Google Photos part and says how many other files it left alone, so a scanned document from Drive is never offered as a family photo. Checked: the Windows checks, including split and mixed exports. No deployment.

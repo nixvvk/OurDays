@@ -188,6 +188,17 @@
    <div id="training-hidden-list" class="admin-grid"></div>
    <button type="button" class="text-button" id="training-hidden-more" hidden>Показати ще</button>
   </div>
+  <div id="training-other-faces" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Інші обличчя</h3><div class="people-tabs" id="other-faces-tabs"><button type="button" class="text-button" data-other-tab="open" aria-pressed="true">Очікують</button><button type="button" class="text-button" data-other-tab="later" aria-pressed="false">На потім</button><button type="button" class="text-button" data-other-tab="not_relative" aria-pressed="false">Не родич</button></div></div>
+   <p id="other-faces-status" class="muted" role="status"></p>
+   <div id="other-faces-list"></div>
+  </div>
+  <div id="training-autoname" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Автоназивання</h3></div>
+   <p id="autoname-status" class="muted" role="status"></p>
+   <div id="autoname-list"></div>
+   <div id="autoname-check" class="training-round" hidden></div>
+  </div>
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2><p class="muted">На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.</p>
