@@ -3046,7 +3046,7 @@ class Admin:
   except FileExistsError:self.scene_progress={'busy':False,'stale':True}
   except Exception:self.scene_progress={'busy':False,'failed':True}
 
- def scene_run(self,apply=True,progress=None):
+ def scene_run(self,apply=True,progress=None,prepare=None):
   """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
   try:from . import uploads as engine
   except ImportError:import uploads as engine
@@ -3149,21 +3149,25 @@ class Admin:
   report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
   report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
-  with self.import_review_lock,self.store.connect() as db:
-   db.execute('BEGIN IMMEDIATE')
+  def commit(db):
    if version!=self.scene_version(db):raise FileExistsError()
    db.executemany('INSERT OR IGNORE INTO photo_quality(photo,sharp) VALUES(?,?)',measured.items())
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
-   if after:
+   if after or prepare:
     try:from . import scene_journal
     except ImportError:import scene_journal
-    scene_journal.record(db,batch,before,after,report,expected=dict(version[-1]))
+    scene_journal.record(db,batch,before,after,report,prepare,expected=dict(version[-1]))
+   if after:
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
    db.execute('DELETE FROM scene_review')
    db.execute('INSERT INTO scene_review VALUES(?,?,?,?)',(batch,json.dumps({'pending':pending,'retained':sorted(retained-hidden)}),json.dumps(report),version[1][1] or 0))
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'scene-auto',str(gain),'','series',getattr(self.actor,'name','')))
+  if prepare:return commit
+  with self.import_review_lock,self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   commit(db)
   return report
 
  def scene_undo(self,batch):
@@ -4062,6 +4066,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    except ImportError:import document_rounds, privacy_rounds
    server.uploads.processing_handlers['documents']=document_rounds.Documents(server.admin)
    server.uploads.processing_handlers['nudity']=privacy_rounds.Privacy(server.admin)
+   try:from . import series_rounds
+   except ImportError:import series_rounds
+   server.uploads.processing_handlers['series']=series_rounds.Series(server.admin)
   server.name_checks=Checks(server.admin)
  return server
 def administrator_passwords():
