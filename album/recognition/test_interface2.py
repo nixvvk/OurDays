@@ -101,6 +101,17 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(sparse['people']['a']['agreement']['policy'],'starter')
         self.assertIsNone(sparse['people']['a']['agreement']['per100'])
 
+    def test_strict_candidates_are_separate_from_questions(self):
+        rows = self.check()['faces']
+        self.assertTrue(rows[0]['reference'])
+        self.assertEqual(rows[80]['eligible'],'a')
+        self.assertFalse(rows[80]['reference'])
+        self.readings['80'][0]['strong'] = False
+        self.assertIsNone(self.check()['faces'][80]['eligible'])
+        self.readings['80'][0]['strong'] = True
+        self.assertIsNone(self.check(saved(is_not=['a']))['faces'][80]['eligible'])
+        self.assertIsNone(self.check(saved(who='a'))['faces'][80]['eligible'])
+
     def test_parent_overrides_and_vetoes(self):
         veto = saved(is_not=['a', 'c'])
         for answer in (veto, saved(nobody=True), saved()):
