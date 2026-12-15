@@ -102,6 +102,7 @@ func checkTakeoutRepeat(_ data: Data) async throws {
         let store = try HistoryFile(package:parts[0],root:dir,takeout:true)
         var history = try store.load()
         try history.connect(address,album:info)
+        try history.selectTakeoutZone(.current)
         let export = try TakeoutLibrary.read(.archives(parts.reversed()),history:history)
         for p in export.catalog.people {
             history.policy.rules[p.id] = .include
@@ -118,6 +119,45 @@ func checkTakeoutRepeat(_ data: Data) async throws {
         precondition(check.disputed == [shots[0].id] && check.remaining(shots).isEmpty)
         try check.record(shots, page:page)
         precondition(check.matches.count == 30 && check.remaining(shots).count == added)
+        if added == 1 {
+            // Decline name/link changes, then lose the connection before sending the only new photo.
+            // A restart reopens the full library and has no in-memory exact comparison.
+            let offline = TakeoutPeer(pictures)
+            let client = try AlbumClient(address) { try await offline.exchange($0) }
+            let remaining = check.remaining(shots)
+            // No batch ID exists yet if the service goes away at discovery.
+            let disconnected = try AlbumClient(address) { _ in throw TransferError.connection }
+            var early = Transfer(client:disconnected,store:store,history:history,read:{ _ in preconditionFailure() },update:{ _ in })
+            do { _ = try await early.run(remaining,expected:info); preconditionFailure() } catch TransferError.connection {}
+            let checkpoint = try store.load()
+            precondition(checkpoint.pending == nil && checkpoint.unfinished)
+            var replacement = checkpoint
+            let other = TimeZone(secondsFromGMT:TimeZone.current.secondsFromGMT() == 0 ? 3600 : 0)!
+            do {
+                try replacement.selectTakeoutZone(other)
+                preconditionFailure("Reopened with another time zone before batch creation")
+            } catch TakeoutIssue.zone {}
+            precondition(checkpoint.resumable(shots).map(\.id) == remaining.map(\.id))
+            precondition(checkpoint.resumable(shots.filter { $0.id != remaining[0].id }).isEmpty)
+            let cleared = try store.setAside(checkpoint)
+            precondition(!cleared.unfinished && cleared.resumable(shots).count == shots.count)
+            var stopped = Transfer(client:client,store:store,history:history,read:{ _ in throw TransferError.connection },update:{ _ in })
+            do { _ = try await stopped.run(remaining,expected:info); preconditionFailure() } catch TransferError.connection {}
+            let saved = try store.load()
+            precondition(saved.pending != nil && saved.resumable(shots).map(\.id) == remaining.map(\.id))
+            var resumed = Transfer(client:client,store:store,history:saved,read:{ shot in
+                guard shot.id == remaining[0].id else {
+                    print("Resume tried to upload a previously matched photo")
+                    throw TransferError.changed
+                }
+                return try export.image(shot)
+            },update:{ _ in })
+            let resumedReport = try await resumed.run(shots,expected:info)
+            let finished = try store.load()
+            precondition(resumedReport.added == 1 && !finished.unfinished)
+            do { _ = try store.setAside(saved); preconditionFailure() } catch TransferError.changed {}
+            try store.save(history)
+        }
         let refs = Set(page.results.compactMap(\.ref))
         do { _ = try await review.approve(refs,verify:{}); preconditionFailure() } catch TransferError.connection {}
         let receipt = try await review.retry(verify:{})

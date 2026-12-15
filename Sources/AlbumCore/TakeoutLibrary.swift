@@ -106,7 +106,7 @@ public struct TakeoutLibrary: Sendable {
     public static func read(_ source: TakeoutSource, history: History, zone: TimeZone = .current,
                             progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> Self {
         guard let secret = history.takeoutKey else { throw ImportProblem.changed }
-        guard history.pending == nil || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
+        guard !history.unfinished || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
         let before = try archiveStamps(source)
         var inaccessible = Set<String>()

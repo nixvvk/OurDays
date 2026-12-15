@@ -31,7 +31,7 @@ final class Wizard: ObservableObject {
     @Published var connecting = false
     @Published var checkingNames = false
     @Published var repeatCheck = TakeoutRepeat()
-    var toSend: [Shot] { repeatCheck.remaining(plan.ready) }
+    var toSend: [Shot] { history.resumable(repeatCheck.remaining(plan.ready)) }
     var checkedAll: Bool { repeatCheck.checked.isEmpty || repeatCheck.checked.count == plan.ready.count }
     @Published var address = "" { didSet { if address != oldValue { clearComparison() } } }
     @Published private(set) var comparison: LibraryComparison?
@@ -223,7 +223,7 @@ final class Wizard: ObservableObject {
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {
-        guard let export = source?.takeout, history.pending == nil, !busy, !connecting else { return }
+        guard let export = source?.takeout, !history.unfinished, !busy, !connecting else { return }
         var selection = policy
         var kinds = selection.takeoutKinds ?? [:]
         kinds[card] = pet

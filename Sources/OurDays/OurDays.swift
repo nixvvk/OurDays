@@ -54,7 +54,7 @@ struct WizardView: View {
                             .foregroundStyle(muted)
                     }
                 }
-                if !model.busy && !model.exporting && model.history.pending != nil {
+                if !model.busy && !model.exporting && model.history.unfinished {
                     HStack {
                         Text(previewText("An import is unfinished.", "Є незавершений імпорт."))
                         Button(previewText("Set aside this import…", "Відкласти цей імпорт…")) {
@@ -245,7 +245,7 @@ struct WizardView: View {
             Button(human) { model.setGoogleKind(person.id, pet: false) }
             Button(pet) { model.setGoogleKind(person.id, pet: true) }
             Button(unknown) { model.setGoogleKind(person.id, pet: nil) }
-        }.frame(width: 92).disabled(model.history.pending != nil)
+        }.frame(width: 92).disabled(model.history.unfinished)
     }
 
     private var people: some View {
@@ -407,7 +407,11 @@ struct WizardView: View {
         let count = model.plan.ready.count
         let matches = model.comparison?.count(at: model.address)
         return VStack(alignment: .leading, spacing: 9) {
-            if !model.repeatCheck.checked.isEmpty {
+            if model.history.takeoutSelection != nil {
+                total(previewText("Selected for this unfinished import", "Вибрано для цього незавершеного імпорту"), model.toSend.count)
+                Text(previewText("Resume checks only your previous selection. To compare other files, set this import aside.",
+                                 "Продовження перевірить лише попередній вибір. Щоб порівняти інші файли, відкладіть цей імпорт."))
+            } else if !model.repeatCheck.checked.isEmpty {
                 total(previewText("Exact matches skipped", "Пропущено точних збігів"), model.repeatCheck.matches.count)
                 total(previewText("Set aside for review", "Відкладено для перевірки"), model.repeatCheck.disputed.count)
                 total(previewText("Still to check", "Залишилось перевірити"), count - model.repeatCheck.checked.count)
@@ -453,7 +457,7 @@ struct WizardView: View {
                model.address.hasPrefix("https://"), !model.comparing {
                 Button(previewText("Check for changes…","Перевірити зміни…")) { model.checkingNames = true }
                     .disabled(!model.mapped || !model.allowed || model.needsNaming != false)
-                    .disabled(model.history.pending != nil)
+                    .disabled(model.history.unfinished)
                     .sheet(isPresented:$model.checkingNames, onDismiss: model.clearComparison) {
                         NameReviewSheet(source:source,history:model.history,album:album,
                                         people:model.library.people,shots:model.plan.ready,repeatCheck:$model.repeatCheck)
@@ -582,7 +586,7 @@ struct WizardView: View {
                 else if model.sendStopped { Button("Resume") { model.send() }.buttonStyle(.borderedProminent) }
             case .preview:
                 if model.album != nil {
-                    Button(model.history.pending == nil ? "Send to album" : "Resume import") { model.send() }
+                    Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.send() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.comparing || !model.allowed || !model.mapped || !model.checkedAll || model.toSend.isEmpty)
                 }
