@@ -715,6 +715,8 @@ Request `{"revision": "<from the last answer>", "offset"?, "action": "pick", "ev
 
 These routes answer `{"available": false}` (state) or `404` (pictures) when no index exists. The index is made by the recognition worker.
 
+The input snapshot for the second reader is internal. It adds no endpoint or response fields. File locations, birth dates and saved positions stay out of the recognition responses.
+
 #### GET /api/admin/people
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
