@@ -139,7 +139,9 @@ def plan(data, readings, dimensions=None, *, links=None):
                             state = max(state, 2 if result > 0 else 1)
                         if not photo['named'] or (version == 2 and top not in photo['names']):
                             cards[top].append(key)
-                elif not photo['named']:
+                    elif version == 2:
+                        unknown.append(key)
+                elif version == 2 or not photo['named']:
                     unknown.append(key)
             rows.append(dict(photo=p, x=face['x'], y=face['y'], size=face['size'],
                              person=who, source=source, suggestion=suggestion))
@@ -167,7 +169,11 @@ def plan(data, readings, dimensions=None, *, links=None):
             if row['suggestion'] and row['suggestion']['person'] in photos[row['photo']].get('ineligible', ()):
                 row['suggestion'] = None
         unknown = [k for k in unknown if k not in reserved]
-    recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
+    if version == 2:
+        from .recurring import recurring as collect
+        recurring = collect(unknown, faces, photos, data.get('separate', ()))
+    else:
+        recurring = [g for g in groups(unknown, faces, photos, .57) if g['occasions'] >= 2]
     summary = {}
     for member in known:
         years = Counter(photos[p]['year']//5*5 for (p, _), v in examples.items() if v == member)
