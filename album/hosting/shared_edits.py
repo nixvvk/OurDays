@@ -2332,7 +2332,7 @@ class Admin:
   raise FileExistsError
  def unhide(self,photos,*,cleanup=False):
   """Explicit admin restore clears every reason and projection together."""
-  with opened(self.store.db,timeout=10) as db:
+  with self.import_review_lock,opened(self.store.db,timeout=10) as db:
    events=self.locked_events(db)
    # Deleted uploads leave stale ids in event edits. Only the purge path may tidy them.
    if not cleanup and photos&self.store.purged(db):raise FileExistsError
@@ -2946,16 +2946,16 @@ class Admin:
 
  def several_model(self, db, events):
   """The "would this family keep more than one frame?" model: learned from the family's own decisions once there are enough, the built-in one until then."""
-  try:from .uploads import group_features,fit_several,SEVERAL_DEFAULT
-  except ImportError:from uploads import group_features,fit_several,SEVERAL_DEFAULT
+  try:from .uploads import group_features,scene_model
+  except ImportError:from uploads import group_features,scene_model
   key=db.execute('SELECT max(id),count(*) FROM event_series_choices').fetchone()
   if getattr(self,'several_cache',None) and self.several_cache[0]==key:return self.several_cache[1]
   index={p['id']:p for e in events for p in e['photos']};data=[]
-  for encoded,kept in db.execute('SELECT photos,kept FROM event_series_choices').fetchall():
+  for encoded,kept,event in db.execute("SELECT photos,kept,event FROM event_series_choices WHERE action!='series-different' ORDER BY id").fetchall():
    members=json.loads(encoded);kept=json.loads(kept) if kept else []
    if kept and all(i in index for i in members):
-    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1))
-  model=fit_several(data) or SEVERAL_DEFAULT;self.several_cache=(key,model)
+    photos=[index[i] for i in members];data.append((group_features(photos,self.store.uploads.event_fingerprints(photos)),len(kept)>1,event,members))
+  model=scene_model(data);self.several_cache=(key,model)
   return model
 
  def stack_run(self, batch='', seconds=15, apply=True):
@@ -3006,7 +3006,7 @@ class Admin:
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'stack-auto',str(len(found)),'','series',getattr(getattr(self,'actor',None),'name','') or ''))
   sizes={}
   for row in found:n=len(json.loads(row[5]));sizes[n]=sizes.get(n,0)+1
-  return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions'))}
+  return {'ok':True,'batch':batch,'stacked':len(found),'photos':sum(n*k for n,k in sizes.items()),'sizes':dict(sorted(sizes.items())),'left':loose,'more':waiting>0,'ownModel':bool(model.get('decisions')),'fallback':bool(model.get('fallback'))}
 
  def scene_version(self,db):
   # Recheck before writing. Reads, sign-ins and ordinary page views are harmless.
@@ -3048,19 +3048,20 @@ class Admin:
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    keepers.update(r[0] for r in version[4])
    rows={r[0]:r for r in version[3]}
-   choices=db.execute("SELECT photos,kept FROM event_series_choices WHERE kept!='' ORDER BY id").fetchall()
+   choices=db.execute("SELECT photos,kept,event FROM event_series_choices WHERE kept!='' AND action!='series-different' ORDER BY id").fetchall()
    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
   events=self.review_events();hidden=self.hidden_ids()
   index={p['id']:p for e in events for p in e['photos']}
   data=[]
-  for group,answer in choices:
+  for group,answer,event_id in choices:
    keys=json.loads(group);kept=json.loads(answer)
    if kept and all(i in index for i in keys):
     photos=[index[i] for i in keys]
     features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
-    if features:data.append((features,len(kept)>1))
+    if features:data.append((features,len(kept)>1,event_id,keys))
   model=engine.scene_model(data)
+  answers=model['decisions']
   # Use only framing from an existing, opted-in index. Never read vectors or write crops.
   boxes={}
   if self.people.available():
@@ -3129,7 +3130,7 @@ class Admin:
      after.append((ident,eid,cover,members[1],batch,json.dumps(members),round(chance,4),stamp,cover))
      gain+=len(part)-1
     settled+=1
-  report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':len(data)}
+  report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
   if not apply:return report
   with self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
@@ -3586,7 +3587,7 @@ class Admin:
    self.log('series-skip','',row[1],'series');return {'ok':True,'series':ident,'hidden':0,'returned':0}
   # An empty list is a valid choice: none of the frames stays.
   if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
-  with opened(self.store.db,timeout=10) as db:
+  with self.import_review_lock,opened(self.store.db,timeout=10) as db:
    current=self.locked_events(db)
    if set(members)&self.store.purged(db):raise FileExistsError
    if not db.execute("UPDATE series SET state='done',decided_at=?,admin=?,proposed=?,kept=? WHERE id=? AND state='open'",(now(),who,json.dumps(proposed),json.dumps([i for i in members if i in keep]),ident)).rowcount:raise FileExistsError
