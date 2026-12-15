@@ -2547,11 +2547,12 @@ function autoNameAuditText(person){
   ?`checked ${a.checked||0} of ${a.planned} needed (candidates: ${a.candidates||0})`
   :`checked ${a.checked||0} of ${a.candidates||0}`;
  const result=finished?`${progress}, ${(a.errors||0)===0?'no errors':`errors: ${a.errors}`}, upper bound ${pct(a.bound)} (target ${pct(a.target)})`:'';
- if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'');
+ const fresh=a&&Number.isInteger(a.remaining)?` Faces not used in any check yet: ${a.remaining}.`:'';
+ if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>0?' A new check can turn it on again.':'');
  if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`;
- if(!finished)return `${name}: ${progress} — not enough data yet.`;
- if(a.state==='passed')return `${name}: ${result}. The check passed.`;
- return `${name}: ${result}. This check did not pass; automatic naming stays off.`;
+ if(!finished)return `${name}: ${progress} — not enough data yet.`+(a.state==='insufficient'?' Automatic naming stays off.':'')+fresh;
+ if(a.state==='passed')return `${name}: ${result}. The check passed.`+fresh;
+ return `${name}: ${result}. This check did not pass; automatic naming stays off.`+fresh;
 }
 function drawAutoName(){
  const box=$('#training-autoname'),list=$('#autoname-list'),status=$('#autoname-status');
@@ -2577,7 +2578,9 @@ function drawAutoName(){
    :canEnable
     ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Turn on automatic naming: ${esc(p.name||p.member)}</button>`
     :'';
-  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start verification</button>`:'';
+  const again=!p.enabled&&(p.paused||['insufficient','paused','failed'].includes(p.audit?.state))&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
+  const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start verification</button>`
+   :again?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start a new check</button>`:'';
   const checkBtn=p.audit?.state==='running'
    ?`<button type="button" class="primary" data-autoname-check="${esc(p.member)}"${disAttr}>Continue verification</button>`
    :(p.controls||0)>0
@@ -2589,10 +2592,44 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
+   ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Names set by the system: ${p.total}. Shown: ${recent.length}.`)}</p>`:''}
    ${recentHTML}
+   ${p.nextOffset!=null&&Number.isInteger(p.nextOffset)?`<button type="button" class="text-button" data-autoname-more="${esc(p.member)}" data-offset="${esc(p.nextOffset)}"${disAttr}>Show more system names</button>`:''}
   </article>`;
  }).join('');
  box.hidden=false;
+}
+// The next page of one person's system names (GET …?member=&offset=, until nextOffset is null). A newer list read
+// or a sign-out drops the reply; after a removal the list starts again from the first page.
+let autoNameMoreBusy=0;
+async function loadMoreAutoNames(member,offset){
+ if(!autoNameState||autoNameState.recovery?.count>0)return;
+ const version=navigation,load=autoNameLoad;
+ // One page at a time per list read; a newer list read frees the button at once.
+ if(autoNameMoreBusy===load)return;
+ autoNameMoreBusy=load;
+ $('#training-error').textContent='';
+ try{
+  const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`);
+  if(version!==navigation||load!==autoNameLoad||!autoNameState)return;
+  const fresh=(Array.isArray(page?.people)?page.people:[]).find(x=>x&&x.member===member);
+  const person=autoNameState.people.find(x=>x&&x.member===member);
+  // The list changed since its first page (a removal, a new automatic name, a forgotten person): start again.
+  if(!fresh||!person||page.revision!==autoNameState.revision){
+   await loadAutoName();
+   if(version===navigation)toast('The album changed. Showing the latest list.');
+   return;
+  }
+  const seen=new Set((person.recent||[]).map(r=>r.face));
+  person.recent=[...(person.recent||[]),...(Array.isArray(fresh.recent)?fresh.recent:[]).filter(r=>r&&!seen.has(r.face))];
+  person.nextOffset=fresh.nextOffset??null;
+  if(Number.isInteger(fresh.total))person.total=fresh.total;
+  drawAutoName();
+ }catch(err){
+  if(version!==navigation||load!==autoNameLoad)return;
+  if(err.status===409){await loadAutoName();if(version===navigation)toast(err.message||'The album changed. Showing the latest list.')}
+  else $('#training-error').textContent=err.message;
+ }finally{if(autoNameMoreBusy===load)autoNameMoreBusy=0}
 }
 async function loadAutoName(){
  const version=navigation,load=++autoNameLoad;
@@ -2790,6 +2827,8 @@ $('#autoname-list')?.addEventListener('click',ev=>{
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
  const aud=ev.target.closest('[data-autoname-audit]');
  if(aud&&!aud.disabled)return startAutoNameAudit(aud.dataset.autonameAudit);
+ const more=ev.target.closest('[data-autoname-more]');
+ if(more&&!more.disabled)return loadMoreAutoNames(more.dataset.autonameMore,Number(more.dataset.offset));
  const chk=ev.target.closest('[data-autoname-check]');
  if(chk&&!chk.disabled)return loadAutoNameCheck(chk.dataset.autonameCheck);
  const fgt=ev.target.closest('[data-autoname-forget]');

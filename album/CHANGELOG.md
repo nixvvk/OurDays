@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — See every name the system set
+
+On the admin page, each person in Automatic naming now shows how many names the system set, with a button to see more of them, and how many faces are still unused by any check. After a check that did not pass, a new check can be started while unused faces remain. Checked: 140 page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — Cover rounds on the admin page
 
 The admin page is ready to ask which photo should be an event's cover, one short round at a time, as soon as the album service offers it. Earlier choices are kept, and the current cover is always one of the options. Until the service offers rounds, the existing cover screen works as before. Checked: 138 page tests in English and Ukrainian, and a browser rehearsal at phone width. No deployment.
