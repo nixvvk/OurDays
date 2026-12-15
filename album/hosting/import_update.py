@@ -60,6 +60,7 @@ def family(admin, proposed, assigned):
     additions = []
     for m in proposed:
         require(isinstance(m, dict) and set(m) == {'ref', 'name', 'kind'})
+        require(isinstance(m['name'], str) and m['kind'] in ('person', 'pet'))
         ref = m['ref']
         require(matches(ref, r'[A-Za-z0-9_-]{1,100}') and ref not in ids)
         ids.add(ref)
@@ -72,6 +73,7 @@ def family(admin, proposed, assigned):
 
 def candidates(admin, db, source, library):
     events = admin.store.events()
+    admin.store.confirmed_names(events)
     hidden = admin.store.purged(db)
     for event in events:
         hidden.update(event.get('hiddenPhotos', []))
@@ -136,6 +138,11 @@ def compare(admin, db, body, assigned):
                 continue
         else:
             target = next(iter(matched))
+        try:
+            admin.store.uploads.media(target.removeprefix('upload-'), 'full')
+        except LookupError:
+            entry['status'] = 'unverified'
+            continue
         photo = visible[target]
         names = {aliases.get(person_key(a)) for a in photo.get('people', []) + photo.get('selections', [])}
         missing = [m for m in wanted if m not in names]

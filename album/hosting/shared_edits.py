@@ -3370,7 +3370,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
   token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
-   if path.startswith('/api/admin/import/update/'):
+   if path=='/api/admin/import/update/preview':
     if not isinstance(self.connection,ssl.SSLSocket) or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
