@@ -2610,6 +2610,64 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_upload_admission_preserves_uncertain_holds_and_records_the_rule(self):
+  from hosting import document_scores as d,uploads
+  from test_uploads import photo_at
+  store=self.server.uploads
+  store.ocr_function=None
+  store.document_check=True
+  docs=store.processing_handlers['documents']
+  def read(path,languages,features):
+   features.update(fields=2,billing=1)
+   return dict(suspected=True,reason='test')
+  def send(n,raw,version=1):
+   with opened(store.db) as db:
+    if raw is not None:
+     db.execute("INSERT INTO training_rule VALUES('documents',?,?,0,'answers',120)",(n,raw))
+    db.execute("UPDATE training_module SET version=? WHERE module='documents'",(n,))
+   with patch.object(uploads,'ocr',read):
+    batch,ident=self.send(photo_at(n,'2020-05-04T11:00:00'))
+   status,data=self.state(ident)
+   self.assertEqual(status,'document',data.get('reason'))
+   self.assertEqual(data['documentRule'],version)
+   self.assertNotIn('documentRule',json.dumps(store.batch(batch)))
+   return ident
+  rule=dict(document=[-1.]+[0.]*len(d.FIELDS),count=120,model=docs.model)
+  self.assertEqual(d.verdict(dict(fields=2,billing=1),rule),'question')
+  ident=send(2,json.dumps(rule),2)
+  # A second reader set, a broken model and a missing row must all use the starter.
+  clear=dict(rule,document=[-20.]+[0.]*len(d.FIELDS),count=600)
+  self.assertEqual(d.verdict(dict(fields=2,billing=1),clear),'clear')
+  send(3,json.dumps(dict(clear,model='different')))
+  send(4,'{broken')
+  send(5,json.dumps(dict(clear,document=[0.])))
+  send(6,None)
+  send(7,json.dumps(dict(clear,document=[float('nan')]*len(clear['document']))))
+  send(8,json.dumps(dict(clear,model=None)))
+  self.assertEqual(self.state(ident)[1]['documentRule'],2)
+  # A matching clear rule can still release a weak starter hit.
+  with opened(store.db) as db:
+   db.execute("INSERT INTO training_rule VALUES('documents',9,?,0,'answers',600)",(json.dumps(clear),))
+   db.execute("UPDATE training_module SET version=9 WHERE module='documents'")
+  with patch.object(uploads,'ocr',read):
+   _,ident=self.send(photo_at(9,'2020-05-04T11:00:00'))
+  status,data=self.state(ident)
+  self.assertIn(status,('ready','similar'))
+  self.assertEqual(data['documentRule'],9)
+
+ def test_capture_marker_does_not_save_unread_ocr(self):
+  from hosting import uploads
+  from test_uploads import photo_at
+  store=self.server.uploads
+  store.ocr_function=None
+  store.document_check=True
+  docs=store.processing_handlers['documents']
+  with patch.object(uploads,'capture_marker',return_value=True),patch.object(uploads,'ocr') as reader:
+   _,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  reader.assert_not_called()
+  self.assertEqual(self.state(ident)[0],'document')
+  self.assertNotIn('upload-'+ident,docs.cached())
+
  def test_upload_document_evidence_is_private_and_preserves_a_second_hold(self):
   from hosting import screening
   from test_uploads import photo_at

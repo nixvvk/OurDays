@@ -87,8 +87,10 @@ class Documents:
 
     def admit(self, features):
         with closing(self.store.connect()) as db:
-            rule = json.loads(journal.rule(db, self.module)[1])
-        return scores.verdict(features, rule)
+            saved = journal.rule(db, self.module)
+        rule = scores.compatible(saved[1], self.model) if saved else {}
+        # Version 1 is the built-in rule, including fallback on invalid state.
+        return (saved[0] if rule else 1), scores.verdict(features, rule)
 
     def observation(self, path):
         return self.model, scores.stamp(path)
@@ -186,9 +188,7 @@ class Documents:
 
     def candidates(self, db):
         version, raw = journal.rule(db, self.module)
-        rule = json.loads(raw)
-        if self.module == 'documents' and rule.get('model') != self.model:
-            rule = {}
+        rule = scores.compatible(raw, self.model)
         allowed = self.eligible(db)
         groups = self.admin.active_stacks(db)
         stacks = {p: key for group in groups.values() for key, (cover, rest) in group.items()

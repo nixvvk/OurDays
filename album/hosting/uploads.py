@@ -959,7 +959,9 @@ class UploadStore:
    b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
    if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
    files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
-  for f in files:f.pop('fingerprint',None)
+  for f in files:
+   f.pop('fingerprint',None)
+   f.pop('documentRule',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
  def receive_slot(self,con,batch,client):
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
@@ -1239,13 +1241,15 @@ class UploadStore:
        data['renditions']=self.matching_renditions(ident,candidates,active)
     if module and status in ('document','similar','ready'):
      # A stand-in or an older worker can supply a hard verdict without raw evidence.
-     if not ((self.ocr_function and doc['suspected']) or
-             (self.screening and visual_scores is None and status=='document')):
-      decision=module.admit(features)
+     data['documentRule']=1
+     complete=(not screen and (not self.screening or visual_scores is not None)
+               and observed==module.observation(full))
+     if complete and not (self.ocr_function and doc['suspected']):
+      data['documentRule'],decision=module.admit(features)
       if decision in ('document','screenshot'):
        data['document']=screenshot_hold() if decision=='screenshot' else {'suspected':True,'reason':'Looks like a document or a photo of text'}
        status='document'
-      elif status=='document':
+      elif decision=='clear' and status=='document' and data['documentRule']>1:
        data['document']={'suspected':False,'reason':''}
        if self.screening:status='ready' if data.get('privacy')=='clear' and capture_date(data.get('date')) else 'similar'
        else:status='similar' if candidates else 'ready'
@@ -1258,7 +1262,7 @@ class UploadStore:
    try:
     self.store_original(path,kind,row['sha'])
     data['original']=kind
-    if module and (not self.screening or visual_scores is not None):
+    if module and complete:
      # Cache availability never grants admission or loses a saved original.
      with suppress(sqlite3.Error,OSError,ValueError):module.remember(ident,features,observed)
    except OSError:

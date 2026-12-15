@@ -241,8 +241,10 @@ class DocumentScoreTests(unittest.TestCase):
  def test_learned_document_admission_keeps_identity_and_bank_fields(self):
   from hosting import document_scores as d
   ordinary=d.fit([({'dense':1,'lines':12,'words':61},'ordinary')]*80)
-  for key in ('bank','mrz'):
-   self.assertEqual(d.verdict({key:1,'dense':1},ordinary),'document')
+  strong=dict(count=600,document=[-20.]+[0.]*len(d.FIELDS))
+  self.assertEqual(d.verdict({'dense':1},strong),'clear')
+  for key in ('bank','mrz','identity'):
+   self.assertEqual(d.verdict({key:1,'dense':1},strong),'document')
   # One-sided answers never activate a weaker model.
   self.assertNotIn('document',ordinary)
   self.assertEqual(d.verdict({'dense':1,'lines':12,'words':61},ordinary),'document')
@@ -256,7 +258,10 @@ class DocumentScoreTests(unittest.TestCase):
   train=[({'ocr':0,'ratio':1.65,'paper':.34},'document'),({'ocr':0,'ratio':1.3,'paper':.2},'ordinary')]*15
   held=[({'ocr':0,'ratio':1.7,'paper':.36},1),({'ocr':0,'ratio':1.35,'paper':.24},0)]
   def loss(rule):return sum((d.probabilities(x,rule)[0]-y)**2 for x,y in held)
-  self.assertLess(loss(d.fit(train)),loss({}))
+  rounds=[d.fit(train[:n]) for n in (16,22,30)]
+  self.assertEqual([rule['count'] for rule in rounds],[16,22,30])
+  self.assertLess(loss(rounds[-1]),loss(rounds[0]))
+  self.assertLess(loss(rounds[0]),loss({}))
 
  def test_save_numbers_only_and_distinguish_missing_checks(self):
   from hosting import document_scores as d
