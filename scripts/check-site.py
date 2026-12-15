@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Check the Our Days static website (gh-pages) for links, mobile loading,
+accessibility, English/Ukrainian completeness, privacy, and llms.txt alignment
+with docs/Agent-setup.md on main.
+
+Standard library only. Run from the gh-pages checkout root:
+  python3 scripts/check-site.py
+  python3 scripts/check-site.py --online
+  python3 scripts/check-site.py --agent-setup /path/to/docs/Agent-setup.md
+"""
+from __future__ import annotations
+
+import argparse
+from functools import partial
+from html.parser import HTMLParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = ("index.html", "uk.html")
+ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev"}
+MAX_IMAGE_BYTES = 200 * 1024
+VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+}
+TRACKING_PATTERNS = (
+    "google-analytics", "googletagmanager", "gtag(", "plausible.io",
+    "umami.", "mixpanel", "segment.com", "fonts.googleapis.com",
+    "cdnjs.cloudflare.com", "unpkg.com", "jsdelivr.net",
+)
+
+
+def image_dimensions(path: Path) -> tuple[int, int]:
+    """Read pixel dimensions from PNG, JPEG, or WebP headers without Pillow."""
+    data = path.read_bytes()
+    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
+        return struct.unpack(">II", data[16:24])
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        chunk = data[12:16]
+        if chunk == b"VP8X" and len(data) >= 30:
+            w = 1 + int.from_bytes(data[24:27], "little")
+            h = 1 + int.from_bytes(data[27:30], "little")
+            return w, h
+        if chunk == b"VP8 " and len(data) >= 30:
+            w, h = struct.unpack("<HH", data[26:30])
+            return w & 0x3FFF, h & 0x3FFF
+        if chunk == b"VP8L" and len(data) >= 25:
+            bits = struct.unpack("<I", data[21:25])[0]
+            return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            while i < len(data) and data[i] == 0xFF:
+                i += 1
+            if i >= len(data):
+                break
+            marker = data[i]
+            i += 1
+            if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+                continue
+            if i + 2 > len(data):
+                break
+            seg_len = struct.unpack(">H", data[i:i + 2])[0]
+            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                h, w = struct.unpack(">HH", data[i + 3:i + 7])
+                return w, h
+            i += seg_len
+    raise ValueError(f"Unsupported or unreadable image header: {path}")
+
+
+class SiteHTMLParser(HTMLParser):
+    def __init__(self, filename: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.filename = filename
+        self.stack: list[tuple[str, int]] = []
+        self.nesting_errors: list[str] = []
+        self.ids: list[str] = []
+        self.elements: list[dict] = []
+        self.text_by_tag: dict[str, list[str]] = {}
+        self.text_by_id: dict[str, str] = {}
+        self._capture_stack: list[tuple[str, str | None, list[str]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        line = self.getpos()[0]
+        attr_map = {k.lower(): ("" if v is None else v) for k, v in attrs}
+        parent = self.stack[-1][0] if self.stack else None
+        ancestors = [t for t, _ in self.stack]
+        rec = {
+            "tag": tag,
+            "attrs": attr_map,
+            "line": line,
+            "parent": parent,
+            "ancestors": ancestors,
+        }
+        self.elements.append(rec)
+        if "id" in attr_map:
+            self.ids.append(attr_map["id"])
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, line))
+            if tag in ("title", "h1", "h2", "h3", "summary", "blockquote", "a", "button"):
+                self._capture_stack.append((tag, attr_map.get("id"), []))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in VOID_TAGS:
+            return
+        line = self.getpos()[0]
+        if not self.stack:
+            self.nesting_errors.append(f"{self.filename}:{line}: stray </{tag}>")
+            return
+        top_tag, top_line = self.stack[-1]
+        if top_tag != tag:
+            self.nesting_errors.append(
+                f"{self.filename}:{line}: expected </{top_tag}> (opened at line {top_line}), got </{tag}>"
+            )
+            # Recover if tag is further down stack
+            for idx in range(len(self.stack) - 1, -1, -1):
+                if self.stack[idx][0] == tag:
+                    del self.stack[idx:]
+                    break
+            return
+        self.stack.pop()
+        if self._capture_stack and self._capture_stack[-1][0] == tag:
+            ctag, cid, chunks = self._capture_stack.pop()
+            text = " ".join("".join(chunks).split())
+            self.text_by_tag.setdefault(ctag, []).append(text)
+            if cid:
+                self.text_by_id[cid] = text
+
+    def handle_data(self, data: str) -> None:
+        for _, _, chunks in self._capture_stack:
+            chunks.append(data)
+
+    def close(self) -> None:
+        super().close()
+        for tag, line in self.stack:
+            self.nesting_errors.append(f"{self.filename}:{line}: unclosed <{tag}>")
+
+
+def parse_page(path: Path) -> SiteHTMLParser:
+    parser = SiteHTMLParser(path.name)
+    parser.feed(path.read_text(encoding="utf-8"))
+    parser.close()
+    return parser
+
+
+def rel_luminance(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    l1, l2 = rel_luminance(fg), rel_luminance(bg)
+    return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
+
+def load_agent_setup(explicit_path: str | None) -> tuple[str | None, str]:
+    if explicit_path:
+        p = Path(explicit_path)
+        return p.read_text(encoding="utf-8"), str(p)
+    for ref in ("origin/main:docs/Agent-setup.md", "main:docs/Agent-setup.md"):
+        try:
+            out = subprocess.check_output(
+                ["git", "-C", str(ROOT), "show", ref],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+            )
+            if out.strip():
+                return out, f"git:{ref}"
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return None, ""
+
+
+def probe_url(url: str) -> tuple[int | None, str]:
+    headers = {"User-Agent": "OurDays-site-check/1"}
+    for method in ("HEAD", "GET"):
+        req = urllib.request.Request(url, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                return resp.status, ""
+        except urllib.error.HTTPError as exc:
+            if method == "HEAD" and exc.code in (403, 405):
+                continue
+            return exc.code, str(exc)
+        except Exception as exc:
+            return None, str(exc)
+    return None, "unreached"
+
+
+def check_site(online: bool = False, agent_setup_path: str | None = None) -> list[str]:
+    errors: list[str] = []
+    parsed: dict[str, SiteHTMLParser] = {}
+    external_urls: set[str] = set()
+    referenced_images: set[Path] = set()
+
+    for page_name in PAGES:
+        page_path = ROOT / page_name
+        if not page_path.is_file():
+            errors.append(f"Missing page: {page_name}")
+            continue
+        p = parse_page(page_path)
+        parsed[page_name] = p
+        errors.extend(p.nesting_errors)
+
+        # Duplicate IDs
+        seen_ids: set[str] = set()
+        for elem_id in p.ids:
+            if elem_id in seen_ids:
+                errors.append(f"{page_name}: duplicate id={elem_id!r}")
+            seen_ids.add(elem_id)
+
+        # Check landmarks, h1, skip link, buttons, sections, links, images, video
+        html_elems = [e for e in p.elements if e["tag"] == "html"]
+        expected_lang = "en" if page_name == "index.html" else "uk"
+        if not html_elems or html_elems[0]["attrs"].get("lang") != expected_lang:
+            errors.append(f"{page_name}: <html lang> must be {expected_lang!r}")
+
+        for landmark in ("header", "nav", "main", "footer"):
+            if not any(e["tag"] == landmark for e in p.elements):
+                errors.append(f"{page_name}: missing <{landmark}> landmark")
+
+        main_elems = [e for e in p.elements if e["tag"] == "main"]
+        if not main_elems or main_elems[0]["attrs"].get("id") != "main":
+            errors.append(f"{page_name}: <main> must have id='main'")
+
+        skip_links = [
+            e for e in p.elements
+            if e["tag"] == "a" and "skip-link" in e["attrs"].get("class", "").split()
+        ]
+        if not skip_links or skip_links[0]["attrs"].get("href") != "#main":
+            errors.append(f"{page_name}: missing .skip-link targeting #main")
+
+        navs = [e for e in p.elements if e["tag"] == "nav"]
+        for nav in navs:
+            if not (nav["attrs"].get("aria-label") or nav["attrs"].get("aria-labelledby")):
+                errors.append(f"{page_name}:{nav['line']}: <nav> missing aria-label")
+
+        h1s = [e for e in p.elements if e["tag"] == "h1"]
+        if len(h1s) != 1:
+            errors.append(f"{page_name}: expected 1 <h1>, found {len(h1s)}")
+
+        for sec in (e for e in p.elements if e["tag"] == "section"):
+            al = sec["attrs"].get("aria-label")
+            alb = sec["attrs"].get("aria-labelledby")
+            if not (al or alb):
+                errors.append(f"{page_name}:{sec['line']}: <section> missing aria-label/aria-labelledby")
+            elif alb and alb not in seen_ids:
+                errors.append(f"{page_name}:{sec['line']}: aria-labelledby={alb!r} not found")
+
+        for btn in (e for e in p.elements if e["tag"] == "button"):
+            in_dialog_form = "form" in btn["ancestors"] and "dialog" in btn["ancestors"]
+            if not in_dialog_form and btn["attrs"].get("type") != "button":
+                errors.append(f"{page_name}:{btn['line']}: <button> missing type='button'")
+
+        for vid in (e for e in p.elements if e["tag"] == "video"):
+            if vid["attrs"].get("preload") != "none":
+                errors.append(f"{page_name}:{vid['line']}: <video> should use preload='none' for mobile speed")
+
+        # Links, assets, images
+        for elem in p.elements:
+            attrs = elem["attrs"]
+            for attr_name in ("href", "src", "poster"):
+                val = attrs.get(attr_name)
+                if not val:
+                    continue
+                if val.startswith("#"):
+                    frag = val[1:]
+                    if frag and frag not in seen_ids:
+                        errors.append(f"{page_name}:{elem['line']}: broken fragment {val!r}")
+                elif val.startswith(("http://", "https://")):
+                    if val.startswith("http://"):
+                        errors.append(f"{page_name}:{elem['line']}: insecure HTTP URL {val!r}")
+                    host = urllib.parse.urlparse(val).hostname or ""
+                    if host not in ALLOWED_HOSTS:
+                        errors.append(f"{page_name}:{elem['line']}: disallowed external host {host!r} in {val!r}")
+                    external_urls.add(val)
+                else:
+                    clean = val.split("#", 1)[0].split("?", 1)[0].lstrip("/")
+                    if clean in ("", ".", "./"):
+                        clean = "index.html"
+                    target = (ROOT / clean).resolve()
+                    if not target.is_file():
+                        errors.append(f"{page_name}:{elem['line']}: missing local asset {val!r}")
+                    elif elem["tag"] == "img":
+                        referenced_images.add(target)
+
+            if elem["tag"] == "img":
+                if "alt" not in attrs:
+                    errors.append(f"{page_name}:{elem['line']}: <img> missing alt attribute")
+                src = attrs.get("src", "")
+                w_str, h_str = attrs.get("width", ""), attrs.get("height", "")
+                if not (w_str.isdigit() and h_str.isdigit()):
+                    errors.append(f"{page_name}:{elem['line']}: <img> {src!r} missing integer width/height")
+                else:
+                    img_path = (ROOT / src.split("?", 1)[0].lstrip("/")).resolve()
+                    if img_path.is_file():
+                        rw, rh = image_dimensions(img_path)
+                        attr_ratio = int(w_str) / int(h_str)
+                        real_ratio = rw / rh
+                        if abs(attr_ratio - real_ratio) / real_ratio > 0.15:
+                            errors.append(
+                                f"{page_name}:{elem['line']}: <img> {src!r} aspect ratio {w_str}x{h_str} "
+                                f"does not match file {rw}x{rh}"
+                            )
+                # Below-the-fold images should be lazy-loaded (hero poster & brand icon excluded)
+                in_header_or_footer = "header" in elem["ancestors"] or "footer" in elem["ancestors"]
+                is_hero = attrs.get("fetchpriority") == "high"
+                if not in_header_or_footer and not is_hero and attrs.get("loading") != "lazy":
+                    errors.append(f"{page_name}:{elem['line']}: below-the-fold <img> {src!r} missing loading='lazy'")
+
+        # Privacy & no unmerged release versions
+        raw_html = page_path.read_text(encoding="utf-8")
+        low = raw_html.lower()
+        for pat in TRACKING_PATTERNS:
+            if pat in low:
+                errors.append(f"{page_name}: disallowed third-party/tracking reference {pat!r}")
+        for m in re.finditer(r"v\d+\.\d+\.\d+-preview\.(\d+)", raw_html):
+            if int(m.group(1)) > 2:
+                errors.append(f"{page_name}: references unmerged/nonexistent version {m.group(0)!r}")
+
+    # JS checks (local assets, lazy loading, no third-party/tracking)
+    for js_name in ("trip.js", "tv-demo.js", "assistant.js", "language.js"):
+        js_path = ROOT / js_name
+        if not js_path.is_file():
+            errors.append(f"Missing script: {js_name}")
+            continue
+        js = js_path.read_text(encoding="utf-8")
+        low = js.lower()
+        for pat in TRACKING_PATTERNS:
+            if pat in low:
+                errors.append(f"{js_name}: disallowed third-party/tracking reference {pat!r}")
+        for img_id in re.findall(r"['\"](coffee|ice|ride|shell|tiles|spin|family|maya)['\"]", js):
+            p_img = ROOT / "trip" / f"{img_id}.jpg"
+            if not p_img.is_file():
+                errors.append(f"{js_name}: missing trip/{img_id}.jpg")
+            else:
+                referenced_images.add(p_img.resolve())
+        if js_name in ("trip.js", "tv-demo.js") and "lazy" not in js:
+            errors.append(f"{js_name}: dynamically created images should use loading='lazy'")
+
+    # Image file size budget
+    for img_path in sorted(referenced_images):
+        size = img_path.stat().st_size
+        if size > MAX_IMAGE_BYTES:
+            errors.append(
+                f"{img_path.relative_to(ROOT)}: {size} bytes exceeds {MAX_IMAGE_BYTES} byte mobile image budget"
+            )
+
+    # CSS checks (focus-visible, reduced motion, skip-link, WCAG AA contrasts, no external URLs)
+    css_path = ROOT / "style.css"
+    if not css_path.is_file():
+        errors.append("Missing style.css")
+    else:
+        css = css_path.read_text(encoding="utf-8")
+        if ":focus-visible" not in css:
+            errors.append("style.css: missing :focus-visible rules")
+        if "prefers-reduced-motion" not in css:
+            errors.append("style.css: missing prefers-reduced-motion media query")
+        if ".skip-link" not in css:
+            errors.append("style.css: missing .skip-link styles")
+        if re.search(r"url\(\s*['\"]?https?://", css, re.IGNORECASE):
+            errors.append("style.css: must not load external URLs")
+        for label, fg, bg in (
+            ("ink on paper", "#143e37", "#fcfaf4"),
+            ("text on paper", "#435952", "#fcfaf4"),
+            ("kicker on paper", "#a84a29", "#fcfaf4"),
+            ("kicker on start", "#a84a29", "#f4ebdf"),
+            ("small on start", "#556b64", "#f4ebdf"),
+            ("living text", "#d8e6db", "#102e28"),
+            ("living accent", "#ffcb83", "#102e28"),
+            ("remote play", "#1c312b", "#ffcb83"),
+        ):
+            r = contrast_ratio(fg, bg)
+            if r < 4.5:
+                errors.append(f"style.css: contrast {label} ({fg} on {bg}) is {r:.2f}:1 (< 4.5:1)")
+
+    # EN / UK parity checks
+    if "index.html" in parsed and "uk.html" in parsed:
+        en, uk = parsed["index.html"], parsed["uk.html"]
+        if set(en.ids) != set(uk.ids):
+            errors.append(
+                f"EN/UK id mismatch: only in en={sorted(set(en.ids) - set(uk.ids))}, "
+                f"only in uk={sorted(set(uk.ids) - set(en.ids))}"
+            )
+        en_details = sum(1 for e in en.elements if e["tag"] == "details")
+        uk_details = sum(1 for e in uk.elements if e["tag"] == "details")
+        if en_details != uk_details:
+            errors.append(f"EN/UK <details> count mismatch: en={en_details}, uk={uk_details}")
+        for tag in ("title", "h1", "h2", "h3", "summary"):
+            en_texts = set(en.text_by_tag.get(tag, []))
+            uk_texts = set(uk.text_by_tag.get(tag, []))
+            overlap = {t for t in (en_texts & uk_texts) if len(t) > 4}
+            if overlap:
+                errors.append(f"uk.html: untranslated <{tag}> matching index.html: {sorted(overlap)}")
+        uk_llms_links = [
+            e for e in uk.elements
+            if e["tag"] == "link" and e["attrs"].get("href") == "/llms.txt"
+        ]
+        if not uk_llms_links or not re.search(r"[А-Яа-яІіЇїЄєҐґ]", uk_llms_links[0]["attrs"].get("title", "")):
+            errors.append("uk.html: <link rel='alternate' href='/llms.txt'> title should be in Ukrainian")
+        if not re.search(r"[А-Яа-яІіЇїЄєҐґ]", uk.text_by_id.get("setup-prompt", "")):
+            errors.append("uk.html: #setup-prompt should be in Ukrainian")
+        for page_name in PAGES:
+            prompt = parsed[page_name].text_by_id.get("setup-prompt", "")
+            if "https://ourdays.dev/llms.txt" not in prompt:
+                errors.append(f"{page_name}: #setup-prompt missing https://ourdays.dev/llms.txt")
+
+    # WebVTT caption parity
+    vtt_counts = {}
+    for vtt_name in ("cascais.vtt", "cascais.uk.vtt"):
+        vtt_path = ROOT / vtt_name
+        if not vtt_path.is_file():
+            errors.append(f"Missing captions file: {vtt_name}")
+            continue
+        vtt_text = vtt_path.read_text(encoding="utf-8")
+        if not vtt_text.startswith("WEBVTT"):
+            errors.append(f"{vtt_name}: missing WEBVTT header")
+        vtt_counts[vtt_name] = len(re.findall(r"-->", vtt_text))
+    if len(vtt_counts) == 2 and vtt_counts["cascais.vtt"] != vtt_counts["cascais.uk.vtt"]:
+        errors.append(f"Caption cue count mismatch: {vtt_counts}")
+
+    # llms.txt & Agent-setup.md alignment
+    llms_path = ROOT / "llms.txt"
+    if not llms_path.is_file():
+        errors.append("Missing llms.txt")
+    else:
+        llms = llms_path.read_text(encoding="utf-8")
+        for m in re.findall(r"https?://[^\s)\"<>]+", llms):
+            url = m.rstrip(".,;")
+            host = urllib.parse.urlparse(url).hostname or ""
+            if host not in ALLOWED_HOSTS:
+                errors.append(f"llms.txt: disallowed host {host!r} in {url!r}")
+            external_urls.add(url)
+        required_llms = (
+            "https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/Agent-setup.md",
+            "https://raw.githubusercontent.com/nixvvk/OurDays/main/AGENTS.md",
+            "https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md",
+            "https://raw.githubusercontent.com/nixvvk/OurDays/main/scripts/check-install.py",
+            "https://github.com/nixvvk/OurDays/blob/main/tv/README.md",
+            "https://github.com/nixvvk/OurDays/blob/main/docs/guides/build-a-tv-app.md",
+            "https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt",
+            "https://ourdays.dev/#downloads",
+            "scripts/try-demo.py --install",
+            "--check",
+            "--port 8872",
+            "--https",
+            "/tv.html",
+            "no port forwarding",
+            "verified, still untested and needs the owner",
+        )
+        for token in required_llms:
+            if token not in llms:
+                errors.append(f"llms.txt: missing expected reference {token!r}")
+
+        agent_setup, source_label = load_agent_setup(agent_setup_path)
+        if agent_setup is not None:
+            for shared in (
+                "scripts/try-demo.py --install",
+                "--port 8872",
+                "--check",
+                "scripts/check-install.py",
+                "album/SETUP.md",
+                "--https",
+                "/tv.html",
+                "TV-platforms.md",
+                "tv/README.md",
+                "port forwarding",
+                "still untested",
+                "needs the owner",
+            ):
+                if shared not in agent_setup:
+                    errors.append(
+                        f"Agent-setup drift ({source_label}): {shared!r} not found in docs/Agent-setup.md"
+                    )
+            print(f"Verified llms.txt against docs/Agent-setup.md ({source_label}).")
+        else:
+            print("Note: docs/Agent-setup.md not found locally; skipped cross-branch comparison (pass --agent-setup).")
+
+    # Verify every local page and referenced file answers HTTP 200 over loopback
+    local_paths = {
+        "", "index.html", "uk.html", "llms.txt", "style.css",
+        "trip.js", "tv-demo.js", "assistant.js", "language.js",
+        "cascais.vtt", "cascais.uk.vtt", "icon.png", "cascais.mp4",
+    }
+    for img_path in referenced_images:
+        local_paths.add(img_path.relative_to(ROOT).as_posix())
+
+    class QuietHandler(SimpleHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    handler = partial(QuietHandler, directory=str(ROOT))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/"
+        for rel in sorted(local_paths):
+            method = "HEAD" if rel.endswith(".mp4") else "GET"
+            req = urllib.request.Request(base + rel, method=method)
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    if resp.status != 200:
+                        errors.append(f"Local HTTP check failed ({resp.status}): /{rel}")
+                    elif method == "GET" and len(resp.read()) == 0:
+                        errors.append(f"Local HTTP check returned empty body: /{rel}")
+            except Exception as exc:
+                errors.append(f"Local HTTP check error for /{rel}: {exc}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # Optional online link check
+    if online:
+        for url in sorted(external_urls):
+            if urllib.parse.urlparse(url).hostname == "ourdays.dev":
+                # Live site may lag this PR branch; verify local path instead.
+                path_part = urllib.parse.urlparse(url).path.lstrip("/") or "index.html"
+                if not (ROOT / path_part).is_file():
+                    errors.append(f"ourdays.dev URL {url!r} has no matching local file {path_part!r}")
+                continue
+            status, detail = probe_url(url)
+            if status != 200:
+                errors.append(f"External URL check failed ({status} {detail}): {url}")
+            else:
+                print(f"  200 {url}")
+
+    return errors
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Verify the Our Days static website (gh-pages).")
+    ap.add_argument("--online", action="store_true", help="Also verify external HTTPS links with HTTP HEAD.")
+    ap.add_argument("--agent-setup", help="Path to docs/Agent-setup.md from main for alignment checks.")
+    args = ap.parse_args()
+
+    errors = check_site(online=args.online, agent_setup_path=args.agent_setup)
+    if errors:
+        print(f"FAIL ({len(errors)} issue(s)):", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+    print("OK: all website checks passed (HTML, links, images, accessibility, EN/UK parity, llms.txt, privacy).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

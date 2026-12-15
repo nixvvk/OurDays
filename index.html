@@ -17,16 +17,17 @@
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=family4">
+  <link rel="stylesheet" href="style.css?v=family5">
   <link rel="canonical" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/">
   <script src="language.js?v=1"></script>
-  <script src="tv-demo.js?v=2" defer></script>
-  <script src="trip.js?v=4" defer></script>
+  <script src="tv-demo.js?v=3" defer></script>
+  <script src="trip.js?v=5" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="wrap">
     <a class="brand" href="./"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Main">
@@ -44,7 +45,7 @@
       <a lang="uk" hreflang="uk" href="uk.html" aria-label="Українська" title="Українська">УКР</a>
     </div>
   </header>
-  <main>
+  <main id="main">
     <section class="hero wrap" aria-labelledby="headline">
       <div>
         <p class="kicker">Open-source family photo album</p>
@@ -72,9 +73,9 @@
     </section>
     <a class="wrap era" href="#timeline">
       <span class="prints-row" aria-hidden="true">
-        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy">
-        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy">
-        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy">
+        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
+        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
+        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
       </span>
       <span class="era-copy"><strong>What about the last 20 years?</strong>Two libraries and an old hard drive become one family timeline.</span>
       <span class="textlink">See before &amp; after <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l15 15M6 20h13V7"/></svg></span>
@@ -98,9 +99,9 @@
         </div>
         <div class="tv-preview" aria-label="Sample slideshow of a family trip to Cascais" role="group">
           <div class="tv-room">
-            <img class="room-photo" src="trip/living-room.webp" alt="A family on the sofa watching their beach trip together" width="1536" height="1024" loading="lazy">
+            <img class="room-photo" src="trip/living-room.webp" alt="A family on the sofa watching their beach trip together" width="1536" height="1024" loading="lazy" decoding="async">
             <div class="tv-slides" id="tv-slides">
-              <img src="trip/spin.jpg" alt="Mum and Lia dancing by the sea" width="960" height="640">
+              <img src="trip/spin.jpg" alt="Mum and Lia dancing by the sea" width="688" height="456" loading="lazy" decoding="async">
             </div>
           </div>
           <div class="remote" id="remote" hidden>
@@ -141,7 +142,7 @@
           </div>
           <div id="board" class="board"></div>
           <div class="demo-controls">
-            <div class="actions"><button class="primary" id="next"></button><button class="quiet" id="back" hidden>Back</button></div>
+            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Back</button></div>
             <p class="hint" id="hint" role="status"></p>
             <a class="textlink" href="#tv" id="watch-picks" hidden>See these photos in the TV demo <span aria-hidden="true">↑</span></a>
           </div>
@@ -171,33 +172,33 @@
       </div>
       <div id="sources" class="archive-sources" hidden>
         <figure>
-          <div><img loading="lazy" src="trip/ride.jpg" alt="Lia riding on Dad’s back"><img loading="lazy" src="trip/coffee.jpg" alt="Coffees at a café"><img loading="lazy" src="trip/birthday.webp" alt="Lia’s first birthday"></div>
+          <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Lia riding on Dad’s back"><img loading="lazy" decoding="async" width="688" height="456" src="trip/coffee.jpg" alt="Coffees at a café"><img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Lia’s first birthday"></div>
           <figcaption>Mum’s library <small>Apple Photos</small></figcaption>
         </figure>
         <figure>
-          <div><img loading="lazy" src="trip/spin.jpg" alt="Dancing on the beach"><img loading="lazy" src="trip/tiles.jpg" alt="Blue patterned tiles"><img loading="lazy" src="trip/canal.webp" alt="Mum and Dad by a canal"></div>
+          <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/spin.jpg" alt="Dancing on the beach"><img loading="lazy" decoding="async" width="688" height="456" src="trip/tiles.jpg" alt="Blue patterned tiles"><img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Mum and Dad by a canal"></div>
           <figcaption>Dad’s library <small>Google Photos export</small></figcaption>
         </figure>
         <figure>
-          <div><img loading="lazy" src="trip/canoe.webp" alt="A canoe at sunset"><img loading="lazy" src="trip/lake.webp" alt="Grandparents on a camping trip"></div>
+          <div><img loading="lazy" decoding="async" width="760" height="504" src="trip/canoe.webp" alt="A canoe at sunset"><img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Grandparents on a camping trip"></div>
           <figcaption>Grandparents’ drive <small>Old camera folders</small></figcaption>
         </figure>
       </div>
       <ol class="archive-years" id="years" aria-label="Sample family timeline, newest first">
         <li><time datetime="2026-06">2026</time>
-          <img loading="lazy" src="trip/ride.jpg" alt="Lia and Dad on the beach">
+          <img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Lia and Dad on the beach">
           <div>Cascais <small>June · Family trip</small></div>
         </li>
         <li><time datetime="2020-03">2020</time>
-          <img loading="lazy" src="trip/birthday.webp" alt="Mum and Lia with a birthday cake">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Mum and Lia with a birthday cake">
           <div>Lia’s first birthday <small>March · At home</small></div>
         </li>
         <li><time datetime="2013-11">2013</time>
-          <img loading="lazy" src="trip/canal.webp" alt="Mum and Dad on a canal bridge">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Mum and Dad on a canal bridge">
           <div>Amsterdam <small>November · Weekend away</small></div>
         </li>
         <li><time datetime="2004-07">2004</time>
-          <img loading="lazy" src="trip/lake.webp" alt="Grandma and Grandpa pitching a tent by a lake">
+          <img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Grandma and Grandpa pitching a tent by a lake">
           <div>Camping in the Alps <small>July · Family trip</small></div>
         </li>
       </ol>
@@ -206,7 +207,7 @@
         <article><h3>Start with the names you have</h3>
         <p>Use people already tagged in Apple Photos or Google Takeout. For old folders without names, label a group of photos at once in the Windows app. Review the matches before sending.</p></article>
         <article><h3>One cover, every take</h3>
-        <p>Ten takes of the same laugh? Group similar shots behind a favourite. Open the stack to see every take or change the cover.</p>
+        <p>Ten takes of the same laugh? Group similar shots behind a favourite. Open the stack to see every take or change the cover.</p></article>
         <article><h3>Just the two of you</h3>
         <p>Pick two names and choose <strong>Only together</strong> on TV. You’ll see photos of the pair with no other tagged family members. Or choose <strong>Surprise me</strong> to let the album pick a memory.</p></article>
       </div>
@@ -231,7 +232,7 @@
             </div>
             <span id="copy-status" role="status"></span>
             <details id="setup-details"><summary>Read the request</summary>
-              <blockquote id="setup-prompt">Help me set up Our Days at home. Read https://ourdays.dev/llms.txt and the linked GitHub setup guide. Check for an existing album first. If I’m new, show me the fictional demo. Ask one question at a time. Leave passwords and photo selection to me. Verify backup, restart, a small import I approve and TV access. Tell me what you tested and what remains.</blockquote>
+              <blockquote id="setup-prompt">Help me set up Our Days at home. Read https://ourdays.dev/llms.txt and the linked GitHub setup guide. Check for an existing album first. If I’m new, show me the fictional demo. Ask one question at a time. Leave passwords, signing and photo selection to me. Keep my album private. Verify backup, restart, a small import I approve and TV access. Tell me what you verified, what is untested and what still needs me.</blockquote>
             </details>
           </div>
           <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Set it up yourself ↗</a>
@@ -261,8 +262,8 @@
         </div>
       </div>
     </section>
-    <section class="faq wrap" id="questions">
-      <div><p class="kicker">Good to know</p><h2>Questions</h2></div>
+    <section class="faq wrap" id="questions" aria-labelledby="questions-heading">
+      <div><p class="kicker">Good to know</p><h2 id="questions-heading">Questions</h2></div>
       <div>
         <details id="tv-setup">
           <summary>How do we watch on our TV?</summary>
