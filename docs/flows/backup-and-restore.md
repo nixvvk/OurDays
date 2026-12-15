@@ -42,7 +42,7 @@ Left out:
 
 - The built pages. They come from the project.
 - The HTTPS identity folder `https/` of a home album. A fresh restore needs a new certificate and new trust on devices, unless that folder is restored separately.
-- The optional people index and screening worker.
+- The rebuildable people and screening caches (`.people.sqlite3`, `.screening.sqlite3`) and screening worker. Decisions, group changes, rule versions, questions, answers, journal entries and progress remain in the main database.
 - Anything else in the album folder.
 
 The copy holds every photo and the administrators' password hashes. Choose a private folder.
@@ -70,6 +70,14 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 | `hiddenSHA256` | Digest of the sorted ids of hidden photos, plus photos of removed events that are not visible elsewhere. |
 
 The counts and digests come from the database copy, not from the running service.
+
+### Processing checks
+
+Version 2 of the marker includes a `processing` block at version 1 for databases from schema 7 onward. The checker reads the source schema before any upgrade. A missing block on an older snapshot is allowed. A required block that is absent or invalid stops the drill.
+
+The checker compares digests of current and released holds, decisions and work checkpoints before and after the scratch album opens. Replacing a decision with another can leave the totals unchanged and still fail the check. It uses the original version’s fields and logical keys even if a migration adds columns or reorders rows. The drill exercises recovery on its temporary copy with all processing workers stopped. The existing hidden and visible photo digests independently check what the family sees.
+
+On a real restore, prior workers lose their leases. Committed work stays committed and the first unfinished portion can resume. The queue schedules one rebuild per supported cache for visible photos. Removing a photo lets the remaining work continue. New imports can proceed immediately. A training run waits for its own cache to recover. Until a module is available, the album keeps its holds. Do not copy caches from another installation.
 
 ## How files are compared and copied
 

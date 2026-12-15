@@ -89,7 +89,7 @@ def current(db, module, revision):
     return result
 
 
-def dashboard(db):
+def dashboard(db, admin=None):
     modules = []
     for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
         count = len(pending(db, m))
@@ -108,7 +108,8 @@ def dashboard(db):
                 waiting=sum(counts.get(k, 0) for k in ('similar', 'document', 'ready')),
                 background=sum(counts.get(k, 0) for k in ('queued', 'processing')),
                 failed=counts.get('error', 0))
-    progress = processing.progress(db)
+    handlers = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}) if admin else None
+    progress = processing.progress(db, handlers)
     jobs['failed'] += progress.get('failed', 0)
     jobs['blocked'] = progress.get('blocked', 0)
     jobs['blockedModules'] = progress.get('blockedModules', [])
@@ -180,7 +181,7 @@ def back(db, module, actor, question):
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
-        return 200, dashboard(db)
+        return 200, dashboard(db, admin)
     if module not in CHOICES:
         raise LookupError('Not found')
     db.execute('BEGIN IMMEDIATE' if post else 'BEGIN')

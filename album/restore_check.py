@@ -134,6 +134,36 @@ def check_catalog(web, archive, folded, legacy):
     return archive['path']
 
 
+def check_digests(block, actual):
+    checks = {'holdsSHA256':'processing holds', 'decisionsSHA256':'processing decisions',
+              'checkpointsSHA256':'processing checkpoints'}
+    failed = [label for key,label in checks.items() if not actual.get(key) or block.get(key) != actual[key]]
+    if failed:
+        raise Mismatch(failed)
+
+
+def verify_processing(db, record):
+    """Use the source schema before any upgrades. No names or object ids in reports."""
+    from hosting import processing_backup
+    schema = db.execute('PRAGMA user_version').fetchone()[0]
+    from hosting.shared_edits import SCHEMA_VERSION
+    if schema > SCHEMA_VERSION:
+        raise BackupFault(f'Backup uses a newer database version {schema}. This release supports up to {SCHEMA_VERSION}.')
+    if schema < processing_backup.FIRST_SCHEMA and 'processing' not in record:
+        return None
+    block = record.get('processing')
+    if isinstance(block, dict) and type(block.get('version')) is int and block['version'] > 1:
+        raise BackupFault(f"Backup uses newer processing checks version {block['version']}.")
+    if not isinstance(block, dict) or type(block.get('version')) is not int or block['version'] != 1:
+        raise BackupFault('Missing or unsupported processing checks.')
+    try:
+        actual = processing_backup.proof(db)
+    except (sqlite3.Error, TypeError, ValueError):
+        raise BackupFault('Unreadable processing decisions.') from None
+    check_digests(block, actual)
+    return actual
+
+
 def compare(record, result):
     expected = record.get('counts')
     if not isinstance(expected, dict):
@@ -249,13 +279,16 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise BackupFault('Damaged database')
+            source_schema = con.execute('PRAGMA user_version').fetchone()[0]
+            proof = verify_processing(con, record)
             folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
             identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
             if identity or 'albumId' in record:
                 if not identity or json.loads(identity[0]) != record.get('albumId'):
                     raise BackupFault('Backup and database belong to different albums.')
             con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
-            if con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
+            if (con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_files'").fetchone()
+                    and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
                 raise BackupFault('Unfinished uploads')
         count = size = 0
         for part in ('uploads/images', 'uploads/originals', 'site/assets', 'site/media'):
@@ -287,9 +320,9 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
         # The worker must exit before deleting its data. Windows locks live SQLite handles.
         command = ('import sys; sys.path.insert(0,sys.argv[1]); '
                    'from restore_check import inspect_copy, Path, json; '
-                   'print(json.dumps(inspect_copy(Path(sys.argv[2]), sys.argv[3] or None)))')
+                   'print(json.dumps(inspect_copy(Path(sys.argv[2]), sys.argv[3] or None, int(sys.argv[4]))))')
         child = subprocess.run([sys.executable, '-I', '-B', '-c', command,
-                                str(Path(__file__).resolve().parent), str(folder), catalog or ''],
+                                str(Path(__file__).resolve().parent), str(folder), catalog or '', str(source_schema if proof else 0)],
                                capture_output=True, timeout=600)
         if child.returncode:
             raise ValueError('Restored service did not start')
@@ -297,6 +330,8 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
             result = json.loads(child.stdout)
         except ValueError:
             raise ValueError('Unexpected restore response') from None
+        if proof and isinstance(result, dict):
+            check_digests(proof, result.pop('processing', {}))
         if (not isinstance(result, dict) or set(result) != set(COUNTS + SETS)
                 or not all(type(result[key]) is int for key in COUNTS)
                 or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
@@ -308,14 +343,23 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
         return {key: result[key] for key in COUNTS}
 
 
-def inspect_copy(folder, catalog=None):
+def inspect_copy(folder, catalog=None, source_schema=0):
     import home_album
     server, _ = home_album.build(folder, folder / 'family.json', port=0,
-                                 this_computer_only=True, catalog=catalog)
+                                 this_computer_only=True, catalog=catalog, rehearsal=True)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
     try:
-        return totals(folder / 'album.sqlite3', server.server_port) | visibility(server)
+        result = totals(folder / 'album.sqlite3', server.server_port) | visibility(server)
+        if source_schema:
+            from hosting import processing_backup
+            # Verify migrated rows under the source contract before starting a
+            # new recovery epoch. Workers stay off throughout the rehearsal.
+            with contextlib.closing(server.store.connect()) as db:
+                result['processing'] = processing_backup.proof(db, source_schema)
+            server.backup.initialize_generation()
+            processing_backup.rebuild(server.admin)
+        return result
     finally:
         server.shutdown()
         worker.join()

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Restore checks that every decision came back
+
+When the album is restored from a backup, the restore rehearsal now checks not only how many photos are held or hidden, but exactly which ones, and every decision a person made: hides, removals, date fixes, favourites and import choices. A backup made by a newer version of Our Days is refused with a clear message. Background work restarts exactly once after a restore and never holds up new imports. Checked: the service tests and restore drills of older backup versions. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-15 — The Mac app reads a Google Takeout folder
 
 The Mac import app can now read a Google Photos export from Google Takeout, after it has been unzipped. It uses the people names, dates and places Google saved next to each photo, sends a photo found in several folders only once, and never sends it if any copy names someone you keep out of the album. If part of the export cannot be read, nothing is sent until it can. Checked: the Mac build and import checks under several time zones, and the Mac, Windows and weekend CI jobs. No deployment.
