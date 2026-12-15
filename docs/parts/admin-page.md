@@ -4,7 +4,7 @@ summary: Every section and button of the admin page (admin.html), what each one 
 type: part
 audience: [family, developer, agent]
 sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
-verified: 6aa58bb
+verified: cc7e665
 ---
 
 # Admin page
@@ -72,7 +72,7 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 | Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). | n/a |
 | "Refresh" | Reloads the counts. | n/a |
 | "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows nine status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, document check, optional privacy check). Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done, and points needing action link to the matching section. Stays hidden when the route is unavailable. | n/a |
-| Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`), separates ready photos, held decisions, background checks, optional improvements, and technical failures without blocking the album. | n/a |
+| Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`, `blocked`, `blockedModules`), separates ready photos, held decisions, background checks, optional improvements, blocked stages, and technical failures without blocking the album. Offers "Retry failed jobs" (`POST /api/admin/processing/retry`) when failures exist and `jobs.revision` is present. | n/a |
 
 #### Training (`#admin-training`)
 
@@ -83,10 +83,10 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 | "Start round" / "Another round" | Opens an existing open round (read-only `GET /round`) or starts a new round (`POST /more`). | "Back" inside the round |
 | "Show photo" | Reveals a private card by setting `img.src` from `data-src` on click (zero bytes fetched beforehand; always resets to closed on the next card). | n/a |
 | Answer buttons (`1–4` hotkeys on desktop) | Submits the decision (`POST /answer`) with an idempotent retry key. If another administrator already answered the same card, shows their decision and moves on. | "Back" (`POST /back`) |
-| "Start verification" (Documents and Private content) | Draws a fixed verification sample (`POST /audit`). Shown only when the module reports `audit.candidates > 0` and no sample is already drawn for the current rule (`audit.planned` empty), with no open round, no run in progress, and no check running or passed. After an insufficient or paused check whose sample was drawn, the card says another learning round is needed first; with no sample and no fresh photos left, it says there are no new photos to check yet. | n/a |
+| "Start verification" (Documents and Private content) | Draws a fixed verification sample (`POST /audit`). Shown only when the module reports `candidates >= audit.minimum` (60) and no sample is already drawn for the current rule (`audit.planned` empty), with no open round, no run in progress, and no check running or passed. Below `audit.minimum`, the card says "Too few photos to check yet (N of 60)" and offers no check; after an insufficient or paused check whose sample was drawn, the card says another learning round is needed first; with no sample and no fresh photos left, it says there are no new photos to check yet. | n/a |
 | "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
-| "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run (`POST /runs/<id>/undo`), or restores an earlier rule version (`POST /restore`). | n/a |
-| "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), kept closed until "Show photo". "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
+| "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run per group (`POST /runs/<id>/undo`, reporting restored counts and skipped reasons `laterEdit`, `laterUndo`, `changed`), or restores an earlier rule version (`POST /restore`). | n/a |
+| "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), kept closed until "Show photo" (and closed again on logout or tab switch). "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, pauses auto-hide for that filter until verified again (without stopping a check already running), and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
 | "Other faces" (`#training-other-faces`) | Lists unnamed face groups sorted by photo count (`GET /api/admin/people/other-faces`) showing up to 6 faces, photo and event counts, years, and frequent companions. No face starts ticked: the administrator ticks the faces they looked at, and a private face can be ticked only after "Show photo". "This is…" starts at a blank "Choose a person" and its Confirm stays disabled until a person is chosen; the family list is read when Other faces opens. Confirming "This is…" or "New person" (defaults to Relatives) confirms only ticked faces on the card and sends remaining faces to short rounds. | "Not a relative" / face checks |
 | "Automatic naming" (`#training-autoname`) | Shows per-person honest audit bounds (`checked N of M, no errors, upper bound X%`) from `GET /api/admin/people/auto-name`. The upper bound is shown only once a check has finished; before that only the progress (`checked N of M needed`). A "Not sure" answer in a running check means that check cannot pass, and a new check is needed later. The "Turn on" switch is hidden (not disabled) until that person's check passes, never turns on automatically, pauses after one confirmed error, and marks system-assigned faces "Set by the system" with one-click "Remove name" (`POST /api/admin/people/auto-name/remove`). Each card says how many names the system set and how many faces no check has used yet (`audit.remaining`). "Show more system names" asks for the next page with `?member=…&offset=…` until `nextOffset` is null; after a removal the list starts again from the first page. After a failed or unfinished check, "Start a new check" appears while fresh faces remain. | "Turn off automatic naming" / "Remove name" |
 
@@ -166,9 +166,9 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 | "Undo last decision" | Takes back your last answer if nothing changed since. Frames it hid return. | None |
 | Keyboard Enter, A, S | Confirm, "Different moments", "Review later". | n/a |
 | "Look for more similar photos" / "Back to standard review" | In the event review, switch between the standard and the wider search. | n/a |
-| In "Groups and covers": a frame (click) | Makes that frame the one the album shows. Nothing is hidden. | Click the previous frame |
-| "Show all separately" | Ends the stack. The photos show on their own. The group is not stacked again. | None. |
-| "Hide the others" | Keeps the shown photo and hides the others. Asks first. | Return them on "Hidden photos" |
+| In "Groups and covers": a frame (click) | Makes that frame the one the album shows and records one cover-preference signal per stack (latest choice wins). Nothing is hidden. | Click the previous frame |
+| "Show all separately" | Ends the stack and records a different-moments signal. The photos show on their own. The group is not stacked again. | None. |
+| "Hide the others" | Keeps the shown photo, hides the others, and records a single-frame preference for that stack (unlike general photo hides, which never train series). Asks first. | Return them on "Hidden photos" |
 | "Show more stacks" | Lists more. | n/a |
 | "Undo the last automatic run" | Undoes the stacks of the last automatic run group by group: earlier stacks come back as they were, photos that were separate show separately again, and groups changed later stay as they are (reported as restored and skipped counts). Nothing is hidden or deleted. Asks first. | None |
 

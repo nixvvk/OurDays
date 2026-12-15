@@ -4,7 +4,7 @@ summary: What happens, and who may do it, when a photo is hidden, an event is re
 type: flow
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/tv.js, album/dist/album-core.js, album/test_admin.py, album/test_shared_edits.py, album/test_tv.cjs]
-verified: 17fe3e5
+verified: cc7e665
 ---
 
 # Hide, restore and delete
@@ -44,7 +44,7 @@ The edit window tells the family: "Hidden · only an administrator can restore i
 3. **System:** from then on leaves the photo out of every event that holds it (the hidden list is joined across events), out of the year counts, the map, search, favourites listing, downloads and the TV.
 4. **Person:** sees the other devices update within about 30 seconds, or at once when the window gets focus.
 
-An administrator can also hide photos through "Privacy check" ("Hide selected"), through the series review (frames not marked to stay), and through "Hide the others" on a stack.
+An administrator can also hide photos through "Privacy check" ("Hide selected"), through the explicit "Hide extra frames" confirmation in series review (collapsing into a stack does not hide frames), through "Hide the others" on a stack, or automatically after a filter passes independent verification (listed in "Hidden by filter").
 
 ### Remove an event
 
@@ -56,7 +56,7 @@ An administrator can also hide photos through "Privacy check" ("Hide selected"),
 
 1. **Administrator:** opens "Hidden photos" and presses "Return to album" on a photo, "Return all (N)" on an event, or ticks photos and presses "Return selected". Each asks first.
 2. **System:** clears every active hold reason for the photo (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`), takes it out of the hidden list of every event that hid it, and shows it again for everyone.
-3. By contrast, choosing "Keep" on one review check (such as a document check or privacy check) releases only that check's reason. If another independent reason still holds the photo hidden, it stays hidden and the reply reports `stillHidden`; global Restore lives only in "Hidden photos".
+3. By contrast, choosing "Keep for this check" on a review check or returning a photo from "Hidden by filter" releases only that check's reason. If another independent reason still holds the photo hidden, it stays hidden and the reply reports `stillHidden`; global Restore lives only in "Hidden photos".
 4. For an event: opens "Removed events", "Restore event" (asks first). The event returns for everyone. Photos hidden inside it stay hidden.
 5. A photo deleted for good never returns to the album, even if a late background check arrives afterwards.
 
@@ -135,13 +135,14 @@ So the promise "a photo deleted for good is erased everywhere" holds in full for
 
 ### When a series' shown photo is hidden
 
-A series is stored as one shown photo and the photos behind it, and the stored series is left as it is. When the year data is made, the service keeps a series only if its shown photo is visible and at least one other photo of it is visible. Today this gives:
+A series is stored as one shown photo and the photos behind it, and the stored group and chosen cover stay in place when a frame is hidden. When building public year data:
 
-- **Shown photo hidden, others visible:** the series is not drawn. Its remaining photos appear as ordinary separate tiles on the album and as separate photos on the TV. Nothing else takes the shown place.
-- **Shown photo returned:** the stored series is complete again and is drawn again, with the same shown photo.
-- **A photo behind the shown one hidden:** the series stays, with fewer photos. If no other photo is left, the shown photo stands alone without the sign.
-- **Shown photo deleted for good:** the same as hidden, permanently. The remaining photos stay separate. The stored series record stays but is never drawn, and the admin "Groups and covers" list does not show it.
-- **Series as seen in the admin list:** a series appears in "Groups and covers" only when its shown photo is visible and at least one other photo is.
+- **Shown photo hidden, two or more others visible:** the first remaining visible frame in the saved order stands in as the shown cover on the album and TV, keeping the series as one stack.
+- **Shown photo hidden, only one other visible:** that lone frame is shown on its own without a stack sign.
+- **Shown photo returned:** the stored series is complete again and is drawn with its original shown photo back as cover.
+- **A photo behind the shown one hidden:** the series stays with fewer photos. If no other photo is left, the shown photo stands alone without the sign.
+- **Shown photo deleted for good:** permanently removed from the visible frames; remaining frames follow the same stand-in or lone-frame rule in the public album and TV views.
+- **Series as seen in the admin "Groups and covers" list:** a stack appears in "Groups and covers" only when its shown photo (`stack[0]`) is visible and at least one other photo of it is visible. If the shown photo is hidden or deleted, the stack is omitted from the admin list even while the public album and TV views still draw it with a stand-in cover.
 
 The page code applies the same rule again, so a photo hidden after the page loaded changes the tiles on the next edits refresh.
 

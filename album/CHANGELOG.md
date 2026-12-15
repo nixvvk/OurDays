@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Guides updated for filter checks and photo series
+
+The guides now match the album on filter checks, held and returned photos, how series are grouped and learned, and what undo does. Face recognition is marked as coming later. Checked: the documentation check. No deployment.
+
+Requested by the maintainer. Written by the pages agent and merged by the reviewer.
 ## 2026-12-15 — Clearer undo for photo stacks, and honest "too few photos" for filters
 
 The admin page now says that undoing automatic grouping brings back earlier stacks and leaves groups you changed later alone. It reports what was restored and what was left. A filter with fewer than 60 photos to check says so instead of offering a check it could never pass. Checked: the page tests in English and Ukrainian. No deployment.

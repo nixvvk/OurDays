@@ -4,7 +4,7 @@ summary: What the optional screening worker and the privacy gate look for, how a
 type: part
 audience: [family, developer, agent]
 sources: [album/privacy_worker.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py]
-verified: f4e97d8
+verified: cc7e665
 ---
 
 # Privacy check (picture screening)
@@ -117,7 +117,8 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 
 - [Import flow](../flows/import.md): the gate decides which imported photos are placed and which wait.
 - [Series flow](../flows/series.md): with the gate on, a held look-alike is not settled automatically.
-- [Admin page](admin-page.md): "Sort imports" and "Privacy check".
+- [Training and post-import processing](../flows/training.md): post-import filter rounds, independent frozen-population verification (`minimum = 60`), automatic holds, and "Hidden by filter" returns.
+- [Admin page](admin-page.md): "Training", "Sort imports" and "Privacy check".
 - [Album service](album-service.md): `UploadStore` owns the gate.
 - Agents: the skill [album-photo-screening](../../album/skills/album-photo-screening/SKILL.md) tells an assistant what to hold back before publishing.
 

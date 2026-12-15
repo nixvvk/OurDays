@@ -23,7 +23,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Review the inbox](flows/review-inbox.md): How an administrator works through "Sort imports" and the other lists that wait on the admin page, and how to take each step back.
 - [Series flow](flows/series.md): How the album finds near-identical photos, groups them into stacks, chooses the photo shown, asks the administrator about doubtful groups, and what it never hides by itself.
 - [Set up a family album](flows/setup.md): How to go from nothing to a working family album, by hand or with a coding agent, and which steps only a person can do.
-- [Training and post-import processing](flows/training.md): What the admin Training page does on main today (processing summary, short rounds, two administrators, closed private cards, independent hold reasons) and which parts of post-import processing are still to come.
+- [Training and post-import processing](flows/training.md): What the admin Training page and post-import processing do on main today (processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, collapse by default, per-group undo, and stack-correction learning) and what is still coming later.
 - [Watch and share](flows/watch-and-share.md): How a family member browses the album on a phone or computer, watches it on the TV, marks favourites, and downloads photos for printing, and what the downloaded files contain.
 - [Export your photos from Google Photos (Google Takeout)](guides/google-takeout.md): Step-by-step family guide to requesting a Google Photos export through Google Takeout, downloading the 50 GB ZIP archives, and importing them into Our Days without sharing your Google account.
 
