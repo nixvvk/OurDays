@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=9
+SCHEMA_VERSION=10
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -222,6 +222,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_10(db):
+  try:from . import other_faces
+  except ImportError:import other_faces
+  other_faces.migrate(db)
  @staticmethod
  def _schema_9(db):
   try:from . import people_generation
@@ -1376,6 +1381,7 @@ class PeopleReview:
   if active:self.attach(db)
   people_live.erase(self,db,photo)
   if active:db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  db.execute('DELETE FROM person_other WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_check WHERE photo=?',(photo,))
@@ -1576,6 +1582,7 @@ class PeopleReview:
    held={i for i, in db.execute("""SELECT face FROM person_check
     WHERE verify=1 AND batch IS NOT NULL AND EXISTS(SELECT 1 FROM person_check WHERE batch IS NULL)
     AND EXISTS(SELECT 1 FROM person_check_run WHERE generation=?)""",(self.generation,))}
+   held_groups={i:(a,m) for i,a,m in db.execute('SELECT face,action,member FROM person_other')}
    proposals={}
    if self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,):
     proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
@@ -1602,6 +1609,9 @@ class PeopleReview:
     key=('done',selected[1],selected[2])
     groups.setdefault(key,[]).append((i,'saved'))
     continue
+   deferred,follow=held_groups.get(i,('',''))
+   if deferred in ('later','not_relative'):continue
+   if deferred=='follow' and follow in self.members:proposals[i]=(follow,'ask')
    suggestion='';reason='unknown';sure=False
    if i in proposals:
     suggestion,strength=proposals[i]
@@ -1647,8 +1657,10 @@ class PeopleReview:
    ids=tuple(i for i,_ in items)
    learned=any(r=='confirmed' for _,r in items)
    priority=(cluster,) if view=='done' else (int(bool(member)),int(len(ids)>1),int(learned),len(ids),cluster)
-   cards[view].append((priority,member,ids,learned))
-   counts[view]+=1
+   limit=self.ROUND_SIZE if self.second else 12
+   for start in range(0,len(ids),limit):
+    cards[view].append((priority,member,ids[start:start+limit],learned))
+    counts[view]+=1
   for rows in cards.values():rows.sort(reverse=True)
   self.cards=cards
   self.counts=counts
@@ -1830,6 +1842,7 @@ class PeopleReview:
                      (stamp,'person-'+action,str(len(ids)),actor)).lastrowid
     if action=='undo':
      db.execute('UPDATE person_check SET batch=NULL,result=NULL WHERE batch=?',(state['undo'],))
+     db.execute('DELETE FROM person_other WHERE batch=?',(state['undo'],))
      db.execute('DELETE FROM person_round_step WHERE batch=?',(state['undo'],))
      db.execute('DELETE FROM person_focus_step WHERE batch=?',(state['undo'],))
     elif view=='checks':
@@ -3931,6 +3944,13 @@ class Handler(BaseHTTPRequestHandler):
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
    if method=='POST' and path=='/api/admin/people/relative':return self.reply(200,admin.add_relative(payload),robots)
+   if path in ('/api/admin/people/other-faces','/api/admin/people/other-faces/decide'):
+    try:from . import other_faces
+    except ImportError:import other_faces
+    if method=='GET' and path.endswith('other-faces'):
+     return self.reply(200,other_faces.page(admin,parse_qs(urlsplit(self.path).query)),robots)
+    if method=='POST' and path.endswith('/decide'):
+     return self.reply(200,other_faces.decide(admin,payload),robots)
    if method=='GET' and path=='/api/admin/people':
     query=parse_qs(urlsplit(self.path).query)
     offset=query.get('offset',['0'])[0]

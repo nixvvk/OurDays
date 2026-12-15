@@ -48,6 +48,12 @@ The administrator sees counts of checked predictions and disagreements. The labe
 
 An unfamiliar face can belong to a person who appears in many events, even when someone else in the same picture is already named. The reader counts the whole group. Six examples are enough to illustrate it. It keeps people who appear together separate, and a weak resemblance cannot join two groups by itself. A face outside a dense group needs support from at least three different events. A single event never qualifies.
 
+### Review other faces
+
+Open **Other faces** to look for someone who is missing from the family list. The most frequently photographed groups appear first. Compare the years, companions and up to six examples. Select only the faces you recognise. Choose an existing person or add someone new. A new person starts under Relatives unless you choose another group.
+
+The album names only the examples you selected. Use the one-person review to check more. **Later** and **Not a relative** take a group out of the list. You can return it from the corresponding list. If the pictures or decisions change while you are reviewing, reload before submitting again.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:
@@ -154,7 +160,7 @@ stateDiagram-v2
 | The suggested member is not in "Family" | No suggestion. Add the person first, in "Find a relative" or "Family". |
 | Removing a member in "Family" who has confirmed faces | "This person has confirmed faces. Reopen their decisions first." |
 | Removing a name that photos carry | Refused: "The name … is on N photos". |
-| New photos are missing from review | They are not in the index yet. The page shows how many wait. Run the build again. |
+| New photos are missing from review | They are not in the index yet. The page shows how many wait. With the optional worker, wait for the next update. With a standalone index, run the build again. |
 | A real match is missing | The photo date may be before the member's birth date, or the date is wrong. |
 
 ## How to undo

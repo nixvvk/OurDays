@@ -109,6 +109,7 @@ These are the admin-page functions that the index feeds. Details of each step ar
 |---|---|
 | "Quick setup" | Short rounds of up to ten groups, three normal rounds, five at most. |
 | "Find a relative" | Recurring faces with no suggested name. |
+| "Other faces" | Groups from the background reader. Up to six examples per group, with separate lists for deferred and dismissed groups. |
 | "All groups" | The full queue, with a person filter. |
 | "Later" and "Reviewed" | Postponed groups and past answers. |
 | "Face checks" | The blinded random sample, up to four rounds of ten. Visible only after `prepare_checks --save`. |
