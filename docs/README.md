@@ -61,6 +61,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Commands](reference/commands.md)
 - [Checks](reference/checks.md)
 - [Speed measurements](reference/speed.md)
+- [Build a TV app for another brand](guides/build-a-tv-app.md)
 
 ## Guides and plans written earlier
 

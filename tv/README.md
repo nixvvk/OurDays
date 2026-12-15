@@ -4,7 +4,7 @@ The app opens the read-only `/tv.html` view on your home server. The TV needs a 
 
 We tested version 1.0.3 on a Samsung TV running Tizen 10.0. The album and covers loaded over HTTPS and simulated remote keys worked. The physical remote was checked on 1.0.2. The Mac can disconnect after installation.
 
-For other platforms, see [Bringing Our Days to another TV](../docs/TV-platforms.md).
+For other platforms, see [Bringing Our Days to another TV](../docs/TV-platforms.md) and the step-by-step [building guide for other TV brands](../docs/guides/build-a-tv-app.md).
 
 ## Browse with the remote
 

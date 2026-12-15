@@ -93,7 +93,7 @@ For a network drive, the service creates the SQLite snapshot beside the active d
 
 ## Rehearse a restore on another computer
 
-The quick start includes the active family file. For a managed installation set `OURDAYS_BACKUP_FAMILY` in the service environment to the absolute path of the private `family.json`, restart through the administrator and run a fresh backup. Without it a managed backup has no private settings and the drill refuses to pass. The web copy omits homes. Save the original configuration, optional archive source list, service revision, private face index and worker setup separately on encrypted storage. The drill checks saved answers, not the optional model environment or the ability to reuse an index.
+The quick start includes the active family file. For a managed installation set `OURDAYS_BACKUP_FAMILY` to the absolute path of the private `family.json` and restart the service before copying. A new copy requires these settings. Keep any older backup without an album identity and select a fresh folder on upgrade. See [the backup guide](../../docs/flows/backup-and-restore.md) for files to resend after a restore. The web copy omits homes. Save the original configuration, optional archive source list, service revision, private face index and worker setup separately on encrypted storage. The drill checks saved answers, not the optional model environment or the ability to reuse an index.
 
 ### Optional full media check
 

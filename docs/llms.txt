@@ -39,6 +39,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 
 ## Reference
 
+- [Build an Our Days TV app for another brand](guides/build-a-tv-app.md): Self-contained guide for building, securing, installing and testing an Our Days TV launcher for Android TV / Google TV, LG webOS, Fire TV and other TV platforms.
 - [Checks reference](reference/checks.md): Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 - [Commands reference](reference/commands.md): Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 - [Data model of the album service](reference/data-model.md): The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
