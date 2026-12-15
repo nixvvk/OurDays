@@ -3,7 +3,7 @@ title: Privacy check (picture screening)
 summary: What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
 type: part
 audience: [family, developer, agent]
-sources: [album/privacy_worker.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py]
+sources: [album/privacy_worker.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py]
 verified: f4e97d8
 ---
 
@@ -13,7 +13,7 @@ The privacy check is an optional, local program that looks at each new upload be
 
 ## What it does
 
-- Runs one separate worker process (`album/privacy_worker.py`) that classifies each new picture as `clear`, `hold`, `document` or `screenshot`.
+- Uses a separate local process to check new pictures. The service keeps privacy and document decisions independent.
 - Holds every upload that is not `clear` in a private list ("Sort imports" on the admin page). A held picture is not shown to anyone but an administrator.
 - Keeps a second, separate list "Privacy check" for pictures that are already in the album. An outside tool can propose IDs to it. An administrator decides.
 
@@ -31,16 +31,14 @@ The privacy check is an optional, local program that looks at each new upload be
 
 `privacy_worker.py` runs as a long-lived child process of the album service. The service talks to it over a pipe.
 
-- Request: a 4-byte big-endian length (1 byte to 40 MiB), then one JPEG.
-- Reply: one line, one of `clear`, `hold`, `document`, `screenshot`, `unavailable`. Nothing else leaves the worker: no paths, scores, text or pixels.
+The current service starts a compatible worker in `--scores-v1` mode. It sends a four-byte network-order JPEG length (1 byte through 40 MiB), a 16-byte request identifier and the JPEG. Both readers run on each valid image.
 
-Decision order in `Detector.classify`:
+One JSON line of at most 2,048 bytes must contain version 1, the matching request, both pinned model revisions and exactly nine finite scores from zero to one. The service rejects incomplete, late or mismatched replies. No scores go to a browser, log, album database or support report.
 
-1. **Regions.** A nudity detector (NudeNet 3.4.2, packaged model `320n.onnx`) scores body regions. Any of five exposed-region labels with score at least 0.25 means `hold`.
-2. **Scene.** A CLIP model (ViT-B/32, text and vision ONNX exports) compares the picture to written descriptions. `hold` if the share of "sensitive" descriptions is at least 0.40 (`context`), or the share of explicit descriptions among the specific ones is at least 0.80 (`erotic`). No competing label, such as a beach, cancels a region hold (`flag`).
-3. **Paper and screens** (`paper_or_screen`). `screenshot` if the screen score is at least 0.80 and not below the paper score. `document` if the paper score is at least 0.50. Otherwise `clear`.
+- Three exposed zones start at 0.25. An explicit scene score of 0.80 or more alone requires a human decision on an incoming picture. General context, buttocks and the remaining region by themselves do not hold an upload.
+- Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
-A picture that returns `document` or `screenshot` has already passed steps 1 and 2.
+An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
 
 ### Models and files
 

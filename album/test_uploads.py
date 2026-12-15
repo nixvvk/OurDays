@@ -3,6 +3,82 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
+class ScoreProtocolTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import screening as s
+  self.s=s
+  self.tmp=tempfile.TemporaryDirectory()
+  self.addCleanup(self.tmp.cleanup)
+  self.root=Path(self.tmp.name)
+  (self.root/'privacy_worker.py').write_bytes(b'current')
+  self.image=self.root/'made-up.jpg'
+  self.image.write_bytes(b'picture')
+  self.scores=dict.fromkeys(s.FIELDS,0.)
+  self.request=b'A'*16
+
+ def gate(self,reply,timeout=False,legacy=False):
+  from unittest.mock import Mock,patch
+  from hosting.uploads import PrivacyGate
+  child=Mock(stdin=io.BytesIO(),stdout=io.BytesIO(reply))
+  child.poll.return_value=None
+  child.kill.side_effect=lambda: setattr(child.poll,'return_value',-1)
+  timer=Mock()
+  if timeout:timer.start.side_effect=child.kill
+  gate=PrivacyGate(self.root)
+  with patch('subprocess.Popen',return_value=child) as start,patch('threading.Timer',return_value=timer),\
+    patch('secrets.token_bytes',return_value=self.request),patch.object(self.s,'legacy',return_value=legacy):
+   result=gate.check(self.image)
+  self.assertEqual('--scores-v1' in start.call_args.args[0],not legacy)
+  if result=='unavailable':
+   self.assertIsNone(gate.child)
+   child.wait.assert_called_once()
+  else:
+   self.assertNotIn(b'made-up.jpg',child.stdin.getvalue())
+   self.assertTrue(child.stdin.getvalue().endswith(b'picture'))
+  gate.close()
+  return result
+
+ def response(self,**changes):
+  import privacy_worker
+  payload=json.loads(privacy_worker.response(self.request,self.scores))
+  return json.dumps(dict(payload,**changes)).encode()+b'\n'
+
+ def test_closed_on_short_long_broken_wrong_stale_missing_or_legacy_score_replies(self):
+  values=self.scores
+  for reply in [b'',b'clear\n',b'\xff\n',b'{\n',b' '*4096+self.response(),self.response()[:-1],
+    self.response(version=2),self.response(version=True),self.response(request='wrong'),
+    self.response(models=[]),self.response(scores={}),self.response(path='extra'),
+    self.response().replace(b'{',b'{"version":1,',1),self.response(scores=dict(values,other=0))]:
+   self.assertEqual(self.gate(reply),'unavailable')
+  for bad in [True,None,'0',-0.1,1.1,float('nan'),float('inf')]:
+   self.assertEqual(self.gate(self.response(scores=dict(values,context=bad))),'unavailable')
+  self.assertEqual(self.gate(self.response(),timeout=True),'unavailable')
+  self.assertEqual(self.gate(b'clear\n',legacy=True),'clear')
+  self.assertEqual(self.gate(self.response(),legacy=True),'unavailable')
+
+ def test_all_signals_and_private_upload_precedence(self):
+  for key in ('context','BUTTOCKS_EXPOSED','ANUS_EXPOSED'):
+   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.99}))),('clear','clear'))
+  for key in self.s.ZONES:
+   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.25}))),('hold','clear'))
+  values=dict(self.scores,erotic=.8,screen=.82)
+  self.assertEqual(self.s.classify(values),'question')
+  self.assertEqual(self.gate(self.response(scores=values)),('hold','screenshot'))
+  self.assertEqual(self.gate(self.response(scores=dict(values,erotic=.79,paper=.93))),('clear','document'))
+
+ def test_both_readers_run_and_old_requests_keep_their_verdict(self):
+  import privacy_worker as worker
+  from unittest.mock import Mock
+  model=object.__new__(worker.Detector)
+  model.regional_scores=Mock(return_value=(object(),[(k,.9) for k in worker.EXPOSED]))
+  model.image_scores=Mock(return_value=(.51,.02,.99,.1))
+  result=model.score(b'example')
+  self.assertEqual(result['paper'],.99)
+  model.image_scores.assert_called_once()
+  self.assertEqual(model.classify(b'example'),'hold')
+  self.assertEqual(set(result),set(self.s.FIELDS))
+  self.assertEqual(self.s.decode(worker.response(self.request,result).encode()+b'\n',self.request),result)
+
 class PrivacyModelTests(unittest.TestCase):
  def test_offline_runtime_opts_out_before_import(self):
   import builtins, os, sys, privacy_worker as worker
