@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,9 +16,11 @@ namespace OurDays.Desktop;
 public partial class MainWindow : Window
 {
     private readonly AlbumClient client = new();
+    private readonly StateStore store = new(protectFile: ProtectUserOnly);
     private CancellationTokenSource? active;
     private Library? library;
     private Selection? selection;
+    private SavedAlbumState? pendingResume;
     private int step;
     private bool finished, rulesChanged;
     private static readonly string[] Titles = ["Library", "Album", "People", "Review", "Send"];
@@ -31,8 +35,42 @@ public partial class MainWindow : Window
         ShowStep(0);
     }
 
-    private static string TextForPreview(string english, string ukrainian) =>
-        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk" ? ukrainian : english;
+    private static bool IsUkrainian => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "uk";
+
+    private static string TextForPreview(string english, string ukrainian) => IsUkrainian ? ukrainian : english;
+
+    private void RefreshResumeBanner()
+    {
+        pendingResume = store.LoadLatestPending();
+        if (pendingResume?.Pending is { } pending)
+        {
+            ResumeBanner.Visibility = Visibility.Visible;
+            ResumeTitle.Text = TextForPreview("Unfinished import found", "Знайдено незавершений імпорт");
+            ResumeDetail.Text = TextForPreview(
+                $"Album: {pendingResume.Address} · {pending.Items.Length:N0} photos waiting in the last batch.",
+                $"Альбом: {pendingResume.Address} · очікує фото в останній партії: {pending.Items.Length:N0}.");
+            ResumeSaved.Content = TextForPreview("Resume import", "Продовжити імпорт");
+            DiscardSaved.Content = TextForPreview("Skip saved resume", "Почати інший імпорт");
+        }
+        else
+        {
+            ResumeBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SaveChoices()
+    {
+        if (selection == null) return;
+        try
+        {
+            var existing = store.Load(selection.Album.Address);
+            store.Save(selection.ExportState(existing));
+        }
+        catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
+        {
+            // Sending surfaces persistence errors directly; avoid interrupting browsing here.
+        }
+    }
 
     private static string UncheckedStatus => TextForPreview("Not checked yet", "Ще не перевірено");
 
@@ -85,6 +123,7 @@ public partial class MainWindow : Window
                 Heading.Text = "Where are your photos?";
                 Hint.Text = "Choose one source to scan on this computer.";
                 Next.Content = "Choose folder…";
+                RefreshResumeBanner();
                 break;
             case 1:
                 Heading.Text = $"{library!.Photos.Count:N0} photos found";
@@ -131,7 +170,11 @@ public partial class MainWindow : Window
                     Warning.Text = (s.Album.Address.Scheme == "http" ? "HTTP is unencrypted on your network. " : "") +
                         "Send checks selected IDs and revisions, then transfers new original files, embedded metadata, dates, locations and member tags. Each completed batch can appear in the family album. Stop cannot undo completed uploads.";
                 }
-                Next.Content = finished ? "New import" : "Send to album";
+                bool hasPending = false;
+                try { hasPending = !finished && store.Load(s.Album.Address)?.Pending != null; }
+                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
+                Next.Content = finished ? "New import"
+                    : hasPending ? TextForPreview("Resume import", "Продовжити імпорт") : "Send to album";
                 break;
         }
     }
@@ -147,6 +190,7 @@ public partial class MainWindow : Window
         {
             if (rulesChanged) selection!.ApplyRules();
             rulesChanged = false;
+            SaveChoices();
             ShowStep(3);
             return;
         }
@@ -157,6 +201,7 @@ public partial class MainWindow : Window
                 Feedback.Text = "Apply or clear the checkmarks on this page first.";
                 return;
             }
+            SaveChoices();
             if (selection!.Count > 0) ShowStep(4);
             return;
         }
@@ -184,7 +229,17 @@ public partial class MainWindow : Window
                 Feedback.Text = "Reading album settings…";
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
-                rulesChanged = true;
+                var prior = store.Load(target.Address);
+                if (prior != null)
+                {
+                    selection.RestoreFrom(prior);
+                    rulesChanged = false;
+                }
+                else
+                {
+                    rulesChanged = true;
+                }
+                SaveChoices();
                 Filter.SelectedIndex = 0;
                 Search.Clear();
                 LabelSearch.Clear();
@@ -196,7 +251,7 @@ public partial class MainWindow : Window
                 if (hasDates)
                 {
                     ZonePicker.ItemsSource = TimeZoneInfo.GetSystemTimeZones();
-                    ZonePicker.SelectedValue = TimeZoneInfo.Local.Id;
+                    ZonePicker.SelectedValue = selection.DefaultTimeZoneId;
                 }
                 BuildTags();
                 ShowStep(2);
@@ -213,12 +268,15 @@ public partial class MainWindow : Window
                 selection!.ClearComparison();
                 ShowComparison();
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = text; });
-                var result = await client.Send(selection!, ProfileKey(), progress, stop);
+                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop);
+                var result = outcome.Summary;
                 finished = true;
                 ShowStep(4);
+                string resumeNote = outcome.Resume.Note(IsUkrainian);
                 Details.Text = $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n" +
                     $"{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
-                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : "");
+                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : "") +
+                    (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote);
             }
         }
         catch (Exception ex)
@@ -252,16 +310,98 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ResumeSavedClick(object sender, RoutedEventArgs args)
+    {
+        if (active != null || pendingResume?.Pending is not { } pending) return;
+        var saved = pendingResume;
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = false;
+        Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        var stop = operation.Token;
+        try
+        {
+            Feedback.Text = TextForPreview("Reading saved folder…", "Читаємо збережену папку…");
+            bool takeout = pending.Source == "google-takeout";
+            Google.IsChecked = takeout;
+            library = await Task.Run(() => Library.Scan(pending.Root, takeout, stop), stop);
+            Address.Text = saved.Address;
+            Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
+            var target = await client.Connect(saved.Address, stop);
+            selection = new Selection(library, target);
+            selection.RestoreFrom(saved);
+            rulesChanged = false;
+            BuildTags();
+            ShowStep(4);
+        }
+        catch (Exception ex)
+        {
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => problem.Message,
+                OperationCanceledException when stop.IsCancellationRequested => TextForPreview("Stopped.", "Зупинено."),
+                HttpRequestException or OperationCanceledException =>
+                    "Could not reach the album. Check its address, trusted certificate and network connection.",
+                _ => "Could not read the selected files or local settings. Check permissions and try again."
+            };
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = step != 1 || (library != null && library.Photos.Count > 0);
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void DiscardSavedClick(object sender, RoutedEventArgs args)
+    {
+        if (pendingResume == null) return;
+        try { store.ClearPending(new Uri(pendingResume.Address)); }
+        catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
+        RefreshResumeBanner();
+    }
+
+    private static void ProtectUserOnly(string path)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var user = WindowsIdentity.GetCurrent().User;
+        if (user == null) return;
+        if (Directory.Exists(path))
+        {
+            var dir = new DirectoryInfo(path);
+            var acl = new DirectorySecurity();
+            acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            acl.AddAccessRule(new FileSystemAccessRule(
+                user, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+            dir.SetAccessControl(acl);
+        }
+        else if (File.Exists(path))
+        {
+            var file = new FileInfo(path);
+            var acl = new FileSecurity();
+            acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            acl.AddAccessRule(new FileSystemAccessRule(
+                user, FileSystemRights.FullControl, AccessControlType.Allow));
+            file.SetAccessControl(acl);
+        }
+    }
+
     private static string ProfileKey()
     {
         string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
         Directory.CreateDirectory(dir);
+        ProtectUserOnly(dir);
         string file = Path.Combine(dir, "import.key");
         if (!File.Exists(file))
         {
             using var stream = File.Open(file, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             stream.Write(RandomNumberGenerator.GetBytes(32));
         }
+        ProtectUserOnly(file);
         byte[] key = File.ReadAllBytes(file);
         if (key.Length != 32) throw new ImportProblem("The local import key is incomplete.");
         return Convert.ToHexString(key);

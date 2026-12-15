@@ -3,8 +3,8 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
-verified: f4e97d8
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/check_service.py, album/IMPORT.md]
+verified: 17b0ddd
 ---
 
 # Windows import app
@@ -19,7 +19,7 @@ The Windows app is a window with five steps. It scans a folder on the PC, either
 - For Takeout: maps Google people labels to album members, or marks a label "Keep out".
 - For both sources: lets a person check photos on a page and tag them with members, one page at a time.
 - Handles Takeout capture times: a time zone for the whole import and exceptions for single photos.
-- Sends the selected originals to the album in batches and can stop and resume while the app stays open.
+- Sends the selected originals to the album in batches, saves choices and unfinished batches per album in `%LOCALAPPDATA%\OurDays`, and can stop, close and resume across restarts.
 
 ## What it does not do
 
@@ -28,8 +28,32 @@ The Windows app is a window with five steps. It scans a folder on the PC, either
 - It does not send videos, links, hidden files, system files, offline cloud placeholders, dot-files or files with names that look like screenshots.
 - It cannot send a pet-only photo. A pet appears only if the person tags it as a named album member. The app always sends `pet: false`.
 - It does not screen documents or private content. The album checks files after it receives them. The app says "Check the pictures yourself for private content."
-- It does not remember anything about an import between runs, except a random key (see below). Closing the app loses the selection and the open batch.
 - It cannot add names to photos that are already in the album. See [Import again](../flows/import-again.md).
+
+## Comparison with the Mac app
+
+Every function of the [Mac app](mac-app.md) and where the Windows app stands:
+
+| Mac app function | Windows status | Reason / plan |
+| --- | --- | --- |
+| Read Apple Photos People index & PhotoKit library | Not needed | Windows imports extracted Google Takeout exports and local photo folders instead of Apple Photos. |
+| Choose a specific System Photo Library package / iCloud download toggle | Not needed | Windows scans local folders directly and skips offline cloud placeholders. |
+| Library check (`--library-check`) & copy/save counts | Has | Step 2 shows counts and "Copy counts only" without contacting an album. |
+| Demo mode (`--demo` / `--verify-demo`) | Will get (P4) | Automated window UI check on GitHub Windows runner with a disposable album. |
+| People rules: Include / No rule / Keep out (Keep out vetoes whole photo) | Has | Takeout labels map to Include / No rule / Keep out; ordinary folders tag by hand. |
+| Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
+| Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
+| Minimum included people & Favorites filter | Not needed | Takeout sidecars and ordinary folders do not reliably carry Photos favorites; manual review covers subsetting. |
+| Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
+| Start date filter (suggest 30 days before album's newest photo) | Will get (P3) | Reads dates before sending and offers the 30-day overlap suggestion on an existing album. |
+| Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
+| Persistent per-album state, receipts & Resume import across restarts | Has (P1) | Atomic per-album JSON in `%LOCALAPPDATA%\OurDays` (current Windows user only), reusing batch and upload IDs. |
+| Safe resume when files changed, deleted, deselected or now kept out (D3) | Has (P1) | Leaves changed/deleted/deselected/blocked files out of the old batch; never finishes a now-blocked photo; sends edited files in the next batch; keeps earlier receipts. |
+| Continue past one bad/locked file or brief disconnect, bilingual errors | Will get (P2) | Recovers cleanly per file/connection and translates all window messages to English and Ukrainian. |
+| Album identity & restore generation memory (`albumId` / `generation`) | Will get (H5) | Re-checks everything when a new or restored album appears at the same address. |
+| Ask who is sending ("Who is sending these photos?") | Will get (E3) | Added after the album service records senders (B1). |
+| Scan-of-old-photos import option (ignore scanner dates, year or unknown) | Will get (I2) | Added after scan-import mode lands in the album service. |
+| Local copies export (`Local copies…`) | Not needed | Windows already reads from ordinary local folders on disk. |
 
 ## How it works
 
@@ -117,14 +141,18 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 
 ### What it remembers on the PC
 
-- On disk: only `%LOCALAPPDATA%\OurDays\import.key`, 32 random bytes created on the first album comparison or send. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
-- In memory while the window is open: the selection, the choices, and a table of batches that were created but not finished. Nothing else is saved. There are no settings, no receipts, no log.
+- `%LOCALAPPDATA%\OurDays\import.key`: 32 random bytes created on the first album comparison or send, restricted to the current Windows user. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
+- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
 
 ### Pause and resume
 
-- "Stop" cancels the running scan, connect or send. A connection loss does the same and shows a message. The button changes to "Resume" on the Send page.
-- Resume in the same open window reuses the same selection. The app rescans the folder, compares the selected files with the earlier scan (size, modified time, labels, dates, locations), and stops with "Files or labels changed. Choose the folder again and review the new selection." if anything differs. Then it reconnects, asks `known` again (photos in finished batches are skipped), and for each remaining chunk of up to 100 photos reuses the batch it already created for that exact chunk. Files already received by that batch are not sent again.
-- Closing the app loses the table of unfinished batches. After reopening, the same folder and choices make a new batch. The album then finds files it already read as duplicates of the earlier unfinished batch and settles them at finish. Check the result counts before trying again. See [Import again](../flows/import-again.md#an-interrupted-import).
+- "Stop" cancels the running scan, connect or send. A connection loss or closing the app leaves the last saved batch checkpoint on disk.
+- Reopening the app offers **"Resume import"** on Step 1 when an unfinished batch exists, or on Step 5 after reconnecting to that album. Resume asks the album which files it already received, skips those files, and reconciles the waiting batch against the current folder and choices:
+  - files that disappeared from the folder, or no longer match the current choices, are left out of the old batch;
+  - files that were edited on disk are left out of the old batch and sent in the next batch with their new revision;
+  - if the album already received any file in the old batch that no longer fits (edited, changed member, or now set to **Keep out**), the old batch is left unfinished so that file is never closed or published with it, and all current choices go into a new batch;
+  - a photo that is now set to **Keep out** is never sent — and if the album had already received it in the unfinished batch, the app reports the count and leaves that batch unfinished;
+  - if no waiting photos remain for the old batch, the old batch is not finished and earlier import receipts stay intact.
 - Completed batches stay in the album and may be visible to the family at once. "Stop" cannot undo them.
 
 ## Its functions
@@ -177,8 +205,9 @@ The result page lists: "added", "already handled by this album", "waiting for re
 |---|---|
 | `windows/Import/Library.cs` | `Library.Scan`, `Library.Recheck`, `Library.Counts`, `Photo`, `ImportProblem` |
 | `windows/Import/Takeout.cs` | `Takeout` (`Find`, `Variants`, `Parse`), `Metadata`, `Match` |
-| `windows/Import/Selection.cs` | `Selection` (`ApplyRules`, `Assign`, `Remove`, `SetTimeZone`, `DateHint`, `Reviewed`), `LabelRule`, `Choice`, `AlbumInfo`, `Member`, `Limits` |
-| `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Send`, `Upload`), `Summary` |
+| `windows/Import/Selection.cs` | `Selection` (`ApplyRules`, `Assign`, `Remove`, `SetTimeZone`, `DateHint`, `ExportState`, `RestoreFrom`, `IsBlocked`, `Reviewed`), `LabelRule`, `Choice`, `AlbumInfo`, `Member`, `Limits` |
+| `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |
+| `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
 

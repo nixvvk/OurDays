@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Windows app remembers an unfinished import
+
+The Windows app forgot everything when it was closed: choices, rules, time zones and an import that had stopped halfway. It now keeps one file per album for the current Windows user and offers "Resume import" when it starts again. Before going on it compares the old batch with today's folder and choices, in the same way as the Mac app: changed, deleted or now kept-out photos are left out, and a batch that the album already holds something unwanted in stays unfinished. Photos added to the folder later follow the saved rules. The page on the Windows app now compares it with the Mac app, line by line. Checked: on GitHub's Windows computers, with a made-up album, for unchanged, edited, deleted, deselected and kept-out photos, a held-back photo with a corrected person and a new photo in the folder. Not checked: the window on a real Windows PC. No deployment.
+
+Requested by the maintainer. Built by the coding agent (Neon: a coding agent) and merged by the reviewer.
+
 ## 2026-12-14 — An interrupted Mac import continues with today's choices
 
 If a photo was deleted, edited or kept out after an import had stopped, the app could not continue and had to be reset by hand. It now compares the unfinished batch with the current choices, sends only what still fits, and leaves the whole old batch unfinished when the album had already received something that no longer does. "Set aside this import…" forgets the unfinished batch after a question and keeps the earlier history. Checked: deleted, edited, deselected and kept-out photos, a lost acknowledgement, and a stopped program against a made-up album. Not checked: a real interrupted import. No deployment.
