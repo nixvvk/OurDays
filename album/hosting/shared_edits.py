@@ -1250,7 +1250,7 @@ class PeopleReview:
   self.base_key=self.queue_key=None
 
  def db_stamp(self,db):
-  tables=[db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo')").fetchone(),tuple(db.execute("SELECT member,born FROM person_birthday ORDER BY member")),
+  tables=[tuple(db.execute("SELECT member,born FROM person_birthday ORDER BY member")),
           db.execute("SELECT max(id) FROM admin_log WHERE action LIKE 'person-%'").fetchone(),
           db.execute("SELECT token,round FROM person_check_run WHERE id=1").fetchone(),
           db.execute("SELECT count(*),sum(revision),max(updated_at) FROM edits").fetchone(),
@@ -1260,6 +1260,7 @@ class PeopleReview:
    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
     tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
+  tables.append(db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo')").fetchone())
   return tuple(tables)
 
  def version(self):
