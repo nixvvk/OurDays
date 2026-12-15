@@ -86,11 +86,22 @@ def snapshot(admin, rule=None):
         photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
                            year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
     with admin.store.connect() as db:
+        links = {}
+        for ident, cover, other, raw in db.execute('SELECT id,cover,alternate,members FROM photo_stacks ORDER BY id'):
+            for p in json.loads(raw) if raw else (cover, other):
+                links.setdefault(p, []).append('stack:'+ident)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='photo_fingerprints'").fetchone():
+            for p, key in db.execute("SELECT id,json_extract(payload,'$.hash') FROM photo_fingerprints"):
+                if key:
+                    links.setdefault(p, []).append('copy:'+str(key))
+        for p, values in links.items():
+            if p in photos:
+                photos[p]['links'] = values
         saved, missing = answers(db, photos, members, files)
     for p in missing:
         del photos[p], files[p]
     data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
-                rule=rule or dict(version='review-1', score=.68, margin=.10, line=.40), saved=saved, hints=[])
+                rule=rule or dict(version='review-1', score=.68, margin=.10, line=.40, calibrate=True), saved=saved, hints=[])
     payload = (data, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return Snapshot(key, data, files, len(missing))

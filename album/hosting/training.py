@@ -128,6 +128,12 @@ def dashboard(db, admin=None):
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:
             modules[-1]['hiddenCount'] = sum(key == m for key, _ in filter_holds.active(db))
+        if m == 'faces' and getattr(admin,'people',None):
+            try:
+                from . import people_generation
+            except ImportError:
+                import people_generation
+            modules[-1]['agreement'] = people_generation.agreement(admin.people, db)
         if m == 'series':
             last = db.execute("SELECT json_extract(report,'$.fallback') FROM scene_review").fetchone()
             modules[-1]['fallback'] = bool(last and last[0])

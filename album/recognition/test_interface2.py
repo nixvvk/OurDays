@@ -76,6 +76,31 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(last, json.loads(json.dumps(plan(self.data, self.readings, self.shape))))
             self.assertEqual(list(folder.glob('.face-*')), [])
 
+    def test_household_thresholds_and_separate_label_agreement(self):
+        data, readings = example(1600)
+        data.pop('answers')
+        data.update(interface=2,saved=[])
+        data['rule']['calibrate'] = True
+        for n,p in enumerate(data['photos']):
+            p.update(names=['ab'[n%2]], named=True, event=str(n))
+            readings[str(n)][0]['vector'] = self.readings[str(n%2)][0]['vector']
+        dimensions = {p:(800,600) for p in readings}
+        out = plan(data,readings,dimensions)
+        self.assertEqual(out['names'],[])
+        for m in 'ab':
+            report = out['people'][m]['agreement']
+            self.assertGreater(report['checked'],100)
+            self.assertEqual(report['wrong'],0)
+            self.assertEqual(report['per100'],0)
+            self.assertEqual(report['policy'],'person')
+            self.assertEqual(out['people'][m]['automatic'],'off')
+        self.assertIsNone(out['people']['c']['agreement']['per100'])
+        for p in data['photos']:
+            p['links']=['same-series']
+        sparse = plan(data,readings,dimensions)
+        self.assertEqual(sparse['people']['a']['agreement']['policy'],'starter')
+        self.assertIsNone(sparse['people']['a']['agreement']['per100'])
+
     def test_parent_overrides_and_vetoes(self):
         veto = saved(is_not=['a', 'c'])
         for answer in (veto, saved(nobody=True), saved()):

@@ -77,6 +77,16 @@ def plan(data, readings, dimensions=None, *, links=None):
     examples = anchors(labels, faces)
     rule = data['rule']
     limits = Rule(rule['score'], rule['margin'], rule['line'])
+    personal, agreement = {}, {}
+    if version == 2 and rule.get('calibrate'):
+        from .calibration import calibrate
+        personal, agreement = calibrate(photos, faces, labels, known, limits)
+
+    def decision(key):
+        ranked = ranks.get(key, [])
+        chosen = personal.get(known[ranked[0].member-1], limits) if ranked else limits
+        return decide(ranked, chosen, good=True)
+
     # Bound one person's gallery and keep examples from different events.
     selected, counts = [], Counter()
     seen = set()
@@ -110,7 +120,7 @@ def plan(data, readings, dimensions=None, *, links=None):
                        for k in keys if k not in veto and k not in labels}
             labels.update(assign_inside(set(photo['names']) - taken, choices, params['score'], params['margin']))
             taken.update(labels[k][0] for k in keys if k in labels)
-        decisions = resolve_photo([decide(ranks.get(k, []), limits, good=True) for k in keys])
+        decisions = resolve_photo([decision(k) for k in keys])
         state = 2 if present[p].intersection(members) else 0
         for key, result in zip(keys, decisions):
             face = faces[key]
@@ -163,6 +173,8 @@ def plan(data, readings, dimensions=None, *, links=None):
         years = Counter(photos[p]['year']//5*5 for (p, _), v in examples.items() if v == member)
         summary[member] = dict(examples=sum(years.values()), thin=[y for y in sorted(years) if years[y] < 5],
                                automatic='off', record=None)
+        if member in agreement:
+            summary[member]['agreement'] = agreement[member]
     # No automatic publication until the household has chosen the audit rule.
     result = dict(interface=version, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
                 names=[], groups=classification, people=summary)

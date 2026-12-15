@@ -171,3 +171,13 @@ def activate(people, legacy=False):
             people.path = path
             people.base_key = people.queue_key = None
         return True
+
+
+def agreement(people, db):
+    row = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
+    if not row or not row[0] or people.path != filename(people.store.db,row[0]) or not people.available():
+        return []
+    with closing(sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro',uri=True)) as index:
+        summary = json.loads(index.execute('SELECT data FROM summary').fetchone()[0])
+    fields = ('checked','wrong','per100','policy')
+    return [dict(member=m, **{k:s['agreement'][k] for k in fields}) for m,s in summary.items() if 'agreement' in s]
