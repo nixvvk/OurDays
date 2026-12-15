@@ -40,7 +40,9 @@ def rebuild(admin):
         if not row:
             return
         admin.hidden_ids()
-        photos = sorted(admin.live_photos)
+        photos = set(admin.live_photos)
+        # An interrupted round can refer to a held picture. Its score is disposable too.
+        photos.update(p for p, in db.execute("SELECT photo FROM photo_hold WHERE reason IN ('documents','nudity') AND released IS NULL"))
         db.execute('BEGIN IMMEDIATE')
         if not db.execute('DELETE FROM processing_rebuild WHERE epoch=?', (row[0],)).rowcount:
             return

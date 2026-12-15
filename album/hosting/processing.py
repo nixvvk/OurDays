@@ -94,6 +94,9 @@ class Portion:
     photos: tuple
     epoch: str
     token: str
+    kind: str
+    retry: str
+    last: bool
 
 
 def take(db, handlers, *, clock=None, limit=LIMIT):
@@ -115,19 +118,21 @@ def take(db, handlers, *, clock=None, limit=LIMIT):
         db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
                       token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
         placeholders = ','.join('?' for _ in handlers)
-        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor FROM processing_job j
+        row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
                     AND j.module IN ({placeholders}) ORDER BY (j.kind='rescore-all') DESC,j.id LIMIT 1""", tuple(handlers)).fetchone()
         if not row:
             return None
-        job, module, version, cursor = row
+        job, module, version, cursor, kind, retry, total = row
+        if isinstance(handlers, dict):
+            limit = min(limit, getattr(handlers[module], 'portion', LIMIT))
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
             AND position>=? ORDER BY position LIMIT ?""", (job, cursor, limit)))
         token = secrets.token_hex(16)
         db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
-        return Portion(job, module, version, cursor, photos, current, token)
+        return Portion(job, module, version, cursor, photos, current, token, kind, retry, cursor+len(photos) == total)
 
 
 def finish(db, part, apply, *, clock=None):

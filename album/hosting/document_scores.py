@@ -51,10 +51,12 @@ class Cache:
                 AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone()
             return json.loads(row[0]) if row else None
 
-    def all(self, module, model):
+    def all(self, module, model, ids=None):
         with closing(sqlite3.connect(self.path)) as db:
             return {k: json.loads(v) for k, v in db.execute(
-                'SELECT photo,scores FROM photo_score WHERE module=? AND model=?', (module, model))}
+                'SELECT photo,scores FROM photo_score WHERE module=? AND model=?' +
+                ('' if ids is None else ' AND photo IN (SELECT value FROM json_each(?))'),
+                (module, model) if ids is None else (module, model, json.dumps(ids)))}
 
     def write(self, photo, module, model, fingerprint, scores):
         if module != 'documents' or any(k not in FIELDS or type(v) not in (int, float)

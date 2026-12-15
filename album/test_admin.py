@@ -1716,6 +1716,7 @@ class AdminUploadTests(AdminBase):
   b=store.create({'title':'','place':'','target':'event','kind':'day'})['id'];content=photo(7);i=store.receive(b,'x','f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   store.rebuild_index();checked(store,b);store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]});return i
  def test_published_upload_queues_ordered_work_once(self):
+  self.server.uploads.processing_handlers.clear()
   from hosting import processing
   ident=self.publish_upload()
   with self.server.store.connect() as db:
@@ -2624,7 +2625,70 @@ class BackupTests(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_document_round_restarts_and_returns_only_its_hold_after_restore(self):
+  from contextlib import closing
+  import restore_check,shutil
+  from hosting import processing,training,document_rounds
+  from hosting.shared_edits import Backup,Admin
+  admin=self.server.admin
+  # The worker is driven explicitly, so the snapshot always lands between two answers.
+  self.server.uploads.processing_handlers.clear()
+  worker=document_rounds.Documents(admin)
+  scores={'a':dict(dense=1),'b':dict(clock=1),'c':dict(lines=8)}
+  worker.extract=lambda path,original:scores[path.stem]
+  handlers={'documents':worker}
+  self.login()
+  api='/api/admin/training/documents'
+  with closing(admin.store.connect()) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    admin.decide_holds(db,admin.store.events(),'documents',{'photo-a','photo-b'},set(),'review')
+    admin.decide_holds(db,admin.store.events(),'manual',{'photo-b'},set(),'editor')
+   self.assertIsNone(self.request(api+'/round')[1]['round'])
+   self.assertFalse(processing.work(db,handlers))
+   self.assertTrue(self.request(api+'/more',dict(revision=0,retry='start'))[1]['running'])
+   module=self.request('/api/admin/training')[1]['modules'][0]
+   self.assertEqual((module['running'],module['progress']),(True,dict(done=0,total=3)))
+   while processing.work(db,handlers):pass
+   card=self.request(api+'/round')[1]
+   self.assertEqual(card['total'],2)
+   self.assertTrue(card['question']['private'])
+   self.assertEqual(self.request('/api/admin/training/photo/'+card['question']['photos'][0]+'/preview',raw=True)[0],200)
+   first=dict(retry='first',revision=card['revision'],question=card['question']['id'],answer='ordinary')
+   self.assertEqual(self.request(api+'/answer',first)[0],200)
+   with patch.object(admin,'who',return_value='Fern'):
+    self.assertEqual(self.request(api+'/answer',dict(first,retry='second'))[0],409)
+   self.assertEqual(Store.active_holds(db),{'photo-a','photo-b'})
+   second=self.request(api+'/round')[1]
+  self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  self.assertEqual(restore_check.rehearse(self.copy(),self.folder)['totalPhotos'],1)
+  saved=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  restored=self.folder/'clean.sqlite3'
+  shutil.copyfile(self.copy()/'database'/saved['database'],restored)
+  store=Store(self.root,restored)
+  Backup(store).initialize_generation()
+  again=Admin(store,self.password_file)
+  again.actor.name='Fern'
+  worker=document_rounds.Documents(again)
+  worker.extract=lambda path,original:scores[path.stem]
+  with closing(store.connect()) as db:
+   from hosting import processing_backup
+   processing_backup.rebuild(again)
+   while processing.work(db,{'documents':worker}):pass
+   with db:self.assertEqual(training.request(again,db,'documents/round',False,{}),(200,second))
+   final=dict(retry='last',revision=second['revision'],question=second['question']['id'],answer='ordinary')
+   with db:status,result=training.request(again,db,'documents/answer',True,final)
+   self.assertEqual((status,result['closed']),(200,True))
+   with db:self.assertEqual(training.request(again,db,'documents/answer',True,final),(status,result))
+   self.assertEqual(Store.active_holds(db),{'photo-b'})
+   self.assertEqual(again.hidden_ids(),{'photo-b'})
+   while processing.work(db,{'documents':worker}):pass
+   self.assertEqual(db.execute('SELECT state FROM training_run').fetchone(),('done',))
+   self.assertEqual(db.execute("SELECT answers FROM training_rule WHERE version=2").fetchone(),(2,))
+
  def test_processing_snapshot_is_private_and_resumes_once_without_models(self):
+  self.server.uploads.processing_handlers.clear()
   import restore_check as rc,shutil
   from contextlib import closing
   from hosting import processing as q,training_journal as j

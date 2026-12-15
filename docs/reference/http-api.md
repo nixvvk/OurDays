@@ -522,6 +522,10 @@ Private, uncached JPEG for a current question. For closed cards wait for an expl
 
 #### POST /api/admin/training/<module>/more
 All training writes take an integer `revision` and a fresh string `retry` for each intent. Replay the same body after connection loss. Success returns `{ok, revision, …}`. On 409 reload the round. More opens at most ten questions and returns `round` or null if none are available.
+When preparing documents takes background work, the response has a null round and `running: true`.
+Read the dashboard for `running`, optional `progress: {done, total}` and `ocr` on the documents module.
+Read the round again after the worker finishes. An ordinary answer releases only the document hold once the round closes.
+A separate manual or privacy hold still protects the picture.
 
 #### POST /api/admin/training/<module>/answer
 Add `question` (integer id) and `answer` (one offered choice). An unsure answer takes one slot. Returns `closed` for the last answer. A second answer gets 409 with `answeredBy, answer, revision`.

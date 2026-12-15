@@ -89,7 +89,7 @@ def current(db, module, revision):
     return result
 
 
-def dashboard(db):
+def dashboard(db, admin=None):
     modules = []
     for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
         count = len(pending(db, m))
@@ -99,8 +99,15 @@ def dashboard(db):
         answers = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
             AND undone IS NULL AND answer!='unsure'""", (m,)).fetchone()[0]
         running = bool(db.execute("SELECT 1 FROM training_run WHERE module=? AND state='running'", (m,)).fetchone())
+        job = db.execute("""SELECT cursor,total FROM processing_job WHERE module=? AND
+            state IN ('queued','working') AND retry LIKE 'round:%' ORDER BY id LIMIT 1""", (m,)).fetchone()
         modules.append(dict(module=m, revision=rev, version=version, rounds=rounds, answers=answers,
-                            pending=count, state='review' if count else 'idle', audit=audit, running=running))
+                            pending=count, state='review' if count else 'idle', audit=audit, running=running or bool(job)))
+        if job:
+            modules[-1]['progress'] = dict(done=job[0], total=job[1])
+        if m == 'documents':
+            modules[-1]['ocr'] = bool(getattr(getattr(getattr(admin, 'store', None), 'uploads', None),
+                                               'checking_documents', False))
     counts = {}
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_files'").fetchone():
         counts = dict(db.execute('SELECT status,count(*) FROM upload_files GROUP BY status'))
@@ -166,7 +173,7 @@ def back(db, module, actor, question):
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
     if not route and not post:
-        return 200, dashboard(db)
+        return 200, dashboard(db, admin)
     if module not in CHOICES:
         raise LookupError('Not found')
     db.execute('BEGIN IMMEDIATE' if post else 'BEGIN')
@@ -198,9 +205,16 @@ def request(admin, db, route, post, data):
             raise FileExistsError
         provider = getattr(admin, 'training_sources', {}).get(module)
         result['round'] = open_round(db, module, version, actor, provider(db) if provider else ())
+        if not result['round']:
+            result['running'] = bool(db.execute("""SELECT 1 FROM processing_job WHERE module=?
+                AND state IN ('queued','working') AND retry LIKE 'round:%'""", (module,)).fetchone())
     elif action == 'answer':
+        rid = current(db, module, rev)['round']
         result['closed'] = answer(db, module, rev, version, actor, data)
         if result['closed']:
+            decision = getattr(admin, 'training_decisions', {}).get(module)
+            if decision:
+                decision(db, rid, actor)
             result['run'] = journal.recalculate(admin, db, module)
     elif action == 'restore':
         if pending(db, module):
