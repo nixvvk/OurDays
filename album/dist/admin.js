@@ -2578,7 +2578,7 @@ function drawAutoName(){
    :canEnable
     ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Turn on automatic naming: ${esc(p.name||p.member)}</button>`
     :'';
-  const again=!p.enabled&&['insufficient','paused','failed'].includes(p.audit?.state)&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
+  const again=!p.enabled&&(p.paused||['insufficient','paused','failed'].includes(p.audit?.state))&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
   const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start verification</button>`
    :again?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start a new check</button>`:'';
   const checkBtn=p.audit?.state==='running'

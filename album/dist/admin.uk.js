@@ -2548,7 +2548,7 @@ function autoNameAuditText(person){
   :`перевірено ${a.checked||0} з ${a.candidates||0}`;
  const result=finished?`${progress}, ${(a.errors||0)===0?'без помилок':`помилок: ${a.errors}`}, верхня межа ${pct(a.bound)} (ціль ${pct(a.target)})`:'';
  const fresh=a&&Number.isInteger(a.remaining)?` Облич, ще не використаних у жодній перевірці: ${a.remaining}.`:'';
- if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>0?' Нова перевірка може знову його увімкнути.':'');
+ if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>0?' Нова перевірка може знову увімкнути автоназивання.':'');
  if(!a||a.state==='none')return `${name}: ще не перевірено — лише підказки.`;
  if(!finished)return `${name}: ${progress} — даних ще недостатньо.`+(a.state==='insufficient'?' Автоназивання лишається вимкненим.':'')+fresh;
  if(a.state==='passed')return `${name}: ${result}. Перевірку пройдено.`+fresh;
@@ -2578,7 +2578,7 @@ function drawAutoName(){
    :canEnable
     ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Увімкнути автоназивання: ${esc(p.name||p.member)}</button>`
     :'';
-  const again=!p.enabled&&['insufficient','paused','failed'].includes(p.audit?.state)&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
+  const again=!p.enabled&&(p.paused||['insufficient','paused','failed'].includes(p.audit?.state))&&Number.isInteger(p.audit?.remaining)&&p.audit.remaining>0;
   const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати перевірку</button>`
    :again?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Почати нову перевірку</button>`:'';
   const checkBtn=p.audit?.state==='running'
