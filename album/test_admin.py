@@ -2147,7 +2147,10 @@ class BackupTests(AdminBase):
   self.assertEqual(rows['privacy']['state'],'off')
   self.assertEqual(rows['documents']['state'],'off')
   self.assertFalse(self.request('/api/uploads/status')[1]['documentCheck'])
-  u.document_check=True;u.ocr_function=None
+  u.document_check=True;u.ocr_function=None;u.available=False
+  self.assertFalse(self.request('/api/uploads/status')[1]['documentCheck'])
+  self.assertEqual(points()['documents']['state'],'needs')
+  u.available=True
   self.assertTrue(self.request('/api/uploads/status')[1]['documentCheck'])
   self.keeper.set_folder(str(self.folder))
   self.keeper.write('backup.last',{'ok':True,'drillProof':'a'*64})
