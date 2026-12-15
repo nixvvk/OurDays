@@ -79,6 +79,10 @@ def undo(admin, db, module, run, actor):
             continue
         record(db, module, kind, key, 'undo', applied, original, admin=actor, undo_of=ident)
         restored += 1
+    if module == 'series':
+        for table in ('scene_restore', 'scene_review'):
+            db.execute("DELETE FROM "+table+" WHERE batch=(SELECT json_extract(report,'$.batch') FROM training_run WHERE id=?)",
+                       (run,))
     return dict(restored=restored, skipped=skipped)
 
 

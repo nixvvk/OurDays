@@ -1884,6 +1884,9 @@ class Admin:
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
+  try:from . import scene_journal
+  except ImportError:import scene_journal
+  self.training_restore={'series':scene_journal.restore}
   # A review decision and batch Undo must see one another's complete change.
   # Leave unrelated reads, background scoring and the login lock alone.
   self.import_review_lock=threading.Lock()
@@ -3123,6 +3126,7 @@ class Admin:
      gain+=len(part)-1
     settled+=1
   report={'ok':True,'rounds':completed,'stacked':len(after),'replaced':len(before),'tucked':gain,'pending':len(pending),'separate':separate,'settled':settled,'answers':answers,'fallback':bool(model.get('fallback'))}
+  report.update(collapsed=len(after),separated=separate,unchanged=max(0,len(rows)-len(before)))
   if not apply:return report
   with self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
@@ -3131,6 +3135,9 @@ class Admin:
    db.executemany('DELETE FROM photo_stacks WHERE id=?',[(r[0],) for r in before])
    db.executemany('INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)',after)
    if after:
+    try:from . import scene_journal
+    except ImportError:import scene_journal
+    scene_journal.record(db,batch,before,after,report)
     db.execute('DELETE FROM scene_restore')
     db.execute('INSERT INTO scene_restore VALUES(?,?,?,?)',(batch,stamp,json.dumps(before),json.dumps(after)))
    db.execute('DELETE FROM scene_review')
@@ -3143,6 +3150,13 @@ class Admin:
    db.execute('BEGIN IMMEDIATE')
    saved=db.execute('SELECT prior,installed FROM scene_restore WHERE batch=?',(batch,)).fetchone()
    if not saved:raise FileExistsError()
+   try:from . import scene_journal
+   except ImportError:import scene_journal
+   outcome=scene_journal.undo(self,db,batch)
+   if outcome is not None:
+    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+               (now(),'scene-undo',str(outcome['removed']),'','series',getattr(self.actor,'name','')))
+    return outcome
    prior,installed=map(json.loads,saved)
    live={r[0]:list(r) for r in db.execute('SELECT * FROM photo_stacks WHERE batch=?',(batch,))}
    expected={r[0]:r for r in installed}
