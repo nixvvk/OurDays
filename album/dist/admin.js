@@ -1901,6 +1901,13 @@ function drawTrainingCards(){
   </article>`;
  }).join('');
 }
+function canStepBackTraining(r){
+ if(!r)return false;
+ if(typeof r.canBack==='boolean')return r.canBack;
+ if(r.question)return !!(r.lastQuestion||r.answered>0);
+ const lastStack=trainingLastQuestions.get(r.module);
+ return !!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
+}
 function drawTrainingRound(conflictNote=''){
  const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
  if(!box||!stage||!choicesBox)return;
@@ -1916,8 +1923,7 @@ function drawTrainingRound(conflictNote=''){
    $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
    $('#training-round-progress').textContent='Round finished';
    const backBtn=$('#training-round-back');
-   const lastStack=trainingLastQuestions.get(r.module);
-   if(backBtn)backBtn.hidden=!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
+   if(backBtn)backBtn.hidden=!canStepBackTraining(r);
    if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
    stage.innerHTML='<p class="muted">Round finished. You can step back to your last answer or start another round.</p>';
    choicesBox.innerHTML=`<button type="button" class="primary" data-training-more="${esc(r.module)}">Another round</button>`;
@@ -1933,7 +1939,7 @@ function drawTrainingRound(conflictNote=''){
  $('#training-round-title').textContent=q.kind==='audit'?`${modLabel} · Verification`:modLabel;
  $('#training-round-progress').textContent=`Question ${q.position||((r.answered||0)+1)} of ${r.total||10}`;
  const backBtn=$('#training-round-back');
- if(backBtn)backBtn.hidden=!(r.answered>0);
+ if(backBtn)backBtn.hidden=!canStepBackTraining(r);
  if(conflict){
   conflict.textContent=conflictNote;
   conflict.hidden=!conflictNote;
@@ -2096,7 +2102,7 @@ async function submitTrainingAnswer(answer){
  }finally{trainingBusy=false}
 }
 async function undoTrainingBack(){
- if(trainingBusy||!trainingRound)return;
+ if(trainingBusy||!trainingRound||!canStepBackTraining(trainingRound))return;
  const mod=trainingRound.module;
  const stack=trainingLastQuestions.get(mod)||[];
  const qid=trainingRound.lastQuestion||(stack.length?stack[stack.length-1]:null)||trainingRound.question?.id||null;

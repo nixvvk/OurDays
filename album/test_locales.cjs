@@ -1675,5 +1675,17 @@ for(const lang of ['en','uk']){
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Технічні збої: 2':'Technical failures: 2'));
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Заблоковані етапи':'Blocked stages'));
   assert.ok(nodes['#training-summary-detail'].textContent.includes(lang==='uk'?'Схожі фото':'Similar photos'));
+
+  // canBack from server controls Back button visibility across reload and second administrator (#188).
+  vm.runInContext(`trainingLastQuestions.clear();trainingRound={module:'nudity',revision:8,round:'n-1',total:10,answered:1,canBack:false,question:{id:103,position:2,kind:'nudity',photos:['p-n3'],choices:['hide','keep','unsure'],private:true}};drawTrainingRound();`,ctx);
+  assert.equal(nodes['#training-round-back'].hidden,true,'canBack=false hides Back for a second administrator');
+  calls.length=0;
+  await ctx.undoTrainingBack();
+  assert.equal(calls.length,0,'canBack=false prevents Back POST');
+  vm.runInContext(`trainingRound={module:'nudity',revision:8,round:'n-1',total:10,answered:1,canBack:true,lastQuestion:102,question:{id:103,position:2,kind:'nudity',photos:['p-n3'],choices:['hide','keep','unsure'],private:true}};drawTrainingRound();`,ctx);
+  assert.equal(nodes['#training-round-back'].hidden,false,'canBack=true shows Back after reload even with empty stack');
+  await ctx.undoTrainingBack();
+  assert.equal(calls[0].url,'/api/admin/training/nudity/back');
+  assert.equal(calls[0].body.question,102);
  });
 }
