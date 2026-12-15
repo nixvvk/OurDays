@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from home_service import manager, native
+from home_service.erase import erase, inventory
 from home_service.host import read, write
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +165,67 @@ class ServiceTests(unittest.TestCase):
         handler.rfile.read1.side_effect = TimeoutError
         discard_small_post(handler)
 
+    def retired(self):
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        service = manager.Manager(self.root)
+        with self.assertRaisesRegex(RuntimeError, "remove"):
+            erase(service)
+        service.pause()
+        service.request("exit")
+        return service
+
+    def test_retire_keeps_backups_unless_named_and_bound_to_this_album(self):
+        drive = self.base / "storage"
+        drive.mkdir()
+        target = drive / "album-backup"
+        other = drive / "family-notes"
+        other.write_bytes(b"untouched")
+        service = self.retired()
+        self.assertEqual(len(list((target / "uploads/originals").iterdir())), 2)
+        self.assertNotIn(target, inventory(service, None)[0])
+        with self.assertRaises(RuntimeError):
+            inventory(service, self.base)
+        mark = target / "ALBUM-BACKUP.json"
+        original = mark.read_bytes()
+        mark.write_bytes(b"another album")
+        with self.assertRaises(RuntimeError):
+            inventory(service, drive)
+        mark.write_bytes(original)
+        with patch("builtins.input", return_value="ERASE") as confirm:
+            self.assertTrue(erase(service, drive))
+        confirm.assert_called_once()
+        self.assertFalse(target.exists())
+        self.assertEqual(other.read_bytes(), b"untouched")
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_retire_cancel_links_changes_and_certificates(self):
+        service = self.retired()
+        ca = self.folder / "https/ca.crt"
+        ca.parent.mkdir()
+        ca.write_bytes(b"untouched")
+        files = self.folder / "uploads/originals"
+        with patch("builtins.input", return_value="no"):
+            self.assertFalse(erase(service))
+        self.assertEqual(len(list(files.iterdir())), 2)
+        def changed(prompt):
+            (files / "new").write_bytes(b"later")
+            return "ERASE"
+        with patch("builtins.input", side_effect=changed), self.assertRaises(RuntimeError):
+            erase(service)
+        self.assertEqual(len(list(files.iterdir())), 3)
+        (files / "new").unlink()
+        if sys.platform != "win32":
+            link = files / "external"
+            link.symlink_to(ca)
+            with self.assertRaises(RuntimeError):
+                inventory(service, None)
+            link.unlink()
+        with patch("builtins.input", return_value="ERASE"):
+            self.assertTrue(erase(service))
+        self.assertEqual(list(self.folder.iterdir()), [ca.parent])
+        self.assertEqual(ca.read_bytes(), b"untouched")
+        self.assertTrue((self.root / "config.json").is_file())
+
     def release(self, name):
         target = self.root / "releases" / name
         album = target / "album"
@@ -198,6 +260,12 @@ def build(*args, **kwargs):
     if not facts['admins']:
         runpy.run_path(str(ROOT.parent / 'scripts/seed.py'))['seed'](server)
         facts['admins'] = ['Tester']
+        from pathlib import Path
+        destination = Path(server.store.db).parent.parent / 'storage'
+        if destination.is_dir():
+            server.backup.set_folder(str(destination))
+            if not server.backup.run()['ok']:
+                raise RuntimeError("Backup failed")
     return server, facts
 """)
         return release

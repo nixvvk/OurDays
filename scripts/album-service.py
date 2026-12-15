@@ -54,6 +54,8 @@ def main():
     sub.add_parser("stop", help="pause the album, keeping registration")
     sub.add_parser("start", help="resume a deliberately stopped album")
     sub.add_parser("remove", help="stop and unregister, preserving all files")
+    erase = sub.add_parser("erase", help="permanently erase a retired album / назавжди видалити зупинений альбом")
+    erase.add_argument("--backup", type=Path, help="also erase this album's backup at DIR / також видалити копію в DIR")
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.error("Use a regular account")
@@ -91,6 +93,11 @@ def main():
     else:
         with exclusive(root):
             manager = Manager(root)
+            if args.action == "erase":
+                from home_service.erase import erase as erase_retired
+                if not erase_retired(manager, args.backup):
+                    sys.exit("Cancelled. / Скасовано.")
+                return
             if args.action == "update":
                 manager.active()
                 candidate = stage(root, manager.config["https"])
