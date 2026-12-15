@@ -1,1 +1,1 @@
-"""Offline evaluation only. Never imported by the album service."""
+"""The service reads model identifiers here. Recognition runs separately."""

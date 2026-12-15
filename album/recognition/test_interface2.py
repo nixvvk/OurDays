@@ -23,6 +23,14 @@ class InterfaceTests(unittest.TestCase):
         self.data.update(interface=2, saved=[])
         self.shape = {p: (800, 600) for p in self.readings}
 
+    def test_failed_picture_has_no_candidate_but_keeps_its_saved_position_unplaced(self):
+        self.readings['80'] = []
+        self.shape['80'] = (None, None)
+        self.data['saved'] = [saved()]
+        result = plan(self.data, self.readings, self.shape)
+        self.assertEqual(result['placements'], [dict(id='one', unplaced='missing')])
+        self.assertFalse(any(f['photo']=='80' for f in result['faces']))
+
     def check(self, *answers):
         self.data['saved'] = list(answers)
         result = plan(self.data, self.readings, self.shape)

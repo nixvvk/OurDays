@@ -2,6 +2,9 @@
 from contextlib import closing
 import json
 import math
+import os
+import re
+import time
 import struct
 from pathlib import Path
 import sqlite3
@@ -22,11 +25,14 @@ def check_readings(encoded, width, height):
     """Reject the entire batch before installing an unreadable child result."""
     if any(type(n) is not int or n <= 0 for n in (width, height)):
         raise ValueError
+    if not isinstance(encoded, str):
+        raise ValueError
     faces = json.loads(encoded)
     if not isinstance(faces, list):
         raise ValueError
     for face in faces:
-        if not isinstance(face, dict) or any(type(face.get(k)) is not bool for k in ('strong', 'usable')):
+        keys = {'x', 'y', 'width', 'height', 'size', 'usable', 'strong', 'vector'}
+        if type(face) is not dict or set(face) != keys or any(type(face[k]) is not bool for k in ('strong','usable')):
             raise ValueError
         for key in ('x', 'y', 'width', 'height', 'size'):
             n = face.get(key)
@@ -50,12 +56,45 @@ class Reader:
         self.path = Path(str(database)+'.readings-v2.sqlite3').absolute()
         self.python, self.models = Path(python).absolute(), Path(models).absolute()
 
-    def child(self, module, *args):
-        command, flags = processing.worker_command([self.python, '-B', '-m', 'recognition.'+module, *args])
-        child = subprocess.run(command, cwd=Path(__file__).resolve().parents[1], timeout=95, **flags,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if child.returncode:
-            raise RuntimeError('Face worker unavailable')
+    def child(self, module, *args, count=1):
+        script = Path(__file__).resolve().parents[1]/'recognition'/'service_child.py'
+        command, flags = processing.worker_command([self.python, '-I', '-B', script, module, *args])
+        env = dict(PATH=os.defpath, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
+        if os.name == 'nt':
+            env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        timeout = 95 + 12 * count if module == 'read' else 480
+        try:
+            with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+                try:
+                    if child.wait(timeout=timeout) == 0:
+                        return
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+        except OSError:
+            pass
+        raise RuntimeError('Face worker unavailable')
+
+    def sweep(self):
+        # Only known worker scratch, older than the longest subprocess plus grace.
+        for folder in self.path.parent.glob('.face-*'):
+            if not re.fullmatch(r'\.face-[a-z0-9_]{8}', folder.name):
+                continue
+            try:
+                if (folder.is_symlink() or not folder.is_dir() or
+                        folder.stat().st_mtime >= time.time() - 900):
+                    continue
+                entries = list(folder.iterdir())
+                if any(f.is_symlink() or not f.is_file() or
+                       not re.fullmatch(r'list|new(?:-journal|-wal|-shm)?|input|plan', f.name)
+                       for f in entries):
+                    continue
+                for item in entries:
+                    item.unlink()
+                folder.rmdir()
+            except (FileNotFoundError, PermissionError):
+                continue
 
     def check(self):
         if self.path.is_symlink() or self.path.exists() and self.path.stat().st_nlink != 1:
@@ -66,11 +105,13 @@ class Reader:
         known = {}
         if self.path.exists():
             with closing(sqlite3.connect(self.path.as_uri()+'?mode=ro', uri=True)) as db:
-                known = dict(db.execute('SELECT photo,stamp FROM readings WHERE model=?', (VERSION,)))
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'").fetchone():
+                    known = dict(db.execute('SELECT photo,stamp FROM readings WHERE model=?', (VERSION,)))
         keys = snapshot.files.keys() if subset is None else dict.fromkeys(subset)
         return [k for k in keys if k in snapshot.files and snapshot.files[k][1] != known.get(k)]
 
     def update(self, snapshot, subset, guard=None):
+        self.sweep()
         missing = self.dirty(snapshot, subset)
         if not missing:
             return
@@ -79,13 +120,14 @@ class Reader:
         with tempfile.TemporaryDirectory(dir=self.path.parent, prefix='.face-') as name:
             folder = Path(name)
             source, out = folder/'list', folder/'new'
-            with source.open('x', encoding='utf-8') as stream:
+            source.touch(mode=0o600, exist_ok=False)
+            with source.open('w', encoding='utf-8') as stream:
                 for key in missing:
                     path, version = snapshot.files[key]
                     if stamp(path) != version:
                         raise FileExistsError
                     stream.write(json.dumps(dict(photo=key, stamp=version, path=str(path)))+'\n')
-            self.child('read', '--list', source, '--faces', out, '--models', self.models, '--workers', '1')
+            self.child('read', '--list', source, '--faces', out, '--models', self.models, '--workers', '1', count=len(missing))
             if not out.is_file() or out.is_symlink():
                 raise ValueError
             with closing(sqlite3.connect(out.as_uri()+'?mode=ro', uri=True)) as source_db:
@@ -96,7 +138,8 @@ class Reader:
                 path, expected = snapshot.files[key]
                 if revision != expected or model != VERSION or stamp(path) != revision:
                     raise FileExistsError
-                check_readings(faces, w, h)
+                if (w, h, faces) != (None, None, '[]'):  # failed decode, tied to this revision
+                    check_readings(faces, w, h)
             if guard:
                 guard(missing)
             self.check()
