@@ -250,7 +250,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 | Check | How to run | Covers |
 |---|---|---|
-| `ImportChecks` | `swift run ImportChecks` | The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
+| `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |

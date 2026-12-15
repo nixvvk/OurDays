@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Mac app can check names without sending pictures
+
+The Mac app has a separate, private connection for administrators to check names on photos already in the album, and optionally to remember exact matches. It works only over the album's own HTTPS, sends identifiers and optional checksums but never pictures, can retry a lost approval safely, and can show the history and undo. The screen for it follows separately. Checked: the Swift build, the import checks, both demo languages and a made-up exchange with exclusions, proposals, a lost reply, history and undo, with no picture sent. Not checked: real libraries and certificates. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The real Windows window is tested on every change
 
 GitHub's Windows computers now build the Windows app and click through its real window against a made-up album on the same computer. The run covers all five steps, closing the window during an import, opening it again to resume without sending a photo twice, a repeat that adds nothing, and the window in Ukrainian. The test mode inside the app only connects to the same computer and keeps its own settings folder. Checked: on GitHub's Windows computers. Not checked: the system folder dialog, sleep and wake, display scaling and a real Google Takeout export. No deployment.

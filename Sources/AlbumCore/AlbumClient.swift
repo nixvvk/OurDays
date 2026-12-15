@@ -26,6 +26,8 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let members: [Member]
 
     public let recordsSenders: Bool?
+    public let update, catalogRevision, pageSize: Int?
+    public let updateModes: [String]?
     public let albumId: String?
     public let generation: Int?
     public var senderOptions: [Member] {
@@ -101,10 +103,14 @@ public struct AlbumClient: Sendable {
     let exchange: Exchange
 
     public init(_ input: String, transport: Exchange? = nil) throws {
+        try self.init(input, privateLogin: false, transport: transport)
+    }
+
+    init(_ input: String, privateLogin: Bool, transport: Exchange?) throws {
         address = try AlbumAddress(input)
         if let transport { exchange = transport; return }
         let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
+        config.httpShouldSetCookies = privateLogin
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 60
