@@ -3117,6 +3117,7 @@ class Admin:
     frozen.update(keys)
    else:replaceable.setdefault(event,{})[shown]=(ident,keys)
   before=[];after=[];pending=[];gain=0;settled=0;separate=0;measured={}
+  questions=[]
   if affected is not None and previous:
    pending=[(event,group) for event,group in json.loads(previous[0])['pending'] if affected.isdisjoint(group)]
   elif scope is not None and previous:
@@ -3161,6 +3162,11 @@ class Admin:
     elif bins and len(bins)==1 and chance>.38:doubt=True
     if not bins:separate+=1;continue
     if doubt:
+     if affected is not None and not existing.keys() & set(group) and len(protected)<=1:
+      # Already linked covers need the full stack editor. Keep protected
+      # frames first in a short round just as in an automatic stack.
+      first=max(group,key=lambda k:(k in protected,quality[k]))
+      questions.append((eid,(first,*(k for k in group if k!=first)),spread))
      pending.append((eid,group));continue
     retained.update(part[0] for part in bins)
     for part in bins:
@@ -3194,7 +3200,9 @@ class Admin:
    db.execute('DELETE FROM scene_review')
    db.execute('INSERT INTO scene_review VALUES(?,?,?,?)',(batch,json.dumps({'pending':pending,'retained':sorted(retained-hidden)}),json.dumps(report),version[1][1] or 0))
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(stamp,'scene-auto',str(gain),'','series',getattr(self.actor,'name','')))
-  if prepare:return commit
+  if prepare:
+   commit.questions=questions
+   return commit
   with self.import_review_lock,self.store.connect() as db:
    db.execute('BEGIN IMMEDIATE')
    commit(db)

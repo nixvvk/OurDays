@@ -21,6 +21,10 @@ def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=
         db.execute("""UPDATE training_answer SET undone=? WHERE module='series' AND answer='cover'
                    AND undone IS NULL AND json_valid(signal) AND json_extract(signal,'$.stack')=?""",
                    (time.time(), stack))
+        auto = db.execute('SELECT picked FROM photo_stacks WHERE id=?',(stack,)).fetchone()
+        if auto and auto[0] == cover:
+            db.execute("UPDATE training_module SET revision=revision+1 WHERE module='series'")
+            return
     key = json.dumps(dict(stack=stack, event=event, photos=photos, cover=cover, choice=choice))
     who = getattr(admin.actor, 'name', '') or ''
     log = db.execute('SELECT max(id) FROM admin_log').fetchone()[0]
@@ -30,8 +34,13 @@ def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=
 def cover_examples(db):
     # Repeated changes to one stack express one current preference.
     examples = {}
+    cutoff = db.execute('''SELECT coalesce(json_extract(r.rule,'$.coverAnswer'),0)
+          FROM training_module m JOIN training_rule r ON m.module=r.module AND m.version=r.version
+          WHERE m.module='series' AND r.source='restore' ''').fetchone()
     for raw, in db.execute("""SELECT signal FROM training_answer WHERE module='series' AND signal IS NOT NULL
-                              AND answer='cover' AND undone IS NULL AND json_valid(signal) ORDER BY id"""):
+                              AND answer='cover' AND undone IS NULL AND json_valid(signal)
+                              AND (? IS NULL OR id<=?) ORDER BY id""",
+                            cutoff*2 if cutoff else (None,None)):
         example = json.loads(raw)
         if isinstance(example, dict) and example.get('cover') in example.get('photos', []):
             examples[example['stack']] = example
@@ -46,7 +55,7 @@ def preference(examples, quality, boxes):
     check = [e for e in examples if e['event'] in reserved]
     seen = {key for e in check for key in e['photos']}
     train = [e for e in examples if e['event'] not in reserved and seen.isdisjoint(e['photos'])]
-    if len(train) < 8 or len(check) < 8:
+    if len(train) < 8 or len(reserved) < 8:
         return default
 
     def features(group):
@@ -136,6 +145,7 @@ class Series:
         # The existing event choices are the unique training rows for the width model.
         return dict(rounds=db.execute("""SELECT count(*) FROM training_round
             WHERE module='series' AND closed IS NOT NULL""").fetchone()[0],
+                    coverAnswer=db.execute("SELECT coalesce(max(id),0) FROM training_answer WHERE module='series'").fetchone()[0],
                     choice=db.execute('SELECT coalesce(max(id),0) FROM event_series_choices').fetchone()[0])
 
     def decide(self, db, rid, actor):
@@ -205,6 +215,12 @@ class Series:
         plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
         if ready and part.kind == 'index-new':
             plan = self.admin.scene_run(prepare='incoming', affected=fresh, scope=part.scope)
+            # Offer only the doubts left by this pass. Settled stacks stay settled.
+            cards = [training.Card(group,band(width),width,event)
+                     for event,group,width in plan.questions]
+            if cards:
+                with closing(self.store.connect()) as db:
+                    chosen = training.choose(db,self.module,cards)
 
         def apply(db):
             if journal.rule(db, self.module)[0] != version or self.admin.scene_version(db, part.scope) != stamp:
