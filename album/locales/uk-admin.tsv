@@ -439,6 +439,22 @@ Automatic naming turned on	Автоназивання увімкнено
 Automatic naming turned off	Автоназивання вимкнено
 Name removed	Ім’я знято
 Name removed. Automatic naming paused for this person.	Ім’я знято. Автоназивання для цієї людини призупинено.
+Continue verification	Продовжити перевірку
+Control check	Контрольна перевірка
+Forget this person	Забути цю людину
+Yes, this person	Так, це ця людина
+Not this person	Не ця людина
+Verification batch	Партія перевірки
+Not sure does not count as checked. One wrong match pauses automatic naming.	«Не впевнений» не зараховується як перевірене. Одна помилка призупиняє автоназивання.
+Save batch	Зберегти партію
+No verification faces waiting right now.	Зараз немає облич для перевірки.
+This removes recognition data for 	Це видалить дані розпізнавання для 
+ examples, 	 прикладів, 
+ face prints, 	 відбитків облич, 
+ confirmations, and 	 підтверджень і 
+ automatic names. The photos themselves stay untouched in the album.	 автоматичних імен. Самі фото залишаються в альбомі недоторканими.
+Forget 	Забути 
+Recognition data removed for this person.	Дані розпізнавання для цієї людини видалено.
 paused after a confirmed error — new automatic names are off.	призупинено після підтвердженої помилки — нові автоімена вимкнено.
 not checked yet — suggestions only.	ще не перевірено — лише підказки.
 checked 	перевірено 

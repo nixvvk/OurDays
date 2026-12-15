@@ -1875,5 +1875,52 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].body.id,'g-big');
   assert.equal(calls[0].body.action,'return');
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
+
+  // 6. A15 auto-name audit, check batch (private kept closed), and Forget this person preview + confirm.
+  nodes['#autoname-check']=el();
+  const prevFetch=ctx.fetch;
+  ctx.fetch=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   const res=(s,p)=>({ok:s>=200&&s<300,status:s,json:async()=>p});
+   if(url==='/api/admin/people/auto-name/audit')return res(200,{ok:true,revision:10});
+   if(url.startsWith('/api/admin/people/auto-name/check')&&method==='GET')return res(200,{
+    revision:10,member:'anna',audit:{state:'running',checked:0,planned:100},
+    items:[
+     {face:501,photo:'p-a1',crop:'/api/admin/people/501/crop',date:'2026-06-01',private:true},
+     {face:502,photo:'p-a2',crop:'/api/admin/people/502/crop',date:'2026-06-02',private:false}
+    ]
+   });
+   if(url==='/api/admin/people/auto-name/check'&&method==='POST')return res(200,{ok:true,revision:11});
+   if(url.startsWith('/api/admin/people/auto-name/forget')&&method==='GET')return res(200,{
+    revision:11,member:'anna',examples:12,prints:34,confirmations:8,automatic:5
+   });
+   if(url==='/api/admin/people/auto-name/forget'&&method==='POST')return res(200,{ok:true,revision:12});
+   return prevFetch(url,opts);
+  };
+  calls.length=0;
+  await ctx.startAutoNameAudit('anna');
+  assert.equal(calls[0].url,'/api/admin/people/auto-name/audit');
+  assert.equal(calls[0].body.member,'anna');
+  assert.equal(nodes['#autoname-check'].hidden,false);
+  assert.match(nodes['#autoname-check'].innerHTML,/data-src="\/api\/admin\/people\/501\/crop"/);
+  assert.doesNotMatch(nodes['#autoname-check'].innerHTML,/\ssrc="\/api\/admin\/people\/501\/crop"/);
+
+  vm.runInContext(`autoNameCheckAnswers.set('501','yes');autoNameCheckAnswers.set('502','unsure');`,ctx);
+  calls.length=0;
+  await ctx.submitAutoNameCheck();
+  assert.equal(calls[0].url,'/api/admin/people/auto-name/check');
+  assert.deepEqual(calls[0].body.answers,[{face:501,answer:'yes'},{face:502,answer:'unsure'}]);
+
+  let forgetDetail='';
+  ctx.askAdmin=async(_s,_t,_b,d)=>{forgetDetail=d;return true};
+  calls.length=0;
+  await ctx.forgetAutoNamePerson('anna','Anna');
+  assert.match(forgetDetail,/12.*34.*8.*5/);
+  const postForget=calls.find(c=>c.method==='POST'&&c.url==='/api/admin/people/auto-name/forget');
+  assert.ok(postForget);
+  assert.equal(postForget.body.member,'anna');
+  assert.equal(postForget.body.confirm,true);
+  assert.ok(typeof postForget.body.retry==='string'&&postForget.body.retry.length>0);
  });
 }
