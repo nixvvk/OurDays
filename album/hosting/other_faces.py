@@ -115,7 +115,7 @@ def decide(admin, data):
         faces = data.get('faces',[])
         shown = {r['face'] for r in item['faces']}
         if (not isinstance(faces,list) or any(type(i)!=str or i not in shown for i in faces)
-                or len(faces)!=len(set(faces)) or naming and not faces):
+                or len(faces)!=len(set(faces)) or naming and not faces or action=='return' and faces):
             raise ValueError('Invalid request')
         selected = set(map(int,faces)) if naming else set()
         member, family = '',None
@@ -149,7 +149,7 @@ def decide(admin, data):
                     or db.execute(generation).fetchone() != current):
                 raise FileExistsError
             if family:
-                db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(family),edits.now()))
+                db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(family,ensure_ascii=False),edits.now()))
             kind = 'person-confirm' if naming else 'person-'+action
             batch = db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
                                (edits.now(),kind,str(len(selected) if naming else len(ids)),actor)).lastrowid
@@ -160,7 +160,11 @@ def decide(admin, data):
                     if db.execute("""SELECT 1 FROM person_exclusion WHERE face=? AND member=? UNION ALL
                         SELECT 1 FROM person_choice WHERE photo=? AND member=? AND action='confirm'""",(i,member,p,member)).fetchone():
                         raise FileExistsError
-                    edits.save_position(db,index,i,p,positions[i],None)
+                    previous = db.execute('SELECT photo,saved FROM person_face_link WHERE face=?',(i,)).fetchone()
+                    if previous and previous[0] != p:
+                        raise FileExistsError
+                    if not previous or not previous[1]:
+                        edits.save_position(db,index,i,p,positions[i],None)
                     db.execute("INSERT OR REPLACE INTO person_choice VALUES(?,?,'confirm',?,?,?,?,'')",
                                (i,p,member,batch,actor,edits.now()))
                 else:

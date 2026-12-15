@@ -1154,6 +1154,38 @@ class RecurringFacesTests(AdminBase):
   self.assertEqual(len(self.request(self.route)[1]['card']['faces']),2)
   self.assertEqual(follow['examples'][result['member']],1)
 
+ def test_reconfirm_uses_existing_position_and_rejects_another_photo(self):
+  self.recurring_group()
+  self.login()
+  route=self.route+'/other-faces'
+  def choose(key,**values):
+   page=self.request(route)[1]
+   card=page['items'][0]
+   return self.request(route+'/decide',dict(id=card['id'],revision=page['revision'],
+                       retry=key,faces=[card['faces'][0]['face']],**values))
+  def undo():
+   page=self.request(self.route)[1]
+   req={k:page[k] for k in ('view','person','revision','offset')}
+   status,result=self.request(self.route+'/decide',dict(req,action='undo',batch=page['undo'],faces=[]))
+   self.assertEqual(status,200,result)
+  def rows():
+   with opened(self.people.store.db) as db:
+    return db.execute('SELECT id,photo FROM person_face').fetchall()
+  status,result=choose('add',action='new',name='Верба')
+  self.assertEqual(status,200,result)
+  person=result['member']
+  first=rows()
+  self.assertEqual(len(first),1)
+  undo()
+  self.assertEqual(choose('again',action='assign',member=person)[0],200)
+  self.assertEqual(rows(),first)
+  undo()
+  with opened(self.people.store.db) as db:
+   self.assertIn('Верба',db.execute("SELECT value FROM settings WHERE key='members'").fetchone()[0])
+   db.execute("UPDATE person_face_link SET photo='photo-c'")
+  self.assertEqual(choose('wrong-picture',action='assign',member=person)[0],409)
+  self.assertEqual(rows(),first)
+
  def test_changed_review_input_cannot_name_an_old_group(self):
   from hosting import other_faces
   self.recurring_group()
@@ -1183,12 +1215,16 @@ class RecurringFacesTests(AdminBase):
   for action in ('later','not_relative'):
    panel=self.request(route)[1]
    key=panel['items'][0]['id']
-   data=dict(id=key,action=action,revision=panel['revision'],retry='plan-test-'+action,faces=[])
+   # Existing clients send checked examples even for a group-wide deferral.
+   data=dict(id=key,action=action,revision=panel['revision'],retry='plan-test-'+action,
+             faces=[panel['items'][0]['faces'][0]['face']] if action=='later' else [])
    self.assertEqual(self.request(route+'/decide',data)[0],200)
    self.assertEqual(self.request(route)[1]['items'],[])
    skipped=self.request(route+'?state='+action)[1]
    self.assertEqual(skipped['total'],1)
-   back=dict(data,revision=skipped['revision'],action='return',retry='plan-back-'+action)
+   back=dict(data,revision=skipped['revision'],action='return',retry='plan-back-'+action,faces=[])
+   selected=[skipped['items'][0]['faces'][0]['face']]
+   self.assertEqual(self.request(route+'/decide',dict(back,faces=selected))[0],400)
    self.assertEqual(self.request(route+'/decide',back)[0],200)
    self.assertEqual(self.request(route)[1]['total'],1)
 

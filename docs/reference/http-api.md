@@ -729,7 +729,7 @@ With administrator access, request `offset` and `limit` (up to 24 groups). The o
 
 #### POST /api/admin/people/other-faces/decide
 
-Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign` with a member id or `new` with a name and optional group (default `relatives`). Only selected, displayed faces get that name. Follow up on the remaining candidates in People. The actions `later` and `not_relative` set the group aside. Use `return` to bring it back. A stale revision returns 409. Repeat the exact request with its original key to recover a lost receipt.
+Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign` with a member id or `new` with a name and optional group (default `relatives`). Only selected, displayed faces get that name. Follow up on the remaining candidates in People. The actions `later` and `not_relative` always set the entire group aside. Omit `faces` for these actions. Existing clients can still send checked examples. Use `return` without any selected faces to bring the whole group back. Reconfirming an example after undo keeps its original face link. A link to a different photo returns 409. A stale revision returns 409. Repeat the exact request with its original key to recover a lost receipt.
 
 The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Respect the privacy flag before requesting the crop. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
 

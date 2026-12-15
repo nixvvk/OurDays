@@ -52,7 +52,7 @@ An unfamiliar face can belong to a person who appears in many events, even when 
 
 Open **Other faces** to look for someone who is missing from the family list. The most frequently photographed groups appear first. Compare the years, companions and up to six examples. Select only the faces you recognise. Choose an existing person or add someone new. A new person starts under Relatives unless you choose another group.
 
-The album names only the examples you selected. Use the one-person review to check more. **Later** and **Not a relative** take a group out of the list. You can return it from the corresponding list. If the pictures or decisions change while you are reviewing, reload before submitting again.
+The album names only the examples you selected. Use the one-person review to check more. **Later** and **Not a relative** take a group out of the list. You can return it from the corresponding list. After undo, confirming the same face again reuses its saved position. If the pictures or decisions change while you are reviewing, reload before submitting again.
 
 ## Which source of a name wins
 
