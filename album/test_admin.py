@@ -2843,6 +2843,74 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(self.request('/api/admin/held/add-many',dict(photos=selected))[1]['added'],2)
    self.assertEqual(self.request(path)[1]['filtered'],0)
    self.assertEqual(self.state(ids[-1])[0],'document')
+ def test_private_missing_example_does_not_stop_a_new_round_or_lose_the_cap(self):
+  from hosting import screening as s,privacy_rounds,training
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(self.server.admin)
+  a,b,_=s.ZONES
+  old=dict.fromkeys(s.FIELDS,0.)
+  old[a]=.47
+  prior=dict(privacy_rounds.fit([(old,'hide','female')]),model=private.model)
+  with opened(self.server.admin.store.db) as db:
+   for photo,ans,reason in [('photo-a','hide','female'),('photo-b','keep','male')]:
+    rid=training.open_round(db,'nudity',1,'Sky',[training.Card((photo,),'border',1,'day')])
+    q=training.pending(db,'nudity')[0][0]
+    training.answer(db,'nudity',0,1,'Sky',dict(answer=ans,reason=reason,question=q,retry=str(q)))
+   private.evidence={'photo-b':{**old,b:.52}}
+   changed=private.learn(db,prior)
+   self.assertEqual(changed['thresholds'][b],.55)
+   self.assertEqual(changed['ceilings'][a],.45)
+   self.assertNotIn('.47',json.dumps(changed))
+   self.assertNotIn('.52',json.dumps(changed))
+
+ def test_private_round_hides_one_and_releases_only_its_own_reason(self):
+  from hosting import privacy_rounds,training
+  admin=self.server.admin
+  self.server.uploads.close()
+  private=privacy_rounds.Privacy(admin)
+  with opened(admin.store.db) as db:
+   for reason in ('manual','nudity'):
+    admin.decide_holds(db,admin.store.events(),reason,{'photo-b'},set(),'Sky')
+   cards=[training.Card((p,),'border',1,'day') for p in ('photo-a','photo-b')]
+   rid=training.open_round(db,'nudity',1,'Sky',cards)
+   db.commit()
+   for _ in range(2):
+    q=training.current(db,'nudity',0)['question']
+    training.answer(db,'nudity',0,1,'Sky',dict(question=q['id'],retry=str(q['id']),
+        answer='hide' if q['photos']==['photo-a'] else 'keep'))
+   db.commit()
+   view=private.snapshot(db)
+   db.execute('BEGIN IMMEDIATE')
+   view.decide(db,rid,'Sky')
+   self.assertEqual(set(db.execute("SELECT photo,reason FROM photo_hold WHERE released IS NULL")),
+                    {('photo-a','nudity'),('photo-b','manual')})
+
+ def test_unavailable_private_reader_retains_document_verdict_and_review_path(self):
+  from hosting import screening,privacy_rounds
+  from test_uploads import photo_at
+  store=self.server.uploads
+  admin=self.server.admin
+  scores=dict.fromkeys(screening.FIELDS,0.)
+  scores['paper']=.90
+  class Reader:
+   def check(self,path):return screening.admission(scores)
+   def exchange(self,path):return scores
+   def close(self):pass
+  store.screening=Reader()
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  private=privacy_rounds.Privacy(admin)
+  store.processing_handlers={'nudity':private}
+  with patch.object(private,'admit',return_value='unavailable'):
+   batch,ident=self.send(photo_at(54,'2020-05-04T11:00:00'))
+  store.close()
+  with patch.object(admin.store,'connect',side_effect=sqlite3.OperationalError('busy')):
+   self.assertEqual(private.admit(scores),'unavailable')
+  with opened(admin.store.db) as db:
+   self.assertIn('upload-'+ident,private.waiting(db))
+   self.assertEqual(self.state(ident)[0],'document')
+   private.decide_waiting(db,'upload-'+ident,'hide')
+  self.assertNotIn('privacyReview',store.sender_batch(batch)['files'][0])
+
  def test_privacy_close_uses_prepared_evidence_and_respects_the_learned_zone(self):
   from hosting import screening as s,training,privacy_rounds
   store=self.server.uploads

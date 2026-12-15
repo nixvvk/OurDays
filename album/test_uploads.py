@@ -4,6 +4,26 @@ from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
 class ScoreProtocolTests(unittest.TestCase):
+ def test_private_ceilings_survive_missing_evidence_and_never_relax_a_hide(self):
+  from hosting import privacy_rounds as r,screening as s
+  def example(*values):
+   scores=dict.fromkeys(s.FIELDS,0.)
+   scores.update(zip(s.ZONES,values))
+   return scores
+  a,b,c=s.ZONES
+  first=r.fit([(example(.459),'hide',None),(example(.60),'keep',None)])
+  self.assertEqual(first['thresholds'][a],.45)
+  self.assertEqual(s.classify(example(.46),first['thresholds']),'hold')
+  more=r.fit([(example(.68),'keep','female'),(example(.48,.53),'keep','male')],first)
+  self.assertEqual(more['thresholds'],{a:.45,b:.55,c:.25})
+  self.assertEqual(r.fit([(example(.20),'hide',None)])['thresholds'][a],.20)
+  self.assertEqual(r.fit([(example(.20,.30),'hide',None)])['thresholds'][a],.25)
+  self.assertEqual(r.fit([(example(.53,.20),'keep',None)])['thresholds'][a],.25)
+  for level in (.19,.71):
+   bad=dict(first,model=r.Privacy.model,thresholds={a:level,b:.25,c:.25})
+   self.assertIsNone(r.Privacy.read_rule(json.dumps(bad)))
+  self.assertIsNone(r.Privacy.read_rule(json.dumps(dict(first,model='foreign'))))
+
  def test_bounds_and_unambiguous_training_only(self):
   from hosting import screening as s, privacy_rounds as r
   def example(*values):
@@ -19,7 +39,7 @@ class ScoreProtocolTests(unittest.TestCase):
   self.assertEqual(result['thresholds'],{a:.30,b:.25,c:.25})
   self.assertEqual(result['misses'],1)
   self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.7)
-  self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.21)
+  self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.20)
   self.assertEqual(s.classify(example(.29),result['thresholds']),'clear')
   self.assertEqual(s.classify(example(.30),result['thresholds']),'hold')
   self.assertEqual(s.classify(dict(example(),erotic=.84),result['thresholds']),'question')

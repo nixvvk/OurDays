@@ -1,6 +1,8 @@
 """Private questions use scored evidence only on this computer."""
 from contextlib import closing
 import json
+from math import floor
+import sqlite3
 
 try:
     from . import document_rounds, screening, training_journal as journal
@@ -11,27 +13,31 @@ except ImportError:
 LABELS = dict(zip(('female', 'male', 'breast'), screening.ZONES))
 
 
-def fit(examples):
-    # A decision about a photo need not be a label for any of the detectors.
-    ceiling = dict.fromkeys(screening.ZONES, .70)
-    threshold = dict.fromkeys(screening.ZONES, .25)
+def fit(examples, prior=None):
+    # Store only grid points. A confirmed boundary rounds toward caution,
+    # and later Keep answers can never cross it, even after cache loss.
+    prior = prior or {}
+    ceiling = {k: floor(prior.get('ceilings', {}).get(k, .70)*20) for k in screening.ZONES}
+    threshold = {k: floor(prior.get('thresholds', {}).get(k, .25)*20) for k in screening.ZONES}
     misses = 0
     for scores, answer, reason in examples:
         zone = LABELS.get(reason)
-        if answer == 'hide' and zone:
-            if scores[zone] < .20:
+        if not zone:
+            signals = [k for k in screening.ZONES if scores[k] >= .20]
+            if len(signals) != 1 or scores['erotic'] >= .80:
+                continue
+            zone = signals[0]
+        step = floor(scores[zone]*20)
+        if answer == 'hide':
+            if step < 4:
                 misses += 1
             else:
-                ceiling[zone] = min(ceiling[zone], scores[zone])
-        if answer == 'keep':
-            if not zone:
-                signals = [k for k in screening.ZONES if scores[k] >= .20]
-                if len(signals) != 1 or scores['erotic'] >= .80:
-                    continue
-                zone = signals[0]
-            if scores[zone] >= .20:
-                threshold[zone] = max(threshold[zone], scores[zone]+.01)
-    return dict(thresholds={k: min(v, ceiling[k]) for k, v in threshold.items()}, misses=misses)
+                ceiling[zone] = min(ceiling[zone], step)
+        elif answer == 'keep' and step >= 4:
+            threshold[zone] = max(threshold[zone], step+1)
+    return dict(thresholds={k: min(v, ceiling[k])/20 for k, v in threshold.items()},
+                ceilings={k: v/20 for k, v in ceiling.items()},
+                misses=max(misses, prior.get('misses', 0)))
 
 
 def summary(rule):
@@ -61,13 +67,13 @@ class Privacy(document_rounds.Documents):
             return {}
         return {'upload-'+i: (batch, answer) for i, batch, answer in db.execute("""
             SELECT id,batch,json_extract(payload,'$.privacyReview') FROM upload_files
-            WHERE status IN ('document','similar') AND json_extract(payload,'$.privacy')='hold'""")}
+            WHERE status IN ('document','similar') AND json_extract(payload,'$.privacy') IN ('hold','unavailable')""")}
 
     def decide_waiting(self, db, photo, answer):
         # Even Keep leaves publication, dates, people and document checks to the inbox.
         db.execute("""UPDATE upload_files SET payload=json_set(payload,'$.privacyReview',?,'$.privacy',?)
                       WHERE id=? AND status IN ('document','similar')
-                      AND json_extract(payload,'$.privacy')='hold'""",
+                      AND json_extract(payload,'$.privacy') IN ('hold','unavailable')""",
                    (answer, 'clear' if answer == 'keep' else 'hold', photo[7:]))
 
     def extract(self, path, original):
@@ -86,16 +92,23 @@ class Privacy(document_rounds.Documents):
                     type(rule.get('misses')) is not int or rule['misses'] < 0):
                 return None
             levels = rule.get('thresholds')
-            if (isinstance(levels, dict) and set(levels) == set(screening.ZONES)
-                    and all(type(v) in (float, int) and .20 <= v <= .70 for v in levels.values())):
+            caps = rule.get('ceilings')
+            def valid(table):
+                return (isinstance(table, dict) and set(table) == set(screening.ZONES) and
+                        all(type(v) in (float, int) and .20 <= v <= .70 and v*20 == int(v*20)
+                            for v in table.values()))
+            if valid(levels) and valid(caps) and all(levels[k] <= caps[k] for k in screening.ZONES):
                 return rule
         except (ValueError, TypeError, RecursionError):
             pass
         return None
 
     def admit(self, features):
-        with closing(self.store.connect()) as db:
-            saved = journal.rule(db, self.module)
+        try:
+            with closing(self.store.connect()) as db:
+                saved = journal.rule(db, self.module)
+        except sqlite3.Error:
+            return 'unavailable'
         rule = self.read_rule(saved[1]) if saved else None
         if rule is None:
             return 'unavailable'
@@ -108,13 +121,10 @@ class Privacy(document_rounds.Documents):
             WHERE a.module=? AND a.undone IS NULL AND a.answer IN ('keep','hide') ORDER BY a.id""",
                                (self.module,)))
         saved = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _, _ in rows])
-        # Do not silently relax a confirmed ceiling during a cache rebuild.
-        if any(p not in saved and reason for p, _, reason in rows):
+        if not saved or self.read_rule(json.dumps(prior)) is None:
             return prior
-        if not saved:
-            return prior
-        return dict(fit((saved[p], answer, reason) for p, answer, reason in rows if p in saved),
-                    model=self.model)
+        examples = ((saved[p], answer, reason) for p, answer, reason in rows if p in saved)
+        return dict(fit(examples, prior), model=self.model)
 
     def rating(self, values, rule):
         thresholds = rule.get('thresholds', {})

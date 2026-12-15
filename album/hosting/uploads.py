@@ -963,6 +963,7 @@ class UploadStore:
    f.pop('fingerprint',None)
    f.pop('documentRule',None)
    f.pop('documentReview',None)
+   f.pop('privacyReview',None)
   return {'id':ident,'created':b['created'],'published':bool(b['published']),**json.loads(b['payload']),'files':files}
  def receive_slot(self,con,batch,client):
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
@@ -1228,6 +1229,7 @@ class UploadStore:
      visual='clear'
      if isinstance(verdict,protocol.Admission):
       visual_scores=verdict.scores
+      visual=verdict[1]
       if private:verdict=private.admit(visual_scores)
       features.update({k:visual_scores[k] for k in ('paper','screen')})
      if isinstance(verdict,tuple):verdict,visual=verdict
@@ -1296,7 +1298,7 @@ class UploadStore:
      try:from . import processing
      except ImportError:import processing
      processing.enqueue(con,'index-new','documents','document-held:'+ident,'1',['upload-'+ident])
-    if data.get('privacy')=='hold' and 'nudity' in self.processing_handlers:
+    if data.get('privacy') in ('hold','unavailable') and 'nudity' in self.processing_handlers:
      try:from . import processing
      except ImportError:import processing
      processing.enqueue(con,'index-new','nudity','held:'+ident,'1',['upload-'+ident])
