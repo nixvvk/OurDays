@@ -74,7 +74,7 @@ def status(db, member, rule, available=None):
         state = 'insufficient' if available is not None and available<100 else 'none'
         return dict(state=state,checked=0,candidates=available or 0,planned=100,errors=None,bound=None,target=TARGET)
     state,total,n = row
-    checked,errors = db.execute("""SELECT count(answer),sum(answer!='yes') FROM person_sample
+    checked,errors = db.execute("""SELECT count(CASE WHEN answer IN ('yes','no') THEN 1 END),sum(answer='no') FROM person_sample
                                  WHERE member=? AND rule=? AND number<?""",(member,rule,n)).fetchone()
     complete = checked == n
     return dict(state=state,checked=checked,candidates=total,planned=n,errors=errors if complete else None,
@@ -105,8 +105,8 @@ def check(db, member, rule, answers):
     db.executemany('UPDATE person_sample SET answer=? WHERE member=? AND rule=? AND face=?',
                    ((a,member,rule,i) for i,a in answers))
     s = status(db,member,rule)
-    if s['checked'] == s['planned']:
-        passed = not s['errors'] and s['bound'] <= TARGET
+    if not page(db,member,rule):
+        passed = s['checked'] == s['planned'] and not s['errors'] and s['bound'] <= TARGET
         db.execute('UPDATE person_audit SET state=? WHERE member=? AND rule=?',
                    ('passed' if passed else 'insufficient',member,rule))
 
@@ -143,7 +143,8 @@ def remove(db, member, face):
         raise FileExistsError
     db.execute('DELETE FROM person_system WHERE face=?',(face,))
     db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(face,row[0],member))
-    db.execute("UPDATE person_audit SET state='paused',enabled=0 WHERE member=? AND state='passed'",(member,))
+    if not db.execute("UPDATE person_audit SET state='paused',enabled=0 WHERE member=? AND state IN ('passed','running')",(member,)).rowcount:
+        return
     db.execute('''UPDATE person_system SET control=1 WHERE face IN
                (SELECT face FROM person_system WHERE member=? AND control=0 ORDER BY created DESC,face LIMIT 5)''',
                (member,))

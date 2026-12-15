@@ -64,7 +64,9 @@ class FaceAuditTests(unittest.TestCase):
   a.start(db,'m','r',self.pool)
   self.answer('unsure')
   for n in range(9):self.answer()
-  self.assertNotEqual(self.status()['state'],'passed')
+  self.assertEqual(self.status()['checked'],90)
+  self.assertIsNone(self.status()['bound'])
+  self.assertEqual(self.status()['state'],'insufficient')
   with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
   self.assertEqual(a.required(100000),100)
  def test_age(self):
