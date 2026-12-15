@@ -49,12 +49,24 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
 
 ## Update
 
-Arrange an idle period. Verify a separate restorable backup. Check out the reviewed target commit, review changes to dependencies and run the update command above. It stages the release before interrupting the album. Allow space for another full copy on the album disk.
+Arrange an idle period. Verify a separate restorable backup. Check out the reviewed target commit, review changes to dependencies and run the update command above. It stages the release before interrupting the album. Before pausing the album the installer adds up its files and checks free space beside the album. If there is too little space, it prints the required and available bytes and leaves the album running. Keep extra room for filesystem overhead and concurrent writes. A later copy failure still brings the previous service back.
 
 - The supervisor drains requests and confirms the previous process has stopped. A local temporary copy is verified by file hashes and a database integrity check. Do not use links or nested mounts inside the album.
 - During testing only read-only loopback probes are admitted. The checks cover the release identity, HTTPS trust when enabled, the service, administrator setup, album and TV pages and visible photo and event counts.
 - On failed startup or health check the supervisor stops the candidate, restores the previous files and restarts the previous release. The command reports a failed update even after a successful recovery. A successful switch or verified rollback removes temporary private copies. Prior code environments remain for recovery.
 - Recheck the devices and backup job. Updates change the album and its runner. The original boot supervisor and OS registration stay in place. Check release notes for changes to either.
+
+## When status cannot reach the album
+
+The supervisor keeps up to twelve recent startup error categories and the exit code in the private file `~/.ourdays-service/last-error.txt`. A fresh start clears it. Status prints up to five lines on failure. Tracebacks can include private paths, so the file omits arbitrary error text. A permissions error calls for checking that the account can open the drive. A missing module calls for checking the recorded Python environment. Keep the report on this computer.
+
+If the Python used for the job disappears after an upgrade, use a working CPython 3.12 or newer to run the status command from the original checkout. Leave the existing album in place.
+
+1. Pause imports. Preserve the private service folder, the album and any recovery folder. Check the last independent backup. Never run another installation into the same folder.
+2. On this computer only, read the `python` path in `~/.ourdays-service/registration.json`. Read the active release from `job.json`, then check `releases/<release>/python.json` and the base interpreter in `releases/<release>/runtime/pyvenv.cfg`. A paused job lists its previous release in `resume.json`.
+3. With the computer owner's permission, use the original Python distributor to restore that same CPython version and architecture to its original location, or recover the missing runtime folder from a trusted copy of that release. Check both recorded executables with `--version`. Keep the job and private settings unchanged. Avoid pointing an old environment at a different Python version.
+4. Sign out and back in for a sign-in job, or restart the computer for boot mode. If the service was intentionally stopped, use `start` once. Run `status`, open the album and check the counts and backup before resuming imports.
+5. If the original paths cannot be restored, keep the service stopped and follow the [restore guide](flows/backup-and-restore.md) in a separate private folder. Check the recovered copy before deciding which installation to retain.
 
 ## Stop, resume and recover
 

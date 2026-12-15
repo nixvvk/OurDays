@@ -74,6 +74,26 @@ def check_db(folder):
             raise RuntimeError("Album database failed integrity check")
 
 
+def check_space(folder):
+    """Estimate the stopped copy on the album disk before asking clients to wait."""
+    def fail(error):
+        raise error
+    size = 0
+    for parent, directories, files in os.walk(folder, onerror=fail):
+        subfolders = set(directories)
+        for name in [*directories, *files]:
+            path = Path(parent) / name
+            if (path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 1024
+                    or name in subfolders and os.path.ismount(path)):
+                raise RuntimeError("Use a local album folder without links or nested mounts")
+            if name not in subfolders:
+                size += path.stat().st_size
+    free = shutil.disk_usage(folder.parent).free
+    if free < size:
+        raise RuntimeError(f"Recovery needs {size} bytes, only {free} bytes free. "
+                           f"Для відновлення потрібно {size} байтів, вільно {free} байтів.")
+
+
 def snapshot(folder, target):
     """Only on a stopped album. No links to outside data or mounted subtrees."""
     def inspect(path):
@@ -211,6 +231,7 @@ class Manager:
         if prior == candidate:
             raise ValueError("A separate release is required")
         expected = probe(self.config, prior)
+        check_space(self.folder)
         self.pause()
         scratch = None
         try:

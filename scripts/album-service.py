@@ -1,5 +1,6 @@
 """Manage one Our Days quick-start installation under the current account."""
 import argparse
+import http.client
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,29 @@ from urllib.parse import urlsplit
 from home_service.host import read
 from home_service.manager import Manager, SOURCE, exclusive, install, probe, stage
 from home_service.native import register
+
+
+def checked_status(manager):
+    root = manager.root
+    release = read(manager.job).get("release")
+    paths = [read(root / "registration.json")["python"]]
+    if release:
+        paths.append(read(root / "releases" / release / "python.json"))
+    for python in paths:
+        if not Path(python).is_file() or not os.access(python, os.X_OK):
+            raise RuntimeError("Python is missing or cannot run. Restore the original installation as described "
+                               "in the service guide. / Python відсутній або не запускається. "
+                               "Відновіть попередню інсталяцію за інструкцією.")
+    try:
+        probe(manager.config, manager.active())
+    except (OSError, ValueError, RuntimeError, http.client.HTTPException):
+        path = root / "last-error.txt"
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as stream:
+                lines = stream.read(4096).decode("utf-8", "replace").splitlines()
+            for line in lines[-5:]:
+                print(line, file=sys.stderr)
+        raise
 
 
 def main():
@@ -84,9 +108,12 @@ def main():
                 print("Registration removed. Album, certificates and releases retained.")
                 return
     manager = Manager(root)
+    if args.action == "status":
+        checked_status(manager)
     release = manager.active()
     conf = manager.config
-    probe(conf, release)
+    if args.action != "status":
+        probe(conf, release)
     scheme = "https" if conf["https"] else "http"
     address = conf["address"] or f"{scheme}://127.0.0.1:{conf['port']}"
     print(f"Healthy at {address} ({release[:12]})")
@@ -99,5 +126,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as exc:
         sys.exit(f"{exc}\nSee docs/Home-service.md for recovery.")

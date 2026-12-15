@@ -28,6 +28,34 @@ def write(path, value):
             time.sleep(.04)
 
 
+def run_child(root, command):
+    """Keep only recognized error categories. A traceback may contain a private path."""
+    from collections import deque
+    import tempfile
+    errors = deque(maxlen=12)
+    path = root / "last-error.txt"
+    path.unlink(missing_ok=True)
+    try:
+        with subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as child:
+            while line := child.stderr.readline(2048):
+                kind = line.partition(b":")[0].strip().split(b".")[-1]
+                if kind in (b"RuntimeError", b"ImportError", b"ModuleNotFoundError", b"PermissionError",
+                            b"FileNotFoundError", b"OperationalError", b"ValueError", b"OSError",
+                            b"DatabaseError", b"SSLError", b"TimeoutError", b"MemoryError"):
+                    errors.append(kind.decode("ascii"))
+            code = child.wait()
+    except OSError as exc:
+        errors.append(type(exc).__name__)
+        code = 1
+    if code:
+        errors.append(f"Album process exited with code {code} / Код завершення процесу альбому {code}")
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as out:
+            out.write("\n".join(errors) + "\n")
+        os.replace(out.name, path)
+    return code
+
+
 def supervise(root):
     # A pause acknowledgement means the previous process has actually
     # exited, including its SQLite connections and background threads.
@@ -46,8 +74,7 @@ def supervise(root):
         release = root / "releases" / name
         command = [read(release / "python.json"), "-I", "-B",
                    str(release / "scripts/home_service/runner.py")]
-        code = subprocess.call(command, cwd=root, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        code = run_child(root, command)
         if read(root / "job.json") == job:
             write(root / "failure.json", {"nonce": job["nonce"], "exit": code})
             for _ in range(40):

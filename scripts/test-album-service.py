@@ -54,6 +54,54 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(process.call_args.kwargs["check"])
         self.assertNotIn("--no-deps", command)
 
+    def test_update_short_of_space_does_not_pause(self):
+        self.root.mkdir()
+        self.folder.mkdir()
+        (self.folder / "photo").write_bytes(b"demo")
+        write(self.root / "job.json", {"mode": "active", "release": "first"})
+        write(self.root / "config.json", self.config)
+        service = manager.Manager(self.root)
+        with patch.object(manager, "probe", return_value=(0, 0)), patch.object(
+                service, "pause", side_effect=AssertionError("paused")) as pause, patch.object(
+                shutil, "disk_usage", return_value=Mock(free=2)):
+            with self.assertRaisesRegex(RuntimeError, r"4 bytes.*2 bytes"):
+                service.update("second")
+        pause.assert_not_called()
+
+    def test_status_explains_runtime_or_latest_private_failure(self):
+        import os
+        from home_service import host
+        self.root = self.base / ".ourdays-service"
+        release = self.root / "releases" / "first"
+        release.mkdir(parents=True)
+        write(self.root / "job.json", {"mode": "active", "release": "first"})
+        write(self.root / "config.json", self.config)
+        registration = self.root / "registration.json"
+        write(registration, {"python": str(self.base / "gone"), "boot": False})
+        write(release / "python.json", sys.executable)
+
+        def status():
+            env = dict(os.environ, HOME=str(self.base), USERPROFILE=str(self.base))
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/album-service.py"), "status"],
+                                    cwd=self.base, capture_output=True, timeout=15, env=env)
+            self.assertNotEqual(result.returncode, 0)
+            return result.stderr
+
+        self.assertIn(b"Python is missing", status())
+        write(registration, {"python":sys.executable,"boot":False})
+        write(release / "python.json", str(self.base / "missing"))
+        self.assertIn(b"Python is missing", status())
+        write(release / "python.json", sys.executable)
+        code = "import sys; print('private name'*10000,file=sys.stderr);raise PermissionError('private name')"
+        self.assertNotEqual(host.run_child(self.root, [sys.executable, "-c", code]), 0)
+        error = self.root / "last-error.txt"
+        self.assertLess(error.stat().st_size, 4096)
+        if os.name != 'nt': self.assertEqual(error.stat().st_mode & 0o077, 0)
+        self.assertNotIn(b"private name", error.read_bytes())
+        self.assertIn(b"PermissionError", status())
+        self.assertEqual(host.run_child(self.root, [sys.executable, "-c", "pass"]), 0)
+        self.assertFalse(error.exists())
+
     def test_native_specifications(self):
         command = ["/opt/a path/python", "-I", "-B", "/x/$home%/host.py"]
         self.assertEqual(plistlib.loads(native.plist(command))["ProgramArguments"], command)
