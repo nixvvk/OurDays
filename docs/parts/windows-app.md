@@ -4,16 +4,16 @@ summary: What the Windows app "Our Days" reads from a Google Takeout export or a
 type: part
 audience: [family, developer, agent]
 sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
-verified: f3f2cd9
+verified: ce4f58b
 ---
 
 # Windows import app
 
-The Windows app is a window with five steps. It scans a folder on the PC, either an extracted Google Photos Takeout export or an ordinary photo folder, lets a person choose which photos to share and who is in them, and sends the original files to the family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). It is a Windows x64 preview built with WPF and .NET 10 and has no third-party packages.
+The Windows app is a window with five steps. It scans a folder on the PC — either multi-part `takeout-*.zip` Google Photos archives read directly without unpacking, an extracted Google Photos Takeout export, or an ordinary photo folder — lets a person choose which photos to share and who is in them, and sends the original files to the family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). It is a Windows x64 preview built with WPF and .NET 10 and has no third-party packages.
 
 ## What it does
 
-- Scans a local folder and its subfolders for photos. For a Takeout export it also reads the JSON sidecar files beside the photos.
+- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (off by default with an explicit opt-in switch), and `favorited` (kept as ordinary photos; album favourites stay separate).
 - Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
 - Connects to the album, reads its name, members and limits.
 - For Takeout: maps Google people labels to album members, or marks a label "Keep out".
@@ -72,11 +72,14 @@ The app has three projects. `windows/Import` is the engine (scan, Takeout reader
 - The scan is read-only. Files are read in place and never moved.
 - The scan reads JPEG (`APP1`) and PNG (`eXIf`) EXIF capture dates from file headers before sending so the start-date filter can skip older photos locally; the album still reads full EXIF timestamps after receiving each file.
 
-For Takeout the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
+For Takeout archives (`takeout-*.zip` in the chosen folder), the engine reads entries directly from the ZIP parts without extracting them to disk, matching photos and sidecars across parts by full relative folder path. Unsafe archive paths (absolute paths, drive prefixes, `..` traversal, symlinks) are rejected, total sidecar JSON reading is capped at 256 MiB, a corrupted entry is skipped without stopping the rest of the import, and missing numbered parts (`001`, `003` without `002`) show a warning and block sending unless the person explicitly chooses to continue with an incomplete export. When a folder contains both `takeout-*.zip` parts and loose photos, the app reads the Takeout archives and notes the skipped loose files.
+
+For Takeout (both ZIP parts and extracted folders), the engine pairs each photo with a JSON sidecar in the same folder only. It tries the name variants Google uses: the plain `name.json`, `.supplemental-metadata`, numbered copies such as `photo(1).jpg`, names cut to 46 characters, and `-edited` copies (matched with lower rank), and also the `title` field inside the sidecar. If several sidecars tie, or a cut name could belong to more than one photo, or an archive part is missing, the match is "Ambiguous" and the photo gets no labels, no date and no location. A missing sidecar is "Missing", an unreadable one or one larger than 2 MiB is "Invalid". From a good sidecar it takes:
 
 - `people[].name`, trimmed, unique ignoring case;
 - `photoTakenTime.timestamp`, as an instant;
-- `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range.
+- `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range;
+- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (excluded by default unless "Include archived photos" is turned on), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
 
 The report on the Album page lists these counts: photos found, files skipped, Matched, Missing, Ambiguous and Invalid sidecars, photos with labels, photos with sidecar dates, photos with sidecar locations. It contains no names or paths.
 
