@@ -58,7 +58,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
 | `weekend` (`journey.yml`) | `macos-latest`, Python 3.12 | same |
 
-A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. Time limits: `test` 30 minutes, `recognition` 20, `mac` 30, `windows` 20, `setup` 12, `weekend` 20.
+A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. The `test` job has 45 minutes on macOS and 30 minutes on Linux and Windows. The `recognition`, `windows` and `weekend` jobs each have 20 minutes, `mac` has 30 and `setup` has 12.
 
 ### Job contents
 
