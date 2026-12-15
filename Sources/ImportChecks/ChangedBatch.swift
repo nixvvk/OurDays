@@ -145,6 +145,9 @@ func checkSenders(_ history: History, store: HistoryFile, shots: [Shot], file: C
     state = try store.load()
     precondition(state.sender(for: first) == "b" && state.sender(for: other) == "a")
     func send(_ album: AlbumInfo, expecting id: String?) async throws {
+        var state = state
+        try state.connect(state.address, album: album)
+        state.policy.aliases = history.policy.aliases
         let wire = ResumeAlbum("previous", [], try JSONEncoder().encode(album), limits)
         let client = try AlbumClient(state.address) { try await wire.reply($0) }
         var task = Transfer(client: client, store: store, history: state, read: { _ in file }, update: { _ in })
@@ -162,4 +165,46 @@ func checkSenders(_ history: History, store: HistoryFile, shots: [Shot], file: C
     precondition(state.sender(for: other) == "a")
     try store.save(history)
     print("Sender opt-out, album isolation and older servers passed")
+}
+
+func checkAlbumIdentity(_ old: Shot, history: History, store: HistoryFile, info: Data) throws {
+    func album(_ key: String, _ revision: Int) throws -> AlbumInfo {
+        var object = try JSONSerialization.jsonObject(with: info) as! [String: Any]
+        object["albumId"] = key
+        object["generation"] = revision
+        return try JSONDecoder().decode(AlbumInfo.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+    let one = try album("first", 1), two = try album("other", 1), recovered = try album("first", 2)
+    let home = history.address, moved = "https://moved.invalid"
+    var saved = history
+    try saved.connect(home, album: one)
+    saved.policy.aliases["A"] = "b"
+    saved.record(old, as: .confirmed)
+    try store.save(saved)
+    saved = try store.load()
+    try saved.connect(home, album: one)
+    precondition(saved.receipts[old.id] != nil)
+    try saved.connect(moved, album: one)
+    precondition(saved.policy.aliases["A"] == "b" && saved.receipts[old.id] != nil)
+    try saved.connect(moved, album: two)
+    precondition(saved.receipts.isEmpty && saved.policy.aliases.isEmpty)
+    try store.save(saved)
+    saved = try store.load()
+    try saved.connect(home, album: one)
+    precondition(saved.policy.aliases["A"] == "b" && saved.receipts[old.id] != nil)
+    let raw = #"{"id":"pending","items":[],"received":[],"skipped":[],"unavailable":0}"#
+    saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(raw.utf8))
+    for other in [two, recovered] {
+        do { try saved.connect(home, album: other); fatalError("resumed on a different generation") }
+        catch TransferError.changed {}
+    }
+    try saved.connect(moved, album: one)
+    precondition(saved.pending?.id == "pending" && saved.address == moved)
+    saved.pending = nil
+    try saved.connect(home, album: recovered)
+    precondition(saved.receipts.isEmpty && saved.policy.aliases.isEmpty)
+    precondition(!one.sameDestination(as: two) && !one.sameDestination(as: recovered))
+    precondition(saved.library == history.library && saved.policy.rules == history.policy.rules)
+    try store.save(history)
+    print("Album identity, replacement, recovery and change of address passed")
 }

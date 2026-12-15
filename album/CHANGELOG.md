@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The Mac asks the album about every photo, and keeps albums apart
+
+The Mac app no longer skips photos because of its own import history. Every chosen photo is checked with the album on each run, so a moved, replaced or restored album gets exactly what it is missing. Choices and unfinished transfers are kept per album: an interrupted import can continue after the album moves to a new address, but never into a different album or an older backup. Checked: the Swift build, both demo languages and the import checks, with made-up albums for a move, a replacement, an older backup and a pending transfer. Not checked: personal libraries and real devices. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The erase command works on an older Windows console
 
 On Windows with Python 3.12, a console or pipe that cannot show Ukrainian letters made `album-service.py erase` stop before its question. Letters it cannot show now become question marks. Folder names that cannot be shown are written in an escaped form, so two different folders never look the same, and the guide says to use a UTF-8 terminal to read them in full. Checked: the service tests, including one with a strict Windows code page, locally and on GitHub. No deployment.

@@ -117,7 +117,7 @@ struct SourceLibrary: Sendable {
             }
         }
         let scan = try scan(namedCards: requests)
-        var fresh = history.applying(to: scan.catalog)
+        var fresh = linked == nil ? history.applying(to: scan.catalog) : history.markingReceipts(in: scan.catalog)
         let recognized = Dictionary(uniqueKeysWithValues: selection.map { ($0.id, $0) })
         for i in fresh.shots.indices {
             if let approved = recognized[fresh.shots[i].id], approved.revision == fresh.shots[i].revision {

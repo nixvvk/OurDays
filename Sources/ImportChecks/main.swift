@@ -242,18 +242,18 @@ do {
 func nextRun(_ items: [Shot]) -> [String] {
     savedHistory.policy.plan(savedHistory.applying(to: Catalog(people: cards, shots: items))).ready.map(\.id)
 }
-precondition(nextRun([old]).isEmpty)
+precondition(nextRun([old]) == ["one"])
 // A local receipt can mean waiting for review. Its absence on a new Mac
 // says nothing about whether the same photo exists in the album.
 let replayCatalog = Catalog(people: cards, shots: [old])
 var waitingHistory = history
 waitingHistory.record(old, as: .waiting)
-precondition(history.policy.plan(waitingHistory.applying(to: replayCatalog))[.known] == 1)
+precondition(history.policy.plan(waitingHistory.applying(to: replayCatalog)).ready.count == 1)
 let freshPreview = history.policy.plan(History().applying(to: replayCatalog))
 precondition(freshPreview[.known] == 0 && freshPreview.ready.count == 1)
 var added = old
 added.id = "two"
-precondition(nextRun([old, added]) == ["two"])
+precondition(nextRun([old, added]) == ["one", "two"])
 var edited = old
 edited.revision = Date(timeIntervalSince1970: 101)
 precondition(nextRun([edited]) == ["one"])
@@ -462,6 +462,7 @@ let selected = (0..<4).map { n -> Shot in
     image.location = picture.location
     return image
 }
+try checkAlbumIdentity(old, history: sendHistory, store: storage, info: infoPayload)
 try await checkSenders(sendHistory, store: storage, shots: selected, file: received,
                        info: infoPayload, limits: statusPayload)
 func resumeTest(_ state: History, input: [Shot]) async throws -> TransferProgress {

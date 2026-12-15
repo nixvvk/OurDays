@@ -25,19 +25,18 @@ extension Wizard {
             var next = history
             next.policy = policy
             next.rememberIncluded(in: library)
-            if next.pending != nil && next.address != client.address.url.absoluteString {
-                throw TransferError.changed
+            do {
+                try next.connect(client.address.url.absoluteString, album: info)
+            } catch {
+                message = previewText(
+                    "This unfinished import belongs to another album or an earlier backup. Reconnect to the original album, or set aside the unfinished import in Preview.",
+                    "Цей незавершений імпорт належить іншому альбому або попередній версії. Під’єднайте початковий альбом або відкладіть імпорт у попередньому перегляді.")
+                return
             }
-            next.connect(client.address.url.absoluteString)
             for person in selectedCards {
                 next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])
             }
             try store?.save(next)
-            if history.address != next.address {
-                var current = library
-                for i in current.shots.indices { current.shots[i].known = false }
-                library = current
-            }
             history = next
             policy = next.policy
             address = next.address

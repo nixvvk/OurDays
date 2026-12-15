@@ -58,7 +58,7 @@ Then it sends. For each batch the app checks the album, creates a batch, uploads
 | 4 | no match | Fewer included people than the minimum. People matched to the same album member count once. A pet card never counts as a person. |
 | 5 | skipped | Start date is set and the photo has no capture date or an earlier one; or the photo is a screenshot; or "Only include favorites" is on and the photo is not a favorite. |
 | 6 | held | `needsReview` is set. The real scan never sets this flag. Only the demo library does. |
-| 7 | known | This Mac's history says the album already received this photo in this edit or a newer one. |
+| 7 | known | In a real import, selected revisions are checked against the album on this run. Only the demo simulates local matches. |
 | 8 | ready | Everything else. |
 
 Details:
@@ -130,7 +130,7 @@ One JSON file per library at `~/Library/Application Support/OurDays/<hash>.json`
 
 The optional `includedCards` field remembers local display labels of included cards to help repair a later change. Excluded names and face crops are never written to that field. Older histories with IDs alone still load. The file is written when connecting to an album, when pressing "Preview", before bytes are sent and during sending (after the first file, every 16th file and after each skipped file). The sidebar says "Rules and import history stay on this Mac."
 
-"Start over" clears the window but does not delete this file. Choosing the same library again reloads it. Changing to a different album address clears the member matches, the receipts and the pending batch, keeps the library UUID, and is refused while a batch is pending for the old address.
+"Start over" clears the window but does not delete this file. Choosing the same library again reloads it. The app stores member matches and receipts by album ID. Moving the album keeps those matches. A replacement album or restored generation needs a fresh check. A pending batch can resume only on the same album generation. For older albums without identity fields, an address change requires checking the mapping again. Local receipts never remove an eligible file from the server check.
 
 The app also saves, only when the person presses "Save numbers…", a JSON file `OurDays-Check.json` with counts from the Library check.
 
@@ -174,12 +174,12 @@ Exact labels are in quotes.
 | "Allow iCloud downloads for pet checks, local copies and sending" | Rules (not in the demo) | Allows network access for those reads. Off by default. If off, photos not on the Mac are skipped and counted |
 | "Home album address", "Connect" / "Refresh", "Album member" picker | Rules, "Family album · optional" | Connects, then matches cards to members |
 | "Preview" | Rules footer | Saves the settings, runs the pet check when pets are on ("Stop" cancels), then shows the preview |
-| Preview counts | Preview | "Photos scanned", "Selected through a dog or cat", "Pet previews unavailable", "Blocked by Keep out", "Too few included people", "Other filters", "Skipped using this Mac's import history" |
+| Preview counts | Preview | "Photos scanned", "Selected through a dog or cat", "Pet previews unavailable", "Blocked by Keep out", "Too few included people", "Other filters" |
 | "Check this album" / "Stop checking" | Preview | Sends only the library ID and, per photo, ID and edit time to `/api/import/known`. Shows how many selected photos the album already knows from this library. Sends no pictures |
 | Sample thumbnails | Preview | The first seven selected photos, on screen only |
 | "Send to album" / "Resume import" | Preview | Starts or resumes the transfer. Disabled while the album check runs, when the rules select nothing, or while an included card has no member. The send itself also refuses unless the Privacy answer is "No" |
 | "Local copies…" / "Run simulation" | Preview | Writes local copies |
-| Result rows | Album import | "Added", "Already handled by the album", "Skipped using this Mac's import history", "Waiting for a parent's look", "Not on this Mac", "Failed", and a message line |
+| Result rows | Album import | "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed", and a message line |
 | "Open album" | After sending | Opens the album address in the browser |
 | "Resume" | After a stop | Resumes the transfer |
 | "Stop" | During preparation or transfer | Cancels |

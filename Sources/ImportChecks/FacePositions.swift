@@ -59,7 +59,7 @@ func checkFacePositions(in folder: URL, album: AlbumInfo, suffix: String) throws
     history.connect("https://album.invalid")
     history.policy = policy
     history.record(pair, as: .confirmed)
-    let fresh = history.applying(to: Catalog(people: [], shots: [pair]))
+    let fresh = history.markingReceipts(in: Catalog(people: [], shots: [pair]))
     let prior = fresh.shots[0]
     let links = [prior.id: prior.revision!]
     func review(_ list: [Shot], _ visible: [String: Date], _ record: History) -> LinkedPositionReview? {

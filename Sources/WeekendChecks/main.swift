@@ -31,7 +31,7 @@ for (camera, late) in [("a", false), ("b", false), ("b", true)] {
     try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
     let storage = try HistoryFile(package: package, root: folder)
     var state = try storage.load()
-    state.connect(albumClient.address.url.absoluteString)
+    try state.connect(albumClient.address.url.absoluteString, album: album)
     for card in people {
         state.policy.rules[card.id] = .include
         state.policy.aliases[card.id] = album.match(card, previous: nil)
@@ -63,10 +63,8 @@ for (camera, late) in [("a", false), ("b", false), ("b", true)] {
         return try CurrentFile(bytes: bytes, type: "public.png")
     }, update: { _ in })
     if phase == .replay {
-        precondition(plan.ready.isEmpty)
-        // Bypass only the local receipt shortcut so the real /known route must
-        // recognize every finished revision, including the one held for review.
-        let result = try await transfer.run(shots, expected: album)
+        precondition(plan.ready.count == shots.count)
+        let result = try await transfer.run(plan.ready, expected: album)
         precondition(result.already == shots.count && result.received == 0)
     } else {
         precondition(plan.ready.count == shots.count)
@@ -77,7 +75,7 @@ for (camera, late) in [("a", false), ("b", false), ("b", true)] {
         precondition(result.waiting == expectedHeld && result.added == shots.count - expectedHeld)
     }
     let again = try storage.load()
-    precondition(again.policy.plan(again.applying(to: catalog)).ready.isEmpty)
+    precondition(again.policy.plan(again.applying(to: catalog)).ready.count == shots.count)
     if phase != .replay {
         for shot in shots {
             let held = phase == .initial && shot.id == "frame-5/L0/001"

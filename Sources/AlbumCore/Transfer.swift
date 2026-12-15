@@ -126,7 +126,8 @@ public struct Transfer {
     }
 
     public mutating func run(_ shots: [Shot], expected: AlbumInfo) async throws -> TransferProgress {
-        guard history.address == client.address.url.absoluteString, try await client.info().sameDestination(as: expected)
+        guard history.address == client.address.url.absoluteString, history.matches(expected),
+              try await client.info().sameDestination(as: expected)
         else { throw TransferError.changed }
         let limits = try await client.limits()
         let settings = history.policy
