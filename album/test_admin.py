@@ -2035,6 +2035,15 @@ class AdminUploadTests(AdminBase):
   store=self.server.uploads
   begun,release,read=threading.Event(),threading.Event(),threading.Event()
   entered=[]
+  yielded=threading.Event()
+  process=store.process_one
+  def observe_admission():
+   result=process()
+   if begun.is_set() and not result:
+    with closing(self.server.store.connect()) as db:
+     if db.execute("SELECT 1 FROM upload_files WHERE status='queued'").fetchone():yielded.set()
+   return result
+  store.process_one=observe_admission
   def compute(part):
    entered.append(('worker',store.model_slot.locked()))
    begun.set()
@@ -2059,7 +2068,7 @@ class AdminUploadTests(AdminBase):
    with closing(self.server.store.connect()) as db:
     db.execute('BEGIN IMMEDIATE')
     db.rollback()
-   self.assertTrue(store.model_waiting.wait(6))
+   self.assertTrue(yielded.wait(6))
    self.assertFalse(read.is_set())
    with closing(self.server.store.connect()) as db:
     self.assertEqual(db.execute("SELECT status FROM upload_files WHERE batch=?",(batch,)).fetchone()[0],'queued')

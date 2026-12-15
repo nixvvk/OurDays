@@ -75,7 +75,12 @@ def event_inputs(db, scope=None):
     def rows(sql, keys=events):
         return tuple(row for row in db.execute(sql) if keys is None or row[0] in keys)
     return (
-        rows('SELECT id,revision FROM edits ORDER BY id'),
+        # A first title or note creates a row. Its presence alone must not
+        # invalidate the work, even for a handler without a catalogue.
+        rows("""SELECT id,coalesce(json_extract(payload,'$.deleted'),0),
+                       coalesce(json_extract(payload,'$.hiddenPhotos'),'[]') FROM edits
+                WHERE json_extract(payload,'$.deleted') OR json_array_length(payload,'$.hiddenPhotos')>0
+                ORDER BY id"""),
         rows('SELECT event,id,photo FROM event_cover_vote ORDER BY event,id'),
         rows('SELECT event,max(id) FROM event_series_choices GROUP BY event ORDER BY event'),
         rows('SELECT event,id,state,decided_at FROM series ORDER BY event,id'),
@@ -367,16 +372,22 @@ def finish(db, part, apply, *, clock=None):
                          (part.job, part.token, moment, part.cursor, part.version)).fetchone()
         if not row:
             return False
-        if apply is None:
+        def retry():
             state = 'failed' if row[1] >= 3 else 'queued'
             db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state=? WHERE id=?", (state, part.job))
             return False
+        if apply is None:
+            return retry()
         removed = [p for p in part.photos if db.execute(
             "SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone()]
         if removed:
             invalidate(db, removed)
             return False
         if part.inputs != inputs(db, part.photos, part.module if part.last else None, part.scope):
+            # Never apply a stale event plan. After three conflicts at the
+            # same cursor stop until explicit Retry, as for failed inference.
+            if part.module in ('series', 'covers'):
+                return retry()
             db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
                          WHERE id=?""", (part.job,))
             return False
@@ -403,10 +414,11 @@ def scope_events(db, part, handler):
     if part.module not in ('series', 'covers') or not part.last:
         return part
     scope = None
-    if part.kind == 'index-new' and hasattr(handler, 'admin'):
+    store = getattr(getattr(handler, 'admin', None), 'store', None) or getattr(handler, 'store', None)
+    if store is not None:
         ids = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?', (part.job,))}
         events, members = set(), set()
-        for event in handler.admin.store.events():
+        for event in store.events():
             photos = {p['id'] for p in event['photos']}
             if not ids.isdisjoint(photos):
                 events.add(event['id'])
@@ -416,7 +428,12 @@ def scope_events(db, part, handler):
 
 
 def work(db, handlers, guard=None, *, admission=True, model_slot=None):
-    """Each handler computes outside the lock and returns a small database callback."""
+    """Handlers compute outside the lock and return a small database callback.
+
+    Series and cover handlers must return a no-op until the final portion.
+    Only that portion guards event decisions. With a store, the handler may
+    change only events containing photos from this job, for every job kind.
+    """
     registered = routes(handlers)
     guard = guard or nullcontext()
     with guard:
