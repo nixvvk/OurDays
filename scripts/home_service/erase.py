@@ -95,7 +95,7 @@ def inventory(service, backup):
     keep = []
     items = {}
     for path in sorted(folder.iterdir()):
-        if path.name in {"https", "privacy"} or re.fullmatch("https-previous-[0-9a-f]{12}", path.name):
+        if path.name in {"https", "privacy", "recognition-history"} or re.fullmatch("https-previous-[0-9a-f]{12}", path.name):
             require(stat.S_ISDIR(checked(path)[2]))
             keep.append(path)
         else:

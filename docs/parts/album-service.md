@@ -261,7 +261,8 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads te
 ### Restoring People decisions
 
 The album database includes the Forget requests made before the backup.
-The service also keeps a private copy under `privacy/` beside the database.
+The service also keeps a private copy under `recognition-history/` beside the database.
+The managed removal tool keeps this folder for later restores.
 Keep this folder separate from the public site. Carry it to the new computer
 if it survives a disk failure. Preserve later requests when restoring an older copy.
 

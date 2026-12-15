@@ -84,6 +84,6 @@ A blind check for [one person](people.md#turn-on-names-for-one-person) needs at 
 
 ## Backup and restore
 
-Keep the private `privacy/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
+Keep the private `recognition-history/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
 
 The restore rehearsal (`restore_check.py`) compares the sets of visible and hidden photos by SHA-256, and the counts of stacks, person answers, administrators and birthdays, before the restored album is opened to the family. Hidden photos stay hidden. See [Backup and restore](backup-and-restore.md).

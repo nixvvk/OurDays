@@ -252,6 +252,7 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 | `uploads/raw/<id>` | Received bytes awaiting checks. After a storage failure, the latest verified copy waits here for retry. A read failure preserves the staged file until it can be checked. A successful resend clears it. |
 | `uploads/images/<id>-full.jpg`, `-preview.jpg`, `-thumb.jpg` | The three sizes the album shows. Fresh JPEGs without EXIF, profile or comment. Served through `/api/upload-media/`. |
 | `uploads/originals/<id>.<jpg\|png\|heic\|webp>` | The file as it was received, kept for photos that reached `ready`, `document` or `similar`. May hold location data. Never served as it is. Only a download for printing reads it, and strips it first. Photos uploaded before originals were kept have none. |
+| `recognition-history/` | Private requests to forget faces, stored separately from backups. This folder does not enable screening. |
 | `privacy/` | The optional local privacy worker: `privacy_worker.py`, `venv/`, `clip/`. Its existence switches the privacy check on. |
 | `<database>.screening.sqlite3` | Rebuildable `photo_score` cache. Photo id, module, model version, file stamp and numeric features only. Missing OCR evidence stays absent. The backup omits this cache. |
 | `<database>.people.sqlite3` | The face index sidecar (recognition worker). |

@@ -1449,6 +1449,23 @@ class PersonalNamingTests(AdminBase):
   with opened(Path(str(admin.store.db)+'.readings-v2.sqlite3')) as cache:
    self.assertEqual(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-a'").fetchone()[0]),[])
    self.assertTrue(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-b'").fetchone()[0]))
+ def test_forget_history_does_not_activate_or_deactivate_upload_screening(self):
+  from hosting import forget_history,uploads
+  admin=self.server.admin
+  self.server.backup.album_id()
+  forget_history.inspect(admin,restored=True)
+  self.assertTrue(forget_history.path(admin.store).is_file())
+  for enabled in (False,True):
+   if enabled:
+    with opened(admin.store.db) as db:db.execute('INSERT INTO privacy_gate VALUES(1)')
+   store=uploads.UploadStore(self.root,admin.store.db,start_worker=False)
+   try:
+    with opened(admin.store.db) as db:
+     self.assertEqual(bool(db.execute('SELECT 1 FROM privacy_gate').fetchone()),enabled)
+    self.assertEqual(store.screening is not None,enabled)
+   finally:
+    store.close()
+
  def test_restore_cannot_resurrect_a_forgotten_person(self):
   from hosting import forget_history as history
   self.index()

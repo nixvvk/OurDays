@@ -21,7 +21,8 @@ def path(store):
     with closing(store.connect()) as db:
         row = db.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
     key = hashlib.sha256((row[0] if row else Path(store.db).name).encode()).hexdigest()
-    return Path(store.db).parent/'privacy'/('forget-'+key+'.sqlite3')
+    # The privacy folder is itself an opt-in signal for upload screening.
+    return Path(store.db).parent/'recognition-history'/('forget-'+key+'.sqlite3')
 
 
 def attach(db,file):
