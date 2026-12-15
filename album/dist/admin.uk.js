@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','homes-apply':'Оновлено доми та правила групування','homes-undo':'Скасовано зміну групування','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','homes-apply':'Оновлено доми та правила групування','homes-undo':'Скасовано зміну групування','dates-apply':'Змінено дати фото','dates-undo':'Скасовано зміну дат фото','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення',design:'Оформлення альбому'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -25,12 +25,13 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;
  homesState=null;homesPreview=null;$('#homes-preview').hidden=true;$('#homes-undo').hidden=true;$('#homes-error').textContent='';
+ datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
@@ -303,6 +304,185 @@ $('#homes-form').addEventListener('change',clearHomesPreview);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
+// "Fix dates": set an exact date, a year alone, or unknown date for one photo, several, or an entire event, with preview counts and undo.
+let datesState=null,datesPreview=null;const datesPicked=new Set();
+function datesYearLabel(year){
+ if(String(year)==='unknown'){
+  const titles=(window.AlbumSettings||{}).site?.oldPhotosTitle;
+  const text=titles&&typeof titles==='object'?String(titles[Locale.lang]||titles.en||'').trim():'';
+  return text||'Старі фото';
+ }
+ return String(year||'');
+}
+function fmtPhotoDate(item){
+ const raw=String(item?.date??item?.start??'').trim();
+ const prec=item?.datePrecision||(!raw?'unknown':/^\d{4}$/.test(raw)?'year':'exact');
+ if(prec==='unknown'||!raw)return 'Рік невідомий';
+ if(prec==='year'||/^\d{4}$/.test(raw))return raw.slice(0,4);
+ return fmt(raw);
+}
+function clearDatesPreview(){
+ datesPreview=null;
+ $('#dates-preview').hidden=true;
+ $('#dates-preview-title').textContent='';
+ $('#dates-preview-detail').textContent='';
+}
+function syncDateKindFields(){
+ const kind=$('#dates-kind').value||'exact';
+ $('#dates-exact-field').hidden=kind!=='exact';
+ $('#dates-year-field').hidden=kind!=='year';
+ clearDatesPreview();
+}
+function updateDatesSelectionUi(){
+ const whole=!!$('#dates-whole-event').checked;
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ $('#dates-picked-count').textContent=whole&&ev?`Уся подія · ${photoWord(ev.photos.length)}`:`Вибрано: ${photoWord(datesPicked.size)}`;
+ for(const card of ($('#dates-photos').querySelectorAll?.('.admin-photo')||[])){
+  const on=!whole&&datesPicked.has(card.dataset.photo);
+  card.classList.toggle('picked',on);
+  const box=card.querySelector?.('[data-date-pick]');
+  if(box)box.checked=on;
+ }
+}
+function renderDatesEvent(){
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ datesPicked.clear();clearDatesPreview();
+ if(!ev){$('#dates-photos').replaceChildren();updateDatesSelectionUi();return}
+ $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small></div></article>`).join('');
+ updateDatesSelectionUi();
+}
+async function selectDatesYear(year){
+ if(!datesState)return;
+ const entry=datesState.years.find(y=>String(y.year)===String(year))||datesState.years[0];
+ if(!entry){datesState.year='';datesState.events=[];datesState.eventId='';$('#dates-event').innerHTML='';renderDatesEvent();return}
+ datesState.year=String(entry.year);
+ const data=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)));
+ datesState.events=(data.events||[]).filter(e=>!e.deleted&&e.photos&&e.photos.length);
+ $('#dates-event').innerHTML=datesState.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
+ datesState.eventId=datesState.events[0]?.id||'';
+ $('#dates-event').value=datesState.eventId;
+ renderDatesEvent();
+}
+async function loadDates(){
+ let info;
+ try{info=await api('/api/admin/dates')}
+ catch(err){if(err.status!==404)throw err;datesState={available:false};$('#admin-dates').hidden=true;return}
+ const library=await api('/api/library');
+ const years=[...(library.years||[])].filter(y=>y.photos>0).sort((a,b)=>{
+  const ay=String(a.year),by=String(b.year);
+  if(ay==='unknown'&&by==='unknown')return 0;
+  if(ay==='unknown')return 1;
+  if(by==='unknown')return -1;
+  return by.localeCompare(ay);
+ });
+ datesState={available:true,undo:info.undo||null,years,year:years[0]?String(years[0].year):'',events:[],eventId:''};
+ $('#admin-dates').hidden=false;
+ $('#dates-year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
+ $('#dates-year').value=datesState.year;
+ $('#dates-undo').hidden=!datesState.undo;
+ $('#dates-error').textContent='';
+ syncDateKindFields();
+ await selectDatesYear(datesState.year);
+}
+function readDatesPayload(){
+ if(!datesState?.eventId)throw Error('Спочатку виберіть подію.');
+ const whole=!!$('#dates-whole-event').checked;
+ const photos=[...datesPicked];
+ if(!whole&&!photos.length)throw Error('Виберіть принаймні одне фото або застосуйте до всієї події.');
+ const kind=$('#dates-kind').value||'exact';
+ let date='';
+ if(kind==='exact'){
+  date=String($('#dates-exact').value||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Виберіть точну дату.');
+ }else if(kind==='year'){
+  const y=String($('#dates-year-only').value||'').trim();
+  if(!/^\d{4}$/.test(y)||Number(y)<1800||Number(y)>2100)throw Error('Введіть чотиризначний рік.');
+  date=y;
+ }
+ const payload={event:datesState.eventId,date};
+ if(!whole)payload.photos=photos;
+ return payload;
+}
+async function previewDates(){
+ $('#dates-error').textContent='';
+ const btn=$('#dates-preview-btn');
+ let payload;
+ try{payload=readDatesPayload()}catch(err){$('#dates-error').textContent=err.message;return false}
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('/api/admin/dates/preview',payload);
+  datesPreview={payload,ticket:r.ticket,count:r.count,extra:r.extra||0,year:r.year,event:r.event};
+  const dest=datesYearLabel(r.year);
+  $('#dates-preview-title').textContent=`Попередній перегляд: ${photoWord(r.count)} → ${dest}`;
+  $('#dates-preview-detail').textContent=r.extra?`Включає ${photoWord(r.extra)} з тієї самої серії, щоб повні стоси переносилися разом. Оригінальні файли не змінюються.`:'Оригінальні файли не змінюються. Цю зміну можна скасувати.';
+  $('#dates-preview').hidden=false;
+  return true;
+ }catch(err){clearDatesPreview();$('#dates-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+async function applyDates(){
+ if(!datesPreview)return false;
+ $('#dates-error').textContent='';
+ const btn=$('#dates-apply');
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('/api/admin/dates/apply',{...datesPreview.payload,ticket:datesPreview.ticket});
+  datesState.undo=r.undo||null;
+  clearDatesPreview();
+  $('#dates-undo').hidden=!datesState.undo;
+  toast(`Дату оновлено для ${photoWord(r.count)}`);
+  await loadDates();
+  return true;
+ }catch(err){
+  if(err.status===409){clearDatesPreview();$('#dates-error').textContent='Ця подія змінилася під час перегляду. Натисніть «Переглянути зміну дати» ще раз.'}
+  else $('#dates-error').textContent=err.message;
+  return false;
+ }finally{if(btn)btn.disabled=false}
+}
+async function undoDates(){
+ if(!datesState?.undo)return false;
+ $('#dates-error').textContent='';
+ const btn=$('#dates-undo');
+ if(btn)btn.disabled=true;
+ try{
+  await api('/api/admin/dates/undo',{undo:datesState.undo});
+  toast('Зміну дати скасовано.');
+  await loadDates();
+  return true;
+ }catch(err){$('#dates-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+function selectAllDatesPhotos(){
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ if(!ev)return;
+ $('#dates-whole-event').checked=false;
+ ev.photos.forEach(p=>datesPicked.add(p.id));
+ updateDatesSelectionUi();clearDatesPreview();
+}
+function toggleWholeEventDates(){
+ if($('#dates-whole-event').checked)datesPicked.clear();
+ updateDatesSelectionUi();clearDatesPreview();
+}
+$('#dates-year').onchange=ev=>selectDatesYear(ev.target.value).catch(err=>{$('#dates-error').textContent=err.message});
+$('#dates-event').onchange=ev=>{if(datesState){datesState.eventId=ev.target.value;renderDatesEvent()}};
+$('#dates-kind').onchange=syncDateKindFields;
+$('#dates-exact').oninput=clearDatesPreview;
+$('#dates-year-only').oninput=clearDatesPreview;
+$('#dates-whole-event').onchange=toggleWholeEventDates;
+$('#dates-select-all').onclick=selectAllDatesPhotos;
+$('#dates-clear-selection').onclick=()=>{datesPicked.clear();$('#dates-whole-event').checked=false;updateDatesSelectionUi();clearDatesPreview()};
+$('#dates-photos').addEventListener('click',ev=>{
+ const card=ev.target.closest('.admin-photo');if(!card)return;
+ if(ev.target.matches('[data-date-pick]')||ev.target.tagName==='IMG'){
+  $('#dates-whole-event').checked=false;
+  const id=card.dataset.photo,on=ev.target.matches('[data-date-pick]')?ev.target.checked:!datesPicked.has(id);
+  if(on)datesPicked.add(id);else datesPicked.delete(id);
+  updateDatesSelectionUi();clearDatesPreview();
+ }
+});
+$('#dates-form').onsubmit=ev=>{ev.preventDefault();previewDates()};
+$('#dates-apply').onclick=()=>applyDates();
+$('#dates-undo').onclick=()=>undoDates();
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Можливі документи','Схоже на документ'],sensitive:['Можливо інтимні фото','Можливо інтимне']};
 let review=null;const reviewPicked=new Set();
@@ -1604,7 +1784,8 @@ const emptyMessages={
  removed:'Вилучених подій немає.',
  series:'Перегляд схожих фото недоступний.',
  stacks:'Серії недоступні.',
- homes:'Налаштування домів і поїздок недоступні в цій версії сервера.'
+ homes:'Налаштування домів і поїздок недоступні в цій версії сервера.',
+ dates:'Редагування дат недоступне в цій версії сервера.'
 };
 async function openTool(move=false){
  if($('#admin-confirm').open)$('#admin-confirm').close();
@@ -1634,6 +1815,7 @@ async function openTool(move=false){
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
+   case 'dates':await loadDates();break;
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;

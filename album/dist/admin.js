@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -25,12 +25,13 @@ function showLogin(message=''){
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
  $('#admin-bar').hidden=true;
  $('#toast').classList.remove('show');
- for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
+ for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs'])$('#'+id).replaceChildren();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;
  homesState=null;homesPreview=null;$('#homes-preview').hidden=true;$('#homes-undo').hidden=true;$('#homes-error').textContent='';
+ datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
  $('#sign-in-hint').hidden=false;
@@ -303,6 +304,185 @@ $('#homes-form').addEventListener('change',clearHomesPreview);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
+// "Fix dates": set an exact date, a year alone, or unknown date for one photo, several, or an entire event, with preview counts and undo.
+let datesState=null,datesPreview=null;const datesPicked=new Set();
+function datesYearLabel(year){
+ if(String(year)==='unknown'){
+  const titles=(window.AlbumSettings||{}).site?.oldPhotosTitle;
+  const text=titles&&typeof titles==='object'?String(titles[Locale.lang]||titles.en||'').trim():'';
+  return text||'Old photos';
+ }
+ return String(year||'');
+}
+function fmtPhotoDate(item){
+ const raw=String(item?.date??item?.start??'').trim();
+ const prec=item?.datePrecision||(!raw?'unknown':/^\d{4}$/.test(raw)?'year':'exact');
+ if(prec==='unknown'||!raw)return 'Year unknown';
+ if(prec==='year'||/^\d{4}$/.test(raw))return raw.slice(0,4);
+ return fmt(raw);
+}
+function clearDatesPreview(){
+ datesPreview=null;
+ $('#dates-preview').hidden=true;
+ $('#dates-preview-title').textContent='';
+ $('#dates-preview-detail').textContent='';
+}
+function syncDateKindFields(){
+ const kind=$('#dates-kind').value||'exact';
+ $('#dates-exact-field').hidden=kind!=='exact';
+ $('#dates-year-field').hidden=kind!=='year';
+ clearDatesPreview();
+}
+function updateDatesSelectionUi(){
+ const whole=!!$('#dates-whole-event').checked;
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ $('#dates-picked-count').textContent=whole&&ev?`Entire event · ${photoWord(ev.photos.length)}`:`Selected now: ${photoWord(datesPicked.size)}`;
+ for(const card of ($('#dates-photos').querySelectorAll?.('.admin-photo')||[])){
+  const on=!whole&&datesPicked.has(card.dataset.photo);
+  card.classList.toggle('picked',on);
+  const box=card.querySelector?.('[data-date-pick]');
+  if(box)box.checked=on;
+ }
+}
+function renderDatesEvent(){
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ datesPicked.clear();clearDatesPreview();
+ if(!ev){$('#dates-photos').replaceChildren();updateDatesSelectionUi();return}
+ $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small></div></article>`).join('');
+ updateDatesSelectionUi();
+}
+async function selectDatesYear(year){
+ if(!datesState)return;
+ const entry=datesState.years.find(y=>String(y.year)===String(year))||datesState.years[0];
+ if(!entry){datesState.year='';datesState.events=[];datesState.eventId='';$('#dates-event').innerHTML='';renderDatesEvent();return}
+ datesState.year=String(entry.year);
+ const data=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)));
+ datesState.events=(data.events||[]).filter(e=>!e.deleted&&e.photos&&e.photos.length);
+ $('#dates-event').innerHTML=datesState.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
+ datesState.eventId=datesState.events[0]?.id||'';
+ $('#dates-event').value=datesState.eventId;
+ renderDatesEvent();
+}
+async function loadDates(){
+ let info;
+ try{info=await api('/api/admin/dates')}
+ catch(err){if(err.status!==404)throw err;datesState={available:false};$('#admin-dates').hidden=true;return}
+ const library=await api('/api/library');
+ const years=[...(library.years||[])].filter(y=>y.photos>0).sort((a,b)=>{
+  const ay=String(a.year),by=String(b.year);
+  if(ay==='unknown'&&by==='unknown')return 0;
+  if(ay==='unknown')return 1;
+  if(by==='unknown')return -1;
+  return by.localeCompare(ay);
+ });
+ datesState={available:true,undo:info.undo||null,years,year:years[0]?String(years[0].year):'',events:[],eventId:''};
+ $('#admin-dates').hidden=false;
+ $('#dates-year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
+ $('#dates-year').value=datesState.year;
+ $('#dates-undo').hidden=!datesState.undo;
+ $('#dates-error').textContent='';
+ syncDateKindFields();
+ await selectDatesYear(datesState.year);
+}
+function readDatesPayload(){
+ if(!datesState?.eventId)throw Error('Choose an event first.');
+ const whole=!!$('#dates-whole-event').checked;
+ const photos=[...datesPicked];
+ if(!whole&&!photos.length)throw Error('Select at least one photo, or apply to the entire event.');
+ const kind=$('#dates-kind').value||'exact';
+ let date='';
+ if(kind==='exact'){
+  date=String($('#dates-exact').value||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Choose an exact date.');
+ }else if(kind==='year'){
+  const y=String($('#dates-year-only').value||'').trim();
+  if(!/^\d{4}$/.test(y)||Number(y)<1800||Number(y)>2100)throw Error('Enter a four-digit year.');
+  date=y;
+ }
+ const payload={event:datesState.eventId,date};
+ if(!whole)payload.photos=photos;
+ return payload;
+}
+async function previewDates(){
+ $('#dates-error').textContent='';
+ const btn=$('#dates-preview-btn');
+ let payload;
+ try{payload=readDatesPayload()}catch(err){$('#dates-error').textContent=err.message;return false}
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('/api/admin/dates/preview',payload);
+  datesPreview={payload,ticket:r.ticket,count:r.count,extra:r.extra||0,year:r.year,event:r.event};
+  const dest=datesYearLabel(r.year);
+  $('#dates-preview-title').textContent=`Preview: ${photoWord(r.count)} → ${dest}`;
+  $('#dates-preview-detail').textContent=r.extra?`Includes ${photoWord(r.extra)} from the same series so complete stacks stay together. Original files are not changed.`:'Original files are not changed. You can undo this change.';
+  $('#dates-preview').hidden=false;
+  return true;
+ }catch(err){clearDatesPreview();$('#dates-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+async function applyDates(){
+ if(!datesPreview)return false;
+ $('#dates-error').textContent='';
+ const btn=$('#dates-apply');
+ if(btn)btn.disabled=true;
+ try{
+  const r=await api('/api/admin/dates/apply',{...datesPreview.payload,ticket:datesPreview.ticket});
+  datesState.undo=r.undo||null;
+  clearDatesPreview();
+  $('#dates-undo').hidden=!datesState.undo;
+  toast(`Date updated for ${photoWord(r.count)}`);
+  await loadDates();
+  return true;
+ }catch(err){
+  if(err.status===409){clearDatesPreview();$('#dates-error').textContent='This event changed while previewing. Run Preview date change again.'}
+  else $('#dates-error').textContent=err.message;
+  return false;
+ }finally{if(btn)btn.disabled=false}
+}
+async function undoDates(){
+ if(!datesState?.undo)return false;
+ $('#dates-error').textContent='';
+ const btn=$('#dates-undo');
+ if(btn)btn.disabled=true;
+ try{
+  await api('/api/admin/dates/undo',{undo:datesState.undo});
+  toast('Date change undone.');
+  await loadDates();
+  return true;
+ }catch(err){$('#dates-error').textContent=err.message;return false}
+ finally{if(btn)btn.disabled=false}
+}
+function selectAllDatesPhotos(){
+ const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ if(!ev)return;
+ $('#dates-whole-event').checked=false;
+ ev.photos.forEach(p=>datesPicked.add(p.id));
+ updateDatesSelectionUi();clearDatesPreview();
+}
+function toggleWholeEventDates(){
+ if($('#dates-whole-event').checked)datesPicked.clear();
+ updateDatesSelectionUi();clearDatesPreview();
+}
+$('#dates-year').onchange=ev=>selectDatesYear(ev.target.value).catch(err=>{$('#dates-error').textContent=err.message});
+$('#dates-event').onchange=ev=>{if(datesState){datesState.eventId=ev.target.value;renderDatesEvent()}};
+$('#dates-kind').onchange=syncDateKindFields;
+$('#dates-exact').oninput=clearDatesPreview;
+$('#dates-year-only').oninput=clearDatesPreview;
+$('#dates-whole-event').onchange=toggleWholeEventDates;
+$('#dates-select-all').onclick=selectAllDatesPhotos;
+$('#dates-clear-selection').onclick=()=>{datesPicked.clear();$('#dates-whole-event').checked=false;updateDatesSelectionUi();clearDatesPreview()};
+$('#dates-photos').addEventListener('click',ev=>{
+ const card=ev.target.closest('.admin-photo');if(!card)return;
+ if(ev.target.matches('[data-date-pick]')||ev.target.tagName==='IMG'){
+  $('#dates-whole-event').checked=false;
+  const id=card.dataset.photo,on=ev.target.matches('[data-date-pick]')?ev.target.checked:!datesPicked.has(id);
+  if(on)datesPicked.add(id);else datesPicked.delete(id);
+  updateDatesSelectionUi();clearDatesPreview();
+ }
+});
+$('#dates-form').onsubmit=ev=>{ev.preventDefault();previewDates()};
+$('#dates-apply').onclick=()=>applyDates();
+$('#dates-undo').onclick=()=>undoDates();
 // "Needs review": proposals from the checks on the home server. Deciding one closes it for good.
 const reviewKinds={document:['Possible documents','Looks like a document'],sensitive:['Possibly intimate photos','May be intimate']};
 let review=null;const reviewPicked=new Set();
@@ -1604,7 +1784,8 @@ const emptyMessages={
  removed:'There are no removed events.',
  series:'Similar photo review is unavailable.',
  stacks:'Stacks are unavailable.',
- homes:'Homes and trips settings are unavailable on this server version.'
+ homes:'Homes and trips settings are unavailable on this server version.',
+ dates:'Date editing is unavailable on this server version.'
 };
 async function openTool(move=false){
  if($('#admin-confirm').open)$('#admin-confirm').close();
@@ -1634,6 +1815,7 @@ async function openTool(move=false){
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
+   case 'dates':await loadDates();break;
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;

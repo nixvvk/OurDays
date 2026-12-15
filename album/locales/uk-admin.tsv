@@ -601,6 +601,34 @@ Grouping updated. Events now: 	Групування оновлено. Подій
 Events changed while previewing. Run Preview changes again.	Події змінилися під час перегляду. Натисніть «Переглянути зміни» ще раз.
 Grouping change undone.	Зміну групування скасовано.
 Homes and trips settings are unavailable on this server version.	Налаштування домів і поїздок недоступні в цій версії сервера.
+Fix dates	Виправити дати
+Set an exact date, a year alone, or unknown date for one photo, several photos, or an entire event. Original photo files stay unchanged.	Встановіть точну дату, лише рік або невідому дату для одного фото, кількох фото чи всієї події. Оригінальні файли не змінюються.
+Year	Рік
+Event	Подія
+Apply to entire event	Застосувати до всієї події
+New date	Нова дата
+Date kind	Тип дати
+Exact date	Точна дата
+Year only	Лише рік
+Year unknown	Рік невідомий
+Apply date	Застосувати дату
+Preview date change	Переглянути зміну дати
+Undo last date change	Скасувати останню зміну дати
+Changed photo dates	Змінено дати фото
+Undid photo date change	Скасовано зміну дат фото
+Old photos	Старі фото
+Entire event · 	Уся подія · 
+Choose an event first.	Спочатку виберіть подію.
+Select at least one photo, or apply to the entire event.	Виберіть принаймні одне фото або застосуйте до всієї події.
+Choose an exact date.	Виберіть точну дату.
+Enter a four-digit year.	Введіть чотиризначний рік.
+Includes 	Включає 
+ from the same series so complete stacks stay together. Original files are not changed.	 з тієї самої серії, щоб повні стоси переносилися разом. Оригінальні файли не змінюються.
+Original files are not changed. You can undo this change.	Оригінальні файли не змінюються. Цю зміну можна скасувати.
+Date updated for 	Дату оновлено для 
+This event changed while previewing. Run Preview date change again.	Ця подія змінилася під час перегляду. Натисніть «Переглянути зміну дати» ще раз.
+Date change undone.	Зміну дати скасовано.
+Date editing is unavailable on this server version.	Редагування дат недоступне в цій версії сервера.
 Archive photos (	Фото з архіву (
 ) will stay hidden permanently. Their files stay on the server.	) будуть приховані назавжди. Файли залишаться на сервері.
 Restore “	Повернути «
