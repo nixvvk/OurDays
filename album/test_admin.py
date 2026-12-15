@@ -2078,10 +2078,176 @@ class BackupTests(AdminBase):
  new_event=HiddenFollowsPhotoTests.new_event
  def setUp(self):
   super().setUp();self.place=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.place.name).resolve();self.keeper=self.server.backup
+  self.keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
  def tearDown(self):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+ def test_backup_during_checks_allows_resend_without_duplicate_receipts(self):
+  import shutil,restore_check
+  from hosting.uploads import UploadStore,clean_hints
+  u=self.server.uploads
+  self.keeper.set_folder(str(self.folder))
+  self.new_event(22)
+  entered=threading.Event();resume=threading.Event()
+  def check(path):
+   entered.set();resume.wait(30);return {'suspected':False,'reason':''}
+  u.ocr_function=check;u.available=True
+  batch=u.create_import({'source':'test','library':'drawings'})['id']
+  def send(store,name):
+   data=album_jpeg(name)
+   store.receive(batch,name,'drawing.jpg',io.BytesIO(data),len(data),clean_hints(name,'2025-01-03T00:00:00Z'))
+  try:
+   send(u,'x');self.assertTrue(entered.wait(8));send(u,'y')
+   result=self.keeper.run();self.assertTrue(result['ok'],result['error'])
+   self.assertEqual([x['status'] for x in u.batch(batch)['files']],['processing','queued'])
+  finally:resume.set()
+  scratch=self.folder/'scratch';scratch.mkdir()
+  self.assertEqual(restore_check.rehearse(self.copy(),scratch)['totalPhotos'],4)
+  record=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  self.assertEqual((record['pendingUploads'],result['pendingUploads']),(2,2))
+  self.assertEqual(len(self.files('uploads/images')),3)
+  db=scratch/'recovered.sqlite3';shutil.copyfile(self.copy()/'database'/record['database'],db)
+  with opened(db) as copy:
+   self.assertEqual(copy.execute('SELECT count(*) FROM upload_hints').fetchone()[0],0)
+   self.assertEqual(json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0]),record['albumId'])
+  recovered=UploadStore(self.root,db,lambda p:{'suspected':False},False)
+  try:
+   self.assertEqual(recovered.batch(batch)['files'],[])
+   for name in ('x','y'):
+    send(recovered,name);self.assertTrue(recovered.process_one())
+   self.assertEqual(len(recovered.batch(batch)['files']),2)
+   for item in recovered.batch(batch)['files']:
+    self.assertIn(item['status'],('ready','similar'))
+    self.assertEqual(recovered.original(item['id']).read_bytes(),album_jpeg(item['upload']))
+  finally:recovered.close()
+
+ def test_store_failed_then_recovery(self):
+  import shutil,restore_check
+  from test_uploads import checked
+  from hosting.uploads import UploadStore,clean_hints
+  self.keeper.set_folder(str(self.folder))
+  self.new_event(22)
+  u=self.server.uploads
+  u.ocr_function=lambda p:{'suspected':False,'reason':''}
+  u.available=True
+  batch=u.create_import({'source':'test','library':'drawings'})['id']
+  data=album_jpeg('x')
+  def send(store):
+   return store.receive(batch,'x','drawing.jpg',io.BytesIO(data),len(data),clean_hints('x','2025-01-03T00:00:00Z'))['id']
+  with patch.object(u,'store_original',side_effect=OSError('synthetic refusal')):
+   i=send(u)
+   checked(u,batch)
+  self.assertEqual('error',u.batch(batch)['files'][0]['status'])
+  r=self.keeper.run()
+  self.assertTrue(r['ok'],r['error'])
+  self.assertEqual(1,r['pendingUploads'])
+  scratch=self.folder/'scratch';scratch.mkdir()
+  self.assertEqual(4,restore_check.rehearse(self.copy(),scratch)['totalPhotos'])
+  mark=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  target=scratch/'recovered.sqlite3';shutil.copyfile(self.copy()/'database'/mark['database'],target)
+  recovered=UploadStore(self.root,target,u.ocr_function,False)
+  try:
+   self.assertEqual([],recovered.batch(batch)['files'])
+   ident=send(recovered)
+   self.assertTrue(recovered.process_one())
+   self.assertEqual(data,recovered.original(ident).read_bytes())
+   self.assertEqual(1,len(recovered.batch(batch)['files']))
+   self.assertEqual(data,(u.root/'raw'/i).read_bytes())
+   self.assertEqual('error',u.batch(batch)['files'][0]['status'])
+  finally:recovered.close()
+ def test_photo_drive_goes_away_during_a_copy(self):
+  import shutil,restore_check
+  self.new_event(22);self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  before={p:p.read_bytes() for p in self.copy().rglob('*') if p.is_file()}
+  self.new_event(41,'Winter')
+  drive=self.root/'media';away=self.root/'offline';copy=shutil.copy2
+  def disconnect(src,dst):
+   copied=copy(src,dst)
+   if drive.exists():drive.rename(away)
+   return copied
+  try:
+   with patch.object(shutil,'copy2',disconnect):failed=self.keeper.run(removals=True)
+   self.assertEqual((failed['ok'],failed['removed']),(False,0))
+   self.assertIn('source',failed['error'])
+   self.assertEqual({p:p.read_bytes() for p in self.copy().rglob('*') if p.is_file()},before)
+   self.assertEqual(4,restore_check.rehearse(self.copy(),self.folder)['totalPhotos'])
+  finally:
+   if away.exists():away.rename(drive)
+  self.assertTrue(self.keeper.run()['ok'])
+  self.assertEqual(5,restore_check.rehearse(self.copy(),self.folder)['totalPhotos'])
+ def test_empty_mount_cannot_clear_a_previously_populated_source(self):
+  self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  # Even a catalog with no remaining links cannot authorize removal of a missing tree.
+  (self.root/'assets/year.json').write_text('{"events":[]}',encoding='utf-8')
+  media=self.root/'media';media.rename(self.root/'away')
+  marker=(self.copy()/'ALBUM-BACKUP.json').read_bytes()
+  for empty in (False,True):
+   if empty:media.mkdir()
+   failure=self.keeper.run(removals=True)
+   self.assertEqual((failure['ok'],failure['removed'],failure['heldRemovals']),(False,0,0))
+   self.assertEqual(self.files('site/media'),['a.jpg','b.jpg','c.jpg'])
+   self.assertEqual((self.copy()/'ALBUM-BACKUP.json').read_bytes(),marker)
+ def test_other_album_marker_refused_even_after_folder_was_saved(self):
+  import hashlib,restore_check
+  self.keeper.set_folder(str(self.folder));self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json'
+  before=json.loads(marker.read_text(encoding='utf-8'))
+  for foreign in ('a'*32,None):
+   other=dict(before,albumId=foreign)
+   marker.write_text(json.dumps(other),encoding='utf-8')
+   with self.assertRaises(ValueError):self.keeper.set_folder(str(self.folder))
+   self.assertFalse(self.keeper.run()['ok'])
+   self.assertEqual(json.loads(marker.read_text(encoding='utf-8')),other)
+   with self.assertRaisesRegex(restore_check.DrillFailure,'different albums'):
+    restore_check.rehearse(self.copy(),self.folder,report_dir=self.folder)
+   report=json.loads((self.folder/'.ourdays-drill.json').read_text(encoding='ascii'))
+   self.assertEqual(report['state'],'failed')
+   self.assertEqual(report['proof'],hashlib.sha256(marker.read_bytes()).hexdigest())
+
+ def test_missing_archive_picture_or_private_settings_cannot_complete(self):
+  self.keeper.set_folder(str(self.folder))
+  with patch.dict('os.environ',{'OURDAYS_BACKUP_FAMILY':''}):
+   with patch.object(self.keeper,'family_path',None):self.assertFalse(self.keeper.run()['ok'])
+  (self.root/'media/a.jpg').unlink()
+  (self.root/'media/b.jpg').unlink()
+  failed=self.keeper.run(removals=True)
+  self.assertFalse(failed['ok'])
+  self.assertRegex(failed['error'],'2.*backup.*admin')
+
+ def test_older_upload_without_original_keeps_three_copies_and_reports_the_gap(self):
+  import restore_check
+  _,photo=self.new_event(22);key=photo.removeprefix('upload-')
+  with self.server.uploads.connect() as con:
+   con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.original') WHERE id=?",(key,))
+  (self.root/'uploads/originals'/(key+'.jpg')).unlink()
+  self.keeper.set_folder(str(self.folder))
+  result=self.keeper.run()
+  self.assertTrue(result['ok'],result['error'])
+  marker=json.loads((self.copy()/'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+  self.assertEqual((1,1,1),(result['missingOriginals'],marker['missingOriginals'],self.keeper.status()['last']['missingOriginals']))
+  for size in ('full','preview','thumb'):
+   path='uploads/images/'+key+'-'+size+'.jpg'
+   self.assertEqual((self.root/path).read_bytes(),(self.copy()/path).read_bytes())
+  self.assertEqual(4,restore_check.rehearse(self.copy(),self.folder)['totalPhotos'])
+  (self.root/path).unlink()
+  self.assertFalse(self.keeper.run(removals=True)['ok'])
+
+ def test_missing_original_is_not_a_deletion(self):
+  _,item=self.new_event(21);self.keeper.set_folder(str(self.folder))
+  self.assertTrue(self.keeper.run()['ok'])
+  marker=self.copy()/'ALBUM-BACKUP.json';before=marker.read_bytes()
+  name=item.removeprefix('upload-')+'.jpg'
+  source=self.root/'uploads/originals'/name;original=source.read_bytes();source.unlink()
+  for confirm in (False,True):
+   failed=self.keeper.run(removals=confirm)
+   self.assertFalse(failed['ok'])
+   self.assertRegex(failed['error'],'1.*backup.*admin')
+   self.assertEqual(marker.read_bytes(),before)
+   self.assertEqual((self.copy()/'uploads/originals'/name).read_bytes(),original)
+
  def test_completion_record_is_from_one_snapshot_and_contains_no_photo_ids(self):
   import hashlib
   from restore_check import totals
@@ -2239,6 +2405,7 @@ class BackupTests(AdminBase):
   year=self.root/'assets/year.json';old=year.read_bytes();stamp=year.stat()
   changed=old.replace(b'Summer',b'Autumn')
   self.assertNotEqual(old,changed)
+  previous=(self.copy()/'site/assets/year.json').read_bytes()
   original=self.keeper.copy_database
   def change_year(target):
    saved=original(target)
@@ -2248,6 +2415,7 @@ class BackupTests(AdminBase):
    result=self.keeper.run()
   self.assertFalse(result['ok']);self.assertIn('changed during backup',result['error'])
   self.assertEqual(marker.read_bytes(),before)
+  self.assertEqual((self.copy()/'site/assets/year.json').read_bytes(),previous)
   self.assertTrue(self.keeper.run()['ok'])
   self.assertEqual((self.copy()/'site/assets/year.json').read_bytes(),changed)
  def test_catalog_selector_must_stay_stable(self):
@@ -2336,6 +2504,31 @@ class BackupTests(AdminBase):
   self.assertEqual(self.request('/api/admin/inbox')[1]['total'],baseline+1)
   self.assertEqual((self.copy()/'ALBUM-BACKUP.json').read_bytes(),before)
   self.assertEqual(len(self.files('database')),1)
+ def test_disconnected_photo_drive_keeps_last_recoverable_backup(self):
+  import restore_check
+  self.new_event(22)  # Just four files on the removable drive, below the old threshold.
+  drive=self.root/'uploads';away=self.root/'offline'
+  self.keeper.set_folder(str(self.folder))
+  good=self.keeper.run();self.assertTrue(good['ok'],good['error'])
+  def snapshot():
+   return {p.relative_to(self.copy()):p.read_bytes() for p in self.copy().rglob('*') if p.is_file()}
+  saved=snapshot()
+  self.assertEqual(len([p for p in saved if p.parts[0]=='uploads']),4)
+  drive.rename(away)
+  try:
+   for confirm in (False,True):
+    if confirm:drive.mkdir()  # An empty mount point is still a missing source.
+    failed=self.keeper.run(removals=confirm)
+    self.assertEqual((failed['ok'],failed['removed'],failed['heldRemovals']),(False,0,0))
+    self.assertIn('source',failed['error'])
+    self.assertEqual(failed['lastSuccess'],good['at'])
+    self.assertEqual(snapshot(),saved)
+   self.assertEqual(4,restore_check.rehearse(self.copy(),self.folder)['totalPhotos'])
+  finally:
+   if drive.exists():drive.rmdir()
+   away.rename(drive)
+  again=self.keeper.run()
+  self.assertEqual((again['ok'],again['copied'],again['files']),(True,0,good['files']))
  def test_a_backup_holds_the_whole_album_and_follows_it(self):
   event,first=self.new_event(3);_,hidden=self.new_event(5,'Other');status,d=self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0});self.assertEqual(status,200,d)
   self.keeper.set_folder(str(self.folder));done=self.keeper.run()
@@ -2359,7 +2552,7 @@ class BackupTests(AdminBase):
  def test_many_files_missing_from_the_album_wait_for_an_administrator(self):
   self.new_event(3);self.keeper.set_folder(str(self.folder));self.keeper.run()
   for n in range(30):(self.copy()/'uploads/images'/f'gone-{n}-full.jpg').write_bytes(b'x')
-  held=self.keeper.run();self.assertEqual((held['ok'],held['heldRemovals'],held['removed']),(True,30,0));self.assertEqual(len(self.files('uploads/images')),33)
+  held=self.keeper.run();self.assertEqual((held['ok'],held['heldRemovals'],held['removed']),(False,30,0));self.assertEqual(len(self.files('uploads/images')),33)
   freed=self.keeper.run(removals=True);self.assertEqual((freed['heldRemovals'],freed['removed']),(0,30));self.assertEqual(len(self.files('uploads/images')),3)
  def test_media_list_covers_all_three_trees_and_checks_incremental_copies(self):
   import base64,hashlib,os,restore_check as rc

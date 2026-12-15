@@ -250,6 +250,10 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
             if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
                 raise BackupFault('Damaged database')
             folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
+            identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
+            if identity or 'albumId' in record:
+                if not identity or json.loads(identity[0]) != record.get('albumId'):
+                    raise BackupFault('Backup and database belong to different albums.')
             con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
             if con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
                 raise BackupFault('Unfinished uploads')
