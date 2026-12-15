@@ -1792,8 +1792,9 @@ const TRAINING_CHOICE_LABELS={
  keep_current:'Keep current cover',
  unsure:'Not sure'
 };
-let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='';
+let trainingState=null,trainingRound=null,trainingBusy=false,pendingTrainingModule='',trainingHidden=null,trainingHiddenFilter='all';
 const trainingLastQuestions=new Map();
+const trainingHiddenPicked=new Set();
 const trainingRetryKeys=new Map();
 let trainingRetrySeq=0;
 function trainingRetryFor(slot){
@@ -1859,12 +1860,19 @@ function drawTrainingCards(){
   const status=m.running?'Scoring in the background…':m.pending>0?`${m.pending} questions waiting`:m.audit?.state==='passed'?`Configured · ${m.rounds||0} rounds`:(m.answers>0||m.rounds>0)?`Learning: ${m.answers||0} answers`:'Not configured yet';
   const primaryLabel=m.pending>0?'Start round':'Another round';
   const primaryAct=m.pending>0?'round':'more';
+  const isFilterMod=id==='documents'||id==='nudity';
+  const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'?'Auto-hide active':'Suggestions only'}</span>`:'';
+  const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>':'';
+  const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Hidden by filter${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
+   ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
+   ${ocrNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
+    ${hiddenBtn}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Run history</button>
    </div>
   </article>`;
@@ -1895,7 +1903,7 @@ function drawTrainingRound(conflictNote=''){
   if(conflict){conflict.textContent='';conflict.hidden=true}
   return;
  }
- const q=r.question,isPrivate=q.private===true;
+ const q=r.question,isPrivate=q.private===true||r.module==='documents'||r.module==='nudity';
  box.hidden=false;
  $('#training-round-title').textContent=TRAINING_LABELS[r.module]||r.module;
  $('#training-round-progress').textContent=`Question ${q.position||((r.answered||0)+1)} of ${r.total||10}`;
@@ -2026,7 +2034,8 @@ async function openTrainingRound(module,createMore=false){
 async function submitTrainingAnswer(answer){
  if(trainingBusy||!trainingRound||!trainingRound.question)return;
  const mod=trainingRound.module,q=trainingRound.question;
- if(q.private===true&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
+ const isPrivate=q.private===true||mod==='documents'||mod==='nudity';
+ if(isPrivate&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
  const slot=`answer:${mod}:${q.id}:${answer}`;
  const retry=trainingRetryFor(slot);
@@ -2086,13 +2095,120 @@ async function openTrainingRuns(module){
   box.hidden=false;
  }catch(err){$('#training-error').textContent=err.message}
 }
+function hiddenFilterKindLabel(item){
+ if(item.kind==='screenshot')return 'Screenshot';
+ if(item.kind==='document'||item.module==='documents')return 'Document';
+ return 'Private content';
+}
+function drawTrainingHidden(){
+ const box=$('#training-hidden'),list=$('#training-hidden-list'),status=$('#training-hidden-status'),bulkBtn=$('#training-hidden-return-many');
+ if(!box||!list)return;
+ for(const btn of document.querySelectorAll('[data-hidden-tab]'))
+  btn.setAttribute('aria-pressed',String(btn.dataset.hiddenTab===trainingHiddenFilter));
+ if(!trainingHidden||!Array.isArray(trainingHidden.items)){
+  box.hidden=true;list.replaceChildren();return;
+ }
+ const items=trainingHidden.items;
+ const validKeys=new Set(items.map(it=>it.module+' '+it.photo));
+ for(const k of [...trainingHiddenPicked])if(!validKeys.has(k))trainingHiddenPicked.delete(k);
+ if(status)status.textContent=items.length?`Hidden by filter: ${trainingHidden.total||items.length}. Returning removes only this filter’s hold and teaches the filter not to hide it again.`:'No photos are hidden by automatic filters.';
+ if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
+ list.innerHTML=items.map(it=>{
+  const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);
+  const url=`/api/admin/training/photo/${encodeURIComponent(it.photo)}/preview`;
+  const returnLabel=it.module==='documents'?'This is an ordinary photo':'Return to the family album';
+  const blurred=it.module==='nudity'?' is-blurred':'';
+  return `<article class="admin-photo training-hidden-card${picked?' picked':''}${blurred}" data-hidden-photo="${esc(it.photo)}" data-hidden-module="${esc(it.module)}">
+   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''}${it.module==='nudity'?' disabled':''} aria-label="Select this photo"></label>
+   <button type="button" class="private-reveal" data-hidden-reveal>Show photo</button>
+   <img class="training-hidden-img" hidden data-src="${esc(url)}" alt="Photo for review">
+   <div class="admin-photo-body">
+    <small>${esc(hiddenFilterKindLabel(it))}</small>
+    <small>${esc(fmt(it.date||''))}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
+    <button type="button" class="admin-restore" data-hidden-return>${returnLabel}</button>
+   </div>
+  </article>`;
+ }).join('');
+ box.hidden=false;
+}
+async function loadTrainingHidden(module='all',offset=0){
+ trainingHiddenFilter=module;
+ $('#training-error').textContent='';
+ try{
+  trainingHidden=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
+  drawTrainingHidden();
+ }catch(err){
+  if(err.status===404){trainingHidden=null;$('#training-hidden').hidden=true;return}
+  $('#training-error').textContent=err.message;
+ }
+}
+async function returnHiddenFilter(module,photos){
+ if(!photos.length)return;
+ if(photos.length>1&&!await askAdmin('training',`Return selected photos (${photos.length})?`,'Return selected',
+  'Removes only this filter’s hold and teaches the filter not to hide them again. Photos hidden for another reason stay hidden.'))return;
+ $('#training-error').textContent='';
+ const slot=`return:${module}:${photos.join(',')}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const r=await api('/api/admin/training/hidden/return',{module,photos,revision:trainingHidden?.revision??0,retry});
+  clearTrainingRetry(slot);
+  for(const id of photos)trainingHiddenPicked.delete(module+' '+id);
+  const done=r.returned??photos.length;
+  toast(r.stillHidden>0
+   ?`Returned from filter: ${done}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos to restore everywhere.`
+   :`Returned from filter: ${done}`);
+  await loadTrainingHidden(trainingHiddenFilter);
+  await loadTraining();
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(err.status===409){await loadTrainingHidden(trainingHiddenFilter);await loadTraining()}
+  else $('#training-error').textContent=err.message;
+ }
+}
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
  const b=ev.target.closest('[data-training-act]');if(!b)return;
  const act=b.dataset.trainingAct,mod=b.dataset.module;
  if(act==='round')openTrainingRound(mod,false);
  else if(act==='more')openTrainingRound(mod,true);
+ else if(act==='hidden')loadTrainingHidden(mod);
  else if(act==='runs')openTrainingRuns(mod);
+});
+$('#training-hidden-tabs')?.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-hidden-tab]');if(!b)return;
+ loadTrainingHidden(b.dataset.hiddenTab);
+});
+$('#training-hidden-list')?.addEventListener('click',ev=>{
+ const card=ev.target.closest('.training-hidden-card');if(!card)return;
+ if(ev.target.closest('[data-hidden-reveal]')){
+  const img=card.querySelector('img[data-src]');
+  if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
+  card.querySelector('[data-hidden-reveal]')?.remove();
+  card.classList.remove('is-blurred');
+  const cb=card.querySelector('[data-hidden-pick]');if(cb)cb.disabled=false;
+  return;
+ }
+ if(ev.target.closest('[data-hidden-return]')){
+  returnHiddenFilter(card.dataset.hiddenModule,[card.dataset.hiddenPhoto]);
+  return;
+ }
+ const cb=ev.target.closest('[data-hidden-pick]');
+ if(cb&&!cb.disabled){
+  const key=card.dataset.hiddenModule+' '+card.dataset.hiddenPhoto;
+  if(cb.checked)trainingHiddenPicked.add(key);else trainingHiddenPicked.delete(key);
+  card.classList.toggle('picked',cb.checked);
+  const bulkBtn=$('#training-hidden-return-many');if(bulkBtn)bulkBtn.hidden=trainingHiddenPicked.size===0;
+ }
+});
+$('#training-hidden-return-many')?.addEventListener('click',async()=>{
+ const byMod=new Map();
+ for(const key of trainingHiddenPicked){
+  const sp=key.indexOf(' ');
+  const mod=key.slice(0,sp),id=key.slice(sp+1);
+  if(!byMod.has(mod))byMod.set(mod,[]);
+  byMod.get(mod).push(id);
+ }
+ for(const [mod,ids] of byMod)await returnHiddenFilter(mod,ids);
 });
 $('#training-stage')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-training-reveal]'))revealTrainingPhotos();
