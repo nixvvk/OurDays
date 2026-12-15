@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Backups are readable only by their owner
+
+New backup folders and files are created so only the account running the album can read them, because the backup holds the administrator sign-in data. Folders and unchanged files from older backups keep their access until they are rewritten. Found by a rehearsal install with a made-up family. Checked: a test of access on a fresh and a repeated backup, and the full run. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The upload helper keeps the album's address
 
 The upload helper downloaded from the album could connect to a different address when a settings file sat in a folder next to it. It now uses the address the album wrote into it, and a failed connection prints one short line with the address and how to pass another one. Found by a rehearsal install with a made-up family. Checked: tests with settings files beside the downloaded copy and with an address that does not answer, and the full run. No deployment.
