@@ -25,7 +25,7 @@ public static class ExifDate
             }
             return ReadBytes(buffer.AsSpan(0, total));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch
         {
             return null;
         }
@@ -33,12 +33,19 @@ public static class ExifDate
 
     public static DateOnly? ReadBytes(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 12) return null;
-        if (data[0] == 0xFF && data[1] == 0xD8) return ReadJpeg(data);
-        if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
-            && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A)
-            return ReadPng(data);
-        return null;
+        try
+        {
+            if (data.Length < 12) return null;
+            if (data[0] == 0xFF && data[1] == 0xD8) return ReadJpeg(data);
+            if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+                && data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A)
+                return ReadPng(data);
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static DateOnly? ReadJpeg(ReadOnlySpan<byte> data)
@@ -103,7 +110,7 @@ public static class ExifDate
         ReadOnlySpan<byte> tiff, bool bigEndian, uint offset,
         ref DateOnly? original, ref DateOnly? digitized, ref uint exifOffset)
     {
-        if (offset > (uint)(tiff.Length - 2)) return;
+        if (tiff.Length < 2 || (long)offset > tiff.Length - 2) return;
         int pos = (int)offset;
         int count = ReadU16(tiff, pos, bigEndian);
         pos += 2;
@@ -119,7 +126,7 @@ public static class ExifDate
             else if ((tag == 0x9003 || tag == 0x9004) && type == 2 && items >= 10 && items <= 64)
             {
                 uint valOff = ReadU32(tiff, pos + 8, bigEndian);
-                if (valOff <= (uint)(tiff.Length - items))
+                if ((long)items <= tiff.Length && (long)valOff <= (long)tiff.Length - items)
                 {
                     var text = Encoding.ASCII.GetString(tiff.Slice((int)valOff, (int)items)).TrimEnd('\0', ' ');
                     if (ParseExifDay(text) is { } day)

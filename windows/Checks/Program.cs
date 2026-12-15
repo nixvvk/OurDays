@@ -684,6 +684,29 @@ static void CheckStartDate(string parentRoot)
     Check(ExifDate.ReadBytes(MakePngWithExif("2026:08:02 18:45:00", true)) == new DateOnly(2026, 8, 2), "PNG eXIf chunk");
     Check(ExifDate.ReadBytes(Encoding.ASCII.GetBytes("not an image")) == null, "non-image returns null");
 
+    // Short 24-byte EXIF TIFF block where DateTimeOriginal declares 60 bytes (> tiff.Length) must return null, never throw.
+    byte[] shortTiff = new byte[24];
+    shortTiff[0] = (byte)'M'; shortTiff[1] = (byte)'M';
+    shortTiff[2] = 0; shortTiff[3] = 42;
+    shortTiff[7] = 8; // IFD0 at 8
+    shortTiff[8] = 0; shortTiff[9] = 1; // 1 entry
+    shortTiff[10] = 0x90; shortTiff[11] = 0x03; // DateTimeOriginal
+    shortTiff[12] = 0; shortTiff[13] = 2; // ASCII
+    shortTiff[17] = 60; // items = 60 (> 24)
+    shortTiff[21] = 22; // valOff = 22
+    byte[] shortJpeg = new byte[2 + 4 + 6 + shortTiff.Length + 2];
+    shortJpeg[0] = 0xFF; shortJpeg[1] = 0xD8;
+    shortJpeg[2] = 0xFF; shortJpeg[3] = 0xE1;
+    int shortSegLen = 2 + 6 + shortTiff.Length;
+    shortJpeg[4] = (byte)(shortSegLen >> 8); shortJpeg[5] = (byte)shortSegLen;
+    Encoding.ASCII.GetBytes("Exif\0\0", shortJpeg.AsSpan(6, 6));
+    shortTiff.CopyTo(shortJpeg, 12);
+    shortJpeg[^2] = 0xFF; shortJpeg[^1] = 0xD9;
+    Check(ExifDate.ReadBytes(shortJpeg) == null, "short EXIF block returns null without throwing");
+    var shortFile = Path.Combine(parentRoot, "short-exif.jpg");
+    File.WriteAllBytes(shortFile, shortJpeg);
+    Check(ExifDate.Read(shortFile) == null, "ExifDate.Read returns null on short EXIF file");
+
     var member = new Member("ivy", "Ivy", [], "person");
     var emptyAlbum = new AlbumInfo(2, "Empty", [member], 0, null);
     var populated = new AlbumInfo(2, "Populated", [member], 42, "2026-07-31");
