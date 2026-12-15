@@ -399,6 +399,9 @@ public sealed class Selection
             if (!IncludeArchived && photo.Data.Archived == true) continue;
             if (!MatchesStartDate(photo)) continue;
             if (outcome == SelectionOutcome.OnlyAlone) { aloneOnly[photo] = null; continue; }
+            // A Takeout photo with a copy whose labels could not be read is never chosen by rules; nothing is chosen at all
+            // while part of the export could not be read (G4: restrictions from every copy before selection).
+            if (Library.IncompleteTakeout || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid)) continue;
             if (outcome == SelectionOutcome.Ready && matched.Count != 0)
             {
                 var ids = matched.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
@@ -420,6 +423,7 @@ public sealed class Selection
     public SelectionOutcome AssignChecked(Photo photo, IEnumerable<Member> members, DateOnly? date = null)
     {
         if (!CanChoose(photo) || Veto(photo)) throw new ImportProblem("This photo is excluded.");
+        if (Library.IncompleteTakeout) throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again before choosing photos.");
         var list = members.ToArray();
         var ids = list.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
         if (ids.Length == 0 || ids.Any(id => !Album.Info.Members.Any(m => m.Id == id)))

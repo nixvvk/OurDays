@@ -131,7 +131,6 @@ internal static class Strings
         w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
         w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
         w.CopyCountsButton.Content = "Скопіювати лише підсумки";
-        w.AllowMissingPartsCheck.Content = "Імпортувати наявні частини";
         w.ScansCheck.Content = "Це скани старих фото?";
         w.ScansHint.Text = "Ігнорувати дати у файлах і вказати один рік для цієї папки або «Рік невідомий».";
         w.ScansUnknownCheck.Content = "Рік невідомий";

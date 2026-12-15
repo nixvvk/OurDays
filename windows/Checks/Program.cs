@@ -274,6 +274,10 @@ try
     CheckTakeoutPhotosOnly(root.FullName);
     Console.WriteLine("Windows Takeout reads only Google Photos next to Drive and Fit (ZIP part and extracted folder) passed.");
 
+    // W5: a copy that could not be read may carry a Keep out label (G4), so an incomplete export sends nothing.
+    await CheckTakeoutVetoIncomplete(root.FullName);
+    Console.WriteLine("Windows Takeout never sends while a copy could not be read (missing part, hidden folder, locked copy, unreadable sidecar) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -2429,6 +2433,123 @@ static void CheckTakeoutPhotosOnly(string parentRoot)
     var albumLib = Library.Scan(album, takeout: true);
     Check(albumLib.Photos.Count == 2 && albumLib.OtherProductsNotRead == 0,
         $"an album named Google Photos inside the chosen Google Photos folder does not hide the year folders (got {albumLib.Photos.Count})");
+}
+
+static async Task CheckTakeoutVetoIncomplete(string parentRoot)
+{
+    // The same picture is in the year folder (Sky and Pine) and in an album folder (Sky only). Pine is Keep out.
+    var t = new DateTimeOffset(2025, 5, 10, 12, 0, 0, TimeSpan.Zero);
+    const string YearJson = """{"people":[{"name":"Sky"},{"name":"Pine"}],"photoTakenTime":{"timestamp":"1746878400"}}""";
+    const string AlbumJson = """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1746878400"}}""";
+    static void Zip(ZipArchive z, string path, string content, DateTimeOffset when)
+    {
+        var e = z.CreateEntry(path, CompressionLevel.Fastest);
+        e.LastWriteTime = when;
+        using var w = e.Open();
+        var b = Encoding.UTF8.GetBytes(content);
+        w.Write(b, 0, b.Length);
+    }
+    static void Put(string root, string relative, string content)
+    {
+        string full = Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+    }
+    var server = new ExactUpdateSimulated();
+    using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+    var album = await client.Connect("https://g4.home.test/");
+    var sky = album.Info.Members.Single(m => m.Id == "sky");
+    async Task ExpectNothingSent(Library lib, string label)
+    {
+        Check(lib.IncompleteTakeout, $"{label}: the export counts as incomplete");
+        var sel = new Selection(lib, album);
+        if (sel.Rules.ContainsKey("Sky")) sel.Rules["Sky"].Include = sky;
+        if (sel.Rules.ContainsKey("Pine")) sel.Rules["Pine"].KeepOut = true;
+        sel.ApplyRules();
+        Check(sel.Count == 0, $"{label}: nothing is chosen, got {sel.Count}");
+        var photo = lib.Photos.FirstOrDefault(p => sel.CanChoose(p));
+        if (photo != null)
+            await Refused(() => { sel.AssignChecked(photo, [sky]); return Task.CompletedTask; }, $"{label}: a photo cannot be chosen by hand");
+    }
+
+    // 1. ZIP parts: the year copy is in part 002, which is missing.
+    var zipDir = Path.Combine(parentRoot, "w5-missing-part");
+    Directory.CreateDirectory(zipDir);
+    using (var z = ZipFile.Open(Path.Combine(zipDir, "takeout-w5-001.zip"), ZipArchiveMode.Create))
+    {
+        Zip(z, "Takeout/Google Photos/Album Trip/shared.jpg", "W5-SHARED-BYTES", t);
+        Zip(z, "Takeout/Google Photos/Album Trip/shared.jpg.json", AlbumJson, t);
+    }
+    using (var z = ZipFile.Open(Path.Combine(zipDir, "takeout-w5-003.zip"), ZipArchiveMode.Create))
+        Zip(z, "Takeout/Google Photos/Photos from 2024/other.jpg", "W5-OTHER", t);
+    var zipLib = Library.Scan(zipDir, takeout: true);
+    Check(zipLib.MissingParts is { Length: 1 }, "W5: part 002 is reported missing");
+    await ExpectNothingSent(zipLib, "W5 missing part");
+    zipLib.ReleaseArchives();
+
+    // 2. Extracted folder: the year folder cannot be seen (hidden here; unreadable or cloud-only counts the same).
+    var hidden = Path.Combine(parentRoot, "w5-hidden-year");
+    Put(hidden, "Takeout/Google Photos/Photos from 2025/shared.jpg", "W5-SHARED-BYTES");
+    Put(hidden, "Takeout/Google Photos/Photos from 2025/shared.jpg.json", YearJson);
+    Put(hidden, "Takeout/Google Photos/Album Trip/shared.jpg", "W5-SHARED-BYTES");
+    Put(hidden, "Takeout/Google Photos/Album Trip/shared.jpg.json", AlbumJson);
+    var yearDir = new DirectoryInfo(Path.Combine(hidden, "Takeout", "Google Photos", "Photos from 2025"));
+    // Before hiding: the export is complete and the Keep out label on the year copy blocks the photo.
+    var complete = Library.Scan(hidden, takeout: true);
+    Check(!complete.IncompleteTakeout && complete.CopiesNotRead == 0, "W5: a complete extracted export is not incomplete");
+    var completeSel = new Selection(complete, album);
+    completeSel.Rules["Sky"].Include = sky;
+    completeSel.Rules["Pine"].KeepOut = true;
+    completeSel.ApplyRules();
+    Check(completeSel.Count == 0 && completeSel.Blocked == 1, "W5: with every copy read, Keep out on the year copy blocks the album copy");
+    if (OperatingSystem.IsWindows())
+    {
+        yearDir.Attributes |= FileAttributes.Hidden;
+        try
+        {
+            var hiddenLib = Library.Scan(hidden, takeout: true);
+            Check(hiddenLib.CopiesNotRead >= 1 && hiddenLib.Counts().Contains("could not be read"), "W5: the hidden year folder is counted as not read");
+            await ExpectNothingSent(hiddenLib, "W5 hidden year folder");
+
+            // A folder hidden after the scan stops the send.
+            var keepSel = new Selection(complete, album);
+            keepSel.Rules["Sky"].Include = sky;
+            keepSel.ApplyRules();
+            Check(keepSel.Count == 1, "W5: without Keep out the merged photo is chosen");
+            await Refused(() => client.SendWithState(keepSel, "w5-key", new StateStore(Path.Combine(parentRoot, "w5-state")), null, default),
+                "W5: a copy that became unreadable after the scan stops the send");
+        }
+        finally { yearDir.Attributes &= ~FileAttributes.Hidden; }
+
+        // 3. A copy that cannot be hashed (held by another program) may be a copy of another photo here.
+        var lockedYear = Path.Combine(hidden, "Takeout", "Google Photos", "Photos from 2025", "shared.jpg");
+        using (new FileStream(lockedYear, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var lockedLib = Library.Scan(hidden, takeout: true);
+            Check(lockedLib.CopiesNotRead >= 1, $"W5: a copy that could not be hashed is counted, got {lockedLib.CopiesNotRead}");
+            await ExpectNothingSent(lockedLib, "W5 locked copy");
+        }
+    }
+
+    // 4. A complete export whose year copy has a sidecar that cannot be read: the merged photo is never chosen by rules.
+    var badJson = Path.Combine(parentRoot, "w5-bad-sidecar");
+    Directory.CreateDirectory(badJson);
+    using (var z = ZipFile.Open(Path.Combine(badJson, "takeout-w5b-001.zip"), ZipArchiveMode.Create))
+    {
+        Zip(z, "Takeout/Google Photos/Photos from 2025/shared.jpg", "W5-SHARED-BYTES", t);
+        Zip(z, "Takeout/Google Photos/Photos from 2025/shared.jpg.json", "{ not json", t);
+        Zip(z, "Takeout/Google Photos/Album Trip/shared.jpg", "W5-SHARED-BYTES", t);
+        Zip(z, "Takeout/Google Photos/Album Trip/shared.jpg.json", AlbumJson, t);
+    }
+    var badLib = Library.Scan(badJson, takeout: true);
+    var merged = badLib.Photos.Single(p => p.Relative.EndsWith("shared.jpg", StringComparison.OrdinalIgnoreCase));
+    Check(merged.Data.Status != Match.Matched, $"W5: a merged photo with an unreadable sidecar on a copy is not Matched, got {merged.Data.Status}");
+    Check(badLib.DuplicateConflicts?.Any(c => c.Reason.Contains("labels unreadable")) == true, "W5: the unreadable copy is listed as a conflict");
+    var badSel = new Selection(badLib, album);
+    badSel.Rules["Sky"].Include = sky;
+    badSel.ApplyRules();
+    Check(badSel.Count == 0, $"W5: the merged photo is not chosen by rules, got {badSel.Count}");
+    badLib.ReleaseArchives();
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler
