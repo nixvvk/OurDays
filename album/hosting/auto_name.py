@@ -12,8 +12,10 @@ else:
 
 def checkpoint(db, generation, rules, pools):
     generation(db)
+    enabled = db.execute('SELECT member,rule FROM person_audit WHERE enabled=1').fetchall()
+    db.executemany('UPDATE person_audit SET enabled=0 WHERE member=? AND rule=?',
+                   ((m,r) for m,r in enabled if rules.get(m)!=r))
     for m,rule in rules.items():
-        db.execute('UPDATE person_audit SET enabled=0 WHERE member=? AND rule!=? AND enabled=1',(m,rule))
         # A fixed blind sample cannot silently swap out a missing example.
         # Keep answers for the history and allow a fresh attempt on new data.
         pending = db.execute("""SELECT s.face,s.photo FROM person_sample s
@@ -150,7 +152,9 @@ def request(admin, action, member, payload=None, *, offset=0):
                     if not isinstance(row,dict) or row.get('face')!=str(i):
                         raise FileExistsError
                     answers.append((i,row.get('answer')))
-                    if row.get('answer')=='no' and status(member)['state']!='running':
+                    if row.get('answer')=='no' and db.execute(
+                            'SELECT 1 FROM person_system WHERE member=? AND face=? AND photo=?',
+                            (member,i,p)).fetchone():
                         removals[i] = p
             positions = {}
             for i,p in removals.items():
@@ -180,7 +184,11 @@ def request(admin, action, member, payload=None, *, offset=0):
                 else:
                     raise ValueError('Unknown action')
                 for i,p in removals.items():
-                    edits.save_position(db,index,i,p,positions[i],None)
+                    previous = db.execute('SELECT photo,saved FROM person_face_link WHERE face=?',(i,)).fetchone()
+                    if previous and previous[0] != p:
+                        raise FileExistsError
+                    if not previous or not previous[1]:
+                        edits.save_position(db,index,i,p,positions[i],None)
                 log(db,action,actor)
                 result = dict(ok=True,paused=status(member)['state']=='paused',audit=status(member))
                 db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,json.dumps(result)))

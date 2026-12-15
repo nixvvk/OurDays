@@ -1293,6 +1293,46 @@ class PersonalNamingTests(AdminBase):
   result=self.request(self.api+'/'+path,body)
   self.assertEqual(result[0],200,result)
   self.assertEqual(self.request(self.api+'/'+path,body),result)
+ def test_system_rejection_preserves_an_existing_position(self):
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.people.path) as index,opened(admin.store.db) as db:
+   for photo in ('pic-55','pic-56'):
+    i=index.execute('SELECT id FROM face WHERE photo=?',(photo,)).fetchone()[0]
+    db.execute("INSERT INTO person_system VALUES(?,?,'anna','test',1,0)",(i,photo))
+    db.execute("INSERT INTO person_face VALUES(?,?,.45,.5,.4,300,200,'v','upright-center-long-v1','now')",(photo,photo))
+    db.execute("INSERT INTO person_face_link VALUES(?,?,?,NULL)",(i,photo if photo=='pic-55' else 'pic-99',photo))
+  with opened(admin.store.db) as db:
+   first=db.execute("SELECT face FROM person_system WHERE photo='pic-55'").fetchone()[0]
+   self.post('remove',photo='pic-55',face=str(first))
+   self.assertEqual(db.execute('SELECT count(*) FROM person_face').fetchone()[0],2)
+   self.assertEqual(db.execute('SELECT saved FROM person_face_link WHERE face=?',(first,)).fetchone(),('pic-55',))
+   panel=self.request(self.api)[1]
+   body=dict(member='anna',retry='mismatch',revision=panel['revision'],photo='pic-56',face=str(i))
+   self.assertEqual(self.request(self.api+'/remove',body)[0],409)
+   self.assertEqual(db.execute('SELECT photo FROM person_system').fetchall(),[('pic-56',)])
+
+ def test_second_check_remembers_the_position_of_an_existing_name(self):
+  self.index()
+  self.login()
+  self.post('audit')
+  page=self.request(self.api+'/check?member=anna')[1]
+  first=page['items'][0]
+  with opened(self.server.admin.store.db) as db:
+   db.execute("INSERT INTO person_system VALUES(?,?,'anna','old',1,0)",(int(first['face']),first['photo']))
+  self.post('check',answers=[dict(face=q['face'],answer='no' if n<2 else 'yes') for n,q in enumerate(page['items'])])
+  with opened(self.server.admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT face,photo FROM person_face_link WHERE saved IS NOT NULL').fetchall(),
+                    [(int(first['face']),first['photo'])])
+
+ def test_missing_policy_turns_automatic_naming_off(self):
+  from hosting import auto_name
+  with opened(self.server.admin.store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('anna','earlier',0,100,100,'passed',1)")
+   auto_name.checkpoint(db,lambda db:None,{}, {})
+   self.assertEqual(db.execute("SELECT enabled FROM person_audit").fetchone(),(0,))
+
  def test_automatic_checkpoint_rechecks_the_completed_generation_before_publish(self):
   from hosting import auto_name,people_generation as gen
   self.index()

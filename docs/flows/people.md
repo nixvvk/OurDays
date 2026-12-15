@@ -64,7 +64,7 @@ The check skips scenes used for learning. It takes at most one face per person a
 
 ### Turn on names for one person
 
-An administrator starts the check in People and answers ten at a time. Come back later to finish it. A pass lets you enable automatic names for this person. You can turn the switch off again. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal.
+An administrator starts the check in People and answers ten at a time. Come back later to finish it. A pass lets you enable automatic names for this person. You can turn the switch off again. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal at the same face position. Losing the checked rule turns the switch off.
 
 Check up to five randomly selected additions after a pass. One confirmed mistake pauses automatic naming for this person. An unavailable item during qualification cannot be replaced with an easier case.
 

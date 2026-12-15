@@ -751,7 +751,7 @@ Add the boolean `enabled`. Enabling requires a passed check for the current rule
 
 #### POST /api/admin/people/auto-name/remove
 
-Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically.
+Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically. A mismatched face and photo returns 409. This check also applies to a refusal during repeat verification.
 
 #### GET /api/admin/people/other-faces
 
