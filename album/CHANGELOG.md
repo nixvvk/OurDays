@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — The test of the full backup check no longer depends on timing
+
+The test changed the last byte of a photo, which also made the picture unreadable. On a slow computer the restored album then waited for that picture, and the test stopped after 90 seconds, once on Windows and once on a Mac. The test now changes one byte that leaves the picture readable. The service, the backup and the restore check are unchanged. Checked: the standstill reproduced with a made-up album, only with an empty picture index and the old damage together. Not checked: how long the restore check waits when a backup really holds an unreadable picture. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-14 — An optional check of every picture in the backup
 
 The restore check compared counts, sizes and IDs, so a picture damaged without changing its size stayed unnoticed. With `OURDAYS_BACKUP_MEDIA_DIGESTS=1` a backup now reads every picture, compares it with its source and stores a list of digests; `restore_check.py --verify-media` reads every restored picture again and compares it with that list. It says beforehand about how long this takes. The list holds no file names. Both are off by default, because they read everything. Checked: changed, renamed, missing and hidden pictures, a shortened or repeated list, a backup without a list and an empty album. Not checked: real disks, network folders and the time for a large library. No deployment.
