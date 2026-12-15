@@ -1331,7 +1331,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
         AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/cross-part.jpg.supplemental-metadata.json",
             """{"title":"cross-part.jpg","people":[{"name":"Fern"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
         AddZipEntry(z2, "Takeout/Google Photos/Photos from 2024/" + truncatedJson,
-            $$"""{"title":"{{longName}}","people":[{"name":"Sky"}],"favorited":false,"photoTakenTime":{"timestamp":"1718452800"}}""");
+            "{\"title\":\"" + longName + "\",\"people\":[{\"name\":\"Sky\"}],\"favorited\":false,\"photoTakenTime\":{\"timestamp\":\"1718452800\"}}");
         AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg", "album-b-bytes", fixedTime);
         AddZipEntry(z2, "Takeout/Google Photos/Album B/shared.jpg.json",
             """{"title":"shared.jpg","people":[{"name":"Reed"}],"photoTakenTime":{"timestamp":"1718452800"}}""");
