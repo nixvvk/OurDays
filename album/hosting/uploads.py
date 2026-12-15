@@ -810,6 +810,7 @@ class UploadStore:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
   self.thread=None
   self.processing_handlers={}
+  self.processing_commit=threading.RLock()
   if start_worker:
    self.clear_old_transfers()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
@@ -891,7 +892,7 @@ class UploadStore:
      # The editing service uses tuples for optimistic version comparisons.
      connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
      with closing(connect()) as db:
-      if processing.work(db,self.processing_handlers):continue
+      if processing.work(db,self.processing_handlers,self.processing_commit):continue
    except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()
  def create(self,payload):

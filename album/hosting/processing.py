@@ -1,4 +1,5 @@
 """One album queue. Inference runs between transactions. Only finish may commit results."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 import hashlib
 import json
@@ -161,17 +162,22 @@ def finish(db, part, apply, *, clock=None):
         return True
 
 
-def work(db, handlers):
-    """Each handler computes outside the lock and returns a small database callback."""
-    part = take(db, handlers)
+def work(db, handlers, guard=None):
+    # Don't invalidate a foreground hide or undo with a stream of unrelated checkpoints.
+    # Never hold the guard during image reading or inference.
+    guard = guard or nullcontext()
+    with guard:
+        part = take(db, handlers)
     if not part:
         return False
     try:
         apply = handlers[part.module](part)
-        return finish(db, part, apply)
+        with guard:
+            return finish(db, part, apply)
     except Exception:
         # Never persist paths, model output or exception details in the album.
-        return finish(db, part, None)
+        with guard:
+            return finish(db, part, None)
 
 
 def worker_command(args):

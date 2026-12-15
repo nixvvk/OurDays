@@ -2576,12 +2576,13 @@ class HeldInboxTests(AdminBase):
   return batch,ids
  def test_hide_while_a_quality_score_arrives(self):
   self.login()
+  self.assertIs(self.server.admin.import_review_lock,self.server.uploads.processing_commit)
   batch,ids=self.finished_import([held_scene(31)])
   api='/api/admin/imports/'
   body={'batch':batch}
   preview=self.request(api+'preview',body)[1]
   store=self.server.store;original=store.events
-  pending=[True]
+  pending=[True,True,True]
   def events():
    result=original()
    if pending:
@@ -2600,7 +2601,8 @@ class HeldInboxTests(AdminBase):
   def change(action,**more):
    return self.request('/api/admin/imports/'+action,{'batch':batch,**more})
   preview=change('preview')[1]
-  result=change('hide',ticket=preview['ticket'])[1]
+  status,result=change('hide',ticket=preview['ticket'])
+  self.assertEqual(status,200,result)
   self.assertEqual(result['count'],3)
   for kind,photo in zip(('sensitive','document'),ids):
    code,review=self.request('/api/admin/review/decide',{'kind':kind,'photos':[photo],'action':'hide'})

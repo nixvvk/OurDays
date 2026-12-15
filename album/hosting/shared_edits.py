@@ -1889,7 +1889,7 @@ class Admin:
   self.training_restore={'series':scene_journal.restore}
   # A review decision and batch Undo must see one another's complete change.
   # Leave unrelated reads, background scoring and the login lock alone.
-  self.import_review_lock=threading.Lock()
+  self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
@@ -2687,7 +2687,7 @@ class Admin:
  def change_import(self,action,body):
   if action=='preview':return self._change_import(action,body)
   with self.import_review_lock:return self._change_import(action,body)
- def _change_import(self,action,body,*,retry=True):
+ def _change_import(self,action,body,*,retry=3):
   batch=body.get('batch');uploads=getattr(self.store,'uploads',None)
   if not uploads or not isinstance(batch,str) or not re.fullmatch('[a-f0-9]{32}',batch):raise ValueError('Invalid request')
   with opened(self.store.db,timeout=10) as db:
@@ -2739,10 +2739,10 @@ class Admin:
    if action=='preview':return {**summary,'ticket':digest}
    db.execute('BEGIN IMMEDIATE')
    if db.execute('PRAGMA data_version').fetchone()!=version:
-    # One fresh calculation after an unrelated write. Still require the original ticket.
+    # Match locked_events' bounded retries. Still require the original ticket.
     db.rollback()
     if retry:
-     return self._change_import(action,body,retry=False)
+     return self._change_import(action,body,retry=retry-1)
     raise FileExistsError
    if not undo and (not changed or body.get('ticket')!=digest):raise FileExistsError
    token=secrets.token_urlsafe(24);stamp=now()
