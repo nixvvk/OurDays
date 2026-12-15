@@ -37,6 +37,7 @@ def select(cards, seen):
 
 
 class Series:
+    job_kinds = ('index-new', 'rescore-all', 'run')
     module = 'series'
 
     def __init__(self, admin):
