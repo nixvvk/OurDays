@@ -503,7 +503,7 @@ class NameUpdateTests(unittest.TestCase):
   try:
    headers={'Cookie':self.cookie,'Origin':origin or self.origin,'Content-Type':'application/json'}
    con.request('GET' if data is None else 'POST',path if path.startswith('/') else self.path+path,
-               None if data is None else json.dumps(data).encode(),headers)
+               None if data is None or origin else json.dumps(data).encode(),headers)
    res=con.getresponse()
    if res.getheader('Set-Cookie'):self.cookie=res.getheader('Set-Cookie').split(';')[0]
    return res.status,json.loads(res.read())
