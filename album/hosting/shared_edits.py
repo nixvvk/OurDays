@@ -605,7 +605,18 @@ def recovery_record(web,db,uploads,media=None):
   ('stacks','photo_stacks'),('answers','person_choice'),('administrators','admins'),('birthdays','person_birthday'))}
  # Mirror UploadStore.events and Admin.hidden_ids. A merged event retains the
  # hidden lists from both sources. A saved edit can also hide a photo globally.
- if uploads:events.extend(json.loads(row[0]) for row in db.execute('SELECT payload FROM upload_timeline'))
+ if uploads:
+  merged={e['id']:e for e in events}
+  for raw, in db.execute('SELECT payload FROM upload_timeline'):
+   e=json.loads(raw);base=merged.get(e['id'])
+   if base is None:merged[e['id']]=e
+   else:
+    base['photos'].extend(e['photos'])
+    base.setdefault('hiddenPhotos',[]).extend(e.get('hiddenPhotos',[]))
+  try:from . import date_edits
+  except ImportError:import date_edits
+  date_edits.project(db,merged)
+  events=list(merged.values())
  photos={};hidden_by={};deleted={};hidden={row[0] for row in db.execute('SELECT photo FROM admin_purged')}
  for e in events:
   key=e['id']
@@ -1249,6 +1260,7 @@ class PeopleReview:
    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
     tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
+  tables.append(db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo')").fetchone())
   return tuple(tables)
 
  def version(self):
@@ -2009,7 +2021,7 @@ class Admin:
  def fingerprint(self):
   self.store.catalog()
   with self.store.connect() as db:
-   key=[self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
+   key=[db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),self.store.catalog_key,db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone(),db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
@@ -3593,6 +3605,12 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
    if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
    if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
+   if (method=='GET' and path=='/api/admin/dates') or (method=='POST' and path in ('/api/admin/dates/preview','/api/admin/dates/apply','/api/admin/dates/undo')):
+    try:from . import date_edits
+    except ImportError:import date_edits
+    with opened(admin.store.db,timeout=10) as db:
+     result=date_edits.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
+    return self.reply(200,result,robots)
    if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo')):
     try:from . import home_rules
     except ImportError:import home_rules

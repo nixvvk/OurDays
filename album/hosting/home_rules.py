@@ -49,7 +49,7 @@ def check(raw):
 
 
 def protected(db):
-    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT event FROM event_cover_vote
+    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT source FROM photo_dates UNION SELECT event FROM event_cover_vote
         UNION SELECT event FROM event_series_choices UNION SELECT event FROM series UNION SELECT event FROM photo_stacks""")}
 
 

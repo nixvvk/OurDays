@@ -39,6 +39,7 @@ def revision(db):
                 'SELECT id,revision FROM edits ORDER BY id',
                 'SELECT photo FROM admin_purged ORDER BY photo',
                 'SELECT id,length(payload) FROM upload_timeline ORDER BY id',
+                'SELECT * FROM photo_dates ORDER BY source,photo',
                 'SELECT member,born FROM person_birthday ORDER BY member',
                 "SELECT value FROM settings WHERE key='members'",
                 'SELECT face,batch FROM person_choice ORDER BY face',

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-15 — Correct dates with a preview and Undo
+
+Signed-in administrators can give a photo, a selection or a whole event an exact date, only a year, or "unknown". The preview says how many photos move, including extra frames of a stack, and where they go. The original files stay unchanged, hidden photos stay hidden, and the last correction can be undone. Checked: service tests for a leap day, invalid dates, signed-out requests, part and whole events, a hidden photo, a stack, favourites, a repeated upload, a stale Undo and a backup rehearsal. Not checked: the admin page for it. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
+
 ## 2026-12-15 — The home service survives a brief Windows file lock during an update
 
 On Windows, the supervisor could stop if it read its instruction file at the moment that file was being replaced. It now tries again for about a second before giving up, and never reuses an older instruction. Checked: supervisor tests for a short and a lasting lock, other systems, a missing file and a damaged file. Not checked: a real Windows PC. No deployment.
