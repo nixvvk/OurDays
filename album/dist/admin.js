@@ -31,7 +31,8 @@ function showLogin(message=''){
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
  resetTrainingHidden();
- trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';otherFacesState=null;otherFacesTab='open';autoNameState=null;autoNameCheckState=null;autoNameCheckAnswers.clear();trainingRetryKeys.clear();trainingLastQuestions.clear();
+ resetFacesTraining();
+ trainingState=null;trainingRound=null;trainingBusy=false;trainingSeriesCover='';trainingRetryKeys.clear();trainingLastQuestions.clear();
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
@@ -1817,6 +1818,7 @@ const autoNameCheckAnswers=new Map();
 const trainingLastQuestions=new Map();
 const trainingHiddenPicked=new Set();
 let trainingHiddenLoad=0,trainingHiddenReturning=false;
+let otherFacesLoad=0,autoNameLoad=0,autoNameCheckLoad=0;
 // Logout and session expiry: forget the list, its ticks and any photo that was shown, and drop late replies.
 function resetTrainingHidden(){
  const box=$('#training-hidden');if(box)box.hidden=true;
@@ -1850,17 +1852,19 @@ function nuditySensitivityLine(m){
  if(s.breast)parts.push(`Breast zone: ${level(s.breast)}`);
  return parts.length?parts.join(' · '):'';
 }
+// A member's name as this page shows it: the family list read from the service first (it has people added today),
+// then the names the page was built with.
+function memberDisplayName(id){
+ const m=(family&&Array.isArray(family.members)?family.members:[]).find(x=>x&&x.id===id);
+ const n=m&&m.name&&typeof m.name==='object'?m.name:{};
+ return n[Locale.lang]||n[family?.sourceLanguage]||Object.values(n).find(v=>typeof v==='string'&&v)||Locale.member(id)||id;
+}
 function facesAgreementBlock(m){
  const rows=m&&Array.isArray(m.agreement)?m.agreement:[];
  if(!rows.length)return '';
  const policyLabel=p=>p==='person'?'Personal rule':p==='family'?'Family rule':'Starter rule';
- const labelOf=id=>{
-  const list=family&&Array.isArray(family.members)?family.members:[];
-  const found=list.find(x=>x&&x.id===id);
-  return found&&found.name?(typeof Locale!=='undefined'&&Locale.content?Locale.content(found.name):(found.name.en||Object.values(found.name)[0]||id)):id;
- };
  const items=rows.map(r=>{
-  const who=labelOf(r.member||''),pol=policyLabel(r.policy);
+  const who=memberDisplayName(r.member||''),pol=policyLabel(r.policy);
   const stats=r.per100==null?'no holdout checks yet':`checked ${r.checked||0}, mismatches ${r.wrong||0} (${Number(r.per100).toFixed(1)} per 100)`;
   return `<li>${esc(`${who}: ${stats} · ${pol}`)}</li>`;
  }).join('');
@@ -2341,6 +2345,26 @@ async function startTrainingAudit(module){
   else $('#training-error').textContent=err.message;
  }finally{trainingBusy=false}
 }
+// Logout and session expiry: close Other faces, Automatic naming and the check batch, forget every shown face, and drop late replies.
+function resetFacesTraining(){
+ for(const id of ['training-other-faces','training-autoname','autoname-check']){const box=$('#'+id);if(box)box.hidden=true}
+ for(const id of ['other-faces-list','autoname-list','autoname-check'])$('#'+id)?.replaceChildren();
+ otherFacesState=null;otherFacesTab='open';autoNameState=null;autoNameCheckState=null;autoNameCheckAnswers.clear();
+ otherFacesLoad++;autoNameLoad++;autoNameCheckLoad++;
+}
+// The family list lives in the Members tool. Other faces needs it for "This is…", so it is read here when it is missing.
+async function loadFacesFamily(force=false){
+ if(family&&!force)return true;
+ const version=navigation;
+ try{
+  const list=await api('/api/admin/members');
+  if(version!==navigation)return false;
+  family=list;return true;
+ }catch(err){
+  if(version===navigation&&err.status!==404)$('#training-error').textContent=err.message;
+  return false;
+ }
+}
 function drawOtherFaces(){
  const box=$('#training-other-faces'),list=$('#other-faces-list'),status=$('#other-faces-status');
  if(!box||!list)return;
@@ -2349,29 +2373,31 @@ function drawOtherFaces(){
  const items=[...otherFacesState.items].sort((a,b)=>(b.photos||0)-(a.photos||0));
  const isSetAside=otherFacesTab==='later'||otherFacesTab==='not_relative';
  if(status)status.textContent=items.length
-  ?(isSetAside?`Set-aside face groups: ${otherFacesState.total||items.length}. You can return any group to Other faces at any time.`:`Unnamed people groups: ${otherFacesState.total||items.length}. Only checked faces on a card are confirmed immediately; the rest go to short rounds.`)
+  ?(isSetAside?`Set-aside face groups: ${otherFacesState.total||items.length}. You can return any group to Other faces at any time.`:`Unnamed people groups: ${otherFacesState.total||items.length}. No face is ticked for you: tick only the faces you have looked at. Only ticked faces are named; the rest go to short rounds.`)
   :(isSetAside?'No set-aside face groups in this list.':'No unnamed face groups waiting right now.');
- const knownMembers=(family?.members||[]).filter(m=>m.kind!=='pet');
- const memberOpts=knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(Locale.member(m.id)||m.name?.[family?.sourceLanguage||'en']||m.id)}</option>`).join('');
+ const knownMembers=(family?.members||[]).filter(m=>m&&m.kind!=='pet');
+ // A blank first choice, so a stray Confirm cannot name anyone.
+ const memberOpts='<option value="" selected>Choose a person</option>'+knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(memberDisplayName(m.id))}</option>`).join('');
  list.innerHTML=items.map(g=>{
   const years=Array.isArray(g.years)&&g.years.length?(g.years.length>1?`${Math.min(...g.years)}–${Math.max(...g.years)}`:String(g.years[0])):'';
-  const withNames=(g.oftenWith||[]).map(id=>Locale.member(id)||id).join(', ');
+  const withNames=(g.oftenWith||[]).map(id=>memberDisplayName(id)).join(', ');
   const faces=(g.faces||[]).slice(0,6);
   const maybe=g.maybeSameAs?`<p class="muted">Possibly the same person: ${esc(g.maybeSameAs.name||g.maybeSameAs.member)}</p>`:'';
   const count=g.photos||faces.length||0;
   const actions=isSetAside
    ?'<button type="button" class="primary" data-other-act="return">Return to Other faces</button>'
-   :`${knownMembers.length?`<label>This is… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign">Confirm</button>`:''}
+   :`${knownMembers.length?`<label>This is… <select data-other-member>${memberOpts}</select></label><button type="button" class="primary" data-other-act="assign" disabled>Confirm</button>`:''}
     <label>New person <input type="text" data-other-new-name maxlength="40" placeholder="Name"></label>
     <label>Group <select data-other-new-group><option value="relatives" selected>Relatives</option><option value="family">Family</option><option value="friends">Friends</option></select></label>
     <button type="button" class="text-button" data-other-act="new">Add to family</button>
     <button type="button" class="text-button" data-other-act="not_relative">Not a relative</button>
     <button type="button" class="text-button" data-other-act="later">Later</button>`;
+  // No face starts ticked. A private face cannot be ticked until its photo is shown.
   return `<article class="other-face-card" data-other-group="${esc(g.id)}" data-other-photos="${esc(count)}">
-   <div class="training-card-head"><strong>${photoWord(count)} · ${eventWord(g.events||0)}</strong><span class="muted">${esc(years)}</span></div>
+   <div class="training-card-head"><strong>${esc(photoWord(count))} · ${esc(eventWord(g.events||0))}</strong><span class="muted">${esc(years)}</span></div>
    ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
    ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}" checked>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}"${f.private?' disabled':''}>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
    <div class="other-face-actions">${actions}</div>
   </article>`;
  }).join('');
@@ -2380,48 +2406,68 @@ function drawOtherFaces(){
 async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
  const state=typeof stateOrOffset==='string'?stateOrOffset:otherFacesTab;
  const offset=typeof stateOrOffset==='number'?stateOrOffset:offsetArg;
- otherFacesTab=(state==='later'||state==='not_relative')?state:'open';
+ const tab=(state==='later'||state==='not_relative')?state:'open';
+ const version=navigation,load=++otherFacesLoad;
+ const stale=()=>version!==navigation||load!==otherFacesLoad;
  $('#training-error').textContent='';
  try{
-  const q=otherFacesTab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(otherFacesTab)}`;
-  otherFacesState=await api(`/api/admin/people/other-faces?${q}`);
+  if(tab==='open')await loadFacesFamily();
+  if(stale())return;
+  const q=tab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(tab)}`;
+  const page=await api(`/api/admin/people/other-faces?${q}`);
+  // A reply after logout, or after a quicker tab click, is dropped.
+  if(stale())return;
+  otherFacesTab=tab;otherFacesState=page;
   drawOtherFaces();
  }catch(err){
+  if(stale())return;
   if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
 }
 async function decideOtherFace(card,action){
  const id=card.dataset.otherGroup;
- const faces=[...card.querySelectorAll('[data-other-face]:checked')].map(el=>el.dataset.otherFace);
+ const faces=[...card.querySelectorAll('[data-other-face]:checked')].filter(el=>!el.disabled).map(el=>el.dataset.otherFace);
+ const version=navigation,load=otherFacesLoad;
+ const stale=()=>version!==navigation||load!==otherFacesLoad;
  const slot=`other-faces:${id}:${action}`;
- const payload={id,action,revision:otherFacesState?.revision??0,retry:trainingRetryFor(slot)};
+ const payload={id,action,revision:otherFacesState?.revision??0};
  if(action!=='return')payload.faces=faces;
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
-  if(!member||!faces.length)return;
+  if(!member)return;
+  if(!faces.length){$('#training-error').textContent='Tick the faces you have looked at first.';return}
   payload.member=member;
  }else if(action==='new'){
   const name=(card.querySelector('[data-other-new-name]')?.value||'').trim();
   const group=card.querySelector('[data-other-new-group]')?.value||'relatives';
-  if(!name||!faces.length)return;
+  if(!name)return;
+  if(!faces.length){$('#training-error').textContent='Tick the faces you have looked at first.';return}
   payload.name=name;payload.group=group;
  }else if(action==='not_relative'){
   const item=(otherFacesState?.items||[]).find(x=>x.id===id);
   const count=item?.photos||Number(card.dataset.otherPhotos)||faces.length||0;
   if(!await askAdmin('training','Set this group aside as not a relative?','Not a relative',
-   `All ${photoWord(count)} in this group will be set aside from Other faces. You can return this group at any time from the Not a relative list.`))return;
+   `Photos in this group: ${count}. The group will be set aside from Other faces. You can return it at any time from the Not a relative list.`))return;
+  if(stale())return;
  }
+ payload.retry=trainingRetryFor(slot);
  $('#training-error').textContent='';
  try{
   await api('/api/admin/people/other-faces/decide',payload);
   clearTrainingRetry(slot);
+  if(stale())return;
   toast(action==='return'?'Returned to Other faces':'Saved');
+  // The new person goes into the family list, so the "This is…" choices are read again.
+  if(action==='new'){await loadFacesFamily(true);if(stale())return}
   await loadOtherFaces(otherFacesTab);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadOtherFaces(otherFacesTab);
-  else $('#training-error').textContent=err.message;
+  if(stale())return;
+  if(err.status===409){
+   await loadOtherFaces(otherFacesTab);
+   if(version===navigation)toast(err.message||'The album changed. Showing the latest list.');
+  }else $('#training-error').textContent=err.message;
  }
 }
 function forgetRecoveryNote(rec){
@@ -2429,14 +2475,21 @@ function forgetRecoveryNote(rec){
  const when=rec.at?fmt(rec.at):'';
  return when?`Requests to forget a person made after ${when} are not in this backup. Check People.`:'Requests to forget a person made after this backup are not in this backup. Check People.';
 }
+// A check is finished when the service sends its errors (passed, not passed, or paused after it finished).
+// Before that, only the progress is shown: no bound can be given yet.
 function autoNameAuditText(person){
  const name=person.name||person.member,a=person.audit;
- if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`;
- if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`;
- if(a.state==='running'||a.state==='insufficient')return `${name}: checked ${a.checked||0} of ${a.candidates||0} — not enough data yet.`;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
- const errPart=(a.errors||0)===0?'no errors':`errors: ${a.errors}`;
- return `${name}: checked ${a.checked||0} of ${a.candidates||0}, ${errPart}, upper bound ${pct(a.bound)} (target ${pct(a.target)}).`;
+ const finished=!!a&&a.errors!=null;
+ const progress=!a?'':a.planned
+  ?`checked ${a.checked||0} of ${a.planned} needed (candidates: ${a.candidates||0})`
+  :`checked ${a.checked||0} of ${a.candidates||0}`;
+ const result=finished?`${progress}, ${(a.errors||0)===0?'no errors':`errors: ${a.errors}`}, upper bound ${pct(a.bound)} (target ${pct(a.target)})`:'';
+ if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'');
+ if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`;
+ if(!finished)return `${name}: ${progress} — not enough data yet.`;
+ if(a.state==='passed')return `${name}: ${result}. The check passed.`;
+ return `${name}: ${result}. This check did not pass; automatic naming stays off.`;
 }
 function drawAutoName(){
  const box=$('#training-autoname'),list=$('#autoname-list'),status=$('#autoname-status');
@@ -2448,18 +2501,19 @@ function drawAutoName(){
  const recovering=recCount>0;
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
-  ?`Recognition is paused because ${recCount} people were forgotten after this backup was made. Choose a recovery action below before using automatic naming.`
+  ?`People forgotten after this backup was made: ${recCount}. Recognition is paused. Choose a recovery action below before using automatic naming.`
   :(people.length?'Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.':'No people ready for automatic naming yet.');
  const recoveryBanner=recovering
-  ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`After this backup was taken, ${recCount} people were forgotten. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
+  ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`People forgotten after this backup was made: ${recCount}. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
   :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
  list.innerHTML=recoveryBanner+people.map(p=>{
   const canEnable=p.audit?.state==='passed'&&!p.paused;
   const recent=Array.isArray(p.recent)?p.recent:[];
+  // Turn on is not shown at all until this person's check has passed.
   const toggleBtn=p.enabled
    ?`<button type="button" class="text-button" data-autoname-toggle="${esc(p.member)}" data-next="off"${disAttr}>Turn off automatic naming</button>`
    :canEnable
-    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Turn on automatic naming for ${esc(p.name||p.member)}</button>`
+    ?`<button type="button" class="primary" data-autoname-toggle="${esc(p.member)}" data-next="on"${disAttr}>Turn on automatic naming: ${esc(p.name||p.member)}</button>`
     :'';
   const auditBtn=!p.enabled&&p.audit?.state==='none'?`<button type="button" class="text-button" data-autoname-audit="${esc(p.member)}"${disAttr}>Start verification</button>`:'';
   const checkBtn=p.audit?.state==='running'
@@ -2479,46 +2533,54 @@ function drawAutoName(){
  box.hidden=false;
 }
 async function loadAutoName(){
+ const version=navigation,load=++autoNameLoad;
  $('#training-error').textContent='';
  try{
-  autoNameState=await api('/api/admin/people/auto-name');
+  const state=await api('/api/admin/people/auto-name');
+  if(version!==navigation||load!==autoNameLoad)return;
+  autoNameState=state;
   drawAutoName();
  }catch(err){
+  if(version!==navigation||load!==autoNameLoad)return;
   if(err.status===404){autoNameState=null;$('#training-autoname').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
 }
-async function toggleAutoName(member,enabled){
- if(autoNameState?.recovery?.count>0)return;
+// Every Automatic naming write: its reply is dropped after logout or once a newer list was asked for.
+// On 409 the list is read again and the service's reason is shown.
+async function autoNameWrite(slot,url,body,done,{check=false,member=''}={}){
+ const version=navigation,load=autoNameLoad,checkLoad=autoNameCheckLoad;
+ const stale=()=>version!==navigation||load!==autoNameLoad||(check&&checkLoad!==autoNameCheckLoad);
  $('#training-error').textContent='';
- const slot=`autoname:${member}`;
  const retry=trainingRetryFor(slot);
  try{
-  await api('/api/admin/people/auto-name/toggle',{member,enabled,revision:autoNameState?.revision??0,retry});
+  const r=await api(url,Object.assign({},body,{retry}));
   clearTrainingRetry(slot);
-  toast(enabled?'Automatic naming turned on':'Automatic naming turned off');
-  await loadAutoName();
+  if(stale())return;
+  await done(r);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadAutoName();
-  else $('#training-error').textContent=err.message;
+  if(stale())return;
+  if(err.status===409){
+   await loadAutoName();
+   if(check&&member&&version===navigation)await loadAutoNameCheck(member);
+   if(version===navigation)toast(err.message||'The album changed. Showing the latest list.');
+  }else $('#training-error').textContent=err.message;
  }
+}
+async function toggleAutoName(member,enabled){
+ if(autoNameState?.recovery?.count>0)return;
+ await autoNameWrite(`autoname:${member}`,'/api/admin/people/auto-name/toggle',{member,enabled,revision:autoNameState?.revision??0},async()=>{
+  toast(enabled?'Automatic naming turned on':'Automatic naming turned off');
+  await loadAutoName();
+ });
 }
 async function removeAutoName(face,photo,member){
  if(autoNameState?.recovery?.count>0)return;
- $('#training-error').textContent='';
- const slot=`autoname-remove:${member}:${face}`;
- const retry=trainingRetryFor(slot);
- try{
-  const r=await api('/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0,retry});
-  clearTrainingRetry(slot);
+ await autoNameWrite(`autoname-remove:${member}:${face}`,'/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0},async r=>{
   toast(r&&r.paused?'Name removed. Automatic naming paused for this person.':'Name removed');
   await loadAutoName();
- }catch(err){
-  if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadAutoName();
-  else $('#training-error').textContent=err.message;
- }
+ });
 }
 function drawAutoNameCheck(){
  const box=$('#autoname-check');
@@ -2530,41 +2592,45 @@ function drawAutoNameCheck(){
  const ready=items.every(it=>['yes','no','unsure'].includes(autoNameCheckAnswers.get(String(it.face))));
  const rows=items.map(it=>{
   const fid=String(it.face),cur=autoNameCheckAnswers.get(fid)||'';
-  const url=it.crop||`/api/admin/people/${encodeURIComponent(fid)}/crop`;
+  // Always the admin crop route for this face; the page does not follow addresses sent with the batch.
+  const url=`/api/admin/people/${encodeURIComponent(fid)}/crop`;
   const media=it.private
    ?`<img hidden data-src="${esc(url)}" alt="Face for review"><button type="button" class="text-button" data-check-reveal>Show photo</button>`
    :`<img src="${esc(url)}" alt="Face for review">`;
   const dis=it.private?' disabled':'';
   return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(fmt(it.date||''))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes"${dis}>Yes, this person</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no"${dis}>Not this person</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Not sure</button></div></div></div>`;
  }).join('');
- box.innerHTML=`<div class="training-round-bar"><strong>Verification batch</strong><span class="muted">Not sure does not count as checked. One wrong match pauses automatic naming.</span><div class="training-round-nav"><button type="button" class="text-button" data-check-close>Close</button></div></div><div class="autoname-recent">${rows}</div><div class="training-card-actions"><button type="button" class="primary" data-check-submit${ready?'':' disabled'}>Save batch</button></div>`;
+ // In a running check, a Not sure answer means the check can no longer pass: the service then needs a new check later.
+ const hint=autoNameCheckState.audit?.state==='running'
+  ?'“Not sure” does not count as checked. If you answer “Not sure”, this check cannot pass, and a new check will be needed later. One wrong match pauses automatic naming.'
+  :'One wrong match pauses automatic naming.';
+ box.innerHTML=`<div class="training-round-bar"><strong>Verification batch</strong><span class="muted">${esc(hint)}</span><div class="training-round-nav"><button type="button" class="text-button" data-check-close>Close</button></div></div><div class="autoname-recent">${rows}</div><div class="training-card-actions"><button type="button" class="primary" data-check-submit${ready?'':' disabled'}>Save batch</button></div>`;
  box.hidden=false;
+}
+function closeAutoNameCheck(){
+ autoNameCheckLoad++;autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
 }
 async function startAutoNameAudit(member){
  if(autoNameState?.recovery?.count>0)return;
- $('#training-error').textContent='';
- const slot=`autoname-audit:${member}`;
- const retry=trainingRetryFor(slot);
- try{
-  await api('/api/admin/people/auto-name/audit',{member,revision:autoNameState?.revision??0,retry});
-  clearTrainingRetry(slot);
+ await autoNameWrite(`autoname-audit:${member}`,'/api/admin/people/auto-name/audit',{member,revision:autoNameState?.revision??0},async()=>{
+  const version=navigation;
   await loadAutoName();
-  await loadAutoNameCheck(member);
- }catch(err){
-  if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadAutoName();
-  else $('#training-error').textContent=err.message;
- }
+  if(version===navigation)await loadAutoNameCheck(member);
+ });
 }
 async function loadAutoNameCheck(member){
  if(autoNameState?.recovery?.count>0)return;
+ const version=navigation,load=++autoNameCheckLoad;
  $('#training-error').textContent='';
  try{
-  autoNameCheckState=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`);
+  const batch=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`);
+  if(version!==navigation||load!==autoNameCheckLoad)return;
+  autoNameCheckState=batch;
   autoNameCheckAnswers.clear();
   drawAutoNameCheck();
   if(!autoNameCheckState?.items?.length)toast('No verification faces waiting right now.');
  }catch(err){
+  if(version!==navigation||load!==autoNameCheckLoad)return;
   if(err.status===404){autoNameCheckState=null;drawAutoNameCheck();return}
   $('#training-error').textContent=err.message;
  }
@@ -2574,68 +2640,51 @@ async function submitAutoNameCheck(){
  const member=autoNameCheckState.member,items=autoNameCheckState.items;
  const answers=items.map(it=>({face:it.face,answer:autoNameCheckAnswers.get(String(it.face))}));
  if(answers.some(a=>!['yes','no','unsure'].includes(a.answer)))return;
- $('#training-error').textContent='';
- const slot=`autoname-check:${member}:${autoNameCheckState.revision}`;
- const retry=trainingRetryFor(slot);
- try{
-  await api('/api/admin/people/auto-name/check',{member,revision:autoNameCheckState.revision,retry,answers});
-  clearTrainingRetry(slot);
-  autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+ await autoNameWrite(`autoname-check:${member}:${autoNameCheckState.revision}`,'/api/admin/people/auto-name/check',{member,revision:autoNameCheckState.revision,answers},async()=>{
+  closeAutoNameCheck();
   toast('Saved');
   await loadAutoName();
- }catch(err){
-  if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409){await loadAutoName();await loadAutoNameCheck(member)}
-  else $('#training-error').textContent=err.message;
- }
+ },{check:true,member});
 }
 async function forgetAutoNamePerson(member,label){
  if(autoNameState?.recovery?.count>0)return;
+ const version=navigation,load=autoNameLoad;
+ const stale=()=>version!==navigation||load!==autoNameLoad;
  $('#training-error').textContent='';
+ let info;
  try{
-  const info=await api(`/api/admin/people/auto-name/forget?member=${encodeURIComponent(member)}`);
-  const detail=`This removes recognition data for ${label||member}: ${info.examples||0} examples, ${info.prints||0} face prints, ${info.confirmations||0} confirmations, and ${info.automatic||0} automatic names. The photos themselves stay untouched in the album.`;
-  if(!await askAdmin('training',`Forget ${label||member}?`,'Forget this person',detail,{danger:true}))return;
-  const slot=`autoname-forget:${member}:${info.revision}`;
-  const retry=trainingRetryFor(slot);
-  try{
-   await api('/api/admin/people/auto-name/forget',{member,revision:info.revision,retry,confirm:true});
-   clearTrainingRetry(slot);
-   autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
-   toast('Recognition data removed for this person.');
-   await loadAutoName();
-  }catch(err){
-   if(!isNetworkError(err))clearTrainingRetry(slot);
-   if(err.status===409)await loadAutoName();
-   else $('#training-error').textContent=err.message;
-  }
+  info=await api(`/api/admin/people/auto-name/forget?member=${encodeURIComponent(member)}`);
  }catch(err){
-  $('#training-error').textContent=err.message;
+  if(!stale())$('#training-error').textContent=err.message;
+  return;
  }
+ if(stale())return;
+ const who=label||member;
+ const detail=`Person: ${who}. Recognition data to be removed: examples: ${info.examples||0}, face prints: ${info.prints||0}, confirmations: ${info.confirmations||0}, automatic names: ${info.automatic||0}. The photos themselves stay untouched in the album.`;
+ if(!await askAdmin('training','Forget this person?','Forget this person',detail,{danger:true}))return;
+ if(stale())return;
+ await autoNameWrite(`autoname-forget:${member}:${info.revision}`,'/api/admin/people/auto-name/forget',{member,revision:info.revision,confirm:true},async()=>{
+  closeAutoNameCheck();
+  toast('Recognition data removed for this person.');
+  await loadAutoName();
+ });
 }
 async function recoverAutoName(action){
  if(action!=='reapply'&&action!=='clear')return;
+ const version=navigation,load=autoNameLoad;
  const count=autoNameState?.recovery?.count||0;
  const title=action==='reapply'?'Apply the later Forgets again?':'Clear recognition data?';
  const confirmLabel=action==='reapply'?'Apply the later Forgets again':'Clear recognition data';
  const detail=action==='reapply'
-  ?`This removes the restored face prints, examples, confirmations, and automatic names for the ${count} people forgotten after this backup before recognition can resume. The photos themselves stay untouched.`
+  ?`People forgotten after this backup: ${count}. This removes their restored face prints, examples, confirmations, and automatic names before recognition can resume. The photos themselves stay untouched.`
   :'This clears all face prints, examples, confirmations, and automatic names restored from this backup before recognition can resume. The photos themselves stay untouched.';
  if(!await askAdmin('training',title,confirmLabel,detail,{danger:true}))return;
- $('#training-error').textContent='';
- const slot=`autoname-recover:${action}:${autoNameState?.revision??0}`;
- const retry=trainingRetryFor(slot);
- try{
-  await api('/api/admin/people/auto-name/recover',{action,revision:autoNameState?.revision??0,retry,confirm:true});
-  clearTrainingRetry(slot);
-  autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();
+ if(version!==navigation||load!==autoNameLoad)return;
+ await autoNameWrite(`autoname-recover:${action}:${autoNameState?.revision??0}`,'/api/admin/people/auto-name/recover',{action,revision:autoNameState?.revision??0,confirm:true},async()=>{
+  closeAutoNameCheck();
   toast(action==='reapply'?'Later Forgets applied again.':'Recognition data cleared.');
   await loadAutoName();
- }catch(err){
-  if(!isNetworkError(err))clearTrainingRetry(slot);
-  if(err.status===409)await loadAutoName();
-  else $('#training-error').textContent=err.message;
- }
+ });
 }
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
 $('#training-cards')?.addEventListener('click',ev=>{
@@ -2655,9 +2704,20 @@ $('#other-faces-tabs')?.addEventListener('click',ev=>{
 });
 $('#other-faces-list')?.addEventListener('click',ev=>{
  const rev=ev.target.closest('[data-face-reveal]');
- if(rev){const tile=rev.closest('.other-face-tile');const img=tile?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
- const b=ev.target.closest('[data-other-act]');if(!b)return;
+ if(rev){
+  ev.preventDefault();
+  const tile=rev.closest('.other-face-tile');const img=tile?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
+  // A private face can be ticked only after its photo was shown.
+  const box=tile?.querySelector('[data-other-face]');if(box)box.disabled=false;
+  rev.remove();return;
+ }
+ const b=ev.target.closest('[data-other-act]');if(!b||b.disabled)return;
  const card=b.closest('.other-face-card');if(card)decideOtherFace(card,b.dataset.otherAct);
+});
+// Confirm stays disabled until a person is chosen.
+$('#other-faces-list')?.addEventListener('change',ev=>{
+ const sel=ev.target.closest?.('[data-other-member]');if(!sel)return;
+ const btn=sel.closest('.other-face-card')?.querySelector('[data-other-act="assign"]');if(btn)btn.disabled=!sel.value;
 });
 $('#autoname-list')?.addEventListener('click',ev=>{
  const rev=ev.target.closest('[data-face-reveal]');
@@ -2679,7 +2739,7 @@ $('#autoname-list')?.addEventListener('click',ev=>{
  }
 });
 $('#autoname-check')?.addEventListener('click',ev=>{
- if(ev.target.closest('[data-check-close]')){autoNameCheckState=null;autoNameCheckAnswers.clear();drawAutoNameCheck();return}
+ if(ev.target.closest('[data-check-close]')){closeAutoNameCheck();return}
  const rev=ev.target.closest('[data-check-reveal]');
  if(rev){
   const row=rev.closest('[data-check-face]');

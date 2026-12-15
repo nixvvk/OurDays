@@ -2181,4 +2181,177 @@ for(const lang of ['en','uk']){
   assert.doesNotMatch(missHtml,/data-autoname-recover="reapply"/);
   assert.doesNotMatch(missHtml,/data-autoname-toggle="anna"[^>]*disabled/);
  });
+
+ test(lang+' admin N7 review fixes: logout closes the face screens, nothing is pre-ticked, a person must be chosen, 409 is shown and finished checks are honest',async()=>{
+  const {ctx,html}=adminPage(lang);
+  const uk=lang==='uk';
+  const el=()=>({
+   hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},
+   replaceChildren(){this.innerHTML='';this.textContent=''}
+  });
+  const nodes={
+   '#admin-training':el(),'#training-cards':el(),'#training-error':el(),'#toast':el(),
+   '#training-other-faces':el(),'#other-faces-list':el(),'#other-faces-status':el(),
+   '#training-autoname':el(),'#autoname-list':el(),'#autoname-status':el(),'#autoname-check':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  const res=(status,payload)=>({ok:status>=200&&status<300,status,json:async()=>payload});
+  const calls=[];let added=false,conflict='';
+  const members=()=>({sourceLanguage:'en',languages:['en','uk'],members:[
+   {id:'anna',name:{en:'Anna',uk:'Анна'},kind:'person',group:'family'},
+   {id:'rex',name:{en:'Rex',uk:'Рекс'},kind:'pet'},
+   ...(added?[{id:'person-0a1b2c',name:{en:'Dana'},group:'relatives'}]:[])
+  ]});
+  const server=async(url,opts={})=>{
+   const method=opts.method||'GET',body=opts.body?JSON.parse(opts.body):null;
+   calls.push({method,url,body});
+   if(method==='POST'&&conflict)return res(409,{error:conflict});
+   if(url==='/api/admin/members')return res(200,members());
+   if(url.startsWith('/api/admin/people/other-faces?'))return res(200,{revision:'r1',total:1,items:[
+    {id:'g1',photos:1,events:2,years:[2024],oftenWith:['anna'],faces:[
+     {face:'701',photo:'p1',date:'2024-04-01',crop:'/api/admin/people/701/crop'},
+     {face:'702',photo:'p2',date:'2024-05-01',crop:'/api/admin/people/702/crop',private:true}]}]});
+   if(url==='/api/admin/people/other-faces/decide'){if(body.action==='new')added=true;return res(200,{ok:true,member:'person-0a1b2c',confirmed:body.faces.length,remaining:1})}
+   if(url==='/api/admin/people/auto-name')return res(200,{revision:'a1',people:[
+    {member:'anna',name:'Anna',enabled:false,paused:false,controls:0,audit:{state:'running',checked:40,candidates:400,planned:100,errors:null,bound:null,target:0.03},recent:[]}]});
+   if(url.startsWith('/api/admin/people/auto-name/check?'))return res(200,{revision:'a1',member:'anna',audit:{state:'running',checked:40,candidates:400,planned:100,errors:null,bound:null,target:0.03},items:[
+    {face:'801',photo:'p8',date:'2026-02-01',crop:'https://elsewhere.example/steal.jpg',private:false}]});
+   if(method==='POST'&&url.startsWith('/api/admin/people/auto-name/'))return res(200,{ok:true,paused:false});
+   return res(404,{error:'Not found'});
+  };
+  ctx.fetch=server;
+
+  // 3. Other faces reads the family list when the Members tool was never opened, and starts at a blank choice.
+  assert.equal(vm.runInContext('family',ctx),null);
+  await ctx.loadOtherFaces('open');
+  assert.equal(calls[0].url,'/api/admin/members');
+  let list=nodes['#other-faces-list'].innerHTML;
+  assert.ok(list.includes(`<option value="" selected>${uk?'Виберіть людину':'Choose a person'}</option>`),list);
+  assert.ok(list.includes(`<option value="anna">${uk?'Анна':'Anna'}</option>`),list);
+  assert.doesNotMatch(list,/value="rex"/,'pets are never offered');
+  assert.match(list,/data-other-act="assign" disabled/);
+  const agreement=ctx.facesAgreementBlock({agreement:[{member:'anna',checked:20,wrong:0,per100:0,policy:'person'}]});
+  assert.ok(agreement.includes(uk?'Анна':'Anna'),agreement);
+  assert.doesNotMatch(agreement,/object Object/);
+
+  // 2. No face starts ticked, and a private face cannot be ticked before Show photo.
+  assert.doesNotMatch(list,/\schecked/);
+  assert.match(list,/data-other-face="702" disabled/);
+  assert.doesNotMatch(list,/data-other-face="701" disabled/);
+  assert.doesNotMatch(list,/\ssrc="[^"]*702/);
+  const card=(member,boxes)=>({dataset:{otherGroup:'g1',otherPhotos:'1'},
+   querySelectorAll:()=>boxes.map(([face,disabled])=>({dataset:{otherFace:face},disabled})),
+   querySelector:sel=>sel==='[data-other-member]'?{value:member}:sel==='[data-other-new-name]'?{value:'Dana'}:sel==='[data-other-new-group]'?{value:'relatives'}:null});
+  calls.length=0;
+  await ctx.decideOtherFace(card('',[['701',false]]),'assign');
+  assert.equal(calls.length,0,'no person chosen: nothing is sent');
+  await ctx.decideOtherFace(card('anna',[]),'assign');
+  assert.equal(calls.length,0,'no face ticked: nothing is sent');
+  assert.notEqual(nodes['#training-error'].textContent,'');
+  await ctx.decideOtherFace(card('anna',[['701',false],['702',true]]),'assign');
+  assert.deepEqual(calls[0].body.faces,['701'],'only ticked faces that could be seen are sent');
+  assert.equal(calls[0].body.member,'anna');
+
+  // After New person the family list is read again, so the new person can be chosen at once.
+  calls.length=0;
+  await ctx.decideOtherFace(card('',[['701',false]]),'new');
+  assert.equal(calls[0].url,'/api/admin/people/other-faces/decide');
+  assert.ok(calls.some(c=>c.url==='/api/admin/members'),'members are reloaded');
+  assert.ok(nodes['#other-faces-list'].innerHTML.includes('<option value="person-0a1b2c">Dana</option>'));
+
+  // Card counts go through esc().
+  assert.match(String(ctx.drawOtherFaces),/\$\{esc\(photoWord\(count\)\)\} · \$\{esc\(eventWord\(/);
+
+  // 4. Every N7 write that meets 409 reloads and shows the service's reason.
+  const reason='Someone else changed this list';
+  for(const [name,run,reload] of [
+   ['decide',()=>ctx.decideOtherFace(card('anna',[['701',false]]),'assign'),'/api/admin/people/other-faces?'],
+   ['toggle',()=>ctx.toggleAutoName('anna',true),'/api/admin/people/auto-name'],
+   ['audit',()=>ctx.startAutoNameAudit('anna'),'/api/admin/people/auto-name'],
+   ['remove',()=>ctx.removeAutoName('901','p9','anna'),'/api/admin/people/auto-name']
+  ]){
+   await ctx.loadAutoName();
+   conflict=reason;nodes['#toast'].textContent='';calls.length=0;
+   await run();
+   conflict='';
+   assert.equal(nodes['#toast'].textContent,reason,name);
+   assert.ok(calls.some(c=>c.method==='GET'&&c.url.startsWith(reload)),name+' reloads');
+  }
+  await ctx.loadAutoNameCheck('anna');
+  vm.runInContext(`autoNameCheckAnswers.set('801','yes')`,ctx);
+  conflict=reason;nodes['#toast'].textContent='';calls.length=0;
+  await ctx.submitAutoNameCheck();
+  conflict='';
+  assert.equal(nodes['#toast'].textContent,reason);
+  assert.ok(calls.some(c=>c.method==='GET'&&c.url.startsWith('/api/admin/people/auto-name/check?')),'the batch is read again');
+
+  // 6. The check batch uses the admin crop route for the face, and says plainly what Not sure does.
+  await ctx.loadAutoNameCheck('anna');
+  const batch=nodes['#autoname-check'].innerHTML;
+  assert.doesNotMatch(batch,/elsewhere/);
+  assert.match(batch,/src="\/api\/admin\/people\/801\/crop"/);
+  const notSure=uk?'Не знаю':'Not sure';
+  assert.ok(batch.includes(`data-check-ans="unsure">${notSure}<`));
+  assert.ok(batch.includes(uk?'«Не знаю»':'“Not sure”'),batch);
+  assert.ok(batch.includes(uk?'ця перевірка вже не зможе пройти':'this check cannot pass'),batch);
+  assert.ok(batch.includes(uk?'Набір для перевірки':'Verification batch'));
+  assert.ok(batch.includes(uk?'Зберегти набір':'Save batch'));
+
+  // 5. A finished check shows its numbers, also when it did not pass; "not enough data" only before it finishes.
+  const text=audit=>ctx.autoNameAuditText({member:'anna',name:'Anna',audit});
+  const failed=text({state:'insufficient',checked:99,candidates:400,planned:100,errors:0,bound:0.05,target:0.03});
+  assert.ok(failed.includes('99')&&failed.includes('100')&&failed.includes('400'),failed);
+  assert.ok(failed.includes('5.0%')&&failed.includes('3.0%'),failed);
+  assert.ok(!failed.includes(uk?'даних ще недостатньо':'not enough data yet'),failed);
+  assert.ok(failed.includes(uk?'не пройдена':'did not pass'),failed);
+  const few=text({state:'insufficient',checked:0,candidates:15,planned:100,errors:null,bound:null,target:0.03});
+  assert.ok(few.includes(uk?'даних ще недостатньо':'not enough data yet')&&few.includes('100')&&few.includes('15'),few);
+  assert.doesNotMatch(few,/%/);
+  const running=text({state:'running',checked:40,candidates:400,planned:100,errors:null,bound:null,target:0.03});
+  assert.ok(running.includes('40')&&running.includes('100'),running);
+  assert.doesNotMatch(running,/%/);
+  const passed=text({state:'passed',checked:100,candidates:400,planned:100,errors:0,bound:0.028,target:0.03});
+  assert.ok(passed.includes('2.8%')&&passed.includes(uk?'Перевірку пройдено':'The check passed'),passed);
+
+  // Plural-free wording: no "1 people", no declined names after "для".
+  vm.runInContext(`autoNameState={revision:'a2',recovery:{count:1},people:[{member:'anna',name:'Anna',enabled:false,paused:false,controls:0,audit:{state:'passed',checked:100,candidates:400,planned:100,errors:0,bound:0.028,target:0.03},recent:[]}]}`,ctx);
+  ctx.drawAutoName();
+  assert.doesNotMatch(nodes['#autoname-status'].textContent+nodes['#autoname-list'].innerHTML,/1 people|1 людей|для Anna/);
+  assert.ok(nodes['#autoname-list'].innerHTML.includes(uk?'Увімкнути автоназивання: Anna':'Turn on automatic naming: Anna'));
+  ctx.fetch=async(url,opts={})=>url.startsWith('/api/admin/people/auto-name/forget?')?res(200,{revision:'f1',examples:1,prints:1,confirmations:1,automatic:1}):server(url,opts);
+  vm.runInContext(`autoNameState.recovery=null`,ctx);
+  let forgetText='';ctx.askAdmin=async(_s,title,_b,d)=>{forgetText=title+' '+d;return false};
+  await ctx.forgetAutoNamePerson('anna','Anna');
+  assert.doesNotMatch(forgetText,/1 прикладів|1 examples|для Anna|Забути Anna/);
+  assert.ok(forgetText.includes('Anna'));
+  ctx.fetch=server;
+  assert.ok(html.includes(uk?'>Очікують<':'>Waiting to be named<'));
+  assert.ok(nodes['#other-faces-list'].innerHTML.includes(`placeholder="${uk?'Ім’я':'Name'}"`));
+
+  // 1. Logout closes Other faces, Automatic naming and the check batch, and forgets them.
+  assert.match(String(ctx.showLogin),/resetFacesTraining\(\)/);
+  await ctx.loadOtherFaces('open');await ctx.loadAutoName();await ctx.loadAutoNameCheck('anna');
+  ctx.resetFacesTraining();
+  for(const id of ['#training-other-faces','#training-autoname','#autoname-check'])assert.equal(nodes[id].hidden,true,id);
+  for(const id of ['#other-faces-list','#autoname-list','#autoname-check'])assert.equal(nodes[id].innerHTML,'',id);
+  for(const name of ['otherFacesState','autoNameState','autoNameCheckState'])assert.equal(vm.runInContext(name,ctx),null,name);
+  // Late replies after logout are dropped: loads and writes.
+  const hold=()=>{let release;ctx.fetch=(url,opts)=>new Promise(r=>{release=()=>r(server(url,opts))});return ()=>release()};
+  for(const start of [()=>ctx.loadOtherFaces('later'),()=>ctx.loadAutoName(),()=>ctx.loadAutoNameCheck('anna')]){
+   const release=hold();const late=start();ctx.resetFacesTraining();release();await late;
+  }
+  for(const id of ['#other-faces-list','#autoname-list','#autoname-check'])assert.equal(nodes[id].innerHTML,'',id);
+  for(const name of ['otherFacesState','autoNameState','autoNameCheckState'])assert.equal(vm.runInContext(name,ctx),null,name);
+  vm.runInContext(`autoNameState={revision:'a1',people:[]}`,ctx);
+  nodes['#toast'].textContent='';calls.length=0;
+  {const release=hold();const late=ctx.toggleAutoName('anna',false);ctx.resetFacesTraining();release();await late}
+  assert.equal(nodes['#toast'].textContent,'','a write reply after logout shows nothing');
+  assert.equal(calls.filter(c=>c.method==='GET').length,0,'and reads nothing again');
+  // A slower reply for an older tab does not replace a newer one.
+  ctx.fetch=server;await ctx.loadOtherFaces('open');
+  {const release=hold();const old=ctx.loadOtherFaces('later');ctx.fetch=server;await ctx.loadOtherFaces('open');release();await old}
+  assert.equal(vm.runInContext('otherFacesTab',ctx),'open');
+ });
 }
