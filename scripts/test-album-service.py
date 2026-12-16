@@ -90,6 +90,16 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertFalse(self.root.exists())
         self.assertFalse(self.folder.exists())
 
+    def test_setup_failure_can_be_retried_without_an_album_or_registration(self):
+        attempt = Mock(side_effect=RuntimeError("network"))
+        register = Mock()
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, "network"):
+                manager.install(self.root, self.config, FAMILY, False, attempt, register)
+            self.assertFalse(self.root.exists())
+            self.assertFalse(self.folder.exists())
+        register.assert_not_called()
+
     def test_only_hashed_wheels_from_staged_release(self):
         with patch.object(manager.subprocess, "run") as process:
             manager.install_images(Path(sys.executable), self.base)

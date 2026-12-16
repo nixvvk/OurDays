@@ -38,6 +38,7 @@ All five workflows have read-only permissions (`contents: read`) and can be star
 |---|---|---|---|---|
 | "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
+| "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Setup installs the photo readers
+
+Setting up the album now also installs the readers that find documents, private photos and faces. You no longer set them up by hand. Every file is checked against a fixed fingerprint. After setup the album works without the internet. If a reader is missing or broken, the album still starts and the admin page says how to fix it. Checked: the reader tests, the service tests and the setup rehearsal. No deployment.
+
+Requested by the maintainer. Built by the coding agent, reviewed by the pages agent and the reviewer, and merged by the reviewer.
 ## 2026-12-16 — The test guide was checked by a fresh agent and corrected
 
 An agent with no history of this work followed the new test guide on made-up photos. Every part passed. It found eight places where the steps were unclear or wrong, and those are now fixed. A demo script that silently did nothing in some folders now works. Checked: the docs checker, the demo test and the rehearsal steps again. No deployment.

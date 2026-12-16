@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 import random
 import re
 import time
@@ -10,6 +11,33 @@ try:
     from . import filter_audit, filter_holds, processing, training_journal as journal
 except ImportError:
     import filter_audit, filter_holds, processing, training_journal as journal
+
+def reader_state(uploads, module):
+    """Same four public states for readiness and training, never installation paths."""
+    if uploads is None:
+        return 'off'
+    if module == 'documents':
+        if not getattr(uploads, 'document_check', False) or uploads.ocr_function is not None:
+            return 'needs' if os.environ.get('OURDAYS_TESSERACT') else 'off'
+        return 'done' if uploads.checking_documents else 'needs'
+    if module == 'faces':
+        handler = getattr(uploads, 'processing_handlers', {}).get('faces')
+        reader = getattr(handler, 'reader', None)
+        if reader is None:
+            return 'needs' if os.environ.get('OURDAYS_FACE_STATE') else 'off'
+        if getattr(reader, 'failed', False):
+            return 'needs'
+        return 'done' if os.environ.get('OURDAYS_FACE_STATE') == 'ready' else 'unknown'
+    gate = getattr(uploads, 'screening', None)
+    if not gate:
+        return 'off'
+    if not hasattr(gate, 'python'):
+        return 'unknown'
+    if (gate.failed or uploads.privacy_ok is False or not gate.python.is_file()
+            or not (gate.root / 'privacy_worker.py').is_file() or not (gate.root / 'clip').is_dir()):
+        return 'needs'
+    return 'done' if uploads.privacy_ok else 'unknown'
+
 
 CHOICES = {'documents': ['document', 'screenshot', 'ordinary'],
            'nudity': ['hide', 'keep'], 'faces': ['yes', 'other', 'outside'],
@@ -155,6 +183,8 @@ def dashboard(db, admin=None, *, begin=False):
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:
             modules[-1]['hiddenCount'] = sum(key == m for key, _ in listed)
+        if admin is not None and m in ('faces', 'documents', 'nudity'):
+            modules[-1]['readerState'] = reader_state(getattr(admin.store, 'uploads', None), m)
         if m == 'faces' and admin is not None:
             uploads = getattr(admin.store, 'uploads', None)
             handler = getattr(uploads, 'processing_handlers', {}).get('faces')

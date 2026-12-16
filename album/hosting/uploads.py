@@ -502,7 +502,7 @@ def screenshot_hold():
  return {'suspected':True,'reason':'Looks like a screenshot','screenshot':True}
 
 def ocr(path,languages,*,features=None):
- args=['tesseract',str(Path(path).resolve()),'stdout','-l',languages,'--psm','11','tsv'];options={}
+ args=[os.environ.get('OURDAYS_TESSERACT','tesseract'),str(Path(path).resolve()),'stdout','-l',languages,'--psm','11','tsv'];options={}
  if features is not None:
   try:from . import processing
   except ImportError:import processing
@@ -711,8 +711,13 @@ except ImportError:import screening as protocol
 
 class PrivacyGate:
  """Local, persistent child. No DB handles, filenames or network API in the protocol."""
+ failed=False
  def __init__(self,root):
   self.root=root;self.child=None;self.lock=threading.RLock()
+ @property
+ def python(self):
+  win=self.root/'venv/Scripts/python.exe'
+  return win if os.name=='nt' and win.is_file() else self.root/'venv/bin/python'
  def close(self):
   with self.lock:
    proc,self.child=self.child,None
@@ -726,6 +731,11 @@ class PrivacyGate:
   values=self.exchange(path)
   return protocol.admission(values) if isinstance(values,dict) else values
  def exchange(self,path):
+  result=self._exchange(path)
+  self.failed=result=='unavailable'
+  return result
+ def _exchange(self,path):
+  if os.environ.get('OURDAYS_PRIVACY_STATE')=='failed':return 'unavailable'
   # Called outside the SQLite write transaction. A timeout also covers a stalled pipe.
   import secrets
   with self.lock:
@@ -735,7 +745,7 @@ class PrivacyGate:
     if self.child is None:
      script=self.root/'privacy_worker.py'
      self.legacy=protocol.legacy(script)
-     args=[str(self.root/'venv/bin/python'),'-I','-B',str(script),str(self.root/'clip')]
+     args=[str(self.python),'-I','-B',str(script),str(self.root/'clip')]
      if not self.legacy:args.append('--scores-v1')
      try:from . import processing
      except ImportError:import processing
@@ -783,9 +793,9 @@ class UploadStore:
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
    try:
-    out=subprocess.check_output(['tesseract','--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
+    out=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
     langs=[l for l in ['eng','rus','por'] if l in out.split()]
-    version=subprocess.check_output(['tesseract','--version'],stderr=subprocess.STDOUT,timeout=5)
+    version=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--version'],stderr=subprocess.STDOUT,timeout=5)
     self.reader_version=hashlib.sha256(version).hexdigest()[:16]
     self.available=bool(langs);self.languages='+'.join(langs)
    except (OSError,subprocess.SubprocessError):pass
@@ -828,8 +838,10 @@ class UploadStore:
    except ImportError:import people_generation
    people_generation.observe(con)
    # Remember activation across restarts. Losing the models must never switch protection off.
-   root=self.db.parent/'privacy'
-   if root.is_dir():con.execute('INSERT OR IGNORE INTO privacy_gate VALUES(1)')
+   root=Path(os.environ.get('OURDAYS_PRIVACY_DIR',self.db.parent/'privacy'))
+   state=os.environ.get('OURDAYS_PRIVACY_STATE')
+   if state:self.privacy_ok=state=='ready'
+   if state or root.is_dir():con.execute('INSERT OR IGNORE INTO privacy_gate VALUES(1)')
    if con.execute('SELECT 1 FROM privacy_gate').fetchone():self.screening=PrivacyGate(root)
    if start_worker:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")

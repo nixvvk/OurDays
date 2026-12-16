@@ -55,7 +55,7 @@ def rehearse():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
-    install = [*cli, "install", "--family", str(SOURCE / "album/fixtures/lantern-bay-family.json"), "--port", port]
+    install = [*cli, "install", "--manual-readers", "--family", str(SOURCE / "album/fixtures/lantern-bay-family.json"), "--port", port]
     answer_setup(install)
     manager = Manager(root)
     release = manager.active()

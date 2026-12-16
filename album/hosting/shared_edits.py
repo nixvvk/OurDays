@@ -2086,6 +2086,8 @@ class Admin:
   if not keeper:raise ValueError('Backups are not available in this installation')
   return keeper
  def readiness(self,secure):
+  try:from . import training
+  except ImportError:import training
   # Read only local state. Never probe a backup destination or launch
   # recognition just to draw the overview.
   rows=[]
@@ -2111,21 +2113,15 @@ class Admin:
    passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
    add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))
   if not uploads:
-   for key in ('waiting','originals','documents','privacy'):add(key,'off')
+   for key in ('waiting','originals','documents','privacy','faces'):add(key,'off')
    return {'points':rows}
   with self.store.connect() as db:
    waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]
    gaps=missing_originals(db)
   for key,count in (('waiting',waiting),('originals',gaps)):
    add(key,'needs' if count else 'done',count=count)
-  add('documents','off' if not uploads.document_check or uploads.ocr_function is not None else
-      'done' if uploads.checking_documents else 'needs')
-  if not uploads.screening:add('privacy','off')
-  else:
-   root=uploads.screening.root
-   installed=all((root/part).exists() for part in ('venv/bin/python','privacy_worker.py','clip'))
-   add('privacy','needs' if not installed or uploads.privacy_ok is False else
-       'done' if uploads.privacy_ok else 'unknown')
+  for key in ('documents','privacy','faces'):
+   add(key,training.reader_state(uploads,key))
   return {'points':rows}
  def backup_status(self):return self.backup().status()
  def backup_set(self,payload):
@@ -2727,7 +2723,7 @@ class Admin:
   gate=getattr(getattr(self.store,'uploads',None),'screening',None)
   screening='off'
   if gate:
-   files=('venv/bin/python','privacy_worker.py','clip/text_model.onnx','clip/vision_model.onnx','clip/tokenizer.json')
+   files=(gate.python,'privacy_worker.py','clip/text_model.onnx','clip/vision_model.onnx','clip/tokenizer.json')
    screening='configured' if all((gate.root/item).is_file() for item in files) else 'incomplete'
   return {'people':people,'screening':screening}
  def inbox(self):

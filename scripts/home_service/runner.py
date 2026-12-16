@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from host import read, write
 sys.path.insert(0, str(RELEASE / "album"))
 import home_album
+import readers
 
 
 def load(name):
@@ -41,6 +42,7 @@ def discard_small_post(handler):
 
 
 def run():
+    readers.activate()
     config = load("config.json")
     folder = Path(config.pop("folder"))
     setup = sys.argv[1:] == ["--setup"]

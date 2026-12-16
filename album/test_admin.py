@@ -269,12 +269,16 @@ class TrainingTests(AdminBase):
   def module():
    return next(m for m in self.request(self.root_url)[1]['modules'] if m['module']=='faces')
   self.assertIs(module()['readerConfigured'],False)
+  self.assertEqual(module()['readerState'],'off')
   handler=SimpleNamespace(reader=None)
   service=SimpleNamespace(processing_handlers={'faces':handler})
   with patch.object(self.server.store,'uploads',service,create=True):
    self.assertIs(module()['readerConfigured'],False)
    handler.reader=object()
    self.assertIs(module()['readerConfigured'],True)
+   self.assertEqual(module()['readerState'],'unknown')
+   handler.reader=SimpleNamespace(failed=True)
+   self.assertEqual(module()['readerState'],'needs')
    self.assertEqual(module()['agreement'],[])
 
  def test_retry_is_private_and_resumes_once_from_last_committed_position(self):
@@ -6790,7 +6794,7 @@ class BackupTests(AdminBase):
   def points():
    code,body=self.request(path);self.assertEqual(code,200,body)
    self.assertEqual(set(body),{'points'})
-   self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy'.split())
+   self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy faces'.split())
    for r in body['points']:
     self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else set()))
    self.assertNotIn(str(self.root),str(body))

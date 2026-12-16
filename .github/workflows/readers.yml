@@ -1,0 +1,40 @@
+name: Offline readers on Ubuntu
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 6 * * 2'
+
+permissions:
+  contents: read
+
+jobs:
+  readers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v5
+        with:
+          path: ~/.ourdays-readers/downloads
+          key: ${{ runner.os }}-${{ runner.arch }}-readers-312-${{ hashFiles('album/workers.lock', 'scripts/home_service/requirements.lock', 'album/privacy_worker.py', 'album/recognition/pins.py') }}
+      - name: Install system OCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+      - name: Run the standard setup in a clean environment
+        run: |
+          mkdir -p ~/.ourdays-readers
+          chmod 700 ~/.ourdays-readers
+          python -m venv "$RUNNER_TEMP/album"
+          "$RUNNER_TEMP/album/bin/python" -I -B album/setup_readers.py
+      - name: Check readers on loopback with no external network
+        run: |
+          sudo unshare --net -- sh -ec '
+            ip link set lo up
+            exec runuser -u "$1" -- "$2" -I -B scripts/check-readers.py
+          ' sh "$USER" "$RUNNER_TEMP/album/bin/python"
