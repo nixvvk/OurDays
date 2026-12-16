@@ -783,6 +783,13 @@ class SeveralModelTests(unittest.TestCase):
   with patch('hosting.uploads.several_probability',return_value=.5):
    self.assertTrue(scene_model(training+reserve)['fallback'])
 
+ def test_series_prior_reacts_to_variation_without_borrowing_local_votes(self):
+  from hosting.uploads import scene_model,several_probability
+  rule=scene_model([])
+  self.assertEqual(rule['decisions'],0)
+  self.assertLess(several_probability(rule,[2,3,3,10,10,2,2]),.25)
+  self.assertGreater(several_probability(rule,[5,23,17,42,33,12,6]),.38)
+
  def test_starter_keeps_its_pause_signal_across_the_full_scene_window(self):
   import math
   from hosting.uploads import several_probability,SEVERAL_DEFAULT as rule

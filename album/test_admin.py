@@ -270,6 +270,7 @@ class TrainingTests(AdminBase):
    return next(m for m in self.request(self.root_url)[1]['modules'] if m['module']=='faces')
   self.assertIs(module()['readerConfigured'],False)
   self.assertEqual(module()['readerState'],'off')
+  self.assertIs(module()['startingParameters'],True)
   handler=SimpleNamespace(reader=None)
   service=SimpleNamespace(processing_handlers={'faces':handler})
   with patch.object(self.server.store,'uploads',service,create=True):
@@ -2218,7 +2219,7 @@ class PeopleReviewTests(AdminBase):
       item=json.loads(line);called.append(item['photo'])
       cache.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(called[-1],item['stamp'],VERSION,'[]'))
    else:
-    options['--output'].write_text(json.dumps(dict(interface=2,rule='review-1',names=[],placements=[],people={},
+    options['--output'].write_text(json.dumps(dict(interface=2,rule='review-2',names=[],placements=[],people={},
                                                  cards=[],unknown=[],faces=[])),encoding='utf-8')
   reader.child=fake
   engine=people_live.Live(self.people.admin,reader)

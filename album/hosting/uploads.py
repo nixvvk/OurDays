@@ -197,10 +197,11 @@ def group_features(photos,fingerprints):
  return [len(photos),max(distance),sum(distance)/len(distance),max(colour),sum(colour)/len(colour),sum(pauses),max(pauses)]
 
 # "Would this family keep more than one frame of the group?" A small logistic model over group_features.
-# These starting values were fitted to 1,065 decisions of one family (numbers only); once a family has decided
-# enough groups itself, fit_several learns from its own decisions with a gradually decreasing starter weight.
+# Keep the original feature scales used for learning from local votes.
+# The refitted coefficients are expressed in those coordinates so learning
+# rates and regularization are unchanged. Only local answers count as votes.
 SEVERAL_DEFAULT={'mean':[2.6441,16.6948,14.7157,32.5715,29.6732,5.3765,4.1296],'scale':[1.0237,5.3042,3.6558,10.0807,8.1274,6.9363,5.2251],
- 'weights':[0.7713,0.3347,-0.1237,0.0419,-0.0152,-0.042,0.2078],'bias':-1.9661,'decisions':0}
+ 'weights':[.6248659,.2621502,.1021023,.1593236,-.0262678,.0437989,.0594948],'bias':-1.8416699,'decisions':0}
 SEVERAL_MIN_EACH=8
 SEVERAL_MIN_CHECK=8
 

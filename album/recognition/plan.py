@@ -80,6 +80,9 @@ def plan(data, readings, dimensions=None, *, links=None):
     examples = anchors(labels, faces)
     rule = data['rule']
     limits = Rule(rule['score'], rule['margin'], rule['line'])
+    # A wider gap can support a review suggestion at a lower similarity.
+    # This never relaxes the original gate for eligibility below.
+    wide = Rule(*rule['wideReview'], limits.review) if version == 2 and 'wideReview' in rule else None
     personal, agreement = {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
@@ -88,7 +91,10 @@ def plan(data, readings, dimensions=None, *, links=None):
     def decision(key):
         ranked = ranks.get(key, [])
         chosen = personal.get(known[ranked[0].member-1], limits) if ranked else limits
-        return decide(ranked, chosen, good=True)
+        result = decide(ranked, chosen, good=True)
+        if result == -1 and wide and chosen == limits:
+            return decide(ranked, wide, good=True)
+        return result
 
     # Bound one person's gallery and keep examples from different events.
     selected, counts = [], Counter()
