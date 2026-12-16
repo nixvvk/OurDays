@@ -980,3 +980,10 @@ Show more system names	Показати ще системні імена
  Automatic naming stays off.	 Автоназивання лишається вимкненим.
  Another learning round is needed before a new check.	 Перед новою перевіркою потрібен ще один навчальний раунд.
  No new photos to check yet.	 Нових фото для перевірки поки немає.
+Turn on auto-hide	Увімкнути автоприховування
+Turn off auto-hide	Вимкнути автоприховування
+Verification passed — auto-hide stays off until you turn it on.	Перевірку пройдено — автоприховування залишається вимкненим, доки ви його не увімкнете.
+Auto-hide turned on. Background pass started.	Автоприховування увімкнено. Запущено фоновий прогін.
+Auto-hide turned on	Автоприховування увімкнено
+Auto-hide turned off. Existing holds stay in Hidden by filter until you return them.	Автоприховування вимкнено. Наявні притримання залишаються в розділі «Приховано фільтром», доки ви їх не повернете.
+The album changed. Showing the latest status.	Альбом змінився. Показано актуальний стан.

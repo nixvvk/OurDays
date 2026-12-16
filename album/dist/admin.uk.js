@@ -2012,7 +2012,8 @@ function drawTrainingCards(){
  if(!container)return;
  if(!trainingState||!Array.isArray(trainingState.modules)){container.replaceChildren();return}
  const lead=$('#training-lead');
- const anyPassed=trainingState.modules.some(m=>m.audit?.state==='passed');
+ const isFilterAutoActive=m=>m.audit?.state==='passed'&&m.enabled!==false&&(typeof m.audit?.enabled!=='boolean'||m.audit.enabled===true);
+ const anyPassed=trainingState.modules.some(isFilterAutoActive);
  if(lead)lead.textContent=anyPassed?'Короткі раунди до 10 запитань навчають альбом правил вашої родини. Кожен автоматичний прогін можна скасувати.':'Короткі раунди до 10 запитань навчають альбом правил вашої родини.';
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
@@ -2023,7 +2024,9 @@ function drawTrainingCards(){
   const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
-  const autoTag=isFilterMod?`<span class="training-mode-tag">${m.audit?.state==='passed'&&m.enabled!==false?'Автоприховування активне':'Лише підказки'}</span>`:'';
+  const canToggleAutoHide=isFilterMod&&m.audit?.state==='passed'&&typeof m.audit?.enabled==='boolean';
+  const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Автоприховування активне':'Лише підказки'}</span>`:'';
+  const autoHideReadyNote=canToggleAutoHide&&!m.audit.enabled?'<p class="muted training-audit">Перевірку пройдено — автоприховування залишається вимкненим, доки ви його не увімкнете.</p>':'';
   const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Розпізнавання тексту не встановлено — документи розпізнаються гірше.</p>':'';
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
@@ -2034,17 +2037,22 @@ function drawTrainingCards(){
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
+  const autoHideToggleBtn=canToggleAutoHide
+   ?(m.audit.enabled
+    ?`<button type="button" class="text-button" data-training-act="toggle-auto" data-module="${esc(id)}" data-next="off">Вимкнути автоприховування</button>`
+    :`<button type="button" class="text-button" data-training-act="toggle-auto" data-module="${esc(id)}" data-next="on">Увімкнути автоприховування</button>`)
+   :'';
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   const faceBtns=id==='faces'?'<button type="button" class="text-button" data-training-act="other-faces" data-module="faces">Інші обличчя</button><button type="button" class="text-button" data-training-act="autoname" data-module="faces">Автоназивання</button>':'';
   return `<article class="training-card" data-training-module="${esc(id)}">
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${faceReaderNote}${agreementBlock}
+   ${autoHideReadyNote}${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${faceReaderNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
-    ${auditBtn}${hiddenBtn}${faceBtns}
+    ${auditBtn}${autoHideToggleBtn}${hiddenBtn}${faceBtns}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
    </div>
   </article>`;
@@ -2421,6 +2429,36 @@ async function startTrainingAudit(module){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(err.status===409){await loadTraining();toast(err.message||'Альбом змінився. Показуємо актуальний раунд.')}
   else $('#training-error').textContent=err.message;
+ }finally{trainingBusy=false}
+}
+async function toggleFilterAutoHide(module,enabled){
+ if(trainingBusy||(module!=='documents'&&module!=='nudity'))return;
+ const mod=trainingState?.modules?.find(m=>m.module===module);
+ if(!mod||mod.audit?.state!=='passed'||typeof mod.audit?.enabled!=='boolean')return;
+ const version=navigation;
+ trainingBusy=true;$('#training-error').textContent='';
+ const slot=`filter-toggle:${module}:${mod.revision??0}:${enabled?'on':'off'}`;
+ const retry=trainingRetryFor(slot);
+ try{
+  const res=await api(`/api/admin/training/${encodeURIComponent(module)}/toggle`,{enabled,revision:mod.revision??0,retry});
+  clearTrainingRetry(slot);
+  if(version!==navigation)return;
+  toast(enabled
+   ?(res&&res.run!=null?'Автоприховування увімкнено. Запущено фоновий прогін.':'Автоприховування увімкнено')
+   :'Автоприховування вимкнено. Наявні притримання залишаються в розділі «Приховано фільтром», доки ви їх не повернете.');
+  trainingBusy=false;
+  await loadTraining();
+  return;
+ }catch(err){
+  if(!isNetworkError(err))clearTrainingRetry(slot);
+  if(version!==navigation)return;
+  if(err.status===409){
+   trainingBusy=false;
+   await loadTraining();
+   if(version===navigation)toast(err.message||'Альбом змінився. Показано актуальний стан.');
+   return;
+  }
+  $('#training-error').textContent=err.message;
  }finally{trainingBusy=false}
 }
 // Logout and session expiry: close Other faces, Automatic naming and the check batch, forget every shown face, and drop late replies.
@@ -2808,6 +2846,7 @@ $('#training-cards')?.addEventListener('click',ev=>{
  if(act==='round')openTrainingRound(mod,false);
  else if(act==='more')openTrainingRound(mod,true);
  else if(act==='audit')startTrainingAudit(mod);
+ else if(act==='toggle-auto')toggleFilterAutoHide(mod,b.dataset.next==='on');
  else if(act==='hidden')loadTrainingHidden(mod);
  else if(act==='other-faces')loadOtherFaces('open');
  else if(act==='autoname')loadAutoName();

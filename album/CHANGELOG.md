@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — A switch for automatic hiding on the Training page
+
+After a filter passes its check, the Training page shows "Turn on auto-hide". Until you press it, the filter only suggests. Checked: the page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Filters hide photos only after you switch them on
 
 A document or privacy filter that passes its 60-photo check no longer starts hiding photos by itself. You now turn automatic hiding on yourself. It switches off again after a backup restore, after the rule changes, or when you return a photo it hid by mistake. Checked: the service tests with made-up data, including upgrade and restore. No deployment.
