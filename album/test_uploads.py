@@ -97,14 +97,42 @@ class ScoreProtocolTests(unittest.TestCase):
   self.assertEqual(self.gate(self.response(),legacy=True),'unavailable')
 
  def test_all_signals_and_private_upload_precedence(self):
-  for key in ('context','BUTTOCKS_EXPOSED','ANUS_EXPOSED'):
-   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.99}))),('clear','clear'))
+  from hosting import privacy_rounds as r
+  from types import SimpleNamespace
+  worker=SimpleNamespace(uploads=SimpleNamespace(screening=True))
+  for key,start in [('context',.44),('BUTTOCKS_EXPOSED',.45),('ANUS_EXPOSED',.30)]:
+   item=dict(self.scores,**{key:start})
+   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:start-.001}))),('clear','clear'))
+   self.assertEqual(self.gate(self.response(scores=item)),('hold','clear'))
+   self.assertEqual(r.Privacy.rating(worker,item,{}),('border',0))
+   self.assertIsNone(r.Privacy.auto_kind(worker,item,{}))
+   for zone in self.s.ZONES:
+    self.assertEqual(r.Privacy.auto_kind(worker,dict(item,**{zone:.25}),{}),'sensitive')
   for key in self.s.ZONES:
    self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.25}))),('hold','clear'))
   values=dict(self.scores,erotic=.8,screen=.82)
   self.assertEqual(self.s.classify(values),'question')
   self.assertEqual(self.gate(self.response(scores=values)),('hold','screenshot'))
   self.assertEqual(self.gate(self.response(scores=dict(values,erotic=.79,paper=.93))),('clear','document'))
+
+ def test_review_offsets_are_bounded_and_do_not_weaken_hard_checks(self):
+  from hosting import privacy_rounds as r
+  v=dict(self.scores,context=.46)
+  keep=(v,'keep',None)
+  original=r.fit([keep]*4)
+  self.assertEqual(original['reviewOffsets']['context'],0)
+  newer=r.fit([keep]*5)
+  offsets=newer['reviewOffsets']
+  self.assertEqual(offsets['context'],3)
+  self.assertEqual(self.s.classify(v,None,offsets),'clear')
+  self.assertEqual(self.s.classify(dict(v,erotic=.8),None,offsets),'question')
+  self.assertEqual(self.s.classify(dict(v,**{self.s.ZONES[0]:.25}),None,offsets),'hold')
+  veto=r.fit([keep]*6+[(v,'hide',None)],newer)
+  self.assertEqual(r.fit([keep]*7,veto)['reviewOffsets']['context'],0)
+  self.assertIsNone(r.Privacy.read_rule(json.dumps(dict(newer,model=r.Privacy.model,reviewBlocks=['context']))))
+  self.assertIsNone(r.Privacy.read_rule(json.dumps(dict(newer,model=r.Privacy.model,reviewOffsets={'context':6}))))
+  for key in ('reviewOffsets','reviewBlocks'):del original[key]
+  self.assertIsNotNone(r.Privacy.read_rule(json.dumps(dict(original,model=r.Privacy.model))))
 
  def test_both_readers_run_and_old_requests_keep_their_verdict(self):
   import privacy_worker as worker

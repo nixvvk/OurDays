@@ -5511,6 +5511,27 @@ class HeldInboxTests(AdminBase):
    self.assertNotIn('.47',json.dumps(changed))
    self.assertNotIn('.52',json.dumps(changed))
 
+ def test_context_review_holds_an_incoming_photo_without_auto_hiding_existing_items(self):
+  from hosting import screening
+  from test_uploads import photo_at
+  values=dict.fromkeys(screening.FIELDS,0.)
+  values.update(context=.44)
+  class Reader:
+   def check(self,path):return screening.admission(values)
+   def close(self):pass
+  store=self.server.uploads
+  store.screening=Reader()
+  batch,key=self.send(photo_at(17,'2020-05-04T11:00:00'))
+  status,data=self.state(key)
+  self.assertEqual((status,data['privacy']),('similar','hold'))
+  worker=store.processing_handlers['nudity']
+  self.assertEqual(worker.rating(values,{}),('border',0))
+  self.assertIsNone(worker.auto_kind(values,{}))
+  self.assertNotIn('context',json.dumps(data))
+  with store.connect() as db:
+   self.assertIn('upload-'+key,worker.waiting(db))
+   self.assertFalse(db.execute("SELECT count(*) FROM photo_hold WHERE reason='nudity'").fetchone()[0])
+
  def test_private_round_hides_one_and_releases_only_its_own_reason(self):
   from hosting import privacy_rounds,training
   admin=self.server.admin
