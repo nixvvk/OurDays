@@ -1716,7 +1716,7 @@ function drawOverview(library,inbox,groups,copy){
  }
 }
 const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
-const READY_KNOWN=new Set(READY_ORDER);
+const READY_KNOWN=new Set([...READY_ORDER,'faces']);
 const READY_STATES=new Set(['done','needs','off','unknown']);
 function normalizeReady(payload){
  if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
@@ -1729,7 +1729,9 @@ function normalizeReady(payload){
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
  }
- return READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ const list=READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ if(byId.has('faces'))list.push(byId.get('faces'));
+ return list;
 }
 function readyInfo(point){
  const n=value=>value.toLocaleString(Locale.locale);
@@ -1742,8 +1744,9 @@ function readyInfo(point){
   restoreCheck:{title:'Last restore check',href:'#admin-backup',action:'Open Backup',done:point.at?`Last checked: ${fmtDate(point.at)}`:'The latest backup passed its restore check.',needs:point.at?`Check needed. Last checked: ${fmtDate(point.at)}`:'Run a restore check on the latest backup.',off:'No backup to check yet.',unknown:'Could not check right now.'},
   waiting:{title:'Files still waiting',href:'#admin-held',action:'Open Sort imports',done:'No uploaded files are waiting to finish.',needs:typeof point.count==='number'?`Files not safely in the album yet: ${n(point.count)}`:'Some uploaded files have not finished yet.',off:'Off',unknown:'Could not check right now.'},
   originals:{title:'Missing originals',href:'#admin-backup',action:'Open Backup',done:'Every published upload has its original stored.',needs:typeof point.count==='number'?`Published uploads missing an original: ${n(point.count)}`:'Some published uploads are missing their original file.',off:'Off',unknown:'Could not check right now.'},
-  documents:{title:'Document and screenshot check',href:'#admin-settings',action:'Open Album settings',done:'Checks new uploads for documents and screenshots.',needs:'Document check failed or needs attention.',off:'Off. Check uploads for private papers yourself.',unknown:'Could not check right now.'},
-  privacy:{title:'Optional privacy check',href:'#admin-settings',action:'Open Album settings',done:'Checks new uploads for private content.',needs:'Privacy check failed or needs attention.',off:'Off. Optional — check uploads yourself.',unknown:'Could not check right now.'}
+  documents:{title:'Document and screenshot check',href:'#admin-training',action:'Open Training',done:'Active. Checks new uploads for documents and screenshots.',needs:'Unavailable. Check that Tesseract with English data runs on this computer, then restart the album.',off:'Missing. Install Tesseract with English data and restart the album.',unknown:'Not verified yet. Check uploads for private papers yourself until verified.'},
+  privacy:{title:'Private content check',href:'#admin-training',action:'Open Training',done:'Active. Checks new uploads for private content.',needs:'Unavailable. Run setup_readers.py to repair the private content reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Run setup_readers.py or check uploads yourself until verified.'},
+  faces:{title:'Face recognition',href:'#admin-training',action:'Open Training',done:'Active. Reads faces locally and suggests family members.',needs:'Unavailable. Run setup_readers.py to repair the face reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Check the face reader setup and restart the album.'}
  };
  return entries[point.id];
 }
@@ -2007,6 +2010,44 @@ async function retryProcessingJobs(revision){
   }
  }finally{trainingBusy=false}
 }
+function trainingReaderNote(id,m){
+ const rs=typeof m.readerState==='string'&&READY_STATES.has(m.readerState)?m.readerState:'';
+ if(rs){
+  const copy={
+   documents:{
+    done:'Document reader: active.',
+    off:'Document reader missing. Install Tesseract with English data and restart the album.',
+    needs:'Document reader unavailable. Check that Tesseract with English data runs on this computer, then restart the album.',
+    unknown:'Document reader not verified yet. Check uploads for private papers yourself until verified.'
+   },
+   nudity:{
+    done:'Private content reader: active.',
+    off:'Private content reader missing. Run setup_readers.py in the album environment and restart the album.',
+    needs:'Private content reader unavailable. Run setup_readers.py to repair it, then restart the album.',
+    unknown:'Private content reader not verified yet. Run setup_readers.py or check uploads yourself until verified.'
+   },
+   faces:{
+    done:'Face reader: active.',
+    off:'Face reader missing. Run setup_readers.py in the album environment and restart the album.',
+    needs:'Face reader unavailable. Run setup_readers.py to repair it, then restart the album.',
+    unknown:'Face reader not verified yet. Check the face reader setup and restart the album.'
+   }
+  }[id];
+  if(!copy)return '';
+  const cls=rs==='off'||rs==='needs'?'training-ocr-note':'muted training-audit';
+  return `<p class="${cls}">${esc(copy[rs])}</p>`;
+ }
+ if(id==='documents'&&m.ocr===false)return '<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>';
+ if(id==='nudity'&&m.enabled===false)return '<p class="training-ocr-note">Private screening is turned off on this computer.</p>';
+ if(id==='faces'&&m.readerConfigured===false)return '<p class="training-ocr-note">No face reader set up.</p>';
+ return '';
+}
+function trainingStartingNote(m){
+ if(m.startingParameters!==true)return '';
+ return (m.answers>0||m.rounds>0)
+  ?'<p class="muted training-audit">Built-in starting parameters are fine-tuned by your family’s answers.</p>'
+  :'<p class="muted training-audit">Starts from built-in starting parameters. Your answers fine-tune it for your family.</p>';
+}
 function drawTrainingCards(){
  const container=$('#training-cards');
  if(!container)return;
@@ -2020,20 +2061,19 @@ function drawTrainingCards(){
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Scoring in the background (${m.progress.done||0} of ${m.progress.total})…`:'Scoring in the background…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
-  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} questions waiting · ${coverVotes}`:`${m.pending} questions waiting`):m.audit?.state==='passed'?(coverVotes?`Configured · ${m.rounds||0} rounds · ${coverVotes}`:`Configured · ${m.rounds||0} rounds`):coverVotes||(m.answers>0||m.rounds>0?`Learning: ${m.answers||0} answers`:'Not configured yet');
+  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} questions waiting · ${coverVotes}`:`${m.pending} questions waiting`):m.audit?.state==='passed'?(coverVotes?`Configured · ${m.rounds||0} rounds · ${coverVotes}`:`Configured · ${m.rounds||0} rounds`):coverVotes||(m.answers>0||m.rounds>0?`Learning: ${m.answers||0} answers`:m.startingParameters===true?'Starting parameters':'Not configured yet');
   const primaryLabel=m.pending>0?'Start round':'Another round';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
   const canToggleAutoHide=isFilterMod&&m.audit?.state==='passed'&&typeof m.audit?.enabled==='boolean';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Auto-hide active':'Suggestions only'}</span>`:'';
   const autoHideReadyNote=canToggleAutoHide&&!m.audit.enabled?'<p class="muted training-audit">Verification passed — auto-hide stays off until you turn it on.</p>':'';
-  const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Text recognition is not installed — documents are found less reliably.</p>':'';
+  const readerNote=trainingReaderNote(id,m);
+  const startingNote=trainingStartingNote(m);
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
-  const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Private screening is turned off on this computer.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — the learned rule did not beat it on checked examples.</p>':'';
-  const faceReaderNote=id==='faces'&&m.readerConfigured===false?'<p class="training-ocr-note">No face reader set up.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
@@ -2048,7 +2088,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${autoHideReadyNote}${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${faceReaderNote}${agreementBlock}
+   ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
