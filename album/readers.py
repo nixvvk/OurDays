@@ -11,6 +11,14 @@ MARKER = Path(sys.prefix) / "ourdays-readers.json"
 PYTHON = "Scripts/python.exe" if os.name == "nt" else "bin/python"
 
 
+def say(english, ukrainian, suffix=""):
+    """Keep progress readable on legacy Windows pipes without changing the caller's stream."""
+    try:
+        print(f"{english} / {ukrainian}{suffix}", flush=True)
+    except UnicodeEncodeError:
+        print((english + suffix).encode("ascii", "backslashreplace").decode("ascii"), flush=True)
+
+
 def ocr():
     exe = shutil.which("tesseract")
     if not exe:
@@ -25,11 +33,11 @@ def ocr():
 
 
 def guidance():
-    print("OCR unavailable. Install Tesseract with English and run setup again. "
-          "Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-eng. "
-          "macOS: brew install tesseract. Windows: install Tesseract and add it to PATH.\n"
-          "Немає розпізнавання тексту. Встановіть Tesseract з англійською мовою, "
-          "додайте його до PATH і повторіть налаштування.", flush=True)
+    say("OCR unavailable. Install Tesseract with English and run setup again. "
+        "Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-eng. "
+        "macOS: brew install tesseract. Windows: install Tesseract and add it to PATH.",
+        "Немає розпізнавання тексту. Встановіть Tesseract з англійською мовою, "
+        "додайте його до PATH і повторіть налаштування.")
 
 
 def probe(root, kind):
@@ -51,8 +59,6 @@ def probe(root, kind):
 
 def activate(marker=MARKER):
     """Called before opening the album. Preserve unconfigured legacy installations."""
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(errors="replace")
     if not marker.exists():
         return
     os.environ.pop("OURDAYS_TESSERACT", None)
@@ -74,14 +80,14 @@ def activate(marker=MARKER):
         os.environ["OURDAYS_FACE_PYTHON"] = str(root / "venv" / PYTHON)
         os.environ["OURDAYS_FACE_MODELS"] = str(root / "face")
     else:
-        print("Face reader not ready. Rerun setup. Зчитувач облич не готовий. Повторіть налаштування.")
+        say("Face reader not ready. Rerun setup.", "Зчитувач облич не готовий. Повторіть налаштування.")
     # Once requested, a missing or broken screening worker must hold uploads.
     if root and probe(root, "privacy"):
         os.environ["OURDAYS_PRIVACY_DIR"] = str(root)
         os.environ["OURDAYS_PRIVACY_STATE"] = "ready"
     else:
         os.environ["OURDAYS_PRIVACY_STATE"] = "failed"
-        print("Privacy check not ready. Rerun setup. Перевірка приватності не готова. Повторіть налаштування.")
+        say("Privacy check not ready. Rerun setup.", "Перевірка приватності не готова. Повторіть налаштування.")
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--test-faces"]:

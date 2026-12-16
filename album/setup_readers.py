@@ -22,14 +22,6 @@ LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
 
 
-def say(english, ukrainian, suffix=""):
-    """Keep progress readable on legacy Windows pipes without changing the caller's stream."""
-    try:
-        print(f"{english} / {ukrainian}{suffix}", flush=True)
-    except UnicodeEncodeError:
-        print((english + suffix).encode("ascii", "backslashreplace").decode("ascii"), flush=True)
-
-
 def sources():
     for name, size, digest in CLIP_FILES:
         path = ("onnx/" if name.endswith(".onnx") else "") + name
@@ -55,7 +47,7 @@ def asset(cache, name, limit, digest, url):
             return path
         except ValueError:
             pass
-    say("Downloading", "Завантаження", f" {name}")
+    readers.say("Downloading", "Завантаження", f" {name}")
     fetch = urllib.request.build_opener(SecureRedirect())
     try:
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as out:
@@ -100,9 +92,9 @@ def install(base, marker, *, workers_only=False, manual=False):
     if not workers_only:
         packages(sys.executable, BASE, cache)
     if manual:
-        say("Manual readers. No model downloads.", "Моделі не завантажено.")
+        readers.say("Manual readers. No model downloads.", "Моделі не завантажено.")
         return
-    say("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
+    readers.say("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
         "NudeNet 3.4.2 terms unclear (MIT / AGPL-3).",
         "Локальні моделі, приблизно 660 МБ. Умови NudeNet неясні.")
     binary = readers.ocr()
@@ -139,7 +131,7 @@ def install(base, marker, *, workers_only=False, manual=False):
     with tempfile.NamedTemporaryFile(dir=marker.parent, delete=False) as f:
         f.write(json.dumps({"directory": str(root), "ocr": binary}).encode("utf-8"))
     os.replace(f.name, marker)
-    say("Offline self-tests passed.", "Локальні перевірки пройдено.")
+    readers.say("Offline self-tests passed.", "Локальні перевірки пройдено.")
 
 
 def main():

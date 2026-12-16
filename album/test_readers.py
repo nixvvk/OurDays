@@ -69,6 +69,23 @@ class SetupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.SecureRedirect().redirect_request(None, None, 302, "", {}, "http://example.invalid/")
 
+    def test_missing_ocr_and_failed_readers_are_readable_on_legacy_console(self):
+        buf = io.BytesIO()
+        with io.TextIOWrapper(buf, encoding="cp1252", errors="strict") as stream, \
+                patch.object(setup.sys, "stdout", stream), patch.object(setup, "packages"), \
+                patch.object(readers, "ocr", return_value=None), \
+                patch.object(setup, "sources", side_effect=RuntimeError("reached download step")):
+            with self.assertRaisesRegex(RuntimeError, "reached download step"):
+                setup.install(self.root / "models", self.marker)
+            self.marker.write_bytes(b"{")
+            readers.activate(self.marker)
+            text = buf.getvalue().decode("cp1252")
+            self.assertIn("Install Tesseract", text)
+            self.assertIn("Windows", text)
+            self.assertIn("Face reader not ready", text)
+            self.assertIn("Privacy check not ready", text)
+            self.assertEqual(stream.errors, "strict")
+
     def test_pip_uses_hashes_and_local_cache(self):
         with patch.object(subprocess, "run") as run:
             setup.packages("python", setup.LOCK, self.root)
