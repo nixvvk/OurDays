@@ -81,6 +81,10 @@ func checkTakeoutZip() throws {
     var policy = Policy()
     policy.rules[first.cards.first!] = .include
     policy.favoritesOnly = true
+    precondition(policy.plan(export.catalog).ready.isEmpty)
+    do { _ = try export.image(first); preconditionFailure("Archive bytes exposed before opt-in") }
+    catch ImportProblem.changed {}
+    policy.skipArchived = false
     precondition(policy.plan(export.catalog).ready == [first])
     policy.skipArchived = true
     precondition(policy.plan(export.catalog).ready.isEmpty)
@@ -89,15 +93,19 @@ func checkTakeoutZip() throws {
     precondition(loaded.evaluate(first) == .skip)
     policy.skipArchived = nil
     let old = try JSONDecoder().decode(Policy.self, from: JSONEncoder().encode(policy))
-    precondition(old.evaluate(first) == .ready)
+    precondition(old.evaluate(first) == .skip)
     try sampleZip(name+".json", Data(#"{"people":[{"name":"Sky"}],"favorited":true,"trashed":true}"#.utf8)).write(to: urls[1])
     let trashed = try read(urls)
     precondition(trashed.catalog.shots.contains { $0.hidden } && old.plan(trashed.catalog).ready.isEmpty)
+    do { _ = try trashed.thumbnail(first.id, size: 32, includingArchived: true); preconditionFailure("Trash preview") }
+    catch ImportProblem.changed {}
+    do { _ = try trashed.image(first, includingArchived: true); preconditionFailure("Trash bytes") }
+    catch ImportProblem.changed {}
     var broken = one
     broken[30 + 20 + name.utf8.count + 1] ^= 16
     try broken.write(to: urls[0], options: .atomic)
     refused(urls)
-    do { _ = try export.image(first); preconditionFailure("Replaced part accepted") }
+    do { _ = try export.image(first, includingArchived: true); preconditionFailure("Replaced part accepted") }
     catch ImportProblem.changed {} catch { preconditionFailure("Wrong change warning") }
     try sampleZip("../escape.jpg", Data([0])).write(to: urls[0])
     refused(urls)

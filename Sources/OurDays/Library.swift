@@ -72,12 +72,21 @@ struct SourceLibrary: Sendable {
         return (result, index, adjusted)
     }
 
-    func image(_ shot: Shot, network: Bool) throws -> CurrentFile {
-        if let takeout { return try takeout.image(shot) }
+    // Never use a saved identifier as proof that the asset is still visible.
+    static func visibleAsset(_ id: String) -> PHAsset? {
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = false
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: options).firstObject,
+              !asset.isHidden else { return nil }
+        return asset
+    }
+
+    func image(_ shot: Shot, network: Bool, includingArchived: Bool = false) throws -> CurrentFile {
+        guard !shot.hidden else { throw ImportProblem.changed }
+        if let takeout { return try takeout.image(shot, includingArchived: includingArchived) }
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
         else { throw ImportProblem.access }
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [shot.id], options: nil).firstObject,
-              !asset.isHidden, !asset.mediaSubtypes.contains(.photoScreenshot),
+        guard let asset = Self.visibleAsset(shot.id), !asset.mediaSubtypes.contains(.photoScreenshot),
               asset.creationDate == shot.date, asset.modificationDate == shot.revision
         else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
@@ -97,6 +106,9 @@ struct SourceLibrary: Sendable {
         }
         if data == nil && inCloud && !network { throw ImportProblem.notLocal }
         guard let data else { throw ImportProblem.noImage }
+        // An iCloud download may outlive the user's change in Photos.
+        guard let current = Self.visibleAsset(shot.id), current.modificationDate == shot.revision
+        else { throw ImportProblem.changed }
         return try CurrentFile(bytes: data, type: type)
     }
 
@@ -106,7 +118,7 @@ struct SourceLibrary: Sendable {
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
                 positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
         throws -> [String: [String: PeopleIndex.Region]] {
-        guard selection.allSatisfy({ policy.includesDate($0.date) }) else { throw ImportProblem.changed }
+        guard selection.allSatisfy({ policy.permitsSource($0) && policy.includesDate($0.date) }) else { throw ImportProblem.changed }
         var requests = [String: Set<String>]()
         if let album {
             let included = policy.included
@@ -171,7 +183,7 @@ struct SourceLibrary: Sendable {
             if Task.isCancelled { report.stopped = true; break }
             let rendered: CurrentFile
             do {
-                rendered = try autoreleasepool { try image(item, network: download) }
+                rendered = try autoreleasepool { try image(item, network: download, includingArchived: policy.includesArchived) }
             } catch ImportProblem.changed { throw ImportProblem.changed }
               catch ImportProblem.access { throw ImportProblem.access }
               catch {

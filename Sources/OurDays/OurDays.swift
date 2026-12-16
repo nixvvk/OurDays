@@ -493,7 +493,7 @@ struct WizardView: View {
                     if model.showArchiveChoice {
                         Toggle(previewText("Include archived Google Photos (\(archived))",
                                            "Додати фото з архіву Google Фото (\(archived))"),
-                               isOn: Binding(get: { model.policy.skipArchived != true },
+                               isOn: Binding(get: { model.policy.includesArchived },
                                              set: { value in Task { await model.includeArchived(value) } }))
                             .disabled(model.busy || model.exporting)
                     }
@@ -515,7 +515,10 @@ struct WizardView: View {
                                 Text(previewText("If someone was missed, correct the labels in Photos and refresh.",
                                                  "Якщо когось не впізнано, виправте позначки у Фото й оновіть список."))
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 74))]) {
-                                    ForEach(model.plan.alone, id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout) }
+                                    ForEach(model.plan.alone, id: \.id) {
+                                        LocalThumbnail(id: $0.id, since: model.policy.startDate,
+                                                       takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
+                                    }
                                 }
                             }
                         }.onDisappear { model.examplesOpen = false }
@@ -534,7 +537,10 @@ struct WizardView: View {
                     Text("A sample of recent matches").font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
-                            ForEach(model.plan.ready.prefix(7), id: \.id) { LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout) }
+                            ForEach(model.plan.ready.prefix(7), id: \.id) {
+                                LocalThumbnail(id: $0.id, since: model.policy.startDate,
+                                               takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
+                            }
                         }
                     }
                 }
@@ -652,6 +658,7 @@ struct LocalThumbnail: View {
     var region: PeopleIndex.Region?
     let since: Date?
     var takeout: TakeoutLibrary?
+    var includingArchived = false
     @StateObject private var thumbnail = Thumbnail()
     var body: some View {
         ZStack {
@@ -663,13 +670,12 @@ struct LocalThumbnail: View {
         .onAppear {
             if let takeout {
                 Task {
-                    let picture = await Task.detached { try? takeout.thumbnail(id, size: 160) }.value
+                    let picture = await Task.detached { try? takeout.thumbnail(id, size: 160, includingArchived: includingArchived) }.value
                     if let picture { thumbnail.image = NSImage(cgImage: picture, size: .zero) }
                 }
                 return
             }
-            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
-                  !asset.isHidden else { return }
+            guard let asset = SourceLibrary.visibleAsset(id) else { return }
             if let since, asset.creationDate.map({ $0 >= since }) != true { return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false

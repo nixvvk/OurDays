@@ -17,6 +17,28 @@ struct WizardChecks {
         wizard.store = store
         wizard.history = history
         wizard.needsNaming = false
+        // A stale selection must fail before asking PhotoKit, even if it is a favourite.
+        let apple = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))
+        var hidden = Shot(id: "sample", cards: ["a"])
+        hidden.hidden = true
+        hidden.favorite = true
+        hidden.revision = Date()
+        var policy = Policy()
+        policy.rules["a"] = .include
+        policy.includePets = true
+        let catalog = Catalog(people: [Person(id: "a", name: "Example")], shots: [hidden])
+        let plan = policy.plan(catalog)
+        precondition(plan[.hidden] == 1 && plan.ready.isEmpty && plan.alone.isEmpty)
+        precondition(!policy.needsPetCheck(hidden) && catalog.counts.isEmpty)
+        do {
+            try apple.verify(selection: [hidden], people: catalog.people, policy: policy, history: history)
+            preconditionFailure("Accepted a hidden selection")
+        } catch ImportProblem.changed {}
+        do {
+            _ = try apple.image(hidden, network: true)
+            preconditionFailure("Read a hidden asset")
+        } catch ImportProblem.changed {}
+        print("Hidden fixture excluded before preview, verification and file reads")
         let photo = input.appendingPathComponent("first.jpg")
         let copy = input.appendingPathComponent("second.jpg")
         try Data([42]).write(to: photo)
@@ -33,6 +55,8 @@ struct WizardChecks {
         wizard.policy.rules = [card:.include]
         wizard.policy.takeoutKinds = [card:false]
         wizard.stage = .preview
+        precondition(wizard.plan.ready.isEmpty && wizard.showArchiveChoice)
+        await wizard.includeArchived(true)
         precondition(wizard.plan.ready.count == 1 && wizard.showArchiveChoice)
         await wizard.includeArchived(false)
         let saved = try store.load()
