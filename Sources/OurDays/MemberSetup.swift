@@ -230,7 +230,7 @@ struct MemberApproval: View {
                   saved.address == model.address, saved.policy == model.policy else { throw TransferError.changed }
             let proposed = try cards.map { try NewMember(card: $0, group: model.group(for: $0), library: saved.library) }
             let session = try NameReview(address: model.address, album: album)
-            try await Task.detached {
+            _ = try await Task.detached {
                 try source.verify(selection: selection, people: people, policy: saved.policy, history: saved)
             }.value
             guard model.memberLogin, model.album == album, model.unlinked == cards else { throw TransferError.changed }

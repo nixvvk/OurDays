@@ -17,11 +17,26 @@ extension Shot {
     }
 }
 
-public struct ImportItem: Codable, Equatable, Sendable {
+// A known-photo query has no member fields. It still uses exactly the same
+// selection safeguards, identifier checks and date encoding as a transfer.
+protocol SourceRevision {
+    var sourceID: String { get }
+    var revision: Date { get }
+}
+
+extension SourceRevision {
+    var rev: String {
+        let formatter = ISO8601DateFormatter()
+        if revision.timeIntervalSince1970.rounded() != revision.timeIntervalSince1970 {
+            formatter.formatOptions.insert(.withFractionalSeconds)
+        }
+        return formatter.string(from: revision)
+    }
+}
+
+struct SelectedRevision: SourceRevision {
     let sourceID, id: String
     let revision: Date
-    let members: [String]
-    let pet: Bool
 
     init(_ shot: Shot, policy: Policy) throws {
         guard policy.conflicts.isEmpty, policy.evaluate(shot) == .ready, let date = shot.revision,
@@ -33,19 +48,25 @@ public struct ImportItem: Codable, Equatable, Sendable {
         sourceID = shot.id
         id = prefix
         revision = date
+    }
+}
+
+public struct ImportItem: Codable, Equatable, Sendable, SourceRevision {
+    let sourceID, id: String
+    let revision: Date
+    let members: [String]
+    let pet: Bool
+
+    init(_ shot: Shot, policy: Policy) throws {
+        let photo = try SelectedRevision(shot, policy: policy)
+        sourceID = photo.sourceID
+        id = photo.id
+        revision = photo.revision
         pet = policy.viaPet(shot)
         let cards = policy.selectedCards(in: shot)
         let mapped = cards.compactMap { policy.aliases[$0] }
         guard cards.count == mapped.count, pet || !mapped.isEmpty else { throw TransferError.changed }
         members = Set(mapped).sorted()
-    }
-
-    var rev: String {
-        let formatter = ISO8601DateFormatter()
-        if revision.timeIntervalSince1970.rounded() != revision.timeIntervalSince1970 {
-            formatter.formatOptions.insert(.withFractionalSeconds)
-        }
-        return formatter.string(from: revision)
     }
 }
 

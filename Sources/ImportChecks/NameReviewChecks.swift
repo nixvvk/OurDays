@@ -50,6 +50,7 @@ private actor NameWire {
 }
 
 func checkNameReview(_ sample: Shot) async throws {
+    try await checkUnlinkedComparison()
     try await checkNewMembers()
     let wire = NameWire(), address = "https://album.invalid"
     let album = try JSONDecoder().decode(AlbumInfo.self,from:wire.discovery)
@@ -130,4 +131,29 @@ private func checkNewMembers() async throws {
     let actions = await wire.actions
     precondition(actions == ["/api/admin/login","/api/admin/import/members","/api/admin/logout"])
     do { _ = try await review.addMembers([proposal]); fatalError() } catch TransferError.disabled {}
+}
+
+// The very first Check this album runs before a single member has been created.
+private func checkUnlinkedComparison() async throws {
+    var history = History()
+    history.connect("https://empty.invalid")
+    history.policy.rules = ["card": .include, "other": .exclude]
+    var shot = Shot(id: "frame/L0/001", cards: ["card"])
+    shot.date = Date(timeIntervalSince1970: 1_700_000_000)
+    shot.revision = Date(timeIntervalSince1970: 1_700_000_000.125)
+    let client = try AlbumClient(history.address) { request in
+        precondition(request.url?.path == "/api/import/known")
+        let json = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String:Any]
+        precondition(Set(json.keys) == ["source","library","photos"])
+        let rows = json["photos"] as! [[String:String]]
+        precondition(rows == [["id":"frame/L0/001", "rev":"2023-11-14T22:13:20.125Z"]])
+        return (Data(#"{"known":["frame/L0/001"]}"#.utf8), 200)
+    }
+    let comparison = try await LibraryComparison.check([shot], history: history, client: client)
+    precondition(comparison.count(at: history.address) == 1 && history.policy.aliases.isEmpty)
+    shot.cards.insert("other")
+    do {
+        _ = try await LibraryComparison.check([shot], history: history, client: client)
+        fatalError("Compared a photo with a Keep out card")
+    } catch TransferError.changed {}
 }

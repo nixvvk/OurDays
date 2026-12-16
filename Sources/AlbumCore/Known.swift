@@ -8,8 +8,9 @@ extension AlbumClient {
         let photos: [Photo]
     }
 
-    func known(_ library: String, source: String, _ candidates: [ImportItem]) async throws -> Set<String> {
-        struct Reply: Decodable { let known: [String] }
+    private struct KnownReply: Decodable { let known: [String] }
+
+    func known<T: SourceRevision>(_ library: String, source: String, _ candidates: [T]) async throws -> Set<String> {
         var result = Set<String>()
         for start in stride(from: 0, to: candidates.count, by: 2_000) {
             let slice = candidates[start...].prefix(2_000)
@@ -17,7 +18,7 @@ extension AlbumClient {
                 .init(id: $0.sourceID, rev: $0.rev)
             })
             let data = try await request("import/known", body: JSONEncoder().encode(query))
-            let ids = try decode(Reply.self, data).known
+            let ids = try decode(KnownReply.self, data).known
             guard Set(ids).isSubset(of: Set(slice.map(\.sourceID))) else { throw TransferError.contract }
             result.formUnion(ids)
         }
@@ -39,7 +40,7 @@ public struct LibraryComparison: Sendable {
         guard !shots.isEmpty, history.address == client.address.url.absoluteString else {
             throw TransferError.changed
         }
-        let items = try shots.map { try ImportItem($0, policy: history.policy) }
+        let items = try shots.map { try SelectedRevision($0, policy: history.policy) }
         guard Set(items.map(\.sourceID)).count == items.count else { throw TransferError.changed }
         // Never expose a zero or partial result if a later page fails.
         let known = try await client.known(history.library, source: history.source, items)
