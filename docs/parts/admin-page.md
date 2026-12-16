@@ -43,7 +43,7 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 | Who can open the data | Only a caller whose address is a private (home network) address. The service checks `X-Real-IP` and `X-Forwarded-For`. Others get "This page is available only from the home network". |
 | Before any account exists | One shared password, set at installation. The page shows only a password field. |
 | After the first account | Everyone signs in with a name and a password. Creating the first account turns the shared password off and signs every browser out. |
-| Session | 12 hours. A cookie (`album_admin`), HTTP-only, same-site strict, `Secure` over HTTPS, valid for the admin address only. An expired session shows "Your session has ended. Please sign in again." |
+| Session | 12 hours. A cookie (`album_admin_<scope>` for home installations, `album_admin` on legacy services), HTTP-only, same-site strict, `Secure` over HTTPS, valid for the admin address only. An expired session shows "Your session has ended. Please sign in again." |
 | Wrong passwords | Five wrong tries in 15 minutes pause sign-in on all devices (the service answers "Too many wrong attempts. Wait 15 minutes."). Each wrong try also waits one second. |
 | Plain HTTP | On an address that is not this computer, the page warns that the connection is not encrypted. |
 | Forgotten password | Cannot be reset on the page. It is set again with a command on the server (see `album/hosting/README.md`). |

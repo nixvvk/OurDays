@@ -39,7 +39,7 @@ class SecureRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def asset(cache, name, limit, digest, url):
+def asset(cache, name, limit, digest, url, *, offline=False):
     """Reuse complete verified assets only. An interrupted file never becomes a model."""
     path = cache / digest
     if path.is_file() and not path.is_symlink() and path.stat().st_size <= limit:
@@ -48,6 +48,8 @@ def asset(cache, name, limit, digest, url):
             return path
         except ValueError:
             pass
+    if offline:
+        raise ValueError(f"Missing or damaged offline reader file: {name}")
     readers.say("Downloading", "Завантаження", f" {name}")
     deadline = time.monotonic() + 1800
     fetch = urllib.request.build_opener(SecureRedirect())
@@ -75,40 +77,71 @@ def asset(cache, name, limit, digest, url):
             temp.unlink(missing_ok=True)
 
 
-def packages(python, lock, cache):
+def packages(python, lock, cache, *, offline=False, download_only=False):
     wheels = cache / hashlib.sha256(lock.read_bytes()).hexdigest()
-    wheels.mkdir(exist_ok=True, mode=0o700)
+    if wheels.is_symlink() or (offline and not wheels.is_dir()):
+        raise ValueError("Missing or unsafe wheel folder")
+    if not offline:
+        wheels.mkdir(exist_ok=True, mode=0o700)
     pip = [python, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check", "--no-input"]
     args = ["--only-binary=:all:", "--require-hashes", "-r", lock]
     # Try the local wheel set before asking PyPI. Both paths verify every hash.
     cmd = [*pip, "install", "--no-index", "--find-links", wheels, *args]
-    if any(wheels.iterdir()) and subprocess.run(cmd, stdout=subprocess.DEVNULL,
+    if offline:
+        subprocess.run(cmd, check=True)
+        return
+    if not download_only and any(wheels.iterdir()) and subprocess.run(cmd, stdout=subprocess.DEVNULL,
                                                stderr=subprocess.DEVNULL).returncode == 0:
         return
     subprocess.run([*pip, "download", "--index-url", "https://pypi.org/simple", "--dest", wheels,
                     *args], check=True)
-    subprocess.run(cmd, check=True)
+    if not download_only:
+        subprocess.run(cmd, check=True)
 
 
-def install(base, marker, *, workers_only=False, manual=False):
+def notice():
+    readers.say("Local readers, about 660 MB plus Python wheels. NudeNet 3.4.2 has conflicting licence "
+                "information (MIT / AGPL-3). Review THIRD-PARTY-NOTICES.md before use. "
+                "Use --manual-readers to skip automatic model downloads.",
+                "Моделі займають приблизно 660 МБ. Дані про ліцензію NudeNet 3.4.2 суперечливі "
+                "(MIT / AGPL-3). Див. THIRD-PARTY-NOTICES.md. Пропустити — --manual-readers.")
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+
+def download(cache):
+    notice()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cache.is_symlink():
+        raise ValueError("Choose a local folder")
+    for lock in (BASE, LOCK):
+        packages(sys.executable, lock, cache, download_only=True)
+    for _, name, limit, digest, url in sources():
+        asset(cache, name, limit, digest, url)
+
+
+def install(base, marker, *, workers_only=False, manual=False, readers_folder=None):
+    if not manual:
+        notice()
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     if base.is_symlink() or (os.name != "nt" and (base.stat().st_uid != os.getuid()
                                                 or base.stat().st_mode & 0o077)):
         raise ValueError("Use a private reader directory owned by this account")
-    cache = base / "downloads"
-    cache.mkdir(mode=0o700, exist_ok=True)
+    offline = readers_folder is not None
+    cache = readers_folder if offline else base / "downloads"
+    if not offline:
+        cache.mkdir(mode=0o700, exist_ok=True)
+    if cache.is_symlink() or not cache.is_dir():
+        raise ValueError("Choose a reader cache from readers-only")
     if not workers_only:
-        packages(sys.executable, BASE, cache)
+        packages(sys.executable, BASE, cache, offline=offline)
     if manual:
         readers.say("Manual readers. No model downloads.", "Моделі не завантажено.")
         return
-    readers.say("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
-        "NudeNet 3.4.2 terms unclear (MIT / AGPL-3).",
-        "Локальні моделі, приблизно 660 МБ. Умови NudeNet неясні.")
     binary = readers.ocr()
     if not binary:
         readers.guidance()
-    files = [(group, name, asset(cache, name, limit, digest, url))
+    files = [(group, name, asset(cache, name, limit, digest, url, offline=offline))
              for group, name, limit, digest, url in sources()]
     # Do not mutate a running worker during update. Reuse an identical, healthy
     # installation on retries or when only the application code changed.
@@ -128,7 +161,7 @@ def install(base, marker, *, workers_only=False, manual=False):
                 shutil.copyfile(src, folder / name)
             shutil.copyfile(HERE / "privacy_worker.py", root / "privacy_worker.py")
             venv.EnvBuilder(with_pip=True).create(root / "venv")
-            packages(root / "venv" / readers.PYTHON, LOCK, cache)
+            packages(root / "venv" / readers.PYTHON, LOCK, cache, offline=offline)
             for name in ("faces", "privacy"):
                 if not readers.probe(root, name):
                     raise ValueError(f"{name} offline self-test failed")
@@ -146,13 +179,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--manual-readers", action="store_true", help="Install only image support")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--download-only", type=Path)
+    mode.add_argument("--readers-folder", type=Path, help="Local wheel and reader files, never download")
     args = parser.parse_args()
+    if args.download_only is not None and sys.version_info >= (3, 12):
+        try:
+            download(args.download_only.expanduser().resolve())
+        except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+            raise SystemExit(f"Download failed. Retry with the same folder. {error}") from None
+        return
     if sys.prefix == sys.base_prefix or sys.version_info < (3, 12):
         raise SystemExit("Run in a Python 3.12+ virtual environment / Потрібне віртуальне середовище Python 3.12+")
     try:
         install(Path.home() / ".ourdays-readers", readers.MARKER,
-                workers_only=args.workers_only, manual=args.manual_readers)
+                workers_only=args.workers_only, manual=args.manual_readers, readers_folder=args.readers_folder)
     except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        if args.readers_folder:
+            raise SystemExit(f"Offline setup stopped ({error}). Refresh the cache using readers-only for "
+                             "the same OS, CPU and Python version. / Оновіть локальну копію зчитувачів.") from None
         raise SystemExit(f"Reader setup stopped ({error}). Check network, free space and Python wheels "
                          "(try CPython 3.12). Repeat setup to reuse verified files. "
                          "Налаштування зупинено. Перевірте мережу та місце на диску і повторіть команду.") from None

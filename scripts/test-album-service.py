@@ -52,6 +52,100 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         with closing(sqlite3.connect(database)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM admins").fetchone()[0], 1)
 
+    def test_unattended_install_preflight_fails_before_downloads(self):
+        with patch.object(sys, "path", [str(ROOT / "album"), *sys.path]), \
+                patch.object(native, "preflight") as preflight:
+            prepare = Mock(side_effect=AssertionError("downloaded"))
+            preflight.side_effect = RuntimeError("Enable lingering")
+            with self.assertRaisesRegex(RuntimeError, "lingering"):
+                manager.install(self.root,self.config,FAMILY,True,prepare,administrator=("Tester",True))
+            preflight.side_effect = None
+            with patch.object(sys, "stdin", io.StringIO("short\n")), self.assertRaisesRegex(ValueError,"password"):
+                manager.install(self.root,self.config,FAMILY,False,prepare,administrator=("Tester",True))
+            with patch.object(sys, "stdin", io.StringIO("")), self.assertRaisesRegex(ValueError,"administrator"):
+                manager.initial_admin("Tester", True)
+            self.assertFalse(self.root.exists())
+            prepare.assert_not_called()
+        with patch.object(shutil,"disk_usage",return_value=Mock(free=150 * 1024**2)):
+            with self.assertRaisesRegex(RuntimeError,"200 MiB"):
+                manager.capacity((self.root,100),(self.folder,100))
+
+    def test_first_admin_pipe_named_service_and_per_album_cookie(self):
+        import secrets
+        secret = secrets.token_hex(18)
+        def prepare(root, https):
+            target = self.release("first")
+            with (target / "album/home_album.py").open("a", encoding="utf-8") as file:
+                file.write("""
+original_build = build
+def build(*args, **kwargs):
+    kwargs['document_check'] = lambda p: {'suspected':False, 'reason':''}
+    return original_build(*args, **kwargs)
+""")
+            return target
+        def register(root, python, boot, **options):
+            self.assertEqual(options,{"instance":"garden"})
+            self.start(root,python,boot)
+        original = subprocess.run
+        with patch.object(sys, "path", [str(ROOT / "album"), *sys.path]), \
+                patch.object(native, "preflight") as check, patch.object(sys, "stdin", io.StringIO(secret+"\n")), \
+                patch.object(manager.subprocess,"run",wraps=original) as runs:
+            manager.install(self.root,self.config,FAMILY,False,prepare,register,
+                            administrator=("Tester",True),instance="garden")
+            check.assert_called_once_with(self.root,False,"garden")
+            self.assertNotIn(secret,str(runs.call_args_list))
+            from hosting.shared_edits import check_password
+        with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db:
+            stored, = db.execute("SELECT hash FROM admins WHERE key='tester'").fetchone()
+            self.assertTrue(check_password(secret,stored))
+        self.assertEqual(read(self.root / "registration.json")["instance"],"garden")
+        for path in self.root.glob("*.json"):
+            self.assertNotIn(secret.encode(),path.read_bytes())
+        connection = http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+        try:
+            connection.request("POST","/api/admin/login",json.dumps(dict(name="Tester",password=secret)),
+                {"Origin":f"http://127.0.0.1:{self.port}", "Content-Type":"application/json"})
+            response = connection.getresponse()
+            self.assertEqual(response.status,200,response.read())
+            self.assertRegex(response.getheader("Set-Cookie"),r"^album_admin_[a-f0-9]{20}=")
+        finally:
+            connection.close()
+
+    def test_os_instance_names_and_linger_checked_without_registration(self):
+        for bad in ("../outside", "a b", "a/b", "-x", "A", "a"*25):
+            with self.assertRaises(ValueError):
+                native.instance_suffix(bad)
+        self.assertEqual(native.instance_suffix("garden"),"-garden")
+        label = plistlib.loads(native.plist(["python"], suffix="-garden"))["Label"]
+        self.assertEqual(label,"dev.ourdays.album-garden")
+        with patch.object(native.sys,"platform","win32"),patch.object(native.subprocess,"check_call") as run:
+            native.preflight(self.root,False,"garden")
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["OURDAYS_ACTION"],env["OURDAYS_SUFFIX"]),("check","-garden"))
+        with patch.object(native.sys,"platform","linux"),patch.object(native.os,"getuid",return_value=1001,create=True), \
+                patch.object(native.subprocess,"check_output",return_value=b"no") as state, \
+                patch.object(native.subprocess,"check_call") as run,patch.object(native,"user_bus",return_value={"example":"ok"}):
+            with self.assertRaisesRegex(RuntimeError,"lingering"):
+                native.preflight(self.root, True, "garden")
+            state.return_value=b"not-found\n"
+            native.preflight(self.root, False, "garden")
+            self.assertEqual(state.call_args.args[0][-1],"ourdays-garden.service")
+            self.assertEqual(state.call_args.kwargs["env"],{"example":"ok"})
+            run.assert_not_called()
+
+    def test_busy_port_rejected_before_credentials_or_download(self):
+        import os
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",self.port))
+            sock.listen()
+            env = dict(os.environ, HOME=str(self.base),USERPROFILE=str(self.base))
+            result = subprocess.run([sys.executable,"-B",str(ROOT/"scripts/album-service.py"),
+                "install","--instance","second","--port",str(self.port),"--family",str(FAMILY)],
+                env=env,capture_output=True,stdin=subprocess.DEVNULL,timeout=20)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn(b"free --port",result.stderr)
+        self.assertFalse((self.base/".ourdays-service-second").exists())
+
     def test_windows_job_read_retries_during_replacement(self):
         from home_service import host
         job = Mock()

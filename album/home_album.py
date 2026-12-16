@@ -294,6 +294,10 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == len(SETUP_TOKEN) and marker.read_bytes() == SETUP_TOKEN:
         marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
+    # Browser cookies ignore ports. A sibling album must never replace our login.
+    import hashlib
+    scope = f"{server.backup.album_id()}:{server.server_port}"
+    server.admin_cookie = "album_admin_" + hashlib.sha256(scope.encode()).hexdigest()[:20]
     server.proxy_url = proxy_url
     server.own_certificate = bool(cert_file)
     if https:
