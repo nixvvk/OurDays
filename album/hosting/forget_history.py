@@ -14,6 +14,12 @@ else:
 
 
 def migrate(db):
+    # A legacy reader could reuse a number for another photo or position in
+    # a different backup. Keep each location in the union, even with one id.
+    db.execute("CREATE TABLE restored_marks(face INTEGER,photo TEXT,box TEXT,PRIMARY KEY(face,photo,box))")
+    db.execute("INSERT INTO restored_marks SELECT face,photo,box FROM person_forgotten")
+    db.execute("DROP TABLE person_forgotten")
+    db.execute("ALTER TABLE restored_marks RENAME TO person_forgotten")
     db.execute("CREATE TABLE forget_history(token TEXT PRIMARY KEY,member TEXT,created REAL,scope TEXT)")
 
 
@@ -47,6 +53,14 @@ def pending(db):
                       ORDER BY created,token''').fetchall()
 
 
+def utc_stamp():
+    if __package__:
+        from .shared_edits import now
+    else:
+        from shared_edits import now
+    return now()
+
+
 def inspect(admin,restored=False):
     store = admin.store
     file = path(store)
@@ -58,8 +72,8 @@ def inspect(admin,restored=False):
         attach(db,file)
         db.execute('BEGIN IMMEDIATE')
         if missing and (backup or restored):
-            db.execute("""INSERT OR REPLACE INTO settings VALUES('recognition.note',?,datetime('now'))""",
-                       (json.dumps(dict(missing=True,at=backup[0] if backup else '')),))
+            db.execute("""INSERT OR REPLACE INTO settings VALUES('recognition.note',?,?)""",
+                       (json.dumps(dict(missing=True,at=backup[0] if backup else '')),utc_stamp()))
         db.execute("DELETE FROM settings WHERE key='recognition.restore'")
         db.execute('INSERT OR IGNORE INTO ledger.request SELECT * FROM forget_history')
         rows = pending(db)
@@ -83,11 +97,16 @@ def view(admin):
 def clear(people, db, schemas):
     for table in ('person_choice','person_exclusion','person_system','person_sample','person_audit','person_other',
                   'person_round_step','person_focus_step','person_check_run','person_check','person_face_link',
-                  'person_face','person_request'):
+                  'person_face','person_request','person_rejected'):
         db.execute('DELETE FROM '+table)
     for schema,current in schemas.items():
         if not schema.startswith('idx'):
             continue
+        db.execute(f'DELETE FROM {schema}.edge')
+        db.execute(f'DELETE FROM {schema}.hint')
+        if current:
+            db.execute(f'DELETE FROM {schema}.proposal')
+            db.execute(f"UPDATE {schema}.snapshot SET version=''")
         db.execute(f'DELETE FROM {schema}.face')
         db.execute(f'DELETE FROM {schema}.image')
         if current:
@@ -122,12 +141,18 @@ def recover(admin,data):
         rows=pending(db)
         if not rows or data.get('revision') != face_candidates.digest([r[0] for r in rows]):
             raise FileExistsError
+        # Before the first review after restore, legacy examples exist only as
+        # sole library tags paired with a strong face. Read them outside the writer.
+        if people.available():
+            people.refresh(people.version()[0])
         prepared=[]
         for _,member,_,scope in rows:
             current,_=forget.targets(people,db,member)
-            affected={i:(i,p,box) for i,p,box in current}
-            affected.update((i,(i,p,box)) for i,p,box in json.loads(scope))
-            prepared.append((member,list(affected.values())))
+            recorded=json.loads(scope)
+            # If the restored index has lost a box, use the known position
+            # from the ledger rather than masking every face in that picture.
+            known={(i,p) for i,p,box in recorded}
+            prepared.append((member,recorded + [row for row in current if row[2] or row[:2] not in known]))
         schemas=forget.prepare(people,db)
         with db:
             db.execute('BEGIN IMMEDIATE')
@@ -139,7 +164,7 @@ def recover(admin,data):
                 clear(people,db,schemas)
             db.executemany('INSERT INTO forget_history VALUES(?,?,?,?)',rows)
             db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
-                       VALUES(datetime('now'),'person-automatic','','','recovery',?)""",(actor,))
+                       VALUES(?,'person-automatic','','','recovery',?)""",(utc_stamp(),actor))
             db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,'{"ok":true}'))
         admin.store.recognition_block=None
         return dict(ok=True)

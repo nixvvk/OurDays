@@ -18,7 +18,7 @@ def migrate(db):
 
 def refusals(db):
     out = defaultdict(list)
-    for p,raw in db.execute("SELECT photo,box FROM person_forgotten ORDER BY face"):
+    for p,raw in db.execute("SELECT photo,box FROM person_forgotten ORDER BY face,photo,box"):
         out[p].append(json.loads(raw))
     return dict(out)
 

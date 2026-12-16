@@ -28,6 +28,8 @@ Dates are text. `YYYY-MM-DD` is a day, `YYYY-MM-DDTHH:MM:SS` a capture time (loc
 
 ## Tables
 
+The `person_forgotten` table uses face number, photo and position together. Restoring an old index that reused a number preserves both refusals.
+
 "Rebuild" says whether the table can be deleted and made again without losing a decision of a person. "Never" means it holds what people decided, or the only copy of data.
 
 ### Event edits and the first archive
