@@ -201,11 +201,14 @@ class Series:
         with closing(self.store.connect()) as db:
             version, rule = journal.rule(db, self.module)
             previous = json.loads(rule)
-            ready = previous.get('rounds', 0) >= 3
+            incoming = part.kind == 'index-new'
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',
-                                             (part.job,))} if part.kind == 'index-new' else (part.scope[1] if part.scope else None)
+                                             (part.job,))} if incoming else (part.scope[1] if part.scope else None)
             stamp = self.admin.scene_version(db, part.scope)
-            cards = self.sample(db, fresh) if part.retry.startswith('round:') or not ready else []
+            # New arrivals use the fitted starter immediately. Three rounds
+            # limit follow-up questions during a training pass only.
+            ask = part.retry.startswith('round:') or previous.get('rounds', 0) < 3
+            cards = self.sample(db, fresh) if not incoming and ask else []
             chosen = training.choose(db, self.module, cards) if cards else ()
             if part.kind == 'run' and (training.previous_round(db,self.module)[1] >= 5 or db.execute(
                     "SELECT 1 FROM training_rule WHERE module=? AND version=? AND source='restore'",
@@ -213,7 +216,7 @@ class Series:
                 chosen = ()  # Restore runs a pass. It never prompts for another round.
         run = int(part.retry.removeprefix('run:')) if part.kind == 'run' else None
         plan = self.admin.scene_run(prepare=run, scope=part.scope) if run and not chosen else None
-        if ready and part.kind == 'index-new':
+        if incoming:
             plan = self.admin.scene_run(prepare='incoming', affected=fresh, scope=part.scope)
             # Offer only the doubts left by this pass. Settled stacks stay settled.
             cards = [training.Card(group,band(width),width,event)

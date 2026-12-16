@@ -132,11 +132,13 @@ Questions (`pending`) appear under "Review groups". Compaction also leaves alone
 
 ## Short rounds
 
+The first import already uses the fitted starter. It compares bursts in events touched by that batch, builds expandable stacks for confident matches and offers doubtful groups for review. Every photo remains available. In **Run history**, undo the batch once to restore the previous grouping. Groups with later edits keep those changes. An open round keeps its photos separate from new automatic stacks until the answers are applied.
+
 For small rounds, the independent check can grow beyond the usual fifth to at most one third of whole events. This leaves enough checks after three rounds without weakening the minimum or using a training photo for validation. A restored rule uses only surviving width and cover choices up to their original cutoffs. A version saved before cover history was tracked uses the starting cover rule. Later choices still protect their stacks.
 
 A series round offers up to two bursts from each of five bands, from almost identical to visibly different. It varies the number of frames and shows at most two groups per event. Fewer than ten questions is normal when the album is small. Once the rule is ready, an import can offer one optional round about uncertain groups involving new frames. It leaves an open round in place. Groups that already include a stack stay in the full review so you can see its other frames.
 
-Pick one cover for an expandable stack, show all frames from the moment, or mark different moments. Unsure uses a question without recording a preference. A concurrent edit takes precedence when the round closes. After three rounds, or earlier if no new questions remain, the service checks the events assigned to the run. The report and undo history apply to the stacks it actually changed.
+Pick one cover for an expandable stack, show all frames from the moment, or mark different moments. Unsure uses a question without recording a preference. A concurrent edit takes precedence when the round closes. After three rounds, or earlier if no new questions remain, the service checks those events again with the updated rule. The report and undo history apply to the stacks it actually changed.
 
 ## Steps
 

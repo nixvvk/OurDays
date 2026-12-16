@@ -4344,6 +4344,81 @@ class AllYearsSeriesTests(AdminBase):
  def setUp(self):
   super().setUp()
   self.server.uploads.rebuild_index()
+ def first_series(self,db,photos,key='first-import'):
+  from hosting import processing
+  with db:
+   db.execute('BEGIN IMMEDIATE')
+   processing.enqueue(db,'index-new','series',key,'1',photos)
+  self.assertTrue(processing.work(db,self.server.uploads.processing_handlers))
+
+ def test_first_import_stacks_are_expandable_and_one_undo_restores_both_events(self):
+  self.login()
+  admin=self.server.admin
+  self.server.uploads.close()
+  api='/api/admin/training/series/runs'
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM training_round").fetchone()[0],0)
+   self.first_series(db,['frame-2014-0','frame-2026-2'])
+   stacks=admin.active_stacks(db)
+   self.assertEqual(set(stacks),{'trip-2014','trip-2026'})
+   for year in (2014,2026):
+    (shown,others),=stacks['trip-'+str(year)].values()
+    self.assertEqual({shown,*others},{f'frame-{year}-{n}' for n in range(3)})
+   self.assertFalse(admin.hidden_ids())
+   view=self.request(api)[1]
+   run,=view['runs']
+   result=self.request(api+'/'+str(run['id'])+'/undo',dict(revision=view['revision'],retry='undo-first'))[1]
+   self.assertEqual((result['restored'],result['skipped']),(2,[]))
+   self.assertFalse(admin.active_stacks(db))
+   self.assertFalse(admin.hidden_ids())
+
+ def test_first_import_undo_keeps_a_subsequent_cover_choice(self):
+  self.login()
+  admin=self.server.admin
+  self.server.uploads.close()
+  with opened(admin.store.db) as db:
+   self.first_series(db,['frame-2014-0','frame-2026-0'])
+   stacks=admin.active_stacks(db)
+   self.assertIn('trip-2014',stacks)
+   ident,=stacks['trip-2014']
+   other=stacks['trip-2014'][ident][1][-1]
+   batch=db.execute("SELECT batch FROM scene_restore").fetchone()[0]
+   admin.stack_cover(ident,other)
+   change=admin.scene_undo(batch)
+   self.assertEqual((len(change['skipped']),change['removed']),(1,1))
+   self.assertEqual(set(admin.active_stacks(db)),{'trip-2014'})
+   self.assertEqual(admin.active_stacks(db)['trip-2014'][ident][0],other)
+   self.assertFalse(admin.hidden_ids())
+
+ def test_first_import_question_survives_arrivals_and_the_answer_trains_the_rule(self):
+  from hosting import uploads,training_journal
+  self.login()
+  admin=self.server.admin
+  self.server.uploads.close()
+  api='/api/admin/training/series'
+  with opened(admin.store.db) as db:
+   # One doubtful burst and one confident one in the same import.
+   with patch.object(uploads,'several_probability',side_effect=[.42,.01]):
+    self.first_series(db,['frame-2014-0','frame-2026-0'])
+   self.assertEqual(len(admin.active_stacks(db)),1)
+   row=self.request(api+'/round')[1]
+   question=row['question']
+   self.assertTrue(question)
+   subject=json.loads(db.execute('SELECT subject FROM training_question WHERE id=?',(question['id'],)).fetchone()[0])
+   self.assertEqual(len(subject['photos']),3)
+   self.assertNotIn(subject['event'],admin.active_stacks(db))
+   self.first_series(db,subject['photos'],'another-arrival')
+   self.assertNotIn(subject['event'],admin.active_stacks(db))
+   row=self.request(api+'/round')[1]
+   self.assertEqual(row['question']['id'],question['id'])
+   status,_=self.request(api+'/answer',dict(question=question['id'],revision=row['revision'],answer='all',retry='keep-all'))
+   self.assertEqual(status,200)
+   self.assertEqual(json.loads(training_journal.rule(db,'series')[1])['rounds'],1)
+   self.assertEqual(db.execute("SELECT count(*) FROM event_series_choices WHERE action='series-keep'").fetchone()[0],1)
+   admin.scene_run()
+   self.assertNotIn(subject['event'],admin.active_stacks(db))
+   self.assertFalse(admin.hidden_ids())
+
  def test_ready_series_asks_only_about_doubtful_arrivals(self):
   from hosting import processing, uploads
   admin,store=self.server.admin,self.server.uploads
@@ -4389,8 +4464,9 @@ class AllYearsSeriesTests(AdminBase):
     return apply
    change.admin=admin
    self.assertTrue(processing.work(db,{'series':change}))
-   questions=db.execute("SELECT subject FROM training_question").fetchall()
-   self.assertEqual([json.loads(r[0])['event'] for r in questions],['trip-2014'])
+   # This burst is identical. It now receives a stack on first import.
+   self.assertEqual(set(admin.active_stacks(db)),{'trip-2014'})
+   self.assertFalse(db.execute('SELECT subject FROM training_question').fetchall())
  def test_series_lists_advertise_expandable_choices_at_the_top_level(self):
   self.login()
   for url in (self.queue,'/api/admin/event-series/trip-2014','/api/admin/event-series/trip-2014?match=wider'):
