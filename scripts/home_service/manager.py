@@ -157,7 +157,7 @@ def probe(config, release):
 
 
 class Manager:
-    def __init__(self, root, timeout=240):
+    def __init__(self, root, timeout=420):
         self.root = root
         self.timeout = timeout
         self.job = root / "job.json"

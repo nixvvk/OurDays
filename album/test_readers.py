@@ -48,6 +48,28 @@ class SetupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.SecureRedirect().redirect_request(None, None, 302, "", {}, "http://example.invalid/")
 
+    def test_slow_download_stops_and_removes_partial_file(self):
+        with patch.object(setup.urllib.request, "build_opener") as build, \
+                patch.object(setup.time, "monotonic", side_effect=[10, 1811]):
+            response = build.return_value.open.return_value.__enter__.return_value
+            response.geturl.return_value = "https://example.invalid"
+            response.read1.return_value = b"x"
+            with self.assertRaisesRegex(TimeoutError, "30 minutes"):
+                setup.asset(self.root, "fixture", 8, "fake", response.geturl())
+            self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_missing_ocr_and_offline_environment(self):
+        from hosting import training
+        self.marker.write_bytes(json.dumps({"directory": str(self.root), "ocr": None}).encode())
+        with patch.object(readers, "guidance") as guide, patch.object(subprocess, "run") as run:
+            run.return_value.returncode = 0
+            readers.activate(self.marker)
+            guide.assert_called_once()
+            self.assertEqual(training.reader_state(object(), "documents"), "needs")
+            for key in ("HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY", "DO_NOT_TRACK"):
+                self.assertEqual(os.environ[key], "1")
+                self.assertEqual(run.call_args_list[0].kwargs["env"][key], "1")
+
     def test_pip_uses_hashes_and_local_cache(self):
         with patch.object(subprocess, "run") as run:
             setup.packages("python", setup.LOCK, self.root)

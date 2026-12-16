@@ -17,6 +17,8 @@ def reader_state(uploads, module):
     if uploads is None:
         return 'off'
     if module == 'documents':
+        if os.environ.get('OURDAYS_OCR_STATE') == 'missing':
+            return 'needs'
         if not getattr(uploads, 'document_check', False) or uploads.ocr_function is not None:
             return 'needs' if os.environ.get('OURDAYS_TESSERACT') else 'off'
         return 'done' if uploads.checking_documents else 'needs'

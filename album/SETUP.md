@@ -40,7 +40,9 @@ py -m venv .venv
 
 From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\python` on Windows.
 
-Setup fetches pinned Python wheels from PyPI and about 660 MB of models from the NudeNet wheel and the OpenCV and Xenova repositories on Hugging Face. It checks SHA-256 hashes, builds a separate environment under `~/.ourdays-readers` and runs both workers on generated inputs. Keep that folder private, outside your album and backups. Only the installer fetches files. If interrupted, repeat the setup command. Verified files are reused.
+Setup fetches pinned Python wheels from PyPI and about 660 MB of models from the NudeNet wheel and the OpenCV and Xenova repositories on Hugging Face. It checks SHA-256 hashes, builds a separate environment under `~/.ourdays-readers` and runs both workers on generated inputs. Keep that folder private, outside your album and backups. Only the installer fetches files. If interrupted, repeat the setup command. Verified files are reused. Each model has a 30-minute download limit.
+
+Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the current and previous environments for every server using this folder. To reclaim space, check the `directory` in each virtual environment’s `ourdays-readers.json` and remove only older folders you have verified are unused. If in doubt, keep them. The managed Linux service requests a systemd network filter for loopback and private LAN addresses. Enforcement depends on the host’s systemd and kernel support.
 
 Install Tesseract with English for local text checks on documents.
 
