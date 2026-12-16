@@ -2824,4 +2824,123 @@ for(const lang of ['en','uk']){
   await ctx.decideOtherFace(tickedCard,'assign');
   assert.deepEqual(otherCalls[0].body.faces,['101']);
  });
+
+ test(lang+' filter auto-hide opt-in switch',async()=>{
+  const uk=lang==='uk';
+  const calls=[];
+  const {ctx}=adminPage(lang);
+  const el=()=>({hidden:true,innerHTML:'',textContent:'',disabled:false,classList:{add(){},remove(){}},replaceChildren(){this.innerHTML='';this.textContent=''}});
+  const nodes={
+   '#training-cards':el(),'#training-lead':el(),'#training-error':el(),'#training-retry':el(),
+   '#admin-training':el(),'#training-summary':el(),'#training-summary-lead':el(),'#training-summary-detail':el(),
+   '#training-summary-review':el(),'#training-summary-retry':el(),'#training-jobs-retry':el(),'#toast':el()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>{};
+  ctx.fetch=async(url,opts)=>{
+   const body=opts&&opts.body?JSON.parse(opts.body):undefined;
+   calls.push({url,body});
+   if(url==='/api/admin/training/documents/toggle'){
+    if(body.revision===99)return res(409,{error:'Stale revision'});
+    if(body.revision===88)throw new Error('offline');
+    return res(200,{ok:true,revision:body.revision+1,enabled:body.enabled,run:body.enabled?9:null});
+   }
+   if(url==='/api/admin/training/nudity/toggle'){
+    return res(200,{ok:true,revision:body.revision+1,enabled:body.enabled,run:null});
+   }
+   if(url==='/api/admin/training'){
+    return res(200,{modules:[
+     {module:'documents',revision:6,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:1,ocr:true,running:false,
+      audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:true}}
+    ],jobs:{}});
+   }
+   return res(404,{error:'Not found'});
+  };
+
+  // 1. Passed filter with audit.enabled === false stays Suggestions only and shows Turn on auto-hide.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:5,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:false}},
+   {module:'nudity',revision:7,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:2,enabled:true,running:false,
+    audit:{state:'none',checked:0,planned:0,candidates:60,minimum:60,errors:0,bound:null,target:0.05,enabled:false}},
+   {module:'series',revision:3,version:1,rounds:1,answers:5,pending:0,state:'idle',running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,errors:0,bound:0.02,target:0.05,enabled:false}},
+   {module:'covers',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,errors:0,bound:0.02,target:0.05,enabled:false}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+
+  let html=nodes['#training-cards'].innerHTML;
+  assert.ok(!html.includes(uk?'Автоприховування активне':'Auto-hide active'),html);
+  assert.ok(html.includes(uk?'Лише підказки':'Suggestions only'),html);
+  assert.ok(html.includes(uk?'автоприховування залишається вимкненим':'auto-hide stays off until you turn it on'),html);
+  assert.ok(!nodes['#training-lead'].textContent.includes(uk?'автоматичний прогін':'Every automatic pass'));
+  assert.match(html,/data-training-act="toggle-auto" data-module="documents" data-next="on"/);
+  assert.ok(html.includes(uk?'Увімкнути автоприховування':'Turn on auto-hide'),html);
+  // Switch is never offered for unpassed filters or non-filter modules.
+  assert.doesNotMatch(html,/data-training-act="toggle-auto" data-module="nudity"/);
+  assert.doesNotMatch(html,/data-training-act="toggle-auto" data-module="series"/);
+  assert.doesNotMatch(html,/data-training-act="toggle-auto" data-module="covers"/);
+
+  // 2. Passed filter without boolean audit.enabled offers no switch (backward compatible).
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:5,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  assert.doesNotMatch(nodes['#training-cards'].innerHTML,/data-training-act="toggle-auto"/);
+
+  // 3. Turning on sends {enabled:true, revision, retry}, refreshes training, and shows active state + Turn off button.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:5,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:false}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  calls.length=0;nodes['#toast'].textContent='';
+  await ctx.toggleFilterAutoHide('documents',true);
+  assert.equal(calls[0].url,'/api/admin/training/documents/toggle');
+  assert.equal(calls[0].body.enabled,true);
+  assert.equal(calls[0].body.revision,5);
+  assert.equal(typeof calls[0].body.retry,'string');
+  assert.ok(calls[0].body.retry.length>4);
+  assert.equal(calls[1].url,'/api/admin/training');
+  assert.ok(nodes['#toast'].textContent.includes(uk?'Запущено фоновий прогін':'Background pass started'),nodes['#toast'].textContent);
+  html=nodes['#training-cards'].innerHTML;
+  assert.ok(html.includes(uk?'Автоприховування активне':'Auto-hide active'),html);
+  assert.match(html,/data-training-act="toggle-auto" data-module="documents" data-next="off"/);
+  assert.ok(html.includes(uk?'Вимкнути автоприховування':'Turn off auto-hide'),html);
+
+  // 4. Turning off on nudity sends {enabled:false, revision, retry}, refreshes, and explains existing holds stay.
+  vm.runInContext(`trainingState={modules:[
+   {module:'nudity',revision:7,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:2,enabled:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:true}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  calls.length=0;nodes['#toast'].textContent='';
+  await ctx.toggleFilterAutoHide('nudity',false);
+  assert.equal(calls[0].url,'/api/admin/training/nudity/toggle');
+  assert.equal(calls[0].body.enabled,false);
+  assert.equal(calls[0].body.revision,7);
+  assert.equal(calls[1].url,'/api/admin/training');
+  assert.ok(nodes['#toast'].textContent.includes(uk?'Приховано фільтром':'Hidden by filter'),nodes['#toast'].textContent);
+
+  // 5. 409 Conflict refreshes training and shows conflict toast.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:99,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:false}}
+  ],jobs:{}};`,ctx);
+  calls.length=0;nodes['#toast'].textContent='';
+  await ctx.toggleFilterAutoHide('documents',true);
+  assert.equal(calls[0].url,'/api/admin/training/documents/toggle');
+  assert.equal(calls[1].url,'/api/admin/training');
+  assert.ok(nodes['#toast'].textContent.includes('Stale revision'),nodes['#toast'].textContent);
+
+  // 6. Network failure preserves the idempotent retry key on repeat click.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:88,version:2,rounds:2,answers:12,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
+    audit:{state:'passed',checked:60,planned:60,candidates:60,minimum:60,errors:0,bound:0.049,target:0.05,enabled:false}}
+  ],jobs:{}};`,ctx);
+  calls.length=0;
+  await ctx.toggleFilterAutoHide('documents',true);
+  await ctx.toggleFilterAutoHide('documents',true);
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].body.retry,calls[1].body.retry);
+ });
 }
