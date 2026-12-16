@@ -22,7 +22,8 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
-    runs-on: ${{ matrix.os }}
+    # Long macOS jobs may use the family's own Mac (docs/guides/home-mac-runner.md). Pull requests from forks always use GitHub's machines.
+    runs-on: ${{ (matrix.os == 'macos-latest' && vars.MAC_RUNNER == 'home' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS","ourdays-home"]') || matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     strategy:
       fail-fast: false
@@ -76,7 +77,8 @@ jobs:
 
   recognition:
     name: ${{ matrix.os }} · recognition
-    runs-on: ${{ matrix.os }}
+    # Long macOS jobs may use the family's own Mac (docs/guides/home-mac-runner.md). Pull requests from forks always use GitHub's machines.
+    runs-on: ${{ (matrix.os == 'macos-latest' && vars.MAC_RUNNER == 'home' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS","ourdays-home"]') || matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
