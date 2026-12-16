@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Model setup prints safely on Windows
+
+Setup no longer stops on a Windows console that cannot show Ukrainian text; it prints the English line instead. Checked: the reader tests with a forced Windows encoding. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The home service cannot reach the internet
 
 On Linux the album service can now talk only to this computer and the home network. The photo readers run fully offline. If the document reader is missing, the admin page says how to install it. Checked: the reader and service tests. No deployment.

@@ -24,6 +24,27 @@ class SetupTests(unittest.TestCase):
         old.start()
         self.addCleanup(old.stop)
 
+    def test_asset_output_accepts_strict_windows_and_utf8_streams_without_main(self):
+        data = b"fictional"
+        digest = hashlib.sha256(data).hexdigest()
+        url = "https://example.invalid/fixture"
+        for encoding, expected in (("cp1252", "Downloading fixture"),
+                                   ("utf-8", "Downloading / Завантаження fixture")):
+            with self.subTest(encoding=encoding):
+                buf = io.BytesIO()
+                cache = self.root / encoding
+                cache.mkdir()
+                response = io.BytesIO(data)
+                response.geturl = lambda: url
+                with io.TextIOWrapper(buf, encoding=encoding, errors="strict") as stream, \
+                     patch.object(setup.sys, "stdout", stream), \
+                     patch.object(setup.urllib.request, "build_opener") as build:
+                    build.return_value.open.return_value = response
+                    path = setup.asset(cache, "fixture", len(data), digest, url)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(buf.getvalue().decode(encoding).strip(), expected)
+                    self.assertEqual(stream.errors, "strict")
+
     def test_bad_download_never_activated_retry_reuses_verified_asset(self):
         data = b"fixture 1"
         digest = hashlib.sha256(data).hexdigest()
@@ -69,6 +90,23 @@ class SetupTests(unittest.TestCase):
             for key in ("HF_HUB_OFFLINE", "HF_HUB_DISABLE_TELEMETRY", "DO_NOT_TRACK"):
                 self.assertEqual(os.environ[key], "1")
                 self.assertEqual(run.call_args_list[0].kwargs["env"][key], "1")
+
+    def test_missing_ocr_and_failed_readers_are_readable_on_legacy_console(self):
+        buf = io.BytesIO()
+        with io.TextIOWrapper(buf, encoding="cp1252", errors="strict") as stream, \
+                patch.object(setup.sys, "stdout", stream), patch.object(setup, "packages"), \
+                patch.object(readers, "ocr", return_value=None), \
+                patch.object(setup, "sources", side_effect=RuntimeError("reached download step")):
+            with self.assertRaisesRegex(RuntimeError, "reached download step"):
+                setup.install(self.root / "models", self.marker)
+            self.marker.write_bytes(b"{")
+            readers.activate(self.marker)
+            text = buf.getvalue().decode("cp1252")
+            self.assertIn("Install Tesseract", text)
+            self.assertIn("Windows", text)
+            self.assertIn("Face reader not ready", text)
+            self.assertIn("Privacy check not ready", text)
+            self.assertEqual(stream.errors, "strict")
 
     def test_pip_uses_hashes_and_local_cache(self):
         with patch.object(subprocess, "run") as run:

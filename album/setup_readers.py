@@ -48,7 +48,7 @@ def asset(cache, name, limit, digest, url):
             return path
         except ValueError:
             pass
-    print("Downloading / Завантаження", name, flush=True)
+    readers.say("Downloading", "Завантаження", f" {name}")
     deadline = time.monotonic() + 1800
     fetch = urllib.request.build_opener(SecureRedirect())
     try:
@@ -100,11 +100,11 @@ def install(base, marker, *, workers_only=False, manual=False):
     if not workers_only:
         packages(sys.executable, BASE, cache)
     if manual:
-        print("Manual readers. No model downloads. Моделі не завантажено.")
+        readers.say("Manual readers. No model downloads.", "Моделі не завантажено.")
         return
-    print("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
-          "NudeNet 3.4.2 terms unclear (MIT / AGPL-3). "
-          "Локальні моделі, приблизно 660 МБ. Умови NudeNet неясні.", flush=True)
+    readers.say("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
+        "NudeNet 3.4.2 terms unclear (MIT / AGPL-3).",
+        "Локальні моделі, приблизно 660 МБ. Умови NudeNet неясні.")
     binary = readers.ocr()
     if not binary:
         readers.guidance()
@@ -139,12 +139,10 @@ def install(base, marker, *, workers_only=False, manual=False):
     with tempfile.NamedTemporaryFile(dir=marker.parent, delete=False) as f:
         f.write(json.dumps({"directory": str(root), "ocr": binary}).encode("utf-8"))
     os.replace(f.name, marker)
-    print("Offline self-tests passed. Локальні перевірки пройдено.", flush=True)
+    readers.say("Offline self-tests passed.", "Локальні перевірки пройдено.")
 
 
 def main():
-    if hasattr(sys.stdout, 'reconfigure'):
-        sys.stdout.reconfigure(errors='replace')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--manual-readers", action="store_true", help="Install only image support")
