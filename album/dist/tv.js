@@ -18,8 +18,9 @@
    const matches=mode==='groups'?activeFilter.visible(e,people,'groups',prefs):(people.length?activeFilter.visible(e,people,mode):activeFilter.unhidden(e));
    if(!matches.length)continue;
    const photos=album.stackTiles(matches,e.stacks||[]).map(tile=>tile.photo);
+   const stacked=matches.length-photos.length;
    const cover=photos.find(p=>p.id===e.cover)||photos[0];
-   out.push(Object.assign(e,{photos,coverPhoto:cover}));
+   out.push(Object.assign(e,{photos,stacked,totalPhotos:matches.length,coverPhoto:cover}));
   }
   return out.sort((a,b)=>{
    const sa=String(a.start||''),sb=String(b.start||'');
@@ -99,7 +100,22 @@
   if(code===10252||code===415||code===19||key==='MediaPlayPause')return 'playpause';
   return '';
  }
- const core={visibleEvents,moveInGrid,stepFilterNav,dateRange,keyName};
+ function initialFocus(events){
+  return {zone:events&&events.length?'events':'years',eventIndex:0};
+ }
+ function statusCounts(list,kind){
+  if(!list.length)return `No matching ${kind}s. Try another year or choose Everyone.`;
+  const shown=list.reduce((n,e)=>n+e.photos.length,0);
+  const stacked=list.reduce((n,e)=>n+(e.stacked||0),0);
+  const head=`${list.length} ${kind}${list.length===1?'':'s'}`;
+  if(stacked>0)return `${head} · ${shown} shown, ${stacked} in stacks`;
+  return `${head} · ${shown} photo${shown===1?'':'s'}`;
+ }
+ function cardBadge(event){
+  const shown=event.photos.length,stacked=event.stacked||0;
+  return stacked>0?`${shown} (+${stacked})`:String(shown);
+ }
+ const core={visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -270,10 +286,12 @@
    // Archive titles often already carry their dates; do not repeat them underneath.
    const yr=String(e.start||'').slice(0,4);
    const line=[yr&&title.includes(yr)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision),place].filter(Boolean).join(' · ');
-   return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" style="object-position:${coverPosition(c)}" alt=""><span class="count">${e.photos.length}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
+   const badge=cardBadge(e);
+   const badgeTitle=e.stacked>0?` title="${e.photos.length} shown, ${e.stacked} in stacks"`:'';
+   const trip=e.kind==='trip'?'<span class="trip-badge">Trip</span>':'';
+   return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" style="object-position:${coverPosition(c)}" alt="">${trip}<span class="count"${badgeTitle}>${esc(badge)}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
   }).join('');
   $('events').scrollTop=0;
-  const photos=list.reduce((n,e)=>n+e.photos.length,0);
   const period=state.year===ALL?'All years':yearTitle(state.year);
   const kind=state.trips?'trip':'event';
   const chosen=new Set(state.people);
@@ -292,8 +310,7 @@
    const names=family.members.filter(m=>chosen.has(m.id)).map(m=>m.label);
    who=names.length?' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or '):'';
   }
-  const count=list.length?`${list.length} ${kind}${list.length===1?'':'s'} · ${photos} photo${photos===1?'':'s'}`:
-   `No matching ${kind}s. Try another year or choose Everyone.`;
+  const count=statusCounts(list,kind);
   $('status').textContent=period+' · '+count+who;
  }
  function paintFocus(){
@@ -311,7 +328,7 @@
     curTool&&curTool.kind==='view'?'OK to change view · ▼ Years':
     state.mode==='groups'?'OK to change filter · ▼ Years':
     state.mode==='all'?'Only these people together, no other tagged family members':'Match any selected person · Everyone clears the filter'):
-    state.zone==='years'?`▲ Trips & people (${family.nonEmptyGroups().length} groups)`:'▲ Years';
+    state.zone==='years'?`▲ Trips & people (${family.nonEmptyGroups().length} groups)`:'▲ Years & filters';
   const active=inMembers?$('group-members').querySelector(`[data-member-index="${state.memberIndex}"]`):
    $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.eventIndex];
   if(active){active.classList.add('focus');active.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})}
@@ -503,8 +520,11 @@
    const valid=y=>y===ALL||state.years.some(row=>row.year===y);
    const year=valid(state.year)?state.year:state.years[0].year;
    if(!valid(state.previousYear))state.previousYear=state.years[0].year;
-   state.strip=stripFor(year);state.zone='years';
-   await selectYear(year,true);paintFocus();
+   state.strip=stripFor(year);state.zone='events';state.eventIndex=0;
+   await selectYear(year,true);
+   if(token!==state.loadToken)return;
+   Object.assign(state,initialFocus(state.events));
+   paintFocus();
   }catch(err){if(token===state.loadToken)$('status').textContent='Could not reach the album. Check that the home server is on, then press OK.'}
  }
  function resume(){

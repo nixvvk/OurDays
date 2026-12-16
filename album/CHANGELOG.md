@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — TV view: focus, counts and trips
+
+The TV view highlights the first event when it opens, explains photos folded into stacks, and marks trips. Checked: the TV tests and a page check. No deployment.
+
+Requested by the maintainer after his own test. Built by the pages agent and merged by the reviewer.
 ## 2026-12-16 — A clearer demo start
 
 The demo now tells you where the TV view is, that no sign-in is needed to look around, and that the document check is optional. The README commands fit on a phone. Checked: the demo and documentation checks. No deployment.
