@@ -165,6 +165,8 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 - Response: `{"events": [<event>, ...]}` for the events that start in that year. Each event is the merged album event (see [the data model](data-model.md#event-and-photo-shapes)). Hidden photos and photos deleted for good are removed from `photos`. A photo may carry `focus: [x, y]`. An event may carry `stacks: [{"id", "cover", "alternate", "photos": [ids]}]` and a `cover` chosen on the admin page. A removed event is still listed, with `deleted: true`.
 - Codes: `200`; `503` for any failure other than a missing item.
 
+For a visible event the cover must be a visible photo. When every photo is hidden or held, the year response has an empty `photos` list and `cover: null`. It omits hidden identifiers and stacks for that event. A later release can restore the saved choice.
+
 Removed events in viewer years have only `id`, `deleted` and an empty `photos` list. Removed edits retain the deletion flag and revision for synchronization.
 
 ### GET /api/upload-media/<id>/<size>

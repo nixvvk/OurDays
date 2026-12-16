@@ -2357,14 +2357,20 @@ class Admin:
    e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
    e.pop('stacks',None)
    e.pop('titleRecipe',None)
-   if not e.get('deleted') and e['id'] in stacks:
+   if not e['photos']:
+    # An empty event has no editable frames. Keep the saved choice for release.
+    e['cover']=None
+    e.pop('hiddenPhotos',None)
+    out.append(e)
+    continue
+   if e['id'] in stacks:
     visible={p['id'] for p in e['photos']}
     e['stacks']=[]
     for ident,(shown,others) in stacks[e['id']].items():
      frames=[i for i in (shown,*others) if i in visible]
      if len(frames)>1:e['stacks'].append({'id':ident,'cover':frames[0],'alternate':frames[1],'photos':frames})
    if e['id'] in selected:e['cover']=selected[e['id']]
-   if e['photos'] and e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+   if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
    out.append(e)
   return out
  def entries(self):

@@ -3762,6 +3762,44 @@ class CoverJourney(AdminBase):
    self.assertEqual(db.execute("SELECT count(*) FROM event_cover_vote").fetchone()[0],31)
    self.assertFalse(db.execute("""SELECT 1 FROM automatic_cover WHERE event NOT IN (SELECT event FROM event_cover_vote)""").fetchall())
 
+class YearCoverTests(AdminBase):
+ uploads=True
+ rehearsal=True
+ def event(self):
+  code,year=self.request('/api/library/year/2020')
+  self.assertEqual(code,200)
+  return year['events'][0]
+ def automatic(self):
+  from hosting import cover_rounds
+  with opened(self.server.store.db) as db:
+   cover_rounds.update(db,'event','photo-b')
+  self.assertEqual(self.event()['cover'],'photo-b')
+ def empty(self):
+  event=self.event()
+  self.assertEqual(event['photos'],[])
+  self.assertIsNone(event['cover'])
+  for photo in ('photo-a','photo-b','photo-c'):self.assertNotIn(photo,json.dumps(event))
+ def test_automatic_cover_follows_holds_and_returns_after_release(self):
+  self.automatic()
+  store=self.server.store
+  with opened(store.db) as db:store.hold(db,['photo-b'],'documents','test')
+  self.assertEqual(self.event()['cover'],'photo-a')
+  with opened(store.db) as db:
+   store.hold(db,['photo-a','photo-b','photo-c'],'nudity','test')
+  self.empty()
+  with opened(store.db) as db:store.release(db,['photo-b'],'nudity')
+  self.empty()
+  with opened(store.db) as db:store.release(db,['photo-b'],'documents')
+  self.assertEqual(self.event()['cover'],'photo-b')
+ def test_automatic_cover_is_absent_when_the_last_frame_is_hidden(self):
+  self.automatic()
+  self.assertEqual(self.request('/api/events/event',dict(revision=0,hiddenPhotos=['photo-b']))[0],200)
+  self.assertEqual(self.event()['cover'],'photo-a')
+  ids=['photo-a','photo-b','photo-c']
+  self.assertEqual(self.request('/api/events/event',dict(revision=1,hiddenPhotos=ids))[0],200)
+  self.empty()
+  self.assertCountEqual(self.server.store.all()['event']['hiddenPhotos'],ids)
+
 class EventCoverTests(AdminBase):
  uploads=True
  path='/api/admin/event-covers'

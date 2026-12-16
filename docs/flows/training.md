@@ -101,6 +101,8 @@ At least eight training events and eight independent events kept aside for check
 
 ### Applying event covers
 
+If the chosen cover becomes hidden or held, the album shows a remaining photo. An empty event has no cover. The saved choice can reappear when that photo is visible again.
+
 After a round the album checks events without a manual cover. A new picture must beat the current choice by more than 0.05. You can leave the page during the pass and return to see how many covers changed. Undo restores the previous automatic choice where nobody has since chosen a cover. Repeating the pass with unchanged evidence leaves the result alone.
 
 ## Backup and restore
