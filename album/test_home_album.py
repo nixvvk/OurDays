@@ -301,6 +301,22 @@ class HomeAlbumTests(unittest.TestCase):
   server,facts=self.start(src)
   self.assertEqual(facts['members'],[])
   self.assertEqual(server.admin.members()['members'],[])
+  for page in ('/','/admin.html','/tv.html','/api/settings.js'):
+   self.assertEqual(self.get(server,page)[0],200,page)
+  self.assertEqual(server.admin.people.state('start'),{'available':False})
+  from hosting import training
+  with server.store.connect() as db:
+   status,rounds=training.request(server.admin,db,'',False,{})
+   self.assertEqual(status,200)
+   self.assertTrue(rounds['modules'])
+  drive=self.folder.parent/'backup';drive.mkdir()
+  server.backup.set_folder(str(drive))
+  self.assertTrue(server.backup.run()['ok'])
+  import restore_check
+  before=restore_check.totals(self.folder/'album.sqlite3',server.server_port)
+  self.stop(*self.servers.pop())
+  self.assertEqual(drill(drive/'album-backup',drive.parent),before)
+  server,_=self.start(src)
   info=server.name_checks.info()
   self.assertNotIn('createMembers',server.name_checks.info(secure=False))
   payload={k:info[k] for k in ('albumId','generation')}

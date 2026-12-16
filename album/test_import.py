@@ -661,10 +661,21 @@ class NameUpdateTests(unittest.TestCase):
   self.assertEqual(self.call(path,request),(200,answer))
   with self.server.store.connect() as db:
    self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_log WHERE action='members'").fetchone()[0],before)
-  self.assertEqual(self.call(path,dict(request,members=[dict(first,name='Changed')]))[0],409)
+  self.assertEqual(self.call(path,dict(request,members=[dict(first,kind='pet',group='pets')]))[0],409)
+  self.assertEqual(self.call(path,dict(request,members=[dict(first,name='Changed')]))[1]['members'],answer['members'][:1])
   after=self.call('/api/import/info')[1]['members']
   self.assertEqual(after,self.info['members']+answer['members'])
-  self.assertEqual([m['id'] for m in self.call('/api/admin/members')[1]['members']],[m['id'] for m in after])
+  family=self.call('/api/admin/members')[1]
+  self.assertEqual([m['id'] for m in family['members']],[m['id'] for m in after])
+  family['members'][-2]['name'][family['sourceLanguage']]='Tansy'
+  family['members'][-2]['group']='relatives'
+  self.assertEqual(self.call('/api/admin/members',dict(members=family['members']))[0],200)
+  code,retry=self.call(path,request)
+  self.assertEqual(code,200)
+  self.assertEqual(retry['members'],self.call('/api/import/info')[1]['members'][-2:])
+  self.assertEqual(retry['members'][0]['name'],'Tansy')
+  self.assertEqual(retry['members'][0]['group'],'relatives')
+  self.assertEqual(retry['members'][0]['id'],answer['members'][0]['id'])
   self.assertEqual(self.call('/api/admin/logout',{})[0],200)
   self.cookie=cookie
   self.assertEqual(self.call(path,request)[0],401)

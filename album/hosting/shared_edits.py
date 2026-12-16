@@ -902,7 +902,7 @@ class Backup:
   if not path.is_absolute():raise ValueError('The private settings path must be absolute')
   try:
    data=path.read_bytes();raw=json.loads(data.decode('utf-8-sig'))
-   if not isinstance(raw,dict) or not raw.get('members') or not raw.get('site') or not raw.get('server'):raise ValueError
+   if not isinstance(raw,dict) or not isinstance(raw.get('members'),list) or not raw.get('site') or not raw.get('server'):raise ValueError
   except (OSError,ValueError):raise ValueError('Cannot back up the private family settings. Check the configured file')
   return data
  def sources(self):

@@ -200,8 +200,8 @@ class Checks:
                 ids.append(code)
                 prior = existing.get(code)
                 if prior:
-                    if (prior['name'][language] != item['name'] or prior['group'] != item['group']
-                            or prior.get('kind', 'person') != item['kind']):
+                    # Family can rename or regroup this member between attempts.
+                    if prior.get('kind', 'person') != item['kind']:
                         raise FileExistsError()
                 else:
                     added.append(dict(id=code, name={language: item['name']},
