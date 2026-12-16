@@ -17,6 +17,10 @@ MAX_SECONDS = 600
 LIMIT = 32
 
 
+class FaceRevisionChanged(FileExistsError):
+    """The album changed during a face read or before its generation could be installed."""
+
+
 def migrate(db):
     db.execute("CREATE TABLE processing_epoch(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
     db.execute("INSERT INTO processing_epoch VALUES(1,?)", (secrets.token_hex(16),))
@@ -543,6 +547,16 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None):
                 slot.release()
         with guard:
             return finish(db, part, apply)
+    except FaceRevisionChanged:
+        # A concurrent publication invalidated the work. Discard its result
+        # and return only this attempt, without advancing or forgiving real errors.
+        with guard, db:
+            db.execute('BEGIN IMMEDIATE')
+            if epoch(db) == part.epoch and not expired(db, part, None):
+                db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=attempts-1
+                              WHERE id=? AND token=? AND state='working' AND expiry>?""",
+                           (part.job, part.token, time.time()))
+        return False
     except Exception:
         # Never persist paths, model output or exception details in the album.
         with guard:

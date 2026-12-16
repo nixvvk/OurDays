@@ -2202,6 +2202,66 @@ class PeopleReviewTests(AdminBase):
    self.assertTrue(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
   with opened(reader.path) as cache:self.assertEqual(cache.execute('SELECT count(*) FROM readings').fetchone()[0],0)
 
+ def test_face_portion_survives_three_album_changes_but_not_reader_failure(self):
+  from hosting import people_live,processing
+  from hosting.people_worker import Reader
+  self.index()
+  store=self.people.store
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  engine=people_live.Live(self.people.admin,reader)
+  handlers={'faces':engine}
+  with opened(store.db) as db:
+   def submit(key):
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     return processing.enqueue(db,'index-new','faces',key,'1',['photo-a'])
+   def state(job):
+    return db.execute('SELECT state,cursor,attempts FROM processing_job WHERE id=?',(job,)).fetchone()
+   job=submit('reading')
+   accepted=[]
+   def update(snapshot,photos,guard):
+    with db:
+     db.execute('UPDATE people_generation SET revision=revision+1')
+    with guard(photos):
+     accepted.extend(photos)
+   with patch.object(reader,'update',update):
+    for _ in range(3):
+     self.assertFalse(processing.work(db,handlers))
+   self.assertEqual(accepted,[])
+   self.assertEqual(state(job),('queued',0,0))
+   with patch.object(reader,'update'),patch.object(reader,'dirty',return_value=['photo-b']):
+    self.assertTrue(processing.work(db,handlers))
+   self.assertEqual(state(job),('done',1,0))
+   bad=submit('read-error')
+   with patch.object(reader,'update',side_effect=FileExistsError):
+    self.assertFalse(processing.work(db,handlers))
+   with patch.object(reader,'update',update):
+    self.assertFalse(processing.work(db,handlers))
+   self.assertEqual(state(bad),('queued',0,1))
+   with patch.object(reader,'update',side_effect=FileExistsError):
+    for _ in range(2):self.assertFalse(processing.work(db,handlers))
+   self.assertEqual(state(bad),('failed',0,3))
+
+ def test_stale_face_generation_cannot_publish_or_exhaust_attempts(self):
+  from hosting import people_generation as gen,processing
+  with opened(self.people.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    job=processing.enqueue(db,'index-new','faces','late-plan','1',['photo-a'])
+   def late(part):
+    before=gen.revision(db)
+    with db:db.execute('UPDATE people_generation SET revision=revision+1')
+    path=self.root/'draft'
+    path.write_bytes(b'fake')
+    meta=path.stat()
+    return gen.Generation('a'*32,path,before,(meta.st_size,meta.st_mtime_ns))
+   for _ in range(3):
+    self.assertFalse(processing.work(db,{'faces':late}))
+   self.assertIsNone(db.execute('SELECT active FROM people_generation').fetchone()[0])
+   self.assertEqual(db.execute('SELECT state,cursor,attempts FROM processing_job WHERE id=?',(job,)).fetchone(),
+                    ('queued',0,0))
+   self.assertTrue(processing.work(db,{'faces':lambda part:lambda con:None}))
+
  def test_live_reader_only_reopens_changed_visible_files(self):
   from hosting import people_live,processing
   from hosting.people_worker import Reader
@@ -5276,6 +5336,39 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_face_work_resumes_after_three_concurrent_publications(self):
+  from hosting import people_live,processing
+  from hosting.people_worker import Reader
+  store=self.server.uploads
+  checked(store,'')
+  store.close()  # Drive both workers explicitly so the interleaving is deterministic.
+  reader=Reader(store.db,self.root/'python',self.root/'models')
+  live=people_live.Live(self.server.admin,reader)
+  with opened(store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    first=processing.enqueue(db,'index-new','faces','first','1',['photo-a'])
+    after=processing.enqueue(db,'index-new','series','after','1',['photo-a'],first)
+   incoming=iter((3,5,7))
+   published=[]
+   def during_read(snapshot,photos,guard):
+    published.append(HiddenFollowsPhotoTests.new_event(self,next(incoming))[1])
+    with guard(photos):
+     self.fail('Accepted a stale face reading')
+   def state(job):
+    return db.execute('SELECT state,cursor,attempts FROM processing_job WHERE id=?',(job,)).fetchone()
+   handlers={'faces':live,'series':lambda part:lambda con:None}
+   with patch.object(reader,'update',during_read):
+    for _ in range(3):
+     self.assertFalse(processing.work(db,handlers))
+   self.assertEqual(len(set(published)),3)
+   self.assertEqual(state(first),('queued',0,0))
+   self.assertEqual(state(after),('queued',0,0))
+   with patch.object(reader,'update'),patch.object(reader,'dirty',return_value=published):
+    self.assertTrue(processing.work(db,handlers))
+   self.assertEqual(state(first),('done',1,0))
+   self.assertTrue(processing.work(db,handlers))
+   self.assertEqual(state(after),('done',1,0))
  def test_upload_admission_preserves_uncertain_holds_and_records_the_rule(self):
   from hosting import document_scores as d,uploads
   from test_uploads import photo_at
