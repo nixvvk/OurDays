@@ -413,6 +413,47 @@ def build(*args, **kwargs):
     def test_healthy_update_then_failed_upgrade(self):
         self.exercise()
 
+    def test_proxy_health_restart_and_rollback(self):
+        self.config["proxy_url"] = "https://pictures.example.org:9443"
+        self.exercise()
+        self.assertEqual(read(self.folder / "family.json")["server"]["url"], self.config["proxy_url"])
+
+    @unittest.skipUnless(shutil.which("openssl"), "Needs a test certificate")
+    def test_own_certificate_without_external_dns_or_key_copy(self):
+        sys.path.insert(0, str(ROOT / "album"))
+        self.addCleanup(sys.path.pop, 0)
+        import home_tls
+        certs = self.base / "separate"
+        certs.mkdir(mode=0o700)
+        name = "photos.example.org"
+        home_tls.generate(certs, name)
+        cert, key = certs / "server.crt", certs / "server.key"
+        home_tls.own_context(cert, key, name, self.folder)
+        for wrong in [(cert, key, "other.example.org"), (cert, cert, name), (cert, certs / "missing", name)]:
+            with self.assertRaises(ValueError):
+                home_tls.own_context(*wrong, self.folder)
+        with self.assertRaises(ValueError):
+            home_tls.own_context(cert, key, name, self.base)
+        self.config.update(address=f"https://{name}:{self.port}", https=True,
+                           cert_file=str(cert), key_file=str(key))
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        service = manager.Manager(self.root)
+        self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+        service.stop()
+        home_tls.generate(certs, name)
+        service.start()
+        self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+        self.assertFalse((self.folder / "https").exists())
+        self.assertFalse(list(self.folder.rglob("*.key")))
+
+    def test_https_443_explains_both_choices_before_installation(self):
+        result = subprocess.run([sys.executable, ROOT / "scripts/album-service.py", "install",
+                                 "--lan", "--https", "--address", "https://photos.example.org"],
+                                capture_output=True, timeout=15)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"--proxy-url", result.stderr)
+        self.assertIn(b":8770", result.stderr)
+
     def exercise(self):
         manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
         # Use the same startup budget as the installed service. The index

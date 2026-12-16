@@ -17,6 +17,7 @@ It answers devices on the home network only. Plain HTTP is unencrypted. Use --ht
 Stop with Ctrl+C; start it again with the same command. Everything is kept in the album folder.
 """
 import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
+from urllib.parse import urlsplit
 from pathlib import Path
 
 if sys.version_info < (3, 12):
@@ -54,6 +55,45 @@ def own_names():
     return {n for n in (name, short, short + '.local') if n and all(c.isalnum() or c in '.-' for c in n)}
 
 
+def listener_port(port, address, https):
+    if https and address:
+        import home_tls
+        _, expected = home_tls.origin(address, home_address, public_name=True)
+        if port is not None and port != expected:
+            raise ValueError('--port must match --address (HTTPS defaults to 443)')
+        return expected
+    return PORT if port is None else port
+
+
+def proxy_origin(address):
+    import home_tls
+    host, port = home_tls.origin(address, home_address, public_name=True)
+    if host == 'localhost' or host.startswith('127.'):
+        raise ValueError('Use the HTTPS address people at home use, not loopback')
+    return 'https://' + host + (f':{port}' if port != 443 else '')
+
+
+def proxy_request(peer, headers, address, aliases):
+    """Trust one local hop. Require the proxy to overwrite the client address on every route."""
+    if peer != '127.0.0.1' or headers.get_all('X-Forwarded-Proto') != ['https']:
+        return False
+    forwarded = headers.get_all('X-Forwarded-For', [])
+    if len(forwarded) != 1 or headers.get_all('X-Real-IP', forwarded) != forwarded:
+        return False
+    client = forwarded[0]
+    if '%' in client or not home_address(client):
+        return False
+    hosts = headers.get_all('Host', [])
+    if len(hosts) != 1 or headers.get_all('X-Forwarded-Host', hosts) != hosts:
+        return False
+    if 'Forwarded' in headers:
+        return False
+    target = urlsplit(address)
+    names = {target.hostname, *aliases}
+    ports = ('', ':443') if target.port in (None, 443) else (f':{target.port}',)
+    return hosts[0].lower() in {name + suffix for name in names for suffix in ports}
+
+
 def home_handler(base, client_check=home_address):
     class Home(base):
         """The album as local_album.py serves it, for callers on the home network only."""
@@ -74,11 +114,19 @@ def home_handler(base, client_check=home_address):
 
         def allowed(self):
             if not client_check(self.client_address[0]): self.reply(403, {'error': 'The album answers on the home network only'}); return False
+            proxy = getattr(self.server, 'proxy_url', None)
+            if proxy:
+                if not proxy_request(self.client_address[0], self.headers, proxy, self.server.hosts):
+                    self.reply(403, {'error': 'Use a proxy on this computer only. Check Host, HTTPS and the home client address'})
+                    return False
+            elif any(key in self.headers for key in ('X-Forwarded-For', 'X-Forwarded-Proto', 'X-Real-IP')):
+                self.reply(403, {'error': 'Forwarded requests require proxy mode'})
+                return False
             return super().allowed()
     return Home
 
 
-def family_for_home(source, folder, address, prepare=None):
+def family_for_home(source, folder, address, prepare=None, *, explicit=False):
     """The family's settings as this album uses them: the same file with this computer's address as the album's
     address. Kept in the album folder, outside anything a browser can download, and readable by its owner only."""
     try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
@@ -87,7 +135,14 @@ def family_for_home(source, folder, address, prepare=None):
     except json.JSONDecodeError as e: raise SystemExit(f'{source}: not valid JSON ({e})')
     if not isinstance(raw, dict): raise SystemExit(f'{source}: expected a family settings file (config/README.md)')
     server = raw.get('server') if isinstance(raw.get('server'), dict) else {}
-    raw['server'] = {'url': address, 'host': address.split('//')[-1], 'otherHosts': sorted({server.get('host', '').split(':')[0], *server.get('otherHosts', [])} - {''})}
+    aliases = server.get('otherHosts', [])
+    if not isinstance(aliases, list) or not all(isinstance(h, str) for h in aliases):
+        raise SystemExit('server.otherHosts requires a list of bare host names')
+    # Preserve the legacy local alias for an implicit listener only.
+    if not explicit and isinstance(server.get('host'), str):
+        aliases = aliases + [server['host'].split(':')[0]]
+    raw['server'] = {'url': address, 'host': address.split('//')[-1],
+                     'otherHosts': sorted({h.lower() for h in aliases} - {urlsplit(address).hostname})}
     import album_config
     target = Path(folder) / 'family.json'; draft = Path(folder) / 'family.json.new'
     draft.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.chmod(draft, 0o600)
@@ -160,7 +215,7 @@ def select_catalog(web, db, catalog):
         raise SystemExit('Check the recorded album catalog and year files before starting.') from None
 
 
-def build(folder, family, port=PORT, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False):
+def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever()."""
     from hosting import shared_edits, uploads
@@ -172,6 +227,24 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     if folder.exists() and first_start and any(folder.iterdir()) and not interrupted_setup(folder):
         raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
     shared_edits.check_compatible(db)  # before rebuilding pages or replacing settings
+    explicit = bool(address or proxy_url)
+    try:
+        port = listener_port(port, address, https)
+        if proxy_url is not None:
+            if https or address or cert_file or key_file or renew_https:
+                raise ValueError('Use --proxy-url alone for a local HTTPS proxy')
+            address = proxy_url = proxy_origin(proxy_url)
+            this_computer_only = True
+        elif not https and address and not address.startswith('http://'):
+            raise ValueError('Use --https for direct HTTPS or --proxy-url for a local proxy')
+        if (cert_file or key_file) and not (cert_file and key_file and address and https and not renew_https):
+            raise ValueError('Use --cert-file and --key-file together with --https and --address')
+        if not (https or proxy_url or rehearsal or first_start) and (folder / 'family.json').is_file():
+            previous = json.loads((folder / 'family.json').read_text(encoding='utf-8'))
+            if previous.get('server', {}).get('url', '').startswith('https://'):
+                raise ValueError('This album uses HTTPS. Start with --https or --proxy-url')
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     network = '127.0.0.1' if this_computer_only else network_address()
     bind = '127.0.0.1' if network == '127.0.0.1' else '0.0.0.0'
     with socket.socket() as probe:                  # before anything is written: is the port free? (0: any free port, for tests)
@@ -186,7 +259,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     if https:
         import home_tls
         try:
-            host = home_tls.host_for(address, port, home_address)
+            host = home_tls.host_for(address, port, home_address, public_name=bool(cert_file))
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
     context = public = details = None
@@ -194,7 +267,10 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     def prepare_tls():
         nonlocal context, public, details
         try:
-            context, public, details = home_tls.prepare(folder, host, renew_https)
+            if cert_file:
+                context, public, details = home_tls.own_context(cert_file, key_file, host, folder)
+            else:
+                context, public, details = home_tls.prepare(folder, host, renew_https)
         except (OSError, ValueError) as exc:
             raise SystemExit(f'HTTPS setup failed. {exc}') from exc
 
@@ -202,7 +278,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
         with marker.open('xb') as out:
             out.write(SETUP_TOKEN)
     try:
-        settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None)
+        settings_file, raw, settings = family_for_home(family, folder, address, prepare_tls if https else None, explicit=explicit)
     except SystemExit:
         # A refused settings file or TLS configuration has not started an album.
         if first_start and list(folder.iterdir()) == [marker]:
@@ -212,10 +288,14 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
+    if proxy_url or cert_file:
+        hosts = {h.lower() for h in settings.server_hosts}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind, rehearsal=rehearsal)
     if not marker.is_symlink() and marker.is_file() and marker.stat().st_size == len(SETUP_TOKEN) and marker.read_bytes() == SETUP_TOKEN:
         marker.unlink(missing_ok=True)
     server.backup.family_path = settings_file.resolve()
+    server.proxy_url = proxy_url
+    server.own_certificate = bool(cert_file)
     if https:
         server.home_tls = context
         server.public_ca = public
@@ -229,7 +309,7 @@ def build(folder, family, port=PORT, address=None, this_computer_only=False, cli
     totals = store.catalog(); port = server.server_address[1]
     # The album's name and members as they are now: what was changed on the admin page replaces what the file says.
     live = server.store.site_settings(); source = settings.source_language; name = lambda labels: labels.get(source) or next(iter(labels.values()), '')
-    facts = {'address': address, 'numbers': address if https else f'http://{network}:{port}', 'here': f'{scheme}://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
+    facts = {'address': address, 'numbers': address if https or proxy_url else f'http://{network}:{port}', 'here': address if proxy_url or cert_file else f'{scheme}://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
              'album': ' · '.join(filter(None, (name(live['site']['title']), name(live['site']['caption'])))),
              'members': [name(m['name']) for m in live['members']], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
              'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks,
@@ -253,7 +333,10 @@ def main():
     p.add_argument('--family', default=str(ROOT / 'config/family.json'), help='your family settings file (default: config/family.json)')
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
     p.add_argument('--catalog', help='recorded /assets/ catalog path for a restored album')
-    p.add_argument('--port', type=int, default=PORT)
+    p.add_argument('--port', type=int)
+    p.add_argument('--proxy-url', help='family HTTPS address served by a proxy on this computer')
+    p.add_argument('--cert-file', type=Path, help='existing full chain in PEM format')
+    p.add_argument('--key-file', type=Path, help='matching private key outside the album')
     p.add_argument('--this-computer-only', action='store_true', help='answer this computer only, not the home network')
     p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
     p.add_argument('--renew-https', action='store_true', help='replace the local certificate and CA, requiring new trust on devices')
@@ -270,11 +353,13 @@ def main():
     if a.renew_https and not a.https: p.error('Only use --renew-https with --https')
     if a.address: a.address = a.address.rstrip('/')
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
+    try: a.port = listener_port(a.port, a.address, a.https)
+    except ValueError as exc: p.error(str(exc))
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     import readers
     readers.activate()
-    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog)
+    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file)
     except OSError as e:
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise
@@ -289,14 +374,19 @@ def main():
             if not facts['admins']: print(f'No administrator was made. Add one later: {add}')
         address = facts['address']
         print(f"\n{facts['album']} is running.")
-        if a.https:
+        if a.proxy_url:
+            print("  HTTPS through the local proxy. Check the proxy from a second home device.")
+        elif a.cert_file:
+            print(f"  Your HTTPS certificate expires {facts['tls']['expires']}")
+        elif a.https:
             print(f"  Public certificate for your devices  {folder / 'https/ca.crt'}")
             print(f"  Verify its SHA-256 fingerprint       {facts['tls']['fingerprint']}")
             print(f"  Renew before                         {facts['tls']['expires']}")
             print("  Only share ca.crt. Keep server.key private. See SETUP.md for device trust.")
         else:
             print("  HTTP is unencrypted. Use loopback for local setup or --https before sharing on the LAN.")
-        if facts['homeNetwork']: print(f"  Open it on any device at home:   {address}/\n  On this computer:                {facts['here']}/")
+        if a.proxy_url: print(f"  Open it on any device at home:   {address}/")
+        elif facts['homeNetwork']: print(f"  Open it on any device at home:   {address}/\n  On this computer:                {facts['here']}/")
         else: print(f"  Open it on this computer:        {facts['here']}/\n  It answers this computer only" + ('.' if a.this_computer_only else ': no home network was found.'))
         print(f"  Family:                          {', '.join(facts['members'])}")
         print(f"  Photos:                          {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page")

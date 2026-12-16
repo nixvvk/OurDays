@@ -3,12 +3,10 @@ import argparse
 import http.client
 import os
 from pathlib import Path
-import re
 import shutil
 import socket
 import subprocess
 import sys
-from urllib.parse import urlsplit
 
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
@@ -39,6 +37,52 @@ def checked_status(manager):
         raise
 
 
+def listener(args, parser):
+    sys.path.insert(0, str(SOURCE / "album"))
+    import home_album
+    import home_tls
+    port = home_album.listener_port(args.port, args.address, args.https)
+    if port == 443:
+        parser.error("Use --proxy-url https://photos.example.org with a local proxy, or "
+                     "--address https://photos.example.org:8770 for direct HTTPS on a high port")
+    if not 1024 <= port <= 65535:
+        parser.error("Choose a port between 1024 and 65535")
+    folder = args.folder.expanduser().resolve()
+    config = dict(folder=str(folder), port=port, this_computer_only=not args.lan,
+                  https=args.https, address=args.address)
+    if args.proxy_url is not None:
+        if args.address or args.https or args.lan or args.cert_file or args.key_file:
+            parser.error("Use --proxy-url alone for a proxy on this computer only")
+        config["proxy_url"] = home_album.proxy_origin(args.proxy_url)
+    elif args.lan:
+        if not (args.https and args.address):
+            parser.error("Use --lan --https --address https://pictures.local:8770")
+        host = home_tls.host_for(args.address, port, home_album.home_address,
+                                 public_name=bool(args.cert_file))
+        if host == "localhost" or host.startswith("127.") or home_album.network_address() == "127.0.0.1":
+            parser.error("Connect to your home network and use a reachable home address")
+        config["address"] = args.address.rstrip("/")
+    elif args.address:
+        parser.error("Custom direct addresses require --lan")
+    if args.cert_file or args.key_file:
+        if not (args.cert_file and args.key_file and args.lan and args.https):
+            parser.error("Use --cert-file and --key-file together with --lan --https --address")
+        # Keep a renewal symlink, not the path of a particular generation.
+        cert, key = (f.expanduser().absolute() for f in (args.cert_file, args.key_file))
+        try:
+            home_tls.own_context(cert, key, host, folder)
+        except OSError as error:
+            parser.error(f"Cannot read both PEM files as the album account. Check read permission ({error.strerror})")
+        config.update(cert_file=str(cert), key_file=str(key))
+    elif args.https and not shutil.which("openssl"):
+        parser.error("Built-in HTTPS requires the OpenSSL command-line tool")
+    with socket.socket() as test:
+        if os.name == "nt":
+            test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        test.bind(("0.0.0.0" if args.lan else "127.0.0.1", port))
+    return config
+
+
 def main():
     console_output()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -46,11 +90,14 @@ def main():
     create = sub.add_parser("install", help="create a new private album and start it at sign-in")
     create.add_argument("--family", type=Path, default=SOURCE / "album/config/family.json")
     create.add_argument("--folder", type=Path, default=Path.home() / "OurDaysAlbum")
-    create.add_argument("--port", type=int, default=8770)
+    create.add_argument("--port", type=int, help="local listener port (default 8770 or the direct HTTPS port)")
+    create.add_argument("--proxy-url", help="family HTTPS address on this computer’s reverse proxy")
+    create.add_argument("--cert-file", type=Path, help="existing full certificate chain in PEM format")
+    create.add_argument("--key-file", type=Path, help="matching private key outside the album")
     create.add_argument("--boot", action="store_true", help="start before sign-in, see docs/Home-service.md")
     create.add_argument("--https", action="store_true", help="use built-in TLS and a private home certificate")
     create.add_argument("--lan", action="store_true", help="also accept home network connections over HTTPS")
-    create.add_argument("--address", help="stable home HTTPS origin with port, required for --lan")
+    create.add_argument("--address", help="home HTTPS origin for --lan (default HTTPS port 443)")
     update = sub.add_parser("update", help="install the reviewed local Git commit with automatic rollback")
     for action in (create, update):
         action.add_argument("--manual-readers", action="store_true",
@@ -69,31 +116,7 @@ def main():
     if root.is_symlink():
         parser.error("Unexpected service folder link")
     if args.action == "install":
-        if not 1024 <= args.port <= 65535:
-            parser.error("Choose a port between 1024 and 65535")
-        if args.lan:
-            if not (args.https and args.address and
-                    re.fullmatch(r"https://[A-Za-z0-9.-]+:[0-9]{1,5}", args.address)
-                    and urlsplit(args.address).port == args.port):
-                parser.error("Use --lan --https --address https://pictures.local:8770 with the correct port")
-        elif args.address:
-            parser.error("Custom addresses require --lan")
-        if args.https:
-            if not (SOURCE / "album/home_tls.py").is_file() or not shutil.which("openssl"):
-                parser.error("Built-in HTTPS requires album/home_tls.py and the OpenSSL command-line tool")
-            sys.path.insert(0, str(SOURCE / "album"))
-            import home_album
-            import home_tls
-            if args.lan:
-                host = home_tls.host_for(args.address, args.port, home_album.home_address)
-                if host == "localhost" or host.startswith("127.") or home_album.network_address() == "127.0.0.1":
-                    parser.error("Connect to your home network and use a reachable home address")
-        with socket.socket() as test:
-            if os.name == "nt":
-                test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            test.bind(("0.0.0.0" if args.lan else "127.0.0.1", args.port))
-        config = dict(folder=str(args.folder.expanduser().resolve()), port=args.port,
-                      this_computer_only=not args.lan, https=args.https, address=args.address)
+        config = listener(args, parser)
         from functools import partial
         install(root, config, args.family.expanduser(), args.boot,
                 prepare=partial(stage, manual_readers=args.manual_readers))
@@ -128,9 +151,15 @@ def main():
     if args.action != "status":
         probe(conf, release)
     scheme = "https" if conf["https"] else "http"
-    address = conf["address"] or f"{scheme}://127.0.0.1:{conf['port']}"
-    print(f"Healthy at {address} ({release[:12]})")
-    if conf["https"]:
+    address = conf.get("proxy_url") or conf["address"] or f"{scheme}://127.0.0.1:{conf['port']}"
+    print(f"Local service healthy ({release[:12]})")
+    print(f"Family address for browsers and importers: {address}")
+    print(f"Admin: {address}/admin.html   TV: {address}/tv.html")
+    if conf.get("proxy_url"):
+        print("Check the HTTPS proxy on this same computer from another home device.")
+    elif conf.get("cert_file"):
+        print("Using your certificate. Restart the service after renewing the certificate and key.")
+    elif conf["https"]:
         print("Public certificate:", manager.folder / "https/ca.crt")
     else:
         print("HTTP is unencrypted. This album answers only on this computer.")

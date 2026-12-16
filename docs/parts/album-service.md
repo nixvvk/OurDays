@@ -13,6 +13,13 @@ The album service is one Python process that holds everything the family changes
 
 The service uses `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
 
+## Choosing the family address
+
+- On either launcher, `--proxy-url https://photos.example.org` binds only loopback HTTP. The independent backend `--port` defaults to 8770. Only a proxy on that machine may forward requests. Preserve Host, overwrite X-Forwarded-Proto with https and X-Forwarded-For with one home client IP. Strip Forwarded. Strip X-Real-IP or set it to the same IP. The proxy must restrict clients to the home network too. A successful local health check still needs a second device to check the proxy.
+- For direct HTTPS use `--https --address https://photos.example.org:8770 --cert-file fullchain.pem --key-file private.pem`. Add `--lan` on the service installer. Keep the key readable only by the service account and both files outside the album. Restart after renewing both files. Local probes verify the configured name against the supplied certificate over loopback. Check the complete chain and device trust from a separate device.
+- An omitted HTTPS port means 443. For the unprivileged installer choose the proxy or an explicit high port. Direct `--port` must agree with the URL. A proxy and direct HTTPS are mutually exclusive.
+- The explicit origin becomes `server.url` and its authority becomes `server.host`. List any additional trusted names in `server.otherHosts` without ports. They do not redirect, allow other proxy machines or add names to a certificate. An implicit local address keeps the old host as a local alias.
+
 ## What it does
 
 - Stores shared edits to events (title, place, notes, hidden photos, removal) with a version number, so two editors cannot overwrite each other.
@@ -26,7 +33,7 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, backup, download
 
 ## What it does not do
 
-- It does not serve the pages. `local_album.py` and `home_album.py` add that for a single computer. A lasting installation uses a web server in front of it, which is not part of this repository.
+- It does not serve the pages. `local_album.py` and `home_album.py` add that for a single computer. A lasting installation can serve HTTPS directly or sit behind a reverse proxy on the same machine.
 - It does not build the first archive. A separate build made it once, and the service only reads it.
 - It does not recognise faces. The recognition worker in `album/recognition` makes the face index. The service reads it and stores the decisions of administrators.
 - It does not send anything outside the home. There is no cloud service, no analytics and no outside call.
