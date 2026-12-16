@@ -2656,8 +2656,7 @@ static async Task CheckHiddenItemsSkipped(string parentRoot)
         Directory.CreateDirectory(legacyDir);
         var legacyStore = new StateStore(legacyDir);
         File.WriteAllText(legacyStore.PathFor(dest.Address, "alb-m1b"),
-            """{"version":2,"address":"https://m1b.home.test/","source":"google-takeout","root":"x","defaultZoneId":"UTC","rules":[],"choices":[],"tripZones":[],"pending":null,"receipts":{},"albumId":"alb-m1b","generation":1}""",
-            Encoding.UTF8);
+            """{"version":2,"address":"https://m1b.home.test/","source":"google-takeout","root":"x","defaultZoneId":"UTC","rules":[],"choices":[],"tripZones":[],"pending":null,"receipts":{},"albumId":"alb-m1b","generation":1}""");
         var legacy = legacyStore.Load(dest.Address, "alb-m1b", 1L);
         Check(legacy != null && !legacy.IncludeArchived, "M1b-W: legacy saved state without includeArchived defaults to false");
     }
