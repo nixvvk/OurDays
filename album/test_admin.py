@@ -5253,12 +5253,12 @@ class AdminSharedPhotoTests(AdminBase):
 class HiddenFollowsPhotoTests(AdminBase):
  # A hidden photo must stay hidden when it is moved, merged or absorbed into another event.
  uploads=True
- def new_event(self,seed,title='Day'):
+ def new_event(self,seed,title='Day',*,hour=12):
   from test_uploads import photo
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True
   b=store.create({'title':title,'place':'','target':'','kind':'day'})['id'];content=photo(seed);i=store.receive(b,'x'+str(seed),'f.jpg',io.BytesIO(content),len(content))['id'];store.process_one();checked(store,b)
   checked(store,b)
-  event=store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':'2020-05-02T12:00:00','differentPhoto':True}]})['eventId'];return event,'upload-'+i
+  event=store.publish(b,{'photos':[{'id':i,'members':['ben'],'date':f'2020-05-02T{hour:02d}:00:00','differentPhoto':True}]})['eventId'];return event,'upload-'+i
  def hide_in(self,event,ids):
   status,d=self.request('/api/events/'+event,{'hiddenPhotos':ids,'revision':0});self.assertEqual(status,200,d)
  def visible(self):return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] if not e.get('deleted') for p in e['photos']}
@@ -5358,7 +5358,9 @@ class StackFollowsPhotoTests(AdminBase):
  new_event=HiddenFollowsPhotoTests.new_event
  def event_of(self,seeds):
   """One uploaded event holding a photo per seed; returns (event id, photo ids)."""
-  made=[self.new_event(s,'Day %d'%s) for s in seeds]
+  # These tests supply their own stacks. Space the fixtures far enough apart
+  # that a background series pass cannot form a second stack during a move.
+  made=[self.new_event(s,'Day %d'%s,hour=s) for s in seeds]
   for other,_ in made[1:]:self.server.uploads.merge_event(other,made[0][0])
   return made[0][0],[pid for _,pid in made]
  def stack(self,event,ids,ident='stack-1'):
@@ -6469,6 +6471,9 @@ class HeldInboxTests(AdminBase):
   for bad in ({'action':'erase'},{'action':'dismiss'},{'action':'dismiss','photos':['x']},{'action':'dismiss','photos':[paper]*501}):self.assertEqual(self.request('/api/admin/held/decide',bad)[0],400,bad)
   self.assertEqual(self.request('/api/admin/held/decide',{'action':'dismiss','photos':['0'*32]})[0],404)
   self.assertEqual(self.request('/api/admin/held/undo',{'batch':'x'})[0],400)
+ def held_log(self):
+  # Incoming series processing can add an audit entry between any two actions.
+  return [row for row in self.request('/api/admin/hidden')[1]['log'] if row['action'].startswith('held-')]
  def test_copies_are_set_aside_kept_on_disk_and_can_come_back(self):
   event,a1=self.publish(held_scene(1));again=held_scene(1,quality=70);_,copy=self.send(again);_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
   self.login();before=self.album(event);r=self.decide('dismiss-copies');self.assertEqual(r['dismissed'],1)
@@ -6483,7 +6488,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request('/api/admin/held/undo',{'batch':r['batch']})[0],404)
   # One unsure photo set aside by hand works the same way.
   _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True));r=self.decide('dismiss',photos=[paper]);self.assertEqual((r['dismissed'],self.state(paper)[0]),(1,'dismissed'))
-  self.assertEqual([l['action'] for l in self.request('/api/admin/hidden')[1]['log'][:3]],['held-dismiss','held-undo','held-dismiss'])
+  self.assertEqual([row['action'] for row in self.held_log()],['held-dismiss','held-undo','held-dismiss'])
  def test_frames_of_a_moment_go_behind_their_photo_and_can_be_taken_back(self):
   event,a1=self.publish(held_scene(1));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'));_,later=self.send(held_scene(1,12,'2020-06-02T15:00:00'))
   self.login();before=self.album(event);r=self.decide('add-frames');self.assertEqual((r['added'],r['events'],r['stacks'],r['skipped'],r['refused']),(1,1,1,0,0))
@@ -6534,7 +6539,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(inbox['held'],{'copy':0,'frame':0,'unsure':0})
   self.assertEqual(inbox['review'],0)
   self.assertEqual(inbox['total'],inbox.get('training',0))
-  log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual([(l['action'],l['photo']) for l in log[:2]],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
+  self.assertEqual([(row['action'],row['photo']) for row in self.held_log()],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
  def test_bulk_add_is_explicit_atomic_and_reversible_across_batches(self):
   event,original=self.publish(held_scene(1))
   _,late=self.send(held_scene(1,12,'2020-06-01T15:00:00'))

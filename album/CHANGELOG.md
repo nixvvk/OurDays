@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Two tests no longer race with background grouping
+
+Two automatic checks sometimes failed on Windows while the album grouped photos in the background. Only the tests changed. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-16 — Series are stacked from the first import
 
 Bursts of similar photos are folded into stacks right after the first import, using the built-in starting numbers. Every frame stays one tap away, your own choices always win, and Undo restores the import. Checked: the series and training tests. No deployment.
