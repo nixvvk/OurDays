@@ -59,13 +59,13 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 
 1. **Documents:**
    - Start a short round if questions are available; answer one question, press **Back** to verify the previous answer can be changed, press **Pause** and reload to confirm progress is preserved, then finish the round.
-   - Check the verification card: when fewer than `60` candidates exist, confirm the page shows `"Too few photos to check yet (N of 60) — suggestions only."` and does not offer **Start verification**. When `60+` candidates exist, start a verification sample and confirm automatic hiding stays off until verification passes (`0` errors, upper bound `<= 3%`).
+   - Check the verification card: when fewer than `60` candidates exist, confirm the page shows `"Too few photos to check yet (N of 60) — suggestions only."` and does not offer **Start verification**. When `60+` candidates exist, start a verification sample and confirm automatic hiding stays off until verification passes (`0` errors, upper bound `<= 5%`).
    - Open **Hidden by filter** (`GET /api/admin/training/hidden`) and verify returning a photo releases only that filter's hold and keeps any other hold intact.
 2. **Privacy (optional worker):**
    - On a fresh install without a `privacy/` folder, verify the optional privacy worker is off by default and does not fail uploads or block other modules.
 3. **Series:**
-   - Open a five-width series round (`width-1` through `width-5`), answer a full round (`compact`, `all`, `different`, `unsure`), and preview/run on the album.
-   - Confirm **Collapse** starts off by default on `main`.
+   - Open a five-width series round (`width-1` through `width-5`) and answer a full round (`compact`, `all`, `different`, `unsure`); finishing the round starts the background stacks run (`GET /api/admin/training/series/runs`).
+   - Confirm **Collapse** starts on by default (`collapse: true`) and can be switched off and saved when testing uncollapsed stacks.
    - Open **Undo** on a completed stacks run and confirm the dialog explains which groups will be restored and why any later-edited or already-undone groups are skipped.
    - Make a deliberate cover or stack correction in **Groups and covers** and confirm the series module keeps manual choices intact on subsequent runs.
 4. **People (optional background reader, Other faces, Automatic naming, Forget & Restore):**
@@ -75,7 +75,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
      - **Automatic naming** requires a `100+`-photo independent blind check with `0` mistakes before the per-person opt-in switch can be enabled; toggling off or answering `no` on one follow-up control immediately pauses that person and removes their system names from family views (`/api/library/year/<yyyy>`) while keeping library tags and manual confirmations visible.
      - **Forget** previews counts before confirming, removes learned examples, confirmations, system names and prints for that person without altering original photos or library labels, and restoring a pre-Forget backup pauses recognition until the administrator chooses **Reapply** or **Clear** (`POST /api/admin/people/auto-name/recover`).
 5. **Event covers:**
-   - Confirm `GET /api/admin/training` advertises `questions: true` on `covers`, run one short cover comparison round (`GET /api/admin/training/covers/round`), and check that an automatic cover pass updates only events without a manual cover (requiring a gain `> 0.05`), leaves manual votes untouched, and restores previous automatic covers on **Undo**.
+   - Confirm `GET /api/admin/training` advertises `questions: true` on `covers`, run one short cover comparison round (`GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/answer`), and check that the automatic cover pass started when the round closes (or via `POST /api/admin/training/covers/restore`) updates only events without a manual cover (requiring a gain `> 0.05`), leaves manual votes untouched, and restores previous automatic covers on **Undo** (`POST /api/admin/training/covers/runs/<id>/undo`).
 
 ### 4. Degraded and interrupted-processing checks
 
@@ -86,7 +86,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 ### 5. Backup and restore rehearsal
 
 1. Configure a second empty local folder under **Admin → Backup** and run a backup.
-2. Run `album/.venv/bin/python album/restore_check.py <backup-folder>` (or the admin restore drill) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `jobsSHA256`).
+2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir> --scratch <scratch-dir> --port 8779` (pick any free loopback port so it cannot collide with a running album on default `8770`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `jobsSHA256`).
 3. Restore the backup into a separate clean folder, start the service on a different loopback port, and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match.
 4. Stop all temporary servers and delete the temporary rehearsal folders.
 
@@ -98,7 +98,7 @@ Use this checklist before approving a new release for the household album. Run i
 
 ### Step 1: Fresh start
 
-- [ ] Install the candidate revision into a fresh folder using [SETUP.md](../../album/SETUP.md) (or the home-service installer in a separate test folder).
+- [ ] Install the candidate revision into a fresh folder using [SETUP.md](../../album/SETUP.md).
 - [ ] Start the album, create one administrator account, and sign in over loopback or trusted HTTPS.
 - [ ] Confirm the album opens empty in a phone/laptop browser and on `/tv.html`.
 - [ ] Open **Admin → Family**, set your test members into `family`, `relatives`, `friends` (and `pets` if used), and confirm the groups show on the album page and TV.
@@ -120,13 +120,14 @@ Open **Admin → Training** and check each active module:
 
 - [ ] **Documents:** Complete one short round (try **Back** once and **Pause** / reload once). Check the verification message (`Too few photos to check yet` below 60, or **Start verification** at 60+). If any photo is held by the filter, inspect **Hidden by filter** and test returning one photo.
 - [ ] **Privacy:** Confirm it is off by default on a fresh install unless you deliberately installed `privacy/`. If installed, complete one short round and confirm no held photo leaks to the album or TV.
-- [ ] **Series:** Complete one five-width round (`compact` / `all` / `different` / `unsure`), run on the test album (leaving **Collapse** off unless you want to test it), inspect a stack on the album page, test **Undo** on the run and check the confirmation message, and test pinning a cover in **Groups and covers**.
+- [ ] **Series:** Complete one five-width round (`compact` / `all` / `different` / `unsure`) so the stacks run applies to the test album (note that **Collapse** starts on by default), inspect a stack on the album page, test **Undo** on the run and check the confirmation message, and test pinning a cover in **Groups and covers**.
 - [ ] **People:** Confirm the optional background face reader is off unless you configure it. With a face index, check **Confirm people**, review one recurring group in **Other faces** (naming only ticked examples), verify **Automatic naming** stays off unless a person passes a 100-photo blind check and you explicitly switch them on (and that switching off or rejecting one control hides system names from the family view immediately), and test **Forget** preview/confirm on a test person (verifying library labels stay intact).
 - [ ] **Event covers:** Complete one short cover round under **Training → Event covers**, check that the automatic pass never overwrites a cover you picked manually, and test **Undo** on the cover run.
 
 ### Step 4: Backup, restore and green light
 
 - [ ] Run **Admin → Backup** to a second folder/disk and verify the restore check passes.
-- [ ] Confirm **Delete for good** on one test photo removes it from the album and blocks re-importing the same file.
+- [ ] Hide one test photo first, then confirm **Delete for good** removes it from the album and blocks re-importing the same file.
 - [ ] Check both English and Ukrainian if your family uses both languages.
 - [ ] Record any rough edges or unclear wording privately before giving the green light on [Preview 3](../Preview-3.md).
+- [ ] Stop the test server and delete the temporary test folder afterwards.

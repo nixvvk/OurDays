@@ -73,11 +73,11 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Answer short rounds for documents, privacy or five-width series | Parent | "Training" | [Training](flows/training.md), [Series](flows/series.md) | `GET /api/admin/training/<module>/round`, `POST /api/admin/training/<module>/answer` |
 | Verify a filter before it can auto-hide its tested population | Parent | "Training" | [Training](flows/training.md), [Privacy check](parts/privacy-check.md) | `POST /api/admin/training/<module>/audit` |
 | Review and return photos held by an automatic filter | Parent | "Training" → "Hidden by filter" | [Training](flows/training.md), [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return` |
-| Preview, apply or undo a series run, or restore an earlier rule version | Parent | "Training" → Series | [Series](flows/series.md), [Training](flows/training.md) | `POST /api/admin/training/<module>/preview`, `POST /api/admin/training/<module>/run` |
+| Undo an automatic training run or restore an earlier rule version | Parent | "Training" → "Run history" | [Series](flows/series.md), [Training](flows/training.md) | `GET /api/admin/training/<module>/runs`, `POST /api/admin/training/<module>/runs/<id>/undo`, `POST /api/admin/training/<module>/restore` |
 | Review recurring unnamed faces and name only selected examples | Parent | "Training" → "Other faces" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/other-faces`, `POST /api/admin/people/other-faces/decide` |
 | Run a 100-photo blind check and opt in to automatic names per person | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
 | Forget learned faces for a person without changing library labels (and reconcile on restore) | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/recover` |
-| Teach event cover preferences in short rounds and apply reversible cover passes | Parent | "Training" → Event covers | [Training](flows/training.md) | `GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/run` |
+| Teach event cover preferences in short rounds (automatic pass runs when a round closes or on restore) | Parent | "Training" → Event covers | [Training](flows/training.md) | `GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/answer`, `POST /api/admin/training/covers/more` |
 
 ## People
 
