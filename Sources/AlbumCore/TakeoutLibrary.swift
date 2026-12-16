@@ -48,9 +48,11 @@ public struct TakeoutLibrary: Sendable {
 
     // Without readable bytes, an excluded copy could be any selected image.
     // Keep preview local, and evaluate against the final choices on every send.
+    public var hasArchivedFiles: Bool { totals.archived > 0 || skippedArchive }
+
     public func transferIssue(for policy: Policy) -> TakeoutIssue? {
         if !skipped.isEmpty { return .skippedFolder }
-        if unsafeCopy || (skippedArchive && policy.skipArchived == true) { return .uncheckedCopy }
+        if unsafeCopy || (skippedArchive && !policy.includesArchived) { return .uncheckedCopy }
         if skippedCards.contains(where: { policy.effectiveRule($0) == .exclude }) { return .excludedCopy }
         if policy.includePets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
             return .skippedLabel
@@ -234,6 +236,8 @@ public struct TakeoutLibrary: Sendable {
         let visible = sorted.reduce(into: Set<String>()) { if !$1.hidden { $0.formUnion($1.cards) } }
         let people = names.values.filter { visible.contains($0.id) || skippedCards.contains($0.id) }
             .sorted { ($0.name,$0.id) < ($1.name,$1.id) }
+        // A trash mark on any exact copy vetoes even a stale thumbnail or file request.
+        for shot in sorted where shot.hidden { files.removeValue(forKey: shot.id) }
         let visibleShots = sorted.filter { !$0.hidden }
         let totals = Totals(trashed: sorted.count - visibleShots.count,
                             archived: visibleShots.filter { archived.contains($0.id) }.count,
@@ -255,8 +259,8 @@ public struct TakeoutLibrary: Sendable {
         return nil
     }
 
-    public func thumbnail(_ id: String, size: Int) throws -> CGImage? {
-        guard let file = files[id] else { throw ImportProblem.changed }
+    public func thumbnail(_ id: String, size: Int, includingArchived: Bool = false) throws -> CGImage? {
+        guard includingArchived || !archived.contains(id), let file = files[id] else { throw ImportProblem.changed }
         let bytes = try file.load()
         guard Self.key(bytes, secret) == id,
               let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
@@ -267,8 +271,9 @@ public struct TakeoutLibrary: Sendable {
         ] as CFDictionary)
     }
 
-    public func image(_ shot: Shot) throws -> CurrentFile {
-        guard let file = files[shot.id] else { throw ImportProblem.changed }
+    public func image(_ shot: Shot, includingArchived: Bool = false) throws -> CurrentFile {
+        guard !shot.hidden, includingArchived || !archived.contains(shot.id),
+              let file = files[shot.id] else { throw ImportProblem.changed }
         let bytes = try file.load()
         guard Self.key(bytes, secret) == shot.id else { throw ImportProblem.changed }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),

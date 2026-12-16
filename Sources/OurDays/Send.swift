@@ -76,7 +76,7 @@ extension Wizard {
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()
             var session = Transfer(client: client, store: store, history: saved, read: { shot in
-                try source.image(shot, network: network)
+                try source.image(shot, network: network, includingArchived: settings.includesArchived)
             }, update: update)
             return try await session.run(transferSelection, expected: album)
         }

@@ -132,7 +132,12 @@ public struct Policy: Codable, Sendable, Equatable {
     public var minimum = 1
     public var indexAvailable = true
     public var favoritesOnly = false
+    // A missing value is also how older histories stored the original default.
     public var skipArchived: Bool?
+    public var includesArchived: Bool { skipArchived == false }
+    public func permitsSource(_ shot: Shot) -> Bool {
+        !shot.hidden && (!shot.archived || includesArchived)
+    }
     public init() {}
 
     public var included: Set<String> { Set(rules.compactMap { $1.selected ? $0 : nil }) }
@@ -193,7 +198,7 @@ public struct Policy: Codable, Sendable, Equatable {
         let alone = restricted && count == 1
         guard alone || count >= max(1, minimum) else { return .noMatch }
         if !includesDate(shot.date) { return .skip }
-        if shot.rejected || shot.skippedAlbum || shot.screenshot || (skipArchived == true && shot.archived)
+        if shot.rejected || shot.skippedAlbum || shot.screenshot || !permitsSource(shot)
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }
         if alone { return .onlyAlone }

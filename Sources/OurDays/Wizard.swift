@@ -385,7 +385,7 @@ final class Wizard: ObservableObject {
 
     var showArchiveChoice: Bool {
         guard let export = source?.takeout else { return false }
-        return export.totals.archived > 0 || policy.skipArchived == true
+        return export.hasArchivedFiles || policy.skipArchived != nil
     }
 
     func includeArchived(_ include: Bool) async {

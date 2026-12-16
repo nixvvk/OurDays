@@ -44,8 +44,7 @@ extension SourceLibrary {
     // or write the data. A generic read failure is not proof of cloud storage.
     static func availability(_ item: Shot) throws -> LibraryCheck.Availability {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw ImportProblem.access }
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject,
-              !asset.isHidden, asset.modificationDate == item.revision else { throw ImportProblem.changed }
+        guard let asset = Self.visibleAsset(item.id), asset.modificationDate == item.revision else { throw ImportProblem.changed }
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = false
         options.isSynchronous = true

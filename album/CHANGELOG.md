@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The Mac app leaves hidden and trashed photos out
+
+Photos you hid in Apple Photos, or that are in the Google trash, are never offered or sent. Archived Google photos are left out unless you include them. Checked: the Mac import checks. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The Windows app leaves hidden and archived photos out
 
 When importing on Windows, archived, trashed and hidden photos are no longer offered unless you choose to include archived ones. Checked: the Windows import checks. No deployment.

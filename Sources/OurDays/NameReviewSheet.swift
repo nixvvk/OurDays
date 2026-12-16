@@ -149,8 +149,8 @@ struct NameReviewSheet: View {
                         clear()
                         form.checking = true
                         defer { form.checking = false }
-                        let local: @Sendable (Shot) throws -> Data? = { [source] shot in
-                            if let export = source.takeout { return try export.image(shot).bytes }
+                        let local: @Sendable (Shot) throws -> Data? = { [source, include = history.policy.includesArchived] shot in
+                            if let export = source.takeout { return try export.image(shot, includingArchived: include).bytes }
                             do { return try source.image(shot,network:false).bytes }
                             catch ImportProblem.notLocal { return nil }
                             catch ImportProblem.noImage { return nil }
@@ -197,7 +197,7 @@ struct NameReviewSheet: View {
                 if let ref = row.ref {
                     let shot = shots[form.offset+row.index]
                     HStack {
-                        LocalThumbnail(id:shot.id,since:history.policy.startDate,takeout:source.takeout).id(shot.id)
+                        LocalThumbnail(id:shot.id,since:history.policy.startDate,takeout:source.takeout,includingArchived:history.policy.includesArchived).id(shot.id)
                         Toggle(isOn:Binding(get:{ form.selected.contains(ref) }, set:{
                             if $0 { form.selected.insert(ref) } else { form.selected.remove(ref) }
                         })) {

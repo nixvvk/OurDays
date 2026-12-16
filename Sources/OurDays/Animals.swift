@@ -14,13 +14,12 @@ extension SourceLibrary {
             let item = result.shots[offset]
             let match: Bool? = try autoreleasepool {
                 if let takeout {
-                    guard let image = try takeout.thumbnail(item.id, size: 512) else { return nil }
+                    guard let image = try takeout.thumbnail(item.id, size: 512, includingArchived: policy.includesArchived) else { return nil }
                     return try Self.detectPet(image)
                 }
                 guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
                 else { throw ImportProblem.access }
-                guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject,
-                      !asset.isHidden, asset.creationDate == item.date,
+                guard let asset = Self.visibleAsset(item.id), asset.creationDate == item.date,
                       asset.modificationDate == item.revision else { throw ImportProblem.changed }
                 let options = PHImageRequestOptions()
                 options.version = .current
