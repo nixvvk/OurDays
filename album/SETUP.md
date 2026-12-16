@@ -25,7 +25,7 @@ Use **64-bit CPython 3.12** for the widest model support. The server itself supp
 ```sh
 git clone https://github.com/nixvvk/OurDays.git
 cd OurDays/album
-python3 -m venv .venv
+python3 -m venv .venv   # use python3.12 if python3 is 3.15 or newer
 .venv/bin/python setup_readers.py
 ```
 

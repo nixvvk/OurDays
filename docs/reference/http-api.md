@@ -4,7 +4,7 @@ summary: Every route the album service answers, who may call it, what it takes a
 type: reference
 audience: [developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
-verified: a408428
+verified: ede4ff4
 ---
 
 # HTTP API of the album service
@@ -452,16 +452,16 @@ Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person w
 
 #### GET /api/admin/ready
 
-Requires an administrator session. Returns nine points in the order shown. An older service can return 404.
+Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`.
 
 ```json
-{"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"off"}]}
+{"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"done"},{"id":"faces","state":"done"}]}
 ```
 
 - States are `done`, `needs`, `off` and `unknown`. Only counts and the last local drill timestamp are included. The service does not access the backup disk. Only a passing check of the current backup counts as done.
 - Built-in HTTPS is verified locally. A forwarded HTTPS header alone gives unknown. Space covers the database and upload folders with room for one maximum-size upload and the reserve.
 - `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue.
-- An absent check is off. A failed check needs attention. Privacy stays unknown until a working reader has given a result since startup. Opening this page runs no recognition.
+- An absent check is `off`. A failed or missing configured check reports `needs`. Privacy and faces report `done` once verified by setup or a live run, and `unknown` if configured manually without verification. Opening this page runs no recognition.
 
 #### GET /api/admin/processing
 Administrator only. Returns queue totals by state. When a job fails, `blocked` counts waiting jobs that depend on a failed stage, and `blockedModules` lists the affected modules. These jobs also count toward `queued`. A temporary worker error adds `retrying: true`. The response contains no photo IDs or exception details.

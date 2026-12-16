@@ -4,7 +4,7 @@ summary: Rehearsal script for a fresh assistant on a made-up family (including d
 type: flow
 audience: [family, developer, agent]
 sources: [scripts/rehearse-install.py, scripts/try-demo.py, album/setup_readers.py, album/readers.py, album/home_album.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/training.py, album/hosting/series_rounds.py, album/hosting/other_faces.py, album/hosting/auto_name.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/cover_rounds.py, album/restore_check.py]
-verified: 45e1ecd
+verified: ede4ff4
 ---
 
 # Fresh-agent rehearsal and owner test script
@@ -40,7 +40,7 @@ Start from a clean checkout of `main` in a temporary workspace with 64-bit CPyth
    ```sh
    album/.venv/bin/python scripts/rehearse-install.py
    ```
-3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback with a throwaway admin password created via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`).
+3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback; start once first to create the album folder — or create the throwaway admin at the interactive first-run prompt — then add an admin in non-interactive runs via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`).
 4. Stop the album, restart it with the same folder, sign in to `/admin.html`, and confirm `/api/health`, `/api/admin/ready`, `/`, and `/tv.html` all answer cleanly. Confirm `/api/admin/ready` reports `documents`, `privacy`, and `faces` as `done` (active), and `/api/admin/training` reports `readerState: "done"` on those modules plus `startingParameters: true` on shipped modules before local rounds.
 
 ### 2. Made-up family groups, Takeout preview and first import
@@ -61,18 +61,18 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
    - Confirm the reader is active (`readerState: "done"`) and built-in starting parameters (aggregate numbers only) are shown before local rounds.
    - Start a short round if questions are available; answer one question, press **Back** to verify the previous answer can be changed, press **Pause** and reload to confirm progress is preserved, then finish the round.
    - Check the verification card: when fewer than `60` candidates exist, confirm the page shows `"Too few photos to check yet (N of 60) — suggestions only."` and does not offer **Start verification**. When `60+` candidates exist, start a verification sample and confirm that even after verification passes (`0` errors, upper bound `<= 5%`), the card stays in **Suggestions only** until you press **Turn on auto-hide** (`POST /api/admin/training/documents/toggle`), and that **Turn off auto-hide**, a rule change, a confirmed error, or a backup restore clears the switch while keeping existing holds in **Hidden by filter**.
-   - Open **Hidden by filter** (`GET /api/admin/training/hidden`) and verify returning a photo releases only that filter's hold and keeps any other hold intact.
+   - Open **Hidden by filter** (`GET /api/admin/training/hidden`) and verify the route loads cleanly (it stays empty until a 60+ verification passes and auto-hide is switched on; when holds exist, verify returning a photo releases only that filter's hold and keeps any other hold intact).
 2. **Privacy:**
    - Confirm the privacy reader is active (`readerState: "done"`) by default after standard `setup_readers.py` setup and shows built-in starting parameters before local rounds.
    - If questions are available, complete one short round, verify held uploads wait for a decision and never leak to `/` or `/tv.html`, and verify automatic hiding inside the album stays off unless explicitly enabled after verification.
 3. **Series:**
-   - Open a series round (`width-1` through `width-5`, depending on the burst widths present in the test album) and answer a full round (`compact`, `all`, `different`, `unsure`); finishing the round starts the background stacks run (`GET /api/admin/training/series/runs`).
+   - Open a series round (`width-1` through `width-5`, depending on the burst widths present in the test album) and answer a full round (`compact`, `all`, `different`, `unsure`); finishing the round applies answered bursts directly and starts the background stacks run (`GET /api/admin/training/series/runs`) over any remaining unreviewed bursts.
    - Confirm **Collapse** is offered by default (`collapse: true` on `GET /api/admin/series/wider` and `GET /api/admin/event-series/<id>`) and that uncollapsed handling (**Keep all separately** or **Hide extra frames**) can be chosen per review group.
    - Run **Undo** on a completed stacks run and confirm the post-undo message reports restored stacks and why any later-edited or already-undone groups were skipped (`laterEdit`, `laterUndo`, `changed`).
    - Make a deliberate cover or stack correction in **Groups and covers** and confirm the series module keeps manual choices intact on subsequent runs.
 4. **People (background face reader, Other faces, Automatic naming, Forget & Restore):**
    - Confirm the background face reader is active (`readerState: "done"`) by default after standard `setup_readers.py` setup, runs completely offline, and starts with **Automatic naming** off.
-   - Confirm **Confirm people** and **Other faces** work on imported photos with faces (for a no-weights CI or `--manual-readers` rehearsal from `album/`, run `.venv/bin/python -B -m unittest test_admin.PersonalNamingTests test_admin.RecurringFacesTests` — keep synthetic fixtures in test albums only):
+   - Confirm **Confirm people** and **Other faces** work on imported photos with faces (note that simple drawn cartoon figures will not trigger YuNet, so for a drawn synthetic or `--manual-readers` rehearsal from `album/`, run `.venv/bin/python -B -m unittest test_admin.PersonalNamingTests test_admin.RecurringFacesTests` — keep synthetic fixtures in test albums only):
      - **Other faces** lists recurring unnamed groups (`>= 2` events) with up to 6 examples, names only ticked examples, and supports **Later**, **Not a relative**, and **Return**.
      - **Automatic naming** requires a `100+`-photo independent blind check with `0` mistakes before the per-person opt-in switch can be enabled; toggling off or answering `no` on one follow-up control immediately pauses that person and removes their system names from family views (`/api/library/year/<yyyy>`) while keeping library tags and manual confirmations visible.
      - **Forget** previews counts before confirming, removes learned examples, confirmations, system names and prints for that person without altering original photos or library labels, and restoring a pre-Forget backup pauses recognition until the administrator chooses **Reapply** or **Clear** (`POST /api/admin/people/auto-name/recover`).
@@ -81,7 +81,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 
 ### 4. Degraded and interrupted-processing checks
 
-1. **Disabled OCR (`tesseract` unavailable):** Start the service in an environment without `tesseract` on `PATH` (or with missing OCR in `ourdays-readers.json`). Confirm **Is everything ready?** reports `documents` as needing attention, and `/upload.html` displays the notice that automatic document text checks are off while uploads and other modules keep working.
+1. **Disabled OCR (`tesseract` unavailable):** On a standard install where `setup_readers.py` pinned the absolute Tesseract path in `.venv/ourdays-readers.json`, clear or break `"ocr"` in `ourdays-readers.json` and start the service without `tesseract` on `PATH` — confirm **Is everything ready?** reports `documents: "needs"` and `/upload.html` (`/api/uploads/status`) shows `documentCheck: false` while uploads keep working. (Under `--manual-readers` with no `ourdays-readers.json` and no `tesseract` on `PATH`, `documents` reports `"off"`.)
 2. **Unavailable or `--manual-readers` privacy/face worker:** Confirm an album set up with `--manual-readers` (or with a broken/missing reader) reports the missing reader clearly in **Is everything ready?** and **Training**, keeps previously held photos safely hidden, and pauses new uploads safely when a configured privacy reader fails. If privacy screening was previously verified, confirm an unavailable worker shows it as paused and blocks both holds and enabling, while a temporary outage alone keeps the stored switch so the same reader can resume once available again (switching off, a confirmed error, a rule change, or a backup restore clears permission).
 3. **Interrupted processing:** Stop the album service cleanly (or terminate it) while background work or a round is in progress, restart the service, and confirm committed answers and holds remain intact while unfinished queue work resumes without duplicating actions.
 
@@ -89,7 +89,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 
 1. Configure a second empty local folder under **Admin → Backup** and run a backup.
 2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir>/album-backup --scratch <scratch-dir>` (point `--backup` at the `album-backup` child folder holding `ALBUM-BACKUP.json`; the `--backup` drill picks a free loopback port internally, while `--port` is only used with `--live-db`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `checkpointsSHA256`).
-3. Restore the backup into a separate clean folder, start the service on a different loopback port, and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match, while filter auto-hide switches start off (`enabled: false`) after restore.
+3. Restore the backup into a separate clean folder following [Restore for real](../flows/backup-and-restore.md#restore-for-real), disconnect the backup destination, start the service on a different loopback port (passing `--family <restored-family.json>` and, in `files` mode such as a fresh `home_album.py` backup, `--catalog /assets/manifest.json`), and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match, while filter auto-hide switches start off (`enabled: false`) after restore.
 4. Stop all temporary servers and delete the temporary rehearsal folders.
 
 ---
