@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Old face questions pause while a restore is being reconciled
+
+After restoring an older backup, face questions wait until you reapply the forget requests or clear recognition data. Old questions are then closed. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Events with no visible photos show no cover
 
 If every photo of an event is hidden, family pages get no cover for it, so a hidden photo can never appear as a cover. Checked: the service tests with made-up data. No deployment.

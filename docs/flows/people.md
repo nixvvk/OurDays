@@ -74,7 +74,7 @@ Review the counts first. Confirming removes the person's examples, confirmations
 
 ### Restore after a forget request
 
-Keep the separate private history with the album. If a restored database predates a request to forget someone, recognition stays paused. Review the warning and either reapply outstanding requests or clear the recognition data. Reapplying also checks sole library examples from older indexes. Clearing removes stored rejection records and links between faces as well. Both choices keep the source pictures. A missing history file on another computer means the service cannot verify later requests. In this case recognition remains available. Check the original installation for any later requests before continuing your review.
+Keep the separate private history with the album. While recovery is pending, face questions and their previews are unavailable. Completing recovery closes a restored face round so it cannot ask about a forgotten example. Other reviews keep their place. If a restored database predates a request to forget someone, recognition stays paused. Review the warning and either reapply outstanding requests or clear the recognition data. Reapplying also checks sole library examples from older indexes. Clearing removes stored rejection records and links between faces as well. Both choices keep the source pictures. A missing history file on another computer means the service cannot verify later requests. In this case recognition remains available. Check the original installation for any later requests before continuing your review.
 
 ## Which source of a name wins
 

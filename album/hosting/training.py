@@ -106,6 +106,10 @@ def current(db, module, revision):
     return result
 
 
+def faces_blocked(admin):
+    return bool(getattr(getattr(admin, 'store', None), 'recognition_block', None))
+
+
 def dashboard(db, admin=None, *, begin=False):
     # Both the candidate providers and the hold list can take the upload mutex.
     # Finish even the outer SELECT cursor before any catalogue or file reads.
@@ -117,7 +121,8 @@ def dashboard(db, admin=None, *, begin=False):
             counts[key] = len({v[1] for v in pool.values()} - seen)
     listed = filter_holds.listed(admin, filter_holds.active(db)) if admin else {}
     agreement = None
-    if getattr(admin, 'people', None) and not db.in_transaction:
+    blocked = faces_blocked(admin)
+    if not blocked and getattr(admin, 'people', None) and not db.in_transaction:
         try:
             from . import people_generation
         except ImportError:
@@ -128,7 +133,7 @@ def dashboard(db, admin=None, *, begin=False):
         db.execute('BEGIN')
     modules = []
     for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
-        count = len(pending(db, m))
+        count = 0 if blocked and m == 'faces' else len(pending(db, m))
         audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
                      target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
         if m in filter_audit.FILTERS:
@@ -412,6 +417,8 @@ def lock_decision(admin, db, module, action, actor, retry, digest, returning=())
 
 def request(admin, db, route, post, data):
     module, _, action = route.partition('/')
+    if module == 'faces' and faces_blocked(admin):
+        raise FileExistsError
     if not route and not post:
         return 200, dashboard(db, admin, begin=True)
     returning = route == 'hidden/return' and post
@@ -514,6 +521,8 @@ def request(admin, db, route, post, data):
 
 def preview(admin, db, photo):
     for module in CHOICES:
+        if module == 'faces' and faces_blocked(admin):
+            continue
         rows = pending(db, module)
         if rows and photo in json.loads(rows[0][3])['photos']:
             item = admin.review_index().get(photo)
