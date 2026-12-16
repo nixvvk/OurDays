@@ -4,7 +4,7 @@ summary: The index of all product documentation, by question and by role.
 type: index
 audience: [family, developer, agent]
 sources: [README.md, AGENTS.md]
-verified: f3f2cd9
+verified: 002d856
 ---
 
 # Our Days documentation
@@ -64,6 +64,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Speed measurements](reference/speed.md)
 - [Build a TV app for another brand](guides/build-a-tv-app.md)
 - [Export photos from Google Photos (Google Takeout)](guides/google-takeout.md)
+- [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md)
 
 ## Guides and plans written earlier
 

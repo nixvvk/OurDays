@@ -4,7 +4,7 @@ summary: What Our Days is, who uses it, what its parts are and what it promises 
 type: overview
 audience: [family, developer, agent]
 sources: [README.md, PRIVACY.md, album/AGENTS.md, album/README.md]
-verified: a408428
+verified: 002d856
 ---
 
 # Product overview
@@ -32,8 +32,8 @@ A family's photos sit in several private libraries. Most pictures in those libra
 | [Album pages](parts/album-pages.md) | Any browser at home | Browse, edit events, favourites, download |
 | [Admin page](parts/admin-page.md) | A parent's browser | Everything that needs a decision or a password |
 | [TV page and launcher](parts/tv.md) | A TV | Watch with the remote |
-| [Mac app](parts/mac-app.md) | A sender's Mac | Choose and send from Apple Photos |
-| [Windows app](parts/windows-app.md) | A sender's PC | Choose and send from a Google Photos export or a folder |
+| [Mac app](parts/mac-app.md) | A sender's Mac | Choose and send from Apple Photos or a Google Photos Takeout export |
+| [Windows app](parts/windows-app.md) | A sender's PC | Choose and send from a Google Photos Takeout export or a folder |
 | [People recognition](parts/recognition.md) | The home computer, optional | Suggests who is in a photo |
 | [Privacy check](parts/privacy-check.md) | The home computer, optional | Holds pictures that may not belong in an album |
 | [Scripts and demo](parts/scripts-and-demo.md) | A developer's or agent's computer | Try, check, package and rehearse |
@@ -43,7 +43,7 @@ A family's photos sit in several private libraries. Most pictures in those libra
 1. **Set up.** A parent or their agent starts the album on a home computer and creates an administrator. See [setup](flows/setup.md).
 2. **Import.** A family member picks people, previews the selection and sends it. See [first import](flows/import.md).
 3. **Sort.** A parent looks at the photos the album was unsure about. See [review inbox](flows/review-inbox.md).
-4. **Tidy.** The album groups photos into [events and trips](flows/events-and-trips.md), folds [similar photos](flows/series.md) behind one, and proposes [names for faces](flows/people.md). A parent corrects what is wrong.
+4. **Tidy and train.** The album groups photos into [events and trips](flows/events-and-trips.md), folds [similar photos](flows/series.md) behind one, proposes [names for faces](flows/people.md), and lets a parent teach documents, privacy, series grouping, per-person naming and event covers in short rounds under [Training](flows/training.md), all behind explicit verification and opt-in switches. A parent corrects what is wrong.
 5. **Enjoy.** The family [browses, watches and downloads](flows/watch-and-share.md).
 6. **Repeat.** Later imports add new photos only. See [importing again](flows/import-again.md).
 7. **Protect.** The album copies itself to another disk and the copy is rehearsed. See [backup and restore](flows/backup-and-restore.md).
@@ -64,7 +64,7 @@ The rules in [album/AGENTS.md](../album/AGENTS.md#what-the-album-promises-a-fami
 These are facts about the current code, so that nobody plans around a function that is missing.
 
 - New events are titled with their place and days. The library that writes richer names (`album/hosting/event_names.py`) is tested but not connected.
-- Ordinary sending never changes a photo that is already in the album. Adding missing names or source links to already-imported photos is a separate administrator-approved **Check for changes** step on HTTPS albums (Mac app).
+- Ordinary sending never changes a photo that is already in the album. Adding missing names or source links to already-imported photos is a separate administrator-approved **Check for changes** step on HTTPS albums (Mac and Windows apps).
 - Search, Places and Favourites filter one year at a time.
 - The TV page and the Mac app use English only (the web album, upload page, admin page and Windows app support English and Ukrainian).
 - The apps are previews, and only a Samsung launcher is packaged in this repository. For other TV brands, see the [building guide for other TV brands](guides/build-a-tv-app.md).

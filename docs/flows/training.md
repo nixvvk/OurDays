@@ -1,10 +1,10 @@
 ---
 title: Training and post-import processing
-summary: What the admin Training page and post-import processing do on main today (processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, collapse by default, per-group undo, and stack-correction learning) and what is still coming later.
+summary: How the admin Training page and post-import processing work on main: processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, Other faces, per-person opt-in automatic naming, Forget and restore recovery, and reversible event cover rounds.
 type: flow
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/filter_audit.py, album/hosting/filter_holds.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
-verified: cc7e665
+sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/filter_audit.py, album/hosting/filter_holds.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/other_faces.py, album/hosting/face_audit.py, album/hosting/face_candidates.py, album/hosting/auto_name.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
+verified: 002d856
 ---
 
 # Training and post-import processing
@@ -43,8 +43,8 @@ Five module cards appear on the Training page:
 - **Documents and screenshots**
 - **Private content**
 - **Similar photos**
-- **People** (page controls only; no service behind it yet)
-- **Event covers** (uses the existing Event covers screen until the service advertises `questions: true`)
+- **People** (optional background review index when configured, library-label agreement summary, **Other faces**, per-person blind checks and opt-in **Automatic naming**, **Forget** and restore recovery)
+- **Event covers** (short cover comparison rounds when the covers worker is registered, `questions: true`, plus the Event covers screen; reversible automatic cover passes that never overwrite a manual choice)
 
 ### Short rounds
 
@@ -107,6 +107,6 @@ After a round the album checks events without a manual cover. A new picture must
 
 ## Backup and restore
 
-Keep the private `recognition-history/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
+Keep the private `privacy/` folder (when optional privacy screening is enabled) and `recognition-history/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
 
 The restore rehearsal (`restore_check.py`) compares the sets of visible and hidden photos by SHA-256, and the counts of stacks, person answers, administrators and birthdays, before the restored album is opened to the family. Hidden photos stay hidden. See [Backup and restore](backup-and-restore.md).
