@@ -63,10 +63,10 @@ def jpeg(im, when, place):
 
 
 def starting_photos(family, geometry=None):
-    """What a local album starts with: a week at home, a trip with one photo taken at home meanwhile, another week
-    at home with three frames of one moment, and a paper. Returns [(name, bytes, member ids)]."""
+    """What a local album starts with: a week at home, a trip with one photo taken at home meanwhile, a second trip
+    with three frames of one moment, and a paper. Returns [(name, bytes, member ids)]."""
     home = family.homes[-1] if family.homes else {'lat': 41.15, 'lon': -8.61}
-    here = (home['lat'], home['lon']); away = (here[0] - 0.75, here[1] + 4.9)
+    here = (home['lat'], home['lon']); away = (here[0] - 0.75, here[1] + 4.9); second = (here[0] + 3.69, here[1] + 8.03)
     ids = [m['id'] for m in family.members]; who = lambda *n: sorted({ids[i % len(ids)] for i in n})
     plan = [('week-1', 11, '2026-06-02T10:15:00', here, who(0, 2)), ('week-2', 12, '2026-06-02T17:40:00', here, who(1)),
             ('week-3', 13, '2026-06-04T12:05:00', here, who(2, 3)), ('week-4', 14, '2026-06-06T09:30:00', here, who(0, 1, 2, 3, 4)),
@@ -75,7 +75,7 @@ def starting_photos(family, geometry=None):
             ('trip-3', 23, '2026-07-11T10:45:00', away, who(0, 2, 3)), ('trip-4', 24, '2026-07-11T18:30:00', away, who(2)),
             ('trip-5', 25, '2026-07-12T13:15:00', away, who(0, 3)),
             ('stayed-home', 26, '2026-07-11T12:00:00', here, who(1, 4)),              # taken at home during the trip
-            ('garden', 32, '2026-08-16T11:20:00', here, who(0))]
+            ('garden', 32, '2026-08-16T11:20:00', second, who(0))]
     def render(name, seed, when, place, people, shift=0):
         points = []
         content = picture(seed, when, place, len(people), shift, points)
@@ -84,7 +84,7 @@ def starting_photos(family, geometry=None):
         return name, content, people
     out = [render(*row) for row in plan]
     for n, shift in enumerate((0, 14, 30)):                                           # three frames, seconds apart
-        out.append(render(f'jump-{n + 1}', 31, f'2026-08-15T15:00:0{n * 4}', here, who(2, 4), shift))
+        out.append(render(f'jump-{n + 1}', 31, f'2026-08-15T15:00:0{n * 4}', second, who(2, 4), shift))
     out.append(('paper', paper('2026-08-17T09:00:00', here), who(1)))
     if geometry is not None: geometry.append(dict(photo='paper', event='2026-08-17', faces=[]))
     return out

@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert');
-const {visibleEvents,moveInGrid,stepFilterNav,dateRange,keyName}=require('./dist/tv.js');
+const {visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName}=require('./dist/tv.js');
 const FamilyFilter=require('./dist/family-filter.js');
 const photo=id=>({id,src:'/media/'+id+'.jpg'});
 
@@ -166,4 +166,28 @@ test('TV remote navigation opens group members with Down, returns with Up/Back, 
  // Down from the member strip closes it and moves cleanly to years (never traps).
  const down=stepFilterNav(nav,'down',tools,3);
  assert.deepStrictEqual(down,{zone:'years',tool:3,openGroup:null,memberIndex:1});
+});
+
+test('TV initial focus lands on the first event card when events exist and falls back to years when empty',()=>{
+ assert.deepStrictEqual(initialFocus([{id:'a'},{id:'b'}]),{zone:'events',eventIndex:0});
+ assert.deepStrictEqual(initialFocus([]),{zone:'years',eventIndex:0});
+ assert.strictEqual(moveInGrid(0,4,4,'right'),1,'Right moves to the second card from initial focus');
+ assert.strictEqual(moveInGrid(1,4,4,'left'),0,'Left moves back to the first card');
+ assert.strictEqual(moveInGrid(0,4,4,'up'),'up','Up from the first row reaches years and filters');
+});
+
+test('TV counts report collapsed stacks clearly alongside shown slides and preserve trip kind',()=>{
+ const frames=[photo('j1'),photo('j2'),photo('j3')];
+ const tripWithStack={id:'t1',kind:'trip',start:'2026-08-15',photos:[photo('g1'),...frames],stacks:[{id:'s1',cover:'j1',photos:['j1','j2','j3']}]};
+ const plain={id:'d1',kind:'day',start:'2026-06-01',photos:[photo('w1'),photo('w2')]};
+ const shown=visibleEvents([plain,tripWithStack],{});
+ assert.strictEqual(shown[0].kind,'trip');
+ assert.strictEqual(shown[0].photos.length,2);
+ assert.strictEqual(shown[0].stacked,2);
+ assert.strictEqual(shown[0].totalPhotos,4);
+ assert.strictEqual(cardBadge(shown[0]),'2 (+2)');
+ assert.strictEqual(cardBadge(shown[1]),'2');
+ assert.strictEqual(statusCounts(shown,'event'),'2 events · 4 shown, 2 in stacks');
+ assert.strictEqual(statusCounts([shown[1]],'event'),'1 event · 2 photos');
+ assert.strictEqual(statusCounts([],'trip'),'No matching trips. Try another year or choose Everyone.');
 });
