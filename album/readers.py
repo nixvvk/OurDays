@@ -32,6 +32,9 @@ def guidance():
           "додайте його до PATH і повторіть налаштування.", flush=True)
 
 
+OFFLINE = {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
+
+
 def probe(root, kind):
     """Run small synthetic inferences using the actual worker interpreter."""
     try:
@@ -44,7 +47,7 @@ def probe(root, kind):
             args = [HERE / "readers.py", "--test-faces", root / "face"]
         return subprocess.run([root / "venv" / PYTHON, "-I", "-B", *args],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              timeout=75).returncode == 0
+                              env={**os.environ, **OFFLINE}, timeout=75).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -55,6 +58,8 @@ def activate(marker=MARKER):
         sys.stdout.reconfigure(errors="replace")
     if not marker.exists():
         return
+    os.environ.update(OFFLINE)
+    os.environ["OURDAYS_OCR_STATE"] = "missing"
     os.environ.pop("OURDAYS_TESSERACT", None)
     root = None
     try:
@@ -64,8 +69,11 @@ def activate(marker=MARKER):
             root = path
             if config.get("ocr") and Path(config["ocr"]).is_absolute() and "\x00" not in config["ocr"]:
                 os.environ["OURDAYS_TESSERACT"] = config["ocr"]
+                os.environ["OURDAYS_OCR_STATE"] = "configured"
     except (OSError, ValueError, TypeError, KeyError):
         pass
+    if os.environ["OURDAYS_OCR_STATE"] == "missing":
+        guidance()
     for key in ("OURDAYS_FACE_PYTHON", "OURDAYS_FACE_MODELS", "OURDAYS_PRIVACY_DIR"):
         os.environ.pop(key, None)
     os.environ["OURDAYS_FACE_STATE"] = "failed"

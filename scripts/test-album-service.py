@@ -163,6 +163,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertEqual(plistlib.loads(native.plist(command))["ProgramArguments"], command)
         self.assertEqual(plistlib.loads(native.plist(command, "tester"))["UserName"], "tester")
         self.assertIn('"/x/$$home%%/host.py"', native.unit(command))
+        self.assertIn("\nIPAddressDeny=any\n", native.unit(command))
+        self.assertIn("IPAddressAllow=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7\n", native.unit(command))
         with self.assertRaises(ValueError):
             native.unit(["bad\npath"])
         with patch.object(native.sys, "platform", "win32"), patch.object(native.subprocess, "check_call") as run:

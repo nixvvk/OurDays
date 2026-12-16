@@ -24,6 +24,7 @@ def unit(command):
     return ("[Unit]\nDescription=Our Days home album\n[Service]\nExecStart=" +
             " ".join(map(quoted, command)) +
             "\nRestart=on-failure\nRestartSec=10\nUMask=0077\nNoNewPrivileges=yes\n"
+            "IPAddressDeny=any\nIPAddressAllow=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7\n"
             "StandardOutput=null\nStandardError=null\n[Install]\nWantedBy=default.target\n")
 
 

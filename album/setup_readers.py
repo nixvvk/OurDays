@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import venv
 
@@ -48,14 +49,21 @@ def asset(cache, name, limit, digest, url):
         except ValueError:
             pass
     print("Downloading / Завантаження", name, flush=True)
+    deadline = time.monotonic() + 1800
     fetch = urllib.request.build_opener(SecureRedirect())
     try:
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as out:
             temp = Path(out.name)
-            with fetch.open(url, timeout=100) as response:
+            with fetch.open(url, timeout=30) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("Insecure model download")
-                while chunk := response.read(1024 * 1024):
+                # A normal read can wait for an entire buffer on a trickling stream.
+                while True:
+                    chunk = response.read1(1024 * 1024)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"{name} download exceeded 30 minutes")
+                    if not chunk:
+                        break
                     if out.tell() + len(chunk) > limit:
                         raise ValueError(f"{name} exceeds size limit")
                     out.write(chunk)

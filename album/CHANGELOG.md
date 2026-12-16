@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The home service cannot reach the internet
+
+On Linux the album service can now talk only to this computer and the home network. The photo readers run fully offline. If the document reader is missing, the admin page says how to install it. Checked: the reader and service tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The Mac app leaves hidden and trashed photos out
 
 Photos you hid in Apple Photos, or that are in the Google trash, are never offered or sent. Archived Google photos are left out unless you include them. Checked: the Mac import checks. No deployment.
