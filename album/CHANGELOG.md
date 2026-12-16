@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Face suggestions are measured on separate events before they adapt
+
+The album tunes face suggestions to your family only when the change clearly does better on events it did not learn from. The admin page shows how often suggestions agreed with you. Names are never set automatically. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Optional background face reading, with complete erasure
 
 When a face reader is set up, new and changed photos are read in the background, and suggestions are refreshed after you change names. "Delete for good" also erases the photo's face readings. Without a reader, nothing changes. Checked: the service and home-service tests with made-up data. No deployment.

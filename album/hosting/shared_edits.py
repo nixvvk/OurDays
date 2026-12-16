@@ -1488,6 +1488,8 @@ class PeopleReview:
   targets={m for m in self.members if by_member[m]<24 or len(events[m])<6}
   # Limit short setup across both entry points. Switching to one person
   # must not start another five rounds after five family rounds for them.
+  if self.second:
+   targets.update(m for _,m,ids,_ in self.cards['next'] if m and any(quality.get(i,0)<.70 for i in ids))
   prior=self.family_rounds.get(focus,0) if focus else 0
   limit=max(0,self.MAX_ROUNDS-prior)
   if focus:targets={focus} if current<=limit else set()

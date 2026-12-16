@@ -1290,7 +1290,8 @@ class PeopleReviewTests(AdminBase):
     db.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.50,width=.40,height=.50,strong=True)])))
   output=dict(faces=[dict(photo=k,index=0,usable=True,saved=saved if k=='photo-a' else None,suggestion=None)
                      for k in source.files],cards=[dict(faces=[['photo-b',0],['photo-c',0]],person='anna')],
-              unknown=[],people={},placements=[dict(id=saved,ref=['photo-a',0])],names=[])
+              unknown=[],people={'anna':dict(agreement=dict(per100=0,checked=125,wrong=0,policy='family',score=.7))},
+              placements=[dict(id=saved,ref=['photo-a',0])],names=[])
   draft=gen.prepare(store.db,readings,source,output,revision)
   with opened(original) as legacy,opened(store.db) as db:
    db.execute("INSERT INTO favourites VALUES('photo-b','now')")
@@ -1302,6 +1303,18 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(legacy.execute('SELECT generation FROM meta').fetchone()[0],'test')
    self.assertEqual(self.request(self.route+'?view=done')[1]['examples']['anna'],1)
    self.assertEqual(self.request(self.route)[1]['card']['member'],'anna')
+   panel=self.request('/api/admin/training')[1]['modules']
+   report=next(m for m in panel if m['module']=='faces')
+   self.assertEqual(report['agreement'],[dict(member='anna',per100=0,checked=125,wrong=0,policy='family')])
+   from hosting import training
+   with opened(people.store.db) as dashboard_db:
+    check=people.available
+    def guard():
+     self.assertFalse(dashboard_db.in_transaction)
+     return check()
+    with patch.object(people,'available',guard):
+     training.dashboard(dashboard_db,self.people.admin,begin=True)
+   self.assertEqual(report['audit']['state'],'none')
    with db:db.execute("INSERT INTO photo_hold VALUES('unrelated','manual','admin','now',NULL)")
    people.queue()
    # The unnamed group remains reviewable, only the stale name disappears.

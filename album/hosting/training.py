@@ -113,6 +113,14 @@ def dashboard(db, admin=None, *, begin=False):
             pool, seen = provider(db)
             counts[key] = len({v[1] for v in pool.values()} - seen)
     listed = filter_holds.listed(admin, filter_holds.active(db)) if admin else {}
+    agreement = None
+    if getattr(admin, 'people', None) and not db.in_transaction:
+        try:
+            from . import people_generation
+        except ImportError:
+            import people_generation
+        token = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
+        agreement = (token, people_generation.agreement(admin.people, db))
     if begin:
         db.execute('BEGIN')
     modules = []
@@ -139,6 +147,10 @@ def dashboard(db, admin=None, *, begin=False):
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:
             modules[-1]['hiddenCount'] = sum(key == m for key, _ in listed)
+        if m == 'faces' and agreement is not None:
+            token, report = agreement
+            current = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
+            modules[-1]['agreement'] = report if current == token else []
         if m == 'series':
             last = db.execute("SELECT value='1' FROM settings WHERE key='series.fallback'").fetchone()
             if not last:
