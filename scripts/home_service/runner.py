@@ -61,12 +61,19 @@ def run():
                 import json
                 import re
                 from hosting.shared_edits import now, person_key
-                name, stored = json.load(sys.stdin.buffer)
+                (name, stored), backup = json.load(sys.stdin.buffer)
                 if facts["admins"] or not re.fullmatch(r"pbkdf2_sha256\$\d+\$[0-9a-f]{32}\$[0-9a-f]{64}", stored):
                     raise SystemExit("Cannot create initial administrator")
                 with server.store.connect() as db:
                     moment = now()
                     db.execute("INSERT INTO admins VALUES(?,?,?,?,?)", (person_key(name),name,stored,moment,moment))
+                if backup is not None:
+                    destination, device, inode = backup
+                    identity = Path(destination).stat()
+                    if (device,inode) != (identity.st_dev,identity.st_ino):
+                        raise SystemExit("The backup disk changed during setup. Reconnect it and check Backup.")
+                    # Use exactly the ownership marker and disk checks used by Admin.
+                    server.backup.set_folder(destination)
             elif not facts["admins"]:
                 name = input("Choose an administrator name: ").strip()
                 if not name or not home_album.add_admin(folder / "album.sqlite3", name):

@@ -102,6 +102,7 @@ def main():
     create = sub.add_parser("install", help="create a new private album and start it at sign-in")
     create.add_argument("--family", type=Path, default=SOURCE / "album/config/family.json")
     create.add_argument("--folder", type=Path)
+    create.add_argument("--backup-folder", type=Path, help="existing private folder for automatic backups")
     create.add_argument("--admin", help="first administrator name")
     create.add_argument("--password-stdin", action="store_true", help="read one password line from a private pipe")
     cache = sub.add_parser("readers-only", help="download verified files for a later offline installation")
@@ -158,7 +159,7 @@ def main():
         capacity((root, 512 if args.manual_readers else 4096), (Path(config["folder"]), 128))
         from functools import partial
         install(root, config, args.family.expanduser(), args.boot,
-                administrator=(args.admin, args.password_stdin), instance=args.instance,
+                administrator=(args.admin, args.password_stdin), instance=args.instance, backup_folder=args.backup_folder,
                 prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
         with exclusive(root):

@@ -73,6 +73,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
     def test_first_admin_pipe_named_service_and_per_album_cookie(self):
         import secrets
         secret = secrets.token_hex(18)
+        drive = self.base / "storage"
+        drive.mkdir()
         def prepare(root, https):
             target = self.release("first")
             with (target / "album/home_album.py").open("a", encoding="utf-8") as file:
@@ -91,13 +93,15 @@ def build(*args, **kwargs):
                 patch.object(native, "preflight") as check, patch.object(sys, "stdin", io.StringIO(secret+"\n")), \
                 patch.object(manager.subprocess,"run",wraps=original) as runs:
             manager.install(self.root,self.config,FAMILY,False,prepare,register,
-                            administrator=("Tester",True),instance="garden")
+                            administrator=("Tester",True),instance="garden",backup_folder=drive)
             check.assert_called_once_with(self.root,False,"garden")
             self.assertNotIn(secret,str(runs.call_args_list))
             from hosting.shared_edits import check_password
         with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db:
             stored, = db.execute("SELECT hash FROM admins WHERE key='tester'").fetchone()
             self.assertTrue(check_password(secret,stored))
+            self.assertEqual(json.loads(db.execute("SELECT value FROM settings WHERE key='backup.folder'").fetchone()[0]),str(drive))
+            self.assertTrue((drive/"album-backup"/"ALBUM-BACKUP.json").is_file())
         self.assertEqual(read(self.root / "registration.json")["instance"],"garden")
         for path in self.root.glob("*.json"):
             self.assertNotIn(secret.encode(),path.read_bytes())
@@ -132,6 +136,18 @@ def build(*args, **kwargs):
             self.assertEqual(state.call_args.args[0][-1],"ourdays-garden.service")
             self.assertEqual(state.call_args.kwargs["env"],{"example":"ok"})
             run.assert_not_called()
+
+    def test_backup_destination_preflight(self):
+        drive = self.base / "drive"
+        old = drive / "album-backup"
+        old.mkdir(parents=True)
+        (old/"previous").write_bytes(b"untouched")
+        self.folder.mkdir()
+        with patch.object(sys, "path", [str(ROOT / "album"), *sys.path]):
+            for dest in (drive,self.folder,self.base/"disconnected"):
+                with self.assertRaises((ValueError,FileNotFoundError)):
+                    manager.backup_target(dest,self.root,self.folder)
+        self.assertEqual((old/"previous").read_bytes(),b"untouched")
 
     def test_busy_port_rejected_before_credentials_or_download(self):
         import os

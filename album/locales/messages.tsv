@@ -38,6 +38,7 @@ Event not found. Refresh the album.	Подію не знайдено. Онові
 Family member code: lowercase Latin letters, digits and hyphen, for example anna	Код члена родини: малі латинські літери, цифри й дефіс, наприклад anna
 Files must not exceed 40 MB	Розмір файлу не має перевищувати 40 МБ
 Home HTTPS has not been configured yet	Домашній HTTPS ще не налаштовано
+Homes: replace 0,0 with the home coordinates or omit this home	Замініть 0,0 на координати домівки або вилучіть цю домівку зі списку
 Invalid album path	Неправильний шлях до альбому
 Invalid batch	Неправильна добірка
 Invalid decoration value	Неправильне значення оформлення
@@ -76,6 +77,7 @@ Request too large	Завеликий запит
 Review needed	Потрібна перевірка
 Review similar photos: duplicates should not be added	Перевірте схожі кадри: дублікати не потрібно додавати
 Select at least one reviewed photo	Виберіть хоча б одну перевірену фотографію
+Sign in again	Увійдіть знову
 Sign-in needed: enter the administrator password	Потрібно увійти: введіть пароль адміністратора
 Someone else changed this event. Copy your text, close the editor and open it again.	Хтось уже змінив цю подію. Скопіюйте свій текст, закрийте редактор і відкрийте його знову.
 Suggestions based on dates and GPS. Review event grouping and family tags before publishing.	Пропозиції за датами й GPS. Перевірте групування подій і позначки родини перед публікацією.

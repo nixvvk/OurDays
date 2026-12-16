@@ -111,6 +111,7 @@ class Config:
             self.homes.append({'id': h['id'], 'name': _text(h.get('name'), f'{where}.name'), 'place': _text(h.get('place'), f'{where}.place'),
                                'lat': _number(h.get('lat'), f'{where}.lat', -90, 90), 'lon': _number(h.get('lon'), f'{where}.lon', -180, 180),
                                'from': start or dt.date.min, 'until': end or dt.date.max})
+            _need(h['lat'] != 0 or h['lon'] != 0, f'{where}: replace 0,0 with the home coordinates or omit this home')
         ordered = sorted(self.homes, key=lambda h: h['from'])
         for a, b in zip(ordered, ordered[1:]): _need(a['until'] < b['from'], f'homes: "{a["id"]}" and "{b["id"]}" overlap in time')
 

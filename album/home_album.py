@@ -301,6 +301,8 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     server.proxy_url = proxy_url
     server.own_certificate = bool(cert_file)
     if https:
+        import ssl
+        server.admin.certificate_expiry = ssl.cert_time_to_seconds(details['expires'])
         server.home_tls = context
         server.public_ca = public
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
