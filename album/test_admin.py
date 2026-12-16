@@ -470,6 +470,8 @@ class TrainingTests(AdminBase):
   self.login()
   api=self.root_url+'/documents'
   admin=self.server.admin
+  from types import SimpleNamespace
+  admin.training_snapshots={'documents':SimpleNamespace(model='test',failures=set(),snapshot=lambda db,extra:None)}
   fixtures={f'item-{i}':('document',f'scene-{i}') for i in range(1000)}
   fixtures.update({'sibling':('document','scene-3'),'related':('document','seen')})
   admin.training_candidates={'documents':lambda db: (fixtures,{'seen'})}
@@ -495,9 +497,22 @@ class TrainingTests(AdminBase):
     body=dict(retry='vote-'+str(n),revision=row['revision'],question=q['id'],answer='document')
     self.assertEqual(self.request(api+'/answer',body)[0],200)
    self.assertEqual(len(set(saved)),60)
+   item=training.dashboard(db,admin)['modules'][0]
+   self.assertFalse(item['audit']['enabled'])
+   self.assertFalse(audit.approved(db,'documents',admin))
+   self.assertEqual(db.execute("SELECT count(*) FROM training_run").fetchone()[0],0)
+   body=dict(enabled=True,revision=item['revision'],retry='enable')
+   code,first=self.request(api+'/toggle',body)
+   self.assertEqual(code,200,first)
+   self.assertTrue(first['enabled'])
+   self.assertEqual(self.request(api+'/toggle',body),(code,first))
+   self.assertEqual(self.request(api+'/toggle',dict(body,retry='stale'))[0],409)
+   jobs=db.execute("SELECT photo FROM processing_item JOIN processing_job ON job=id WHERE retry=?",
+                   ('run:'+str(first['run']),)).fetchall()
+   self.assertEqual(len(jobs),940)
+   self.assertFalse(set(saved).intersection(p for p, in jobs))
    allowed=audit.approved(db,'documents',admin)
    self.assertEqual(len(allowed),1000)
-   from types import SimpleNamespace
    with patch.dict(vars(admin),training_snapshots={'documents':SimpleNamespace(model='changed')}):
     self.assertFalse(audit.approved(db,'documents',admin))
     self.assertEqual(audit.status(db,'documents',admin)['state'],'paused')
@@ -628,8 +643,70 @@ class TrainingTests(AdminBase):
   version=j.rule(db,worker.module)[0]
   policy=filter_audit.policy(db,worker.module,worker.model)
   db.execute("""INSERT INTO training_audit(module,version,created,admin,candidates,sample,state,
-   reader,policy,checked,bound) VALUES(?,?,1,'Sky',?,?,'passed',?,?,60,0)""",
+   reader,policy,checked,bound,enabled) VALUES(?,?,1,'Sky',?,?,'passed',?,?,60,0,1)""",
    (worker.module,version,json.dumps(candidates),json.dumps(sample),worker.model,policy))
+
+ def test_passed_filter_upgrade_requires_a_fresh_opt_in(self):
+  from hosting import filter_audit,shared_edits,processing_backup,document_rounds
+  admin=self.server.admin
+  worker=document_rounds.Documents(admin)
+  with patch.object(shared_edits,'SCHEMA_VERSION',15):
+   old=Store(self.root,self.root/'old.sqlite3')
+  with opened(old.db) as db:
+   key=filter_audit.policy(db,'documents',worker.model)
+   db.execute("""INSERT INTO training_audit(module,version,reader,policy,state,sample,candidates,checked,bound)
+        VALUES('documents',1,?,?,'passed','[]','{"item":"document"}',60,0)""",(worker.model,key))
+   proof=processing_backup.proof(db)
+  Store(self.root,old.db)
+  with opened(old.db) as db:
+   self.assertEqual(proof,processing_backup.proof(db,15))
+   audit=filter_audit.status(db,'documents',admin)
+   self.assertEqual((audit['state'],audit['enabled']),('passed',False))
+   self.assertFalse(filter_audit.approved(db,'documents',admin))
+
+ def test_filter_switches_are_independent_and_restore_revokes_both(self):
+  from hosting import filter_audit,document_rounds,privacy_rounds,processing_backup
+  admin=self.server.admin
+  docs=document_rounds.Documents(admin)
+  from types import SimpleNamespace
+  privacy=privacy_rounds.Privacy(admin)
+  privacy.uploads=SimpleNamespace(screening=False)
+  api=self.root_url+'/documents/toggle'
+  body=dict(retry='first',revision=0,enabled=True)
+  self.assertEqual(self.request(api,body)[0],401)
+  self.login()
+  for bad in (None,1,'true'):
+   self.assertEqual(self.request(api,dict(body,enabled=bad))[0],400)
+  self.assertEqual(self.request(self.root_url+'/series/toggle',body)[0],400)
+  self.assertEqual(self.request(api,body)[0],409)
+  with opened(admin.store.db) as db:
+   for w in (docs,privacy):self.checked_filter(db,w,['photo-a'])
+   db.execute('UPDATE training_audit SET enabled=0')
+  with opened(admin.store.db) as db:
+   first=processing_backup.proof(db)
+   with patch.object(document_rounds.Documents,'model','different'):
+    self.assertEqual(self.request(api,body)[0],409)
+   self.assertEqual(self.request(api,body)[0],200)
+   self.assertTrue(filter_audit.approved(db,'documents',admin))
+   self.assertFalse(filter_audit.approved(db,'nudity',admin))
+   self.assertNotEqual(first['decisionsSHA256'],processing_backup.proof(db)['decisionsSHA256'])
+   private=self.root_url+'/nudity/toggle'
+   self.assertEqual(self.request(private,dict(body,retry='second'))[0],409)
+   self.assertEqual(filter_audit.status(db,'nudity',admin)['state'],'paused')
+   privacy.uploads.screening=True
+   self.assertEqual(self.request(private,dict(body,retry='second'))[0],200)
+   self.assertTrue(filter_audit.approved(db,'nudity',admin))
+   again=self.request(private,dict(body,revision=1,retry='repeat'))
+   self.assertEqual((again[0],again[1]['run']),(200,None))
+   self.assertEqual(db.execute("SELECT count(*) FROM admin_log WHERE action='filter-automatic'").fetchone()[0],2)
+   db.execute("INSERT INTO settings VALUES('restore.pending','true','2030-01-01')")
+  self.server.backup.initialize_generation()
+  with opened(admin.store.db) as db:
+   for w in (docs,privacy):
+    audit=filter_audit.status(db,w.module,admin)
+    self.assertEqual((audit['state'],audit['enabled']),('passed',False))
+    self.assertFalse(filter_audit.approved(db,w.module,admin))
+   self.assertEqual(self.request(api,dict(body,retry='old-screen',revision=1))[0],409)
 
  def test_dashboard_allows_catalogue_writer_to_commit_before_count(self):
   self.login()
@@ -749,6 +826,10 @@ class TrainingTests(AdminBase):
     result=self.request(api+'/answer',dict(revision=q['revision'],retry='doc'+str(i),
         question=q['question']['id'],answer='document'))[1]
    admin.training_candidates['documents']=worker.audit_pool
+   self.assertIsNone(result['run'])
+   while processing.work(db,{'documents':worker}):pass
+   self.assertFalse(admin.hidden_ids())
+   result=self.request(api+'/toggle',dict(enabled=True,revision=result['revision'],retry='on'))[1]
    while processing.work(db,{'documents':worker}):pass
    page=self.request(hidden+'?module=documents&limit=2&offset=0')[1]
    self.assertEqual((page['total'],len(page['items'])),(3,2))
@@ -777,6 +858,8 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(hidden+'/return',dict(req,retry='other'))[0],409)
    item=self.request(self.root_url)[1]['modules'][0]
    self.assertEqual((item['audit']['state'],item['hiddenCount']),('paused',2))
+   self.assertFalse(item['audit']['enabled'])
+   self.assertEqual(self.request(api+'/toggle',dict(enabled=True,revision=item['revision'],retry='again'))[0],409)
    with patch.object(admin.store,'events',verify_writer_free):
     undo=self.request(api+'/runs/'+str(result['run'])+'/undo',dict(revision=item['revision'],retry='undo'))[1]
    self.assertTrue(committed)
@@ -841,6 +924,13 @@ class TrainingTests(AdminBase):
    worker.score('photo-a',worker.index['photo-a'][1])
    work=filter_holds.prepare(worker,part)
    self.assertIsNotNone(work)
+   rev=self.request(api+'/runs')[1]['revision']
+   off=self.request(api+'/toggle',dict(enabled=False,revision=rev,retry='off'))[1]
+   self.assertFalse(off['enabled'])
+   with db:work(db)
+   self.assertFalse(admin.hidden_ids())
+   self.assertIsNone(filter_holds.prepare(worker,part))
+   self.assertEqual(self.request(api+'/toggle',dict(enabled=True,revision=off['revision'],retry='on'))[0],200)
    with patch.object(document_rounds.Documents,'model','changed'),db:
     work(db)
    self.assertFalse(admin.hidden_ids())

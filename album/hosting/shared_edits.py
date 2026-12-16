@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=15
+SCHEMA_VERSION=16
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -226,6 +226,9 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_16(db):
+  db.execute('ALTER TABLE training_audit ADD COLUMN enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1))')
  @staticmethod
  def _schema_15(db):
   try:from . import cover_rounds
@@ -956,6 +959,10 @@ class Backup:
    if pending:
     try:from . import processing
     except ImportError:import processing
+    # A backup carries the review evidence, never authority to resume hiding.
+    db.execute("""UPDATE training_module SET revision=revision+1 WHERE module IN
+                  (SELECT module FROM training_audit WHERE state='passed')""")
+    db.execute("UPDATE training_audit SET enabled=0 WHERE enabled=1")
     processing.restored(db)
     db.execute('INSERT OR REPLACE INTO processing_rebuild VALUES(1,?)',(processing.epoch(db),))
    if not row or pending:
@@ -4097,7 +4104,7 @@ class Handler(BaseHTTPRequestHandler):
     # A rebuild can commit twice per photo. Reserve the interval from the
     # catalogue snapshot through commit, in the same order as review_decide.
     # Previews and sampling new cards do not need this priority.
-    decision=method=='POST' and route.endswith(('/answer','/restore','/undo','/return','/audit'))
+    decision=method=='POST' and route.endswith(('/answer','/restore','/undo','/return','/audit','/toggle'))
     guard=admin.import_review_lock if decision else contextlib.nullcontext()
     with guard,opened(admin.store.db,timeout=10) as db:
      match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)

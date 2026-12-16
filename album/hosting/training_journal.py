@@ -202,7 +202,7 @@ def recalculate(admin, db, module, restore=None, *, view=None):
         encoded = json.dumps(learn(db, json.loads(previous)), allow_nan=False)
     db.execute('INSERT INTO training_rule VALUES(?,?,?,?,?,?)',
                (module, version+1, encoded, time.time(), 'restore' if restore else 'answers', count))
-    db.execute("UPDATE training_audit SET state='paused' WHERE module=? AND state IN ('passed','running')", (module,))
+    db.execute("UPDATE training_audit SET state='paused',enabled=0 WHERE module=? AND state IN ('passed','running')", (module,))
     db.execute('UPDATE training_module SET version=version+1 WHERE module=?', (module,))
     targets = view.targets if view else getattr(admin, 'training_targets', {}).get(module)
     return start(db, module, list(targets(db)) if targets else [])

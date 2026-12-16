@@ -52,7 +52,7 @@ def page(admin, db, params):
 
 
 def pause(db, module):
-    db.execute("""UPDATE training_audit SET state='paused' WHERE module=? AND state='passed'""",
+    db.execute("""UPDATE training_audit SET state='paused',enabled=0 WHERE module=? AND state='passed'""",
                (module,))
 
 
@@ -104,7 +104,7 @@ def restore(worker, db, kind, key, current, previous):
 def allowed(db, module, version, reader):
     key = filter_audit.policy(db, module, reader)
     return key and db.execute("""SELECT 1 FROM training_audit JOIN training_module USING(module,version)
-        WHERE module=? AND version=? AND reader=? AND state='passed' AND policy=?
+        WHERE module=? AND version=? AND reader=? AND state='passed' AND enabled=1 AND policy=?
         AND checked>=? AND errors=0 AND bound<=.05""", (module, version, reader, key, filter_audit.MINIMUM)).fetchone()
 
 
@@ -170,7 +170,8 @@ def prepare(worker, part):
         return None
 
     def apply(db):
-        if not allowed(db, module, version, worker.model):
+        signature = filter_audit.reader(worker.admin, module)
+        if not signature or signature != worker.model or not allowed(db, module, version, signature):
             return
         rid = int(part.retry.removeprefix('run:'))
         for action in actions:

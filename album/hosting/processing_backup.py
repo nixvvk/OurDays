@@ -75,6 +75,8 @@ def proof(db, source_schema=None):
         decisions.append(('history','SELECT token,member,created,scope FROM forget_history ORDER BY token'))
     if schema >= 14:
         decisions.append(('examples','SELECT event,version,choices FROM cover_examples ORDER BY event'))
+    if schema >= 16:
+        decisions.append(('filter_switches','SELECT id,enabled FROM training_audit ORDER BY id'))
     if schema >= 15:
         decisions.append(('covers','SELECT event,photo,version FROM automatic_cover ORDER BY event'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),

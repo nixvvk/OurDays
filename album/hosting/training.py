@@ -478,6 +478,9 @@ def request(admin, db, route, post, data):
     result = dict(ok=True, revision=rev+1)
     if returning:
         result.update(filter_holds.release(admin, db, module, photos, actor, view))
+    elif action == 'toggle':
+        enabled = data.get('enabled')
+        result.update(enabled=enabled, run=filter_audit.toggle(db, module, admin, actor, enabled))
     elif action == 'audit':
         if pending(db, module):
             raise FileExistsError
