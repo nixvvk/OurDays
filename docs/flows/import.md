@@ -4,7 +4,7 @@ summary: What happens from choosing people in a photo library to seeing new even
 type: flow
 audience: [family, developer, agent]
 sources: [Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Selection.swift, windows/Import/AlbumClient.cs, windows/Import/Selection.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/dist/upload.html, album/dist/upload.js, album/dist/upload-guide.txt, album/IMPORT.md, album/test_import.py, docs/Import.md, docs/First-install.md, windows/README.md]
-verified: 002d856
+verified: ede4ff4
 ---
 
 # First import from a photo library
@@ -20,7 +20,7 @@ A family member picks, on their own computer, the people whose photos should go 
 
 - The album runs and answers on the home network. Its admin page shows that uploads are on. Without the text checker (Tesseract), a standalone home album (`home_album.py`) still accepts photos and skips document checks (holding nothing back as a document); only the managed server (`shared_edits.py --uploads`) refuses uploads with "Document recognition is not enabled yet". Setup is in [setup](setup.md).
 - The family members, their kinds (person or pet) and their aliases are set in the family settings. An alias is a name that photo libraries use for that member, such as "Hanna" for Anna. The app uses aliases to match its cards to members.
-- The photo library has the people named in its own People cards. The album never recognises faces.
+- The photo library has the people named in its own People cards. The import apps read those existing People labels; on the server, standard setup activates the local face reader so the album suggests names for parent confirmation after import (automatic naming stays off unless explicitly enabled per person after a blind check).
 - The import app is installed: [Mac app](../parts/mac-app.md) or [Windows app](../parts/windows-app.md). Step-by-step install and run commands are in [Agent-setup.md](../Agent-setup.md) and [First-install.md](../First-install.md).
 - The computer is on the same network as the album. The person has the album's address (an `https://` address, or `http://` with a private IPv4 address).
 - A first import is easier to check with a short date range. The start screen suggests it.
@@ -104,9 +104,9 @@ For the look-alike check, the service keeps only photo IDs and small image hashe
 
 Before a photo can be ready or held, the service saves its original and compares the stored SHA-256 with the digest it recorded on arrival. If storage or verification fails, the photo counts as failed and stays out of the album and the list of known photos. Check free space and write access, then try again. Once the service verifies the newest waiting copy, it removes earlier copies of the same bytes. It retains a file it cannot read for verification. An earlier sender can retry using the same file and key. Each sender keeps their own import details. A successful resend clears the waiting copy. Staging is outside the backup. Keep the source library until a restore check succeeds.
 
-The album also has an optional local privacy check, which an administrator installs separately (see [album/IMPORT.md](../../album/IMPORT.md#optional-local-privacy-check)). It is off in a standard installation. When it is on, a worker reads each 2000 pixel copy and can add a hold for private content, a document or a screenshot, and it changes the last rows as described below. The service never sends a picture outside the machine.
+Standard setup installs and activates the local privacy and visual document/screenshot worker by default (`album/setup_readers.py`, unless `--manual-readers` was used; see [SETUP.md](../../album/SETUP.md#1-get-the-code) and [album/IMPORT.md](../../album/IMPORT.md#optional-local-privacy-check)). When active, the worker reads each 2000 pixel copy locally and can add a hold for private content, a document or a screenshot, changing the last rows as described below. The service runs offline after setup and never sends a picture outside the machine.
 
-Private holds: the Mac app does not screen documents or private content. The album's checks do, as far as the text checker and the optional worker can. They can miss things. The Windows app says the same: "Review before sending."
+Private holds: the Mac app does not screen documents or private content (it skips Apple Photos Hidden and Takeout trash/archived items by default). The album's local checks screen uploads as far as Tesseract and the local worker can, though they can miss things. The Windows app says the same: "Review before sending."
 
 ### How events are formed
 

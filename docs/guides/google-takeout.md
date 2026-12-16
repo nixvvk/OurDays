@@ -4,7 +4,7 @@ summary: Step-by-step family guide to requesting a Google Photos export through 
 type: flow
 audience: [family, developer, agent]
 sources: [windows/Import/Takeout.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/README.md, docs/flows/import.md]
-verified: f3f2cd9
+verified: ede4ff4
 ---
 
 # Export your photos from Google Photos (Google Takeout)
@@ -77,4 +77,4 @@ Do this on a computer with enough free disk space for your photo library (if you
 - **Missing dates or people:** Photos whose `.json` sidecar is not there use the EXIF date inside the image and need people tagged by hand during review.
 - **Google Photos favourites:** Favourites marked in Google Photos are not carried over into the family album (the import contract has no favourite field); family members mark favourites inside Our Days instead.
 - **Hidden, trashed, and archived photos:** Photos in Google Photos trash are never offered or sent. Archived Google Photos are skipped by default in Release 1 (on Windows, an opt-in checkbox appears only if you explicitly choose to include them). Google Photos Locked Folder is not included in Google Takeout exports. Files and folders marked hidden by the operating system (such as Windows Hidden/System attributes or dot-prefixed hidden entries) are also skipped automatically.
-- **Private photos and screenshots:** Review your selection before sending. Common screenshot filenames are skipped locally, and the home album checks uploads for documents and screenshots (and private content when the optional local privacy check is enabled). See [First import](../flows/import.md) for the full list of checks.
+- **Private photos and screenshots:** Review your selection before sending. Common screenshot filenames are skipped locally, and on a standard installation the home album's local readers check uploads for documents, screenshots and private content offline (unless `--manual-readers` was used). See [First import](../flows/import.md) for the full list of checks.

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Guides checked by a fresh install with models
+
+An independent install from zero with the real models passed. The few guide lines it found out of date are corrected. Checked: the documentation checks. No deployment.
+
+Requested by the maintainer. Written by the pages agent and merged by the reviewer.
 ## 2026-12-16 — TV view: focus, counts and trips
 
 The TV view highlights the first event when it opens, explains photos folded into stacks, and marks trips. Checked: the TV tests and a page check. No deployment.
