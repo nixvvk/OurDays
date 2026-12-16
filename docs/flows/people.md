@@ -44,6 +44,10 @@ When the background reader is enabled, one clear face with one unambiguous label
 
 The administrator sees counts of checked predictions and disagreements. The labels can themselves be wrong. With no checks the rate is unknown. The separate decision about automatic names remains off.
 
+### Recurring faces
+
+An unfamiliar face can belong to a person who appears in many events, even when someone else in the same picture is already named. The reader counts the whole group. Six examples are enough to illustrate it. It keeps people who appear together separate, and a weak resemblance cannot join two groups by itself. A face outside a dense group needs support from at least three different events. A single event never qualifies.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:
