@@ -1,10 +1,10 @@
 ---
 title: Training and post-import processing
-summary: What the admin Training page and post-import processing do on main today (processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, collapse by default, per-group undo, and stack-correction learning) and what is still coming later.
+summary: How the admin Training page and post-import processing work on main: processing summary, short rounds, filter verification and Hidden by filter holds, five-width series rounds, Other faces, per-person opt-in automatic naming, Forget and restore recovery, and reversible event cover rounds.
 type: flow
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/filter_audit.py, album/hosting/filter_holds.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
-verified: cc7e665
+sources: [album/dist/admin.html, album/dist/admin.js, album/hosting/training.py, album/hosting/processing.py, album/hosting/filter_audit.py, album/hosting/filter_holds.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/other_faces.py, album/hosting/face_audit.py, album/hosting/face_candidates.py, album/hosting/auto_name.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/restore_check.py]
+verified: d75e9ee
 ---
 
 # Training and post-import processing
@@ -43,8 +43,8 @@ Five module cards appear on the Training page:
 - **Documents and screenshots**
 - **Private content**
 - **Similar photos**
-- **People** (page controls only; no service behind it yet)
-- **Event covers** (uses the existing Event covers screen until the service advertises `questions: true`)
+- **People** (optional background review index when configured, library-label agreement summary, **Other faces**, per-person blind checks and opt-in **Automatic naming**, **Forget** and restore recovery)
+- **Event covers** (short cover comparison rounds when the covers worker is registered, `questions: true`, plus the Event covers screen; reversible automatic cover passes that never overwrite a manual choice)
 
 ### Short rounds
 
@@ -67,7 +67,8 @@ A photo can be held for more than one reason at once (`photo_hold`: `manual`, `d
   - Answering **Not sure** counts as an error and is also tracked separately. While a check is running, errors and the bound stay withheld until the final page closes. Confirmed hides take effect when each page closes, even if the check fails. Verification answers do not teach the filter.
   - **Start verification** is shown only when `candidates >= audit.minimum` (60) and no sample is already drawn for the current rule. Below `audit.minimum`, the card says *"Too few photos to check yet (N of 60)"* and offers no check. A changed reader or a restored copy of a checked rule cannot inherit permission.
 - **Automatic holds and Hidden by filter (`GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return`)**:
-  - Passing the check leaves automatic hiding off. An administrator can switch it on for that filter. Only unreviewed photos from the same pool qualify. The service checks the rule, reader, policy and permission again before saving a hold. Turning it off stops further holds. Existing holds stay in **Hidden by filter** until returned. A restore switches both filters off. New arrivals still go through their own import admission checks.
+  - Passing the check leaves automatic hiding off (**Suggestions only**) on that filter's card — including on upgrades and after a backup restore. Only an explicit administrator choice (**Turn on auto-hide**, `POST /api/admin/training/<module>/toggle`) enables automatic holds for the remaining unreviewed photos from the same pool, and each filter has its own independent switch. The service checks the rule, reader, policy and permission again before saving any hold.
+  - Turning a filter off (**Turn off auto-hide**, which works even when a reader is unavailable), a confirmed error, a rule change, or a backup restore clears that filter's switch and stops further holds (including prepared work); existing holds stay in **Hidden by filter** until explicitly returned. If a screening worker or reader is temporarily unavailable, the filter shows as paused and blocks both holds and enabling, while keeping the stored switch so the same reader can resume with prior consent once available again. New arrivals still go through their own import admission checks.
   - Held items appear in **Hidden by filter** with closed previews (`data-src` until **Show photo**). Returning a photo releases only that filter's hold (reporting `stillHidden` if another hold remains), teaches the filter never to hide that photo again, and pauses automatic holds for that filter until it is verified again (an already-running verification continues).
   - Undoing a filter run restores any previous review inbox suggestion and never records a human Keep vote.
 
@@ -107,6 +108,6 @@ After a round the album checks events without a manual cover. A new picture must
 
 ## Backup and restore
 
-Keep the private `recognition-history/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
+Keep the private `privacy/` folder (when optional privacy screening is enabled) and `recognition-history/` folder beside the album database when moving to another computer. When the [separate history](people.md#restore-after-a-forget-request) contains later requests, recognition pauses until you reapply them or clear recognition data. If that folder is missing, the album warns that it can verify requests only through the backup date.
 
 The restore rehearsal (`restore_check.py`) compares the sets of visible and hidden photos by SHA-256, and the counts of stacks, person answers, administrators and birthdays, before the restored album is opened to the family. Hidden photos stay hidden. See [Backup and restore](backup-and-restore.md).

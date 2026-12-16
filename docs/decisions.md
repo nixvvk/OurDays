@@ -4,7 +4,7 @@ summary: The design decisions that shape Our Days, why they were made and what f
 type: overview
 audience: [developer, agent]
 sources: [album/CHANGELOG.md, album/AGENTS.md, album/IMPORT.md, AGENTS.md]
-verified: a408428
+verified: d75e9ee
 ---
 
 # Decisions
@@ -33,11 +33,11 @@ Each entry is a decision that is in force. Change one only with a pull request t
 
 ## D6. The album suggests, a person decides
 
-**Because** picture models make mistakes, and a wrong name or a lost photo costs trust. **So** recognition never adds a name by itself, doubtful photos wait for a parent, and the album only folds similar photos. A similar photo is hidden only when a parent chooses the frames to keep.
+**Because** picture models make mistakes, and a wrong name or a lost photo costs trust. **So** doubtful photos wait for a parent, and automatic actions stay behind independent verification and explicit opt-in: a document or privacy filter stays off by default even after passing a blind verification check (`60+` checked photos, `0` errors, upper error bound `<= 5%`) on its tested population until an administrator switches **Turn on auto-hide** on that filter's card (cleared by switching off, a confirmed error, a rule change, or a backup restore; a temporary reader outage pauses holds and blocks enabling while keeping the stored switch for the same reader); automatic face naming stays off by default until a person passes a separate `100+`-photo blind check (`0` errors, upper error bound `<= 3%`) and an administrator explicitly switches that person on (one confirmed mistake pauses that person and hides their system names from family views immediately); automatic cover passes never overwrite a manual choice. Every automatic hold, series pass, cover change or system name is reversible.
 
-## D7. Near-identical photos show the sharpest one
+## D7. Series and cover rules learn locally and fall back to the starter rule
 
-**Because** in a trial, a model trained on manual choices did not pick better than sharpness. **So** there is a simple rule with exceptions for covers, favourites and captioned photos, and no trained model to ship. See [series](flows/series.md).
+**Because** families differ on how many near-identical shots they want visible and which covers they prefer, yet a learned rule must never make choices worse. **So** series grouping starts from a deterministic starter rule (favouring sharpness, covers, favourites and captioned photos) and learns local thresholds from short five-width rounds and deliberate stack or cover corrections; cover scoring likewise learns from versioned cover comparisons (plus half-weight stack covers) and applies an automatic cover only when it beats the current choice by more than `0.05` on an event without a manual cover. In both modules a learned rule replaces the starter only when it beats the starter on held-out independent events; a tie keeps the starter. See [series](flows/series.md) and [training](flows/training.md).
 
 ## D8. Home photos do not join a trip
 

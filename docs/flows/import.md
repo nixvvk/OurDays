@@ -4,7 +4,7 @@ summary: What happens from choosing people in a photo library to seeing new even
 type: flow
 audience: [family, developer, agent]
 sources: [Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Selection.swift, windows/Import/AlbumClient.cs, windows/Import/Selection.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/dist/upload.html, album/dist/upload.js, album/dist/upload-guide.txt, album/IMPORT.md, album/test_import.py, docs/Import.md, docs/First-install.md, windows/README.md]
-verified: a408428
+verified: 002d856
 ---
 
 # First import from a photo library
@@ -73,9 +73,9 @@ sequenceDiagram
 
 ### On Windows
 
-1. Person: chooses "Google Photos Takeout" or "Photo folder on this PC" and a folder. For step-by-step instructions on requesting and downloading a Google Photos export, see [Export your photos from Google Photos (Google Takeout)](../guides/google-takeout.md). The folder is scanned in place (including JPEG/PNG EXIF dates and Takeout sidecars).
+1. Person: chooses "Google Photos Takeout" (folder or ZIP parts) or "Photo folder on this PC". For step-by-step instructions on requesting and downloading a Google Photos export, see [Export your photos from Google Photos (Google Takeout)](../guides/google-takeout.md). The folder or ZIP parts are scanned in place (including JPEG/PNG EXIF dates and Takeout sidecars).
 2. Person: reads the counts, optionally presses "Copy counts only", then pastes the album address and presses "Connect".
-3. On Step 3 ("Who belongs in the album?"): when the album advertises `recordsSenders: true`, the person can pick "Who is sending these photos?" or leave "Rather not say" (remembered per album, visible only to administrators). When the album advertises `scans: true`, the person can tick "Are these scans of old photos?" to ignore scanner dates and give the folder one year or "Year unknown". On a PC without history, a start date 30 days before the album's newest visible photo may be suggested. For Takeout, the person maps each Google label to an album member or "Keep out" ("Keep out" blocks the whole photo); for an ordinary folder no labels exist.
+3. On Step 3 ("Who belongs in the album?"): when the album advertises `recordsSenders: true`, the person can pick "Who is sending these photos?" or leave "Rather not say" (remembered per album, visible only to administrators). When the album advertises `scans: true`, the person can tick "Are these scans of old photos?" to ignore scanner dates and give the folder one year or "Year unknown". On a PC without history, a start date 30 days before the album's newest visible photo may be suggested. For Takeout, the person maps each Google label to an album member (either "Include" or "Only together with others", which imports a photo only when another included member is also in it) or "Keep out" ("Keep out" blocks the whole photo); for an ordinary folder no labels exist, and the same "Only together with others" rule applies to people tagged by hand.
 4. Person: reviews the photos page by page, ticks photos, ticks members and presses "Apply to checked". Nothing starts selected.
 5. Choose "Review import". Optionally use "Check this album" to compare import records without sending pictures. A new PC can show zero matches for pictures the album already holds. "Send to album" checks again before sending, saves choices and unfinished batch state atomically per album in `%LOCALAPPDATA%\OurDays` (keyed by `albumId` and 64-bit `generation`) so closing or stopping offers **Resume import**, and sends batches of up to 100 photos. Steps 7 to 11 above follow unchanged. The Windows app always sends `pet: false`.
 
@@ -163,7 +163,7 @@ When to use which:
 
 | | Mac app | Windows app | Browser page | Upload helper |
 |---|---|---|---|---|
-| Source | Apple Photos library | Google Takeout export or a folder | Files chosen in a browser | A folder of exported files, one folder per member |
+| Source | Apple Photos library or Google Takeout export (folder or ZIP parts) | Google Takeout export (folder or ZIP parts) or a folder | Files chosen in a browser | A folder of exported files, one folder per member |
 | Who picks the people | The app, from the library's People cards | Takeout labels, or by hand | By hand, per photo or per selection | The folder names |
 | Who picks the event | The album, by date and place | The album, by date and place | The person: one event per batch | The album proposes in a plan; the person approves |
 | Photos reviewed before they are visible | No, except held ones | No, except held ones | Yes, each batch | Yes, the plan |

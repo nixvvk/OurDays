@@ -21,3 +21,5 @@ The check opens the temporary demo, checks nine routes, starts a separate empty 
 5. Record only the platform and versions, guide section, result and unclear steps. Keep paths, login details, addresses and screenshots private. Repeat with a fresh account after fixing the guide.
 
 Hosted runners cannot test a home router, operating system permission prompts or whether the instructions make sense to a new reader. Keep those results separate from the automated run.
+
+For the full end-to-end rehearsal covering imports, Google Takeout preview, Training rounds, degraded/interrupted modes and the household owner's fresh-start test script, see [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md).

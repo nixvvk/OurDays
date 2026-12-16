@@ -4,7 +4,7 @@ summary: Every key of the family settings file, every environment variable, whic
 type: reference
 audience: [family, developer, agent]
 sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/home_album.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
-verified: a408428
+verified: 002d856
 ---
 
 # Settings reference
@@ -54,6 +54,7 @@ Type names: text = a short line (1 to 200 characters, no control characters, no 
 | `members[].aliases` | non-empty list of text | yes | none | Every name this person has in the photo libraries. Compared after Unicode normalisation (NFC), trimming and lower-casing. One alias can belong to one member only. | yes |
 | `members[].born` | date or `null` | no | none | Checked, then kept in memory by `album_config`. No code reads it afterwards (see below). | no |
 | `members[].kind` | `"person"` or `"pet"` | no | `"person"` | A pet has no birthday: the admin page keeps birthdays for people only. | yes (only when `"pet"`) |
+| `members[].group` | `"family"`, `"relatives"`, `"friends"` (for a person) or `"pets"` (for a pet) | no | `"family"` (`"pets"` for a pet) | Groups people on the album page, TV filter and admin Family list. | yes |
 | `homes` | list | no | `[]` | Where the family lived and when. Used for the trip rule and for grouping. | no |
 | `homes[].id` | text of 1 to 32 characters, same pattern as `members[].id`, unique | yes | none | Short id. It appears in the ids of home events. | no |
 | `homes[].name` | text | yes | none | Used in event titles such as "Porto · 7–13 July 2026". | no |
@@ -81,7 +82,7 @@ Grouping keys other than the four listed are refused.
 
 | Value | Where it goes |
 |---|---|
-| Site texts, `languages`, `sourceLanguage`, members (`id`, `name`, `aliases`, `kind` of a pet) | Every page, through `/api/settings.js` and the page build. |
+| Site texts, `languages`, `sourceLanguage`, members (`id`, `name`, `aliases`, `group`, `kind` of a pet) | Every page, through `/api/settings.js` and the page build. |
 | `grouping.coastKm` and the host names | `family-settings.json` in the web folder. Any device on the home network can download that file. |
 | `homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups` | The album database only (table `settings`, keys `grouping.*`). Never in an answer of the service. |
 | The whole file | `<album folder>/family.json` (home album) and `private/family.json` of a backup, both owner-only. |

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The guides match what the album does now
+
+The guides now describe face naming, event covers and the switch that lets a checked filter hide photos. A new guide walks through a full test of a fresh album, kept apart from the album the family uses. Checked: the docs checker on every page and the service code for each statement. No deployment.
+
+Requested by the maintainer. Written by the pages agent, cross-checked by the coding agent and merged by the reviewer.
 ## 2026-12-16 — A switch for automatic hiding on the Training page
 
 After a filter passes its check, the Training page shows "Turn on auto-hide". Until you press it, the filter only suggests. Checked: the page tests in English and Ukrainian. No deployment.

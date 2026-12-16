@@ -1,6 +1,6 @@
 # Series that learn from corrections
 
-**Planned product behavior.** The current Mac build prepares photos locally. The learning component belongs to the album roadmap.
+**Design background.** Series learning, five-width short rounds, held-out event validation and reversible runs are now implemented on `main` (see [Series of similar photos](flows/series.md) and [Training and post-import processing](flows/training.md) for current behaviour). This page remains as the design background and acceptance scenario reference.
 
 A stack displays one representative image and keeps every alternate accessible. People should only need to answer genuinely doubtful questions. Provide an initial grouping model so a new family can browse immediately, then learn locally from actual choices.
 

@@ -4,7 +4,7 @@ summary: Every function of the product on one page, who uses it, where it is, an
 type: overview
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/upload.js, album/dist/tv.js, Sources/OurDays/Wizard.swift, windows/Desktop/MainWindow.xaml.cs]
-verified: a408428
+verified: d75e9ee
 ---
 
 # Function catalogue
@@ -19,9 +19,9 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | Try the app with a made-up library | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
 | Count a library without exporting photos | Sender | Mac app, "Library check…" | [Library check](LibraryCheck.md) | none |
-| Read Apple Photos | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
-| Read a Google Photos export or a folder | Sender | Windows app | [Windows app](parts/windows-app.md) | none |
-| Include or keep out a person | Sender | Both apps | [First import](flows/import.md) | none |
+| Read Apple Photos or a Google Photos Takeout export (folder or ZIP parts) | Sender | Mac app | [Mac app](parts/mac-app.md), [Google Takeout](guides/google-takeout.md) | none |
+| Read a Google Photos Takeout export (folder or ZIP parts) or a folder | Sender | Windows app | [Windows app](parts/windows-app.md), [Google Takeout](guides/google-takeout.md) | none |
+| Include, keep out, or include a person only together with others | Sender | Both apps | [First import](flows/import.md) | none |
 | Review unnamed faces before sending | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
 | Include photos with a dog or cat | Sender | Mac app | [Mac app](parts/mac-app.md) | none |
 | Choose a start date | Sender | Both apps | [Importing again](flows/import-again.md) | none |
@@ -30,7 +30,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Record who is sending an import (visible to administrators only) | Sender | Both apps | [Admin page](parts/admin-page.md) | `POST /api/import/batches` |
 | Match library names to album members | Sender | Both apps | [First import](flows/import.md) | `GET /api/import/info` |
 | See which photos the album already has | Sender | Both apps, "Check this album" | [Importing again](flows/import-again.md) | `POST /api/import/known` |
-| Add missing names or links to already-imported photos | Parent | Mac app, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
+| Add missing names or links to already-imported photos | Parent | Both apps, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
 | Send, stop and resume | Sender | Both apps | [First import](flows/import.md) | `POST /api/import/batches` |
 | Make private copies instead of sending | Sender | Mac app, "Local copies…" | [Mac app](parts/mac-app.md) | none |
 | Add photos in a browser | Anyone | `/upload.html` | [First import](flows/import.md) | `POST /api/uploads/batches` |
@@ -65,6 +65,20 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Decide about doubtful similar photos | Parent | "Review groups" | [Series](flows/series.md) | `GET /api/admin/series/wider` |
 | Change the shown photo of a group | Parent | "Groups and covers" | [Series](flows/series.md) | `POST /api/admin/stacks/cover` |
 
+## Train the album
+
+| Function | Who | Where | Explained in | Route |
+| --- | --- | --- | --- | --- |
+| See post-import processing status and module cards | Parent | "Training" | [Training](flows/training.md) | `GET /api/admin/training` |
+| Answer short rounds for documents, privacy or five-width series | Parent | "Training" | [Training](flows/training.md), [Series](flows/series.md) | `GET /api/admin/training/<module>/round`, `POST /api/admin/training/<module>/answer` |
+| Verify a filter and switch auto-hide on or off per filter | Parent | "Training" | [Training](flows/training.md), [Privacy check](parts/privacy-check.md) | `POST /api/admin/training/<module>/audit`, `POST /api/admin/training/<module>/toggle` |
+| Review and return photos held by an automatic filter | Parent | "Training" → "Hidden by filter" | [Training](flows/training.md), [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return` |
+| Undo an automatic training run or restore an earlier rule version | Parent | "Training" → "Run history" | [Series](flows/series.md), [Training](flows/training.md) | `GET /api/admin/training/<module>/runs`, `POST /api/admin/training/<module>/runs/<id>/undo`, `POST /api/admin/training/<module>/restore` |
+| Review recurring unnamed faces and name only selected examples | Parent | "Training" → "Other faces" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/other-faces`, `POST /api/admin/people/other-faces/decide` |
+| Run a 100-photo blind check and opt in to automatic names per person | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
+| Forget learned faces for a person without changing library labels (and reconcile on restore) | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/recover` |
+| Teach event cover preferences in short rounds (automatic pass runs when a round closes or on restore) | Parent | "Training" → Event covers | [Training](flows/training.md) | `GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/answer`, `POST /api/admin/training/covers/more` |
+
 ## People
 
 | Function | Who | Where | Explained in | Route |
@@ -75,7 +89,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Name a recurring unknown face | Parent | "Find a relative" | [People](flows/people.md) | `GET /api/admin/people` |
 | Check accuracy on a random sample | Parent | "Face checks" | [People](flows/people.md) | `GET /api/admin/people` |
 | Add a person to the family while naming faces | Parent | "Find a relative" | [People](flows/people.md) | `POST /api/admin/people/relative` |
-| Keep the family list and birthdays | Parent | "Family" | [Admin page](parts/admin-page.md) | `POST /api/admin/members` |
+| Keep the family list, member groups (`family`, `relatives`, `friends`, `pets`) and birthdays | Parent | "Family" | [Admin page](parts/admin-page.md), [Settings](reference/settings.md) | `POST /api/admin/members` |
 
 ## Look and share
 

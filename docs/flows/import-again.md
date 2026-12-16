@@ -4,12 +4,12 @@ summary: What happens when a library is imported a second time, from another com
 type: flow
 audience: [family, developer, agent]
 sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
-verified: a408428
+verified: 002d856
 ---
 
 # Importing again
 
-A second import sends only what the album has not seen from that library. The album decides "already in the album" in four layers: the app's own local receipts (keyed by album identity and restore generation), the album's list of what that library sent, and, after a file arrives, a comparison of bytes and pixels. Ordinary sending never changes a photo already in the album; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow on HTTPS albums (Mac app).
+A second import sends only what the album has not seen from that library. The album decides "already in the album" in four layers: the app's own local receipts (keyed by album identity and restore generation), the album's list of what that library sent, and, after a file arrives, a comparison of bytes and pixels. Ordinary sending never changes a photo already in the album; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow on HTTPS albums (Mac and Windows apps).
 
 ## Who and goal
 
@@ -22,7 +22,7 @@ Read [Import](import.md) first. This page covers only what differs.
 
 - Both import apps key saved receipts and choices by the album's **`albumId`** and 64-bit **`generation`** (from `GET /api/import/info`). Moving the same album to a new address keeps saved receipts and choices; connecting to a different album at the old address starts fresh; restoring an older backup bumps `generation` and clears stale receipts and pending batches so missing photos are checked fresh.
 - Use the same computer, the same library and the same app profile if you want the app to recognise earlier imports without re-uploading. The next sections say what each case recognises.
-- Know that ordinary sending leaves existing photos' names as they were. To add missing names or links to already-imported photos, use **Check for changes** in the Mac app (with an administrator sign-in); see also [people](people.md) and [review inbox](review-inbox.md).
+- Know that ordinary sending leaves existing photos' names as they were. To add missing names or links to already-imported photos, use **Check for changes** in the Mac or Windows app (with an administrator sign-in); see also [people](people.md) and [review inbox](review-inbox.md).
 
 ## How "already in the album" is decided
 
