@@ -45,8 +45,10 @@ def eligible_age(photo, born, verified):
 
 
 def visible_assignments(db, events, confirmations):
-    """Use current dates even between an edit and the next background pass."""
-    assigned = db.execute("""SELECT photo,member FROM person_system s WHERE NOT EXISTS(
+    """Check permission and current dates each time a family view is built."""
+    assigned = db.execute("""SELECT s.photo,s.member FROM person_system s
+        JOIN person_audit a ON a.member=s.member AND a.rule=s.rule
+        WHERE a.state='passed' AND a.enabled=1 AND NOT EXISTS(
         SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
         AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)""").fetchall()
     if not assigned:

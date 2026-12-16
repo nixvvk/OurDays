@@ -178,6 +178,7 @@ class FaceAuditTests(unittest.TestCase):
 
 class AdminBase(unittest.TestCase):
  uploads=False
+ rehearsal=False
  def extra_events(self,photos):return []
  def manifest(self):return {'years':[{'year':'2020','url':'/assets/year.json'}]}
  def setUp(self):
@@ -188,7 +189,7 @@ class AdminBase(unittest.TestCase):
   events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
   (self.root/'assets/year.json').write_text(json.dumps({'events':events}),encoding='utf-8')
   self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n',encoding='utf-8')
-  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
+  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file,rehearsal=self.rehearsal);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
  def tearDown(self):
   if getattr(self.server,'uploads',None):self.server.uploads.close()
   self.server.shutdown();self.server.server_close();self.thread.join();self.tmp.cleanup()
@@ -1265,6 +1266,9 @@ class TrainingTests(AdminBase):
    self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='documents'").fetchone()[0],11)
    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND state='queued'").fetchone()[0],1)
 class PersonalNamingTests(AdminBase):
+ # Serve the real family endpoints while the tests drive each processing step.
+ uploads=True
+ rehearsal=True
  api='/api/admin/people/auto-name'
  def extra_events(self,photos):
   return [dict(id=f'visit-{i}',title='Visit',start='2020-05-01',end='2020-05-01',place='',cover=f'pic-{i}',
@@ -1326,12 +1330,44 @@ class PersonalNamingTests(AdminBase):
    self.assertEqual(db.execute('SELECT face,photo FROM person_face_link WHERE saved IS NOT NULL').fetchall(),
                     [(int(first['face']),first['photo'])])
 
+ def family_labels(self):
+  code,year=self.request('/api/library/year/2020')
+  self.assertEqual(code,200)
+  return {p['id'] for e in year['events'] for p in e['photos'] if p['id'].startswith('pic-') and p.get('people')}
+
+ def test_system_labels_require_a_matching_pass_and_permission(self):
+  store=self.server.admin.store
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','test',1,0)")
+   db.execute("INSERT INTO person_choice VALUES(8,'pic-2','confirm','anna',1,'user','time','')")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.executemany("INSERT INTO person_audit VALUES(?,?,0,100,100,'passed',1)",
+                  [('anna','other'),('someone','test')])
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('anna','test',0,100,100,'paused',1)")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("UPDATE person_audit SET state='passed',enabled=0 WHERE member='anna' AND rule='test'")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("UPDATE person_audit SET enabled=1 WHERE member='anna' AND rule='test'")
+  self.assertEqual(self.family_labels(),{'pic-1','pic-2'})
+
  def test_missing_policy_turns_automatic_naming_off(self):
   from hosting import auto_name
   with opened(self.server.admin.store.db) as db:
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','earlier',1,0)")
    db.execute("INSERT INTO person_audit VALUES('anna','earlier',0,100,100,'passed',1)")
+  self.assertEqual(self.family_labels(),{'pic-1'})
+  with opened(self.server.admin.store.db) as db:
    auto_name.checkpoint(db,lambda db:None,{}, {})
    self.assertEqual(db.execute("SELECT enabled FROM person_audit").fetchone(),(0,))
+   self.assertEqual(db.execute("SELECT count(*) FROM person_system").fetchone(),(1,))
+  self.assertEqual(self.family_labels(),set())
 
  def test_automatic_checkpoint_rechecks_the_completed_generation_before_publish(self):
   from hosting import auto_name,people_generation as gen
@@ -1397,6 +1433,7 @@ class PersonalNamingTests(AdminBase):
  def test_updated_dates_hide_ineligible_system_names_only(self):
   store=self.server.admin.store
   with opened(store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('anna','test',0,100,100,'passed',1)")
    db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
    db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','test',1,0)")
    db.execute("INSERT INTO person_choice VALUES(8,'pic-2','confirm','anna',1,'user','time','')")
@@ -1464,6 +1501,12 @@ class PersonalNamingTests(AdminBase):
    pictures=admin.store.events()
    admin.store.confirmed_names(pictures)
    self.assertEqual(sum(bool(p.get('people')) for e in pictures for p in e['photos']),110)
+   self.assertEqual(len(self.family_labels()),110)
+   self.post('toggle',enabled=False)
+   self.assertEqual(self.family_labels(),set())
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],110)
+   self.post('toggle',enabled=True)
+   self.assertEqual(len(self.family_labels()),110)
    page=self.request(self.api+'/check?member=anna')[1]
    self.assertEqual(len(page['items']),5)
    self.post('check',answers=[dict(face=item['face'],answer='no' if not n else 'yes') for n,item in enumerate(page['items'])])
@@ -1473,6 +1516,7 @@ class PersonalNamingTests(AdminBase):
    self.assertTrue(card['paused'])
    self.assertFalse(card['enabled'])
    self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],109)
+   self.assertEqual(self.family_labels(),set())
    shown=[]
    for start,count in ((0,50),(50,50),(100,9)):
     cards=self.request(self.api+f'?member=anna&offset={start}')[1]['people']

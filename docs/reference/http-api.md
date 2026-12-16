@@ -747,7 +747,7 @@ Add `answers` in page order with one string `face` and one `answer` per item. An
 
 #### POST /api/admin/people/auto-name/toggle
 
-Add the boolean `enabled`. Enabling requires a passed check for the current rule and person.
+Add the boolean `enabled`. Enabling requires a passed check for the current rule and person. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
 
 #### POST /api/admin/people/auto-name/remove
 
