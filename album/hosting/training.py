@@ -150,6 +150,10 @@ def dashboard(db, admin=None, *, begin=False):
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:
             modules[-1]['hiddenCount'] = sum(key == m for key, _ in listed)
+        if m == 'faces' and admin is not None:
+            uploads = getattr(admin.store, 'uploads', None)
+            handler = getattr(uploads, 'processing_handlers', {}).get('faces')
+            modules[-1]['readerConfigured'] = getattr(handler, 'reader', None) is not None
         if m == 'faces' and agreement is not None:
             token, report = agreement
             current = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()

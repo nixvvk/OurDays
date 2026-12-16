@@ -42,7 +42,7 @@ With administrator approval, the upload service can run the separate reader on v
 
 When the background reader is enabled, one clear face with one unambiguous label can serve as an example. Related photos, stacks and events stay together when the worker splits the data. It selects a household rule on validation examples and compares it against the starter on separate evidence. It can also test a personal rule against the one already selected. A switch requires at least 100 independent accepted checks, more correct answers or fewer errors, and no increase in wrong answers or false matches in the missing-person check. A tie keeps the existing rule.
 
-The administrator sees counts of checked predictions and disagreements. The labels can themselves be wrong. With no checks the rate is unknown. Automatic naming stays off unless an administrator separately verifies and enables it.
+The dashboard reports whether a background reader is set up. An album can still have an older index when this reader is off. The administrator sees counts of checked predictions and disagreements. Each group of related pictures contributes at most one check per proposed person. The labels can themselves be wrong. With no checks the rate is unknown. Automatic naming stays off unless an administrator separately verifies and enables it.
 
 ### Recurring faces
 

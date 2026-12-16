@@ -213,6 +213,14 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(report['policy'],'starter')  # a tie leaves the baseline intact
             self.assertEqual(out['people'][m]['automatic'],'off')
         self.assertIsNone(out['people']['c']['agreement']['per100'])
+        # Bursts with both family members in each event provide at most one
+        # independent check per predicted member in each held-out event.
+        for n,p in enumerate(data['photos']):
+            p['event']=str(n//40)
+        bursts = plan(data,readings,dimensions)
+        for m in 'ab':
+            self.assertGreater(bursts['people'][m]['agreement']['checked'],0)
+            self.assertLessEqual(bursts['people'][m]['agreement']['checked'],40)
         for p in data['photos']:
             p['links']=['same-series']
         sparse = plan(data,readings,dimensions)
