@@ -162,6 +162,11 @@ def recover(admin,data):
                 forget.erase(people,db,member,affected,schemas)
             if data['action']=='clear':
                 clear(people,db,schemas)
+            # A restored round may still point at an example we just erased.
+            # Retire it without recording an answer or changing other modules.
+            if db.execute("UPDATE training_round SET closed=? WHERE module='faces' AND closed IS NULL",
+                          (time.time(),)).rowcount:
+                db.execute("UPDATE training_module SET revision=revision+1 WHERE module='faces'")
             db.executemany('INSERT INTO forget_history VALUES(?,?,?,?)',rows)
             db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
                        VALUES(?,'person-automatic','','','recovery',?)""",(utc_stamp(),actor))

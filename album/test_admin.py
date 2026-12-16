@@ -1673,6 +1673,50 @@ class PersonalNamingTests(AdminBase):
    self.assertEqual(index.execute('SELECT id FROM face ORDER BY id').fetchall(),[(1,),(3,)])
   self.assertEqual(self.request(self.api+'/recover',data)[0],200)
 
+ def test_pending_recovery_blocks_face_training_until_reapply(self):
+  self.check_recovery_round('reapply')
+
+ def test_pending_recovery_blocks_face_training_until_clear(self):
+  self.check_recovery_round('clear')
+
+ def check_recovery_round(self,action):
+  from hosting import forget_history as history,training
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   training.open_round(db,'faces',1,'admin',[training.Card(('photo-a',),'border',.35,'day',face='one')])
+   training.open_round(db,'documents',1,'admin',[training.Card(('photo-b',),'border',.35,'day')])
+   history.attach(db,history.path(admin.store))
+   history.record(db,'anna',[(999,'photo-a',[.8,.8,.1,.1])])
+   db.execute('DELETE FROM forget_history')
+  root='/api/admin/training'
+  def preview(photo):return self.request(root+'/photo/'+photo+'/preview',raw=True)[0]
+  prior=self.request(root+'/faces/round')[1]
+  answer=dict(revision=prior['revision'],question=prior['question']['id'],answer='yes',retry='before')
+  self.assertEqual(preview('photo-a'),200)
+  history.inspect(admin,restored=True)
+  self.assertEqual(self.request(root+'/faces/round')[0],409)
+  self.assertEqual(self.request(root+'/faces/runs')[0],409)
+  self.assertEqual(self.request(root+'/faces/answer',answer)[0],409)
+  self.assertEqual(preview('photo-a'),404)
+  self.assertEqual(preview('photo-b'),200)
+  modules={m['module']:m for m in self.request(root)[1]['modules']}
+  self.assertEqual(modules['faces']['pending'],0)
+  self.assertNotIn('agreement',modules['faces'])
+  self.assertEqual(modules['documents']['pending'],1)
+  revision=self.request(self.api)[1]['revision']
+  body=dict(retry='protect-round',revision=revision,action=action,confirm=True)
+  self.assertEqual(self.request(self.api+'/recover',body)[0],200)
+  after=self.request(root+'/faces/round')[1]
+  self.assertIsNone(after['question'])
+  self.assertGreater(after['revision'],prior['revision'])
+  self.assertEqual(self.request(root+'/faces/answer',answer)[0],409)
+  self.assertEqual(preview('photo-a'),404)
+  self.assertEqual(preview('photo-b'),200)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='faces'").fetchone()[0],0)
+
  def test_restore_cannot_resurrect_a_forgotten_person(self):
   from hosting import forget_history as history
   self.index()

@@ -777,6 +777,8 @@ Send the preview's `member` and `revision`, a unique `retry` and `confirm: true`
 
 #### POST /api/admin/people/auto-name/recover
 
+While recognition recovery is pending, face training reads and writes return 409. The dashboard omits face agreement and reports zero pending face questions. A face round cannot authorize a preview during recovery. Other modules and their preview rights keep working. Successful recovery closes any restored face round and advances its revision without adding answers.
+
 While recovery is pending the automatic names overview returns an empty `people` list, `recovery.count` and `revision`. Send that revision, `action` of `reapply` or `clear`, a unique `retry` and `confirm: true`. Success returns `{"ok":true}`. A changed request list requires reloading. The backup status can report `recovery.missing` and `recovery.at` if no independent history survived.
 
 #### GET /api/admin/people
