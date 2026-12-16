@@ -951,14 +951,6 @@ Every published upload has its original stored.	Кожне додане фото
 Published uploads missing an original: 	Доданих фото без збереженого оригіналу: 
 Some published uploads are missing their original file.	У деяких доданих фото відсутній файл оригіналу.
 Document and screenshot check	Перевірка документів і знімків екрана
-Open Album settings	Відкрити «Налаштування альбому»
-Checks new uploads for documents and screenshots.	Перевіряє нові завантаження на документи й знімки екрана.
-Document check failed or needs attention.	Перевірка документів завершилася помилкою або потребує уваги.
-Off. Check uploads for private papers yourself.	Вимкнено. Перевіряйте завантаження на приватні документи самостійно.
-Optional privacy check	Додаткова перевірка приватності
-Checks new uploads for private content.	Перевіряє нові завантаження на приватний вміст.
-Privacy check failed or needs attention.	Перевірка приватності завершилася помилкою або потребує уваги.
-Off. Optional — check uploads yourself.	Вимкнено. Необов’язково — перевіряйте завантаження самостійно.
 Auto-hide for this filter is paused until it is verified again.	Автоприховування для цього фільтра призупинено, доки його не перевірять знову.
 Removes only each filter’s own hold and teaches it not to hide them again. Photos hidden for another reason stay hidden.	Знімає лише власне приховування кожного фільтра й учить його більше не приховувати ці фото. Фото, приховані з іншої причини, залишаться прихованими.
 Show more	Показати ще
@@ -987,3 +979,32 @@ Auto-hide turned on. Background pass started.	Автоприховування �
 Auto-hide turned on	Автоприховування увімкнено
 Auto-hide turned off. Existing holds stay in Hidden by filter until you return them.	Автоприховування вимкнено. Наявні притримання залишаються в розділі «Приховано фільтром», доки ви їх не повернете.
 The album changed. Showing the latest status.	Альбом змінився. Показано актуальний стан.
+Open Training	Відкрити Навчання
+Active. Checks new uploads for documents and screenshots.	Активно. Перевіряє нові завантаження на документи й знімки екрана.
+Unavailable. Check that Tesseract with English data runs on this computer, then restart the album.	Недоступно. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.
+Missing. Install Tesseract with English data and restart the album.	Не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.
+Not verified yet. Check uploads for private papers yourself until verified.	Ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.
+Private content check	Перевірка приватного вмісту
+Active. Checks new uploads for private content.	Активно. Перевіряє нові завантаження на приватний вміст.
+Unavailable. Run setup_readers.py to repair the private content reader, then restart the album.	Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач приватного вмісту, і перезапустіть альбом.
+Missing. Run setup_readers.py in the album environment and restart the album.	Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.
+Not verified yet. Run setup_readers.py or check uploads yourself until verified.	Ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.
+Face recognition	Розпізнавання облич
+Active. Reads faces locally and suggests family members.	Активно. Локально розпізнає обличчя й пропонує рідних.
+Unavailable. Run setup_readers.py to repair the face reader, then restart the album.	Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач облич, і перезапустіть альбом.
+Not verified yet. Check the face reader setup and restart the album.	Ще не перевірено. Перевірте налаштування зчитувача облич і перезапустіть альбом.
+Document reader: active.	Зчитувач документів: активний.
+Document reader missing. Install Tesseract with English data and restart the album.	Зчитувач документів не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.
+Document reader unavailable. Check that Tesseract with English data runs on this computer, then restart the album.	Зчитувач документів недоступний. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.
+Document reader not verified yet. Check uploads for private papers yourself until verified.	Зчитувач документів ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.
+Private content reader: active.	Зчитувач приватного вмісту: активний.
+Private content reader missing. Run setup_readers.py in the album environment and restart the album.	Зчитувач приватного вмісту не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.
+Private content reader unavailable. Run setup_readers.py to repair it, then restart the album.	Зчитувач приватного вмісту недоступний. Запустіть setup_readers.py, щоб його відновити, і перезапустіть альбом.
+Private content reader not verified yet. Run setup_readers.py or check uploads yourself until verified.	Зчитувач приватного вмісту ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.
+Face reader: active.	Зчитувач облич: активний.
+Face reader missing. Run setup_readers.py in the album environment and restart the album.	Зчитувач облич не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.
+Face reader unavailable. Run setup_readers.py to repair it, then restart the album.	Зчитувач облич недоступний. Запустіть setup_readers.py, щоб його відновити, і перезапустіть альбом.
+Face reader not verified yet. Check the face reader setup and restart the album.	Зчитувач облич ще не перевірено. Перевірте налаштування зчитувача облич і перезапустіть альбом.
+Starting parameters	Стартові параметри
+Built-in starting parameters are fine-tuned by your family’s answers.	Вбудовані стартові параметри донавчаються за відповідями вашої родини.
+Starts from built-in starting parameters. Your answers fine-tune it for your family.	Починає з вбудованих стартових параметрів. Ваші відповіді доналаштують його для вашої родини.

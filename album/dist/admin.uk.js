@@ -1716,7 +1716,7 @@ function drawOverview(library,inbox,groups,copy){
  }
 }
 const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
-const READY_KNOWN=new Set(READY_ORDER);
+const READY_KNOWN=new Set([...READY_ORDER,'faces']);
 const READY_STATES=new Set(['done','needs','off','unknown']);
 function normalizeReady(payload){
  if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
@@ -1729,7 +1729,9 @@ function normalizeReady(payload){
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
  }
- return READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ const list=READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ if(byId.has('faces'))list.push(byId.get('faces'));
+ return list;
 }
 function readyInfo(point){
  const n=value=>value.toLocaleString(Locale.locale);
@@ -1742,8 +1744,9 @@ function readyInfo(point){
   restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
   waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорти»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
-  documents:{title:'Перевірка документів і знімків екрана',href:'#admin-settings',action:'Відкрити «Налаштування альбому»',done:'Перевіряє нові завантаження на документи й знімки екрана.',needs:'Перевірка документів завершилася помилкою або потребує уваги.',off:'Вимкнено. Перевіряйте завантаження на приватні документи самостійно.',unknown:'Зараз не вдалося перевірити.'},
-  privacy:{title:'Додаткова перевірка приватності',href:'#admin-settings',action:'Відкрити «Налаштування альбому»',done:'Перевіряє нові завантаження на приватний вміст.',needs:'Перевірка приватності завершилася помилкою або потребує уваги.',off:'Вимкнено. Необов’язково — перевіряйте завантаження самостійно.',unknown:'Зараз не вдалося перевірити.'}
+  documents:{title:'Перевірка документів і знімків екрана',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Перевіряє нові завантаження на документи й знімки екрана.',needs:'Недоступно. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.',off:'Не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.',unknown:'Ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.'},
+  privacy:{title:'Перевірка приватного вмісту',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Перевіряє нові завантаження на приватний вміст.',needs:'Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач приватного вмісту, і перезапустіть альбом.',off:'Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',unknown:'Ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.'},
+  faces:{title:'Розпізнавання облич',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Локально розпізнає обличчя й пропонує рідних.',needs:'Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач облич, і перезапустіть альбом.',off:'Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',unknown:'Ще не перевірено. Перевірте налаштування зчитувача облич і перезапустіть альбом.'}
  };
  return entries[point.id];
 }
@@ -2007,6 +2010,44 @@ async function retryProcessingJobs(revision){
   }
  }finally{trainingBusy=false}
 }
+function trainingReaderNote(id,m){
+ const rs=typeof m.readerState==='string'&&READY_STATES.has(m.readerState)?m.readerState:'';
+ if(rs){
+  const copy={
+   documents:{
+    done:'Зчитувач документів: активний.',
+    off:'Зчитувач документів не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.',
+    needs:'Зчитувач документів недоступний. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.',
+    unknown:'Зчитувач документів ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.'
+   },
+   nudity:{
+    done:'Зчитувач приватного вмісту: активний.',
+    off:'Зчитувач приватного вмісту не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',
+    needs:'Зчитувач приватного вмісту недоступний. Запустіть setup_readers.py, щоб його відновити, і перезапустіть альбом.',
+    unknown:'Зчитувач приватного вмісту ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.'
+   },
+   faces:{
+    done:'Зчитувач облич: активний.',
+    off:'Зчитувач облич не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',
+    needs:'Зчитувач облич недоступний. Запустіть setup_readers.py, щоб його відновити, і перезапустіть альбом.',
+    unknown:'Зчитувач облич ще не перевірено. Перевірте налаштування зчитувача облич і перезапустіть альбом.'
+   }
+  }[id];
+  if(!copy)return '';
+  const cls=rs==='off'||rs==='needs'?'training-ocr-note':'muted training-audit';
+  return `<p class="${cls}">${esc(copy[rs])}</p>`;
+ }
+ if(id==='documents'&&m.ocr===false)return '<p class="training-ocr-note">Розпізнавання тексту не встановлено — документи розпізнаються гірше.</p>';
+ if(id==='nudity'&&m.enabled===false)return '<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>';
+ if(id==='faces'&&m.readerConfigured===false)return '<p class="training-ocr-note">Зчитувач облич не налаштовано.</p>';
+ return '';
+}
+function trainingStartingNote(m){
+ if(m.startingParameters!==true)return '';
+ return (m.answers>0||m.rounds>0)
+  ?'<p class="muted training-audit">Вбудовані стартові параметри донавчаються за відповідями вашої родини.</p>'
+  :'<p class="muted training-audit">Починає з вбудованих стартових параметрів. Ваші відповіді доналаштують його для вашої родини.</p>';
+}
 function drawTrainingCards(){
  const container=$('#training-cards');
  if(!container)return;
@@ -2020,20 +2061,19 @@ function drawTrainingCards(){
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
-  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:'Не налаштовано');
+  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
   const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
   const primaryAct=m.pending>0?'round':'more';
   const isFilterMod=id==='documents'||id==='nudity';
   const canToggleAutoHide=isFilterMod&&m.audit?.state==='passed'&&typeof m.audit?.enabled==='boolean';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Автоприховування активне':'Лише підказки'}</span>`:'';
   const autoHideReadyNote=canToggleAutoHide&&!m.audit.enabled?'<p class="muted training-audit">Перевірку пройдено — автоприховування залишається вимкненим, доки ви його не увімкнете.</p>':'';
-  const ocrNote=id==='documents'&&m.ocr===false?'<p class="training-ocr-note">Розпізнавання тексту не встановлено — документи розпізнаються гірше.</p>':'';
+  const readerNote=trainingReaderNote(id,m);
+  const startingNote=trainingStartingNote(m);
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
-  const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — навчене правило не перевершило його на перевірених прикладах.</p>':'';
-  const faceReaderNote=id==='faces'&&m.readerConfigured===false?'<p class="training-ocr-note">Зчитувач облич не налаштовано.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
@@ -2048,7 +2088,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${autoHideReadyNote}${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${faceReaderNote}${agreementBlock}
+   ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}

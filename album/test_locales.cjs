@@ -2943,4 +2943,73 @@ for(const lang of ['en','uk']){
   assert.equal(calls.length,2);
   assert.equal(calls[0].body.retry,calls[1].body.retry);
  });
+
+ test(lang+' N-M readiness and training show real reader states (done/off/needs/unknown) and startingParameters',()=>{
+  const uk=lang==='uk';
+  const {ctx}=adminPage(lang);
+  const makeEl=tag=>({
+   tagName:tag.toUpperCase(),className:'',dataset:{},children:[],textContent:'',innerHTML:'',hidden:true,href:'',target:'',rel:'',
+   append(...items){this.children.push(...items)},
+   replaceChildren(...items){this.children=[...items];this.innerHTML='';this.textContent=''}
+  });
+  const section=makeEl('section'),list=makeEl('ul'),cards=makeEl('div'),lead=makeEl('p');
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>sel==='#care-ready'?section:sel==='#care-ready-list'?list:sel==='#training-cards'?cards:sel==='#training-lead'?lead:prevQuery(sel);
+  ctx.document.createElement=makeEl;
+
+  // 1. Readiness with faces point included (10 points in order), all 4 reader states, plain next steps, no paths.
+  ctx.drawReady({points:[
+   {id:'signIn',state:'done'},{id:'secure',state:'done'},{id:'space',state:'done'},
+   {id:'backupDisk',state:'done'},{id:'restoreCheck',state:'done'},{id:'waiting',state:'done',count:0},
+   {id:'originals',state:'done',count:0},
+   {id:'documents',state:'done'},
+   {id:'privacy',state:'off'},
+   {id:'faces',state:'needs'}
+  ]});
+  assert.deepEqual(list.children.map(li=>li.dataset.readyId),
+   ['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy','faces']);
+  const docRow=list.children.find(li=>li.dataset.readyId==='documents');
+  const privRow=list.children.find(li=>li.dataset.readyId==='privacy');
+  const faceRow=list.children.find(li=>li.dataset.readyId==='faces');
+  assert.ok(docRow.children[0].children[1].textContent.includes(uk?'Активно':'Active'));
+  assert.ok(privRow.children[0].children[1].textContent.includes('setup_readers.py'));
+  assert.ok(faceRow.children[0].children[1].textContent.includes('setup_readers.py'));
+  assert.equal(faceRow.children[1].children[1].href,'#admin-training');
+  assert.ok(!faceRow.children[0].children[1].textContent.includes('/var/'));
+
+  // 2. Training cards show readerState (done/off/needs/unknown) + startingParameters (fresh vs fine-tuned), and omit when absent.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',hiddenCount:0,running:false,
+    readerState:'done',startingParameters:true,audit:{state:'none',checked:0,planned:0,candidates:10,minimum:60,errors:0,bound:null,target:0.05}},
+   {module:'nudity',revision:1,version:1,rounds:1,answers:5,pending:0,state:'idle',hiddenCount:0,running:false,
+    readerState:'off',startingParameters:true,audit:{state:'none',checked:0,planned:0,candidates:0,minimum:60,errors:0,bound:null,target:0.05}},
+   {module:'series',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    startingParameters:true,audit:{state:'none',checked:0,planned:0,candidates:0,errors:0,bound:null,target:0.05}},
+   {module:'faces',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    readerState:'needs',audit:{state:'none',checked:0,planned:0,candidates:0,errors:0,bound:null,target:0.03}},
+   {module:'covers',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    audit:{state:'none',checked:0,planned:0,candidates:0,errors:0,bound:null,target:0.05}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+
+  const html=cards.innerHTML;
+  assert.ok(html.includes(uk?'Зчитувач документів: активний.':'Document reader: active.'),html);
+  assert.ok(html.includes(uk?'Зчитувач приватного вмісту не встановлено.':'Private content reader missing.'),html);
+  assert.ok(html.includes(uk?'Зчитувач облич недоступний.':'Face reader unavailable.'),html);
+  assert.ok(html.includes(uk?'Стартові параметри':'Starting parameters'),html);
+  assert.ok(html.includes(uk?'Починає з вбудованих стартових параметрів.':'Starts from built-in starting parameters.'),html);
+  assert.ok(html.includes(uk?'Вбудовані стартові параметри донавчаються':'Built-in starting parameters are fine-tuned'),html);
+  assert.ok(!html.includes('/var/'));
+
+  // 3. Unknown readerState + legacy fallback without readerState.
+  vm.runInContext(`trainingState={modules:[
+   {module:'documents',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',hiddenCount:0,running:false,
+    readerState:'unknown',audit:{state:'none',checked:0,planned:0,candidates:0,minimum:60,errors:0,bound:null,target:0.05}},
+   {module:'faces',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    readerConfigured:false,audit:{state:'none',checked:0,planned:0,candidates:0,errors:0,bound:null,target:0.03}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  const html2=cards.innerHTML;
+  assert.ok(html2.includes(uk?'Зчитувач документів ще не перевірено.':'Document reader not verified yet.'),html2);
+  assert.ok(html2.includes(uk?'Зчитувач облич не налаштовано.':'No face reader set up.'),html2);
+  assert.ok(!html2.includes(uk?'Стартові параметри':'Starting parameters'),html2);
+ });
 }
