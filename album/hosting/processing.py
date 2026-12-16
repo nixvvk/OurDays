@@ -440,6 +440,11 @@ def apply_result(db, apply):
 
 def finish(db, part, apply, *, clock=None):
     """Publish a bounded result and its checkpoint together, or neither."""
+    # The caller already owns the commit lock. File checks finish before
+    # taking a database writer. The callback then compares the input revision.
+    check = getattr(apply, 'before_write', None)
+    if check:
+        check()
     with db:
         db.execute('BEGIN IMMEDIATE')
         moment = time.time() if clock is None else clock

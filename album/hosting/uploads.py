@@ -824,6 +824,9 @@ class UploadStore:
    try:from . import processing
    except ImportError:import processing
    processing.observe(con)
+   try:from . import people_generation
+   except ImportError:import people_generation
+   people_generation.observe(con)
    # Remember activation across restarts. Losing the models must never switch protection off.
    root=self.db.parent/'privacy'
    if root.is_dir():con.execute('INSERT OR IGNORE INTO privacy_gate VALUES(1)')

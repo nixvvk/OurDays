@@ -1152,6 +1152,107 @@ class PeopleReviewTests(AdminBase):
   next(m for m in members if m['id']=='anna')['birthday']=born
   self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
 
+ def test_switch_immutable_face_generations(self):
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  self.index()
+  self.login()
+  people=self.people
+  store=people.store
+  original=people.path
+  self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  with opened(store.db) as db:
+   revision=gen.revision(db)
+   saved=db.execute('SELECT saved FROM person_face_link WHERE face=1').fetchone()[0]
+  source=snapshot(people.admin)
+  readings=Path(str(store.db)+'.readings-v2.sqlite3')
+  with opened(readings) as db:
+   db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.50,width=.40,height=.50,strong=True)])))
+  output=dict(faces=[dict(photo=k,index=0,usable=True,saved=saved if k=='photo-a' else None,suggestion=None)
+                     for k in source.files],cards=[dict(faces=[['photo-b',0],['photo-c',0]],person='anna')],
+              unknown=[],people={},placements=[dict(id=saved,ref=['photo-a',0])],names=[])
+  draft=gen.prepare(store.db,readings,source,output,revision)
+  with opened(original) as legacy,opened(store.db) as db:
+   db.execute("INSERT INTO favourites VALUES('photo-b','now')")
+   with patch.object(Path,'stat',side_effect=AssertionError('file read under the writer')):
+    draft(db)
+   db.commit()
+   self.assertTrue(gen.activate(people))
+   self.assertNotEqual(original,people.path)
+   self.assertEqual(legacy.execute('SELECT generation FROM meta').fetchone()[0],'test')
+   self.assertEqual(self.request(self.route+'?view=done')[1]['examples']['anna'],1)
+   self.assertEqual(self.request(self.route)[1]['card']['member'],'anna')
+   with db:db.execute("INSERT INTO photo_hold VALUES('unrelated','manual','admin','now',NULL)")
+   people.queue()
+   # The unnamed group remains reviewable, only the stale name disappears.
+   self.assertFalse(any(row[1] for row in people.cards['next']))
+   with db:db.execute("UPDATE people_generation SET ready=revision")
+   people.queue()
+   self.assertEqual([row[1] for row in people.cards['next']],['anna'])
+   revision=gen.revision(db)
+   with opened(people.path) as old:
+    self.assertEqual(old.execute('SELECT photo FROM face WHERE id=1').fetchone()[0],'photo-a')
+    retry=gen.prepare(store.db,readings,source,output,revision)
+    self.birthday('2021')
+    with self.assertRaises(FileExistsError):retry(db)
+    self.assertEqual(old.execute('SELECT count(*) FROM face').fetchone()[0],3)
+    self.assertEqual(db.execute('SELECT active FROM people_generation').fetchone()[0],draft.token)
+   self.assertTrue(gen.activate(people))
+   self.assertEqual(people.path,draft.path)
+   # An additional link would let the same generation change from another path.
+   with db:db.execute("UPDATE people_generation SET previous=active,active=?",(retry.token,))
+   alias=self.root/'external-link'
+   alias.hardlink_to(retry.path)
+   try:
+    self.assertTrue(gen.activate(people))
+    self.assertEqual(people.path,draft.path)
+   finally:
+    alias.unlink()
+   with db:db.execute("UPDATE people_generation SET active=previous")
+   # A damaged pointer or an incomplete generation must not take over.
+   with db:db.execute("UPDATE people_generation SET previous=active,active='invalid'")
+   self.assertTrue(gen.activate(people))
+   self.assertEqual(people.path,draft.path)
+   retry.before_write()
+   with opened(retry.path) as broken:broken.execute('DROP TABLE proposal')
+   with self.assertRaises(FileExistsError):retry.before_write()
+   with db:db.execute("UPDATE people_generation SET active=?",(retry.token,))
+   self.assertTrue(gen.activate(people))
+   self.assertEqual(people.path,draft.path)
+   gen.activate(people,legacy=True)
+   self.assertEqual(people.path,original)
+  with opened(store.db) as db:
+   db.execute('DELETE FROM person_face_link WHERE face=1')
+  with self.assertRaises(FileExistsError):
+   gen.prepare(store.db,readings,source,output,revision)
+  bad=dict(output,names=['unapproved'])
+  with self.assertRaises(ValueError):gen.prepare(store.db,readings,source,bad,revision)
+
+ def test_generation_observes_late_tables_and_fences_old_plans(self):
+  from hosting import people_generation as gen
+  from hosting.uploads import UploadStore
+  store=self.people.store
+  uploads=UploadStore(self.root,store.db,start_worker=False)
+  self.addCleanup(uploads.close)
+  with opened(store.db) as db:
+   for table,values in [
+     ('edits',('event',json.dumps({'deleted':True}),1,'now')),
+     ('upload_events',('trip',json.dumps({'photos':[{'id':'photo-a'}]}))),
+     ('upload_folders',('day',json.dumps({'photos':[{'id':'photo-c'}]}))),
+     ('import_operations',(1,'op','user','sum','{}','local','test','[]','[]',0)),
+     ('person_face',('pos','photo-a',.45,.5,.4,300,200,'v','upright-center-long-v1','now')),
+     ('person_face_link',(1,'photo-a','pos',None))]:
+    with self.subTest(table=table):
+     before=gen.revision(db)
+     draft=gen.Generation('a'*32,self.root,before,())
+     db.execute('INSERT INTO '+table+' VALUES('+','.join('?'*len(values))+')',values)
+     with self.assertRaises(FileExistsError):draft(db)
+   before=gen.revision(db)
+   db.execute("INSERT INTO favourites VALUES('photo-c','now')")
+   self.assertEqual(gen.revision(db),before)
+
  def _stamp(self,n):
   from hosting.people_input import stamp
   return stamp(self.root/f'media/{n}.jpg')

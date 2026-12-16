@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The new face index switches over only when it is complete
+
+The new face reader prepares each new index separately. It switches to it only after the finished file passes its checks, and otherwise keeps the previous one. It is not switched on for the live album yet. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-15 — Series learning keeps to your current choices
 
 Going back to an earlier series rule now also brings back its cover style. Picking the automatic cover again cancels your earlier change. After a new import, the album may ask one short question round about new photos it is unsure of. Checked: the service tests. No deployment.
