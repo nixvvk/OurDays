@@ -24,6 +24,27 @@ class SetupTests(unittest.TestCase):
         old.start()
         self.addCleanup(old.stop)
 
+    def test_asset_output_accepts_strict_windows_and_utf8_streams_without_main(self):
+        data = b"fictional"
+        digest = hashlib.sha256(data).hexdigest()
+        url = "https://example.invalid/fixture"
+        for encoding, expected in (("cp1252", "Downloading fixture"),
+                                   ("utf-8", "Downloading / Завантаження fixture")):
+            with self.subTest(encoding=encoding):
+                buf = io.BytesIO()
+                cache = self.root / encoding
+                cache.mkdir()
+                response = io.BytesIO(data)
+                response.geturl = lambda: url
+                with io.TextIOWrapper(buf, encoding=encoding, errors="strict") as stream, \
+                     patch.object(setup.sys, "stdout", stream), \
+                     patch.object(setup.urllib.request, "build_opener") as build:
+                    build.return_value.open.return_value = response
+                    path = setup.asset(cache, "fixture", len(data), digest, url)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(buf.getvalue().decode(encoding).strip(), expected)
+                    self.assertEqual(stream.errors, "strict")
+
     def test_bad_download_never_activated_retry_reuses_verified_asset(self):
         data = b"fixture 1"
         digest = hashlib.sha256(data).hexdigest()
