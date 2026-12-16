@@ -3683,6 +3683,54 @@ class EventCoverTests(AdminBase):
   req['revision']=back['revision']
   self.assertEqual(self.request(self.path,req)[0],409)
   self.assertNotIn('photo-b',str(self.request(self.path)[1]))
+ def test_evidence_keeps_old_votes_and_learns_from_stack_at_half_weight(self):
+  from hosting import cover_evidence as c
+  photos=[dict(id='first',people=['Fiction','Guest']),dict(id='middle',people=['Fiction','Second']),
+          dict(id='last',people=['Guest'])]
+  members=[dict(id=n,name={'en':n},aliases=[],group='friends' if n=='Guest' else 'family')
+           for n in ('Fiction','Second','Guest')]
+  data=c.features(photos,c.family(members),set(),{},dict(first=(0.6,.2)),{'middle':.21})
+  self.assertEqual([data[p['id']][5] for p in photos],[.5,1,0])
+  self.assertEqual(data['middle'][4],.21)
+  self.assertEqual(data['last'][4],0)
+  self.assertEqual(data['middle'][-1],1.)
+  self.assertEqual(data['first'][-1],0.)
+  row=c.delta(data,'middle',['first','middle'])
+  prior=c.weights([],[])
+  old=c.weights([[0,1,0,0]],[])
+  self.assertGreater(old[1],prior[1])
+  self.assertEqual(old[4:],prior[4:])
+  ordinary=c.weights([row],[])
+  weak=c.weights([],[row])
+  self.assertAlmostEqual(ordinary[4]-prior[4],2*(weak[4]-prior[4]))
+ def test_preferences_need_improvement_on_distinct_unseen_events(self):
+  from hosting import cover_evidence as c
+  with opened(self.server.store.db) as db:
+   votes=[]
+   def row(n,pick):
+    event='trip-'+str(n)
+    keys=[event+'a',event+'b']
+    values={keys[0]:[0.,1.]+[0.]*7,keys[1]:[.25]+[0.]*8}
+    chosen=keys[pick]
+    db.execute('INSERT OR REPLACE INTO cover_examples VALUES(?,2,?)',(event,json.dumps(values)))
+    return (n,event,chosen,json.dumps(c.delta(values,chosen,keys)),'review')
+   for n in range(24):votes.append(row(n,1))
+   self.assertEqual(list(c.PRIORS),c.checked(db,votes[:7],[]))
+   self.assertNotEqual(list(c.PRIORS),c.checked(db,votes,[]))
+   for n in range(24):votes[n]=row(n,0)
+   self.assertEqual(list(c.PRIORS),c.checked(db,votes,[]))
+
+ def test_records_all_shown_features_and_removes_them_on_undo(self):
+  self.login()
+  row=self.request(self.path)[1]
+  answer=self.request(self.path,dict(action='pick',revision=row['revision'],event='event',photo='photo-c'))[1]
+  with opened(self.server.store.db) as db:
+   version,raw=db.execute('SELECT version,choices FROM cover_examples').fetchone()
+   self.assertEqual(version,2)
+   self.assertEqual(set(json.loads(raw)),{'photo-a','photo-b','photo-c'})
+   self.assertEqual(len(json.loads(raw)['photo-a']),9)
+   self.request(self.path,dict(action='undo',undo=answer['undo'],revision=answer['revision']))
+   self.assertFalse(db.execute('SELECT * FROM cover_examples').fetchall())
  def test_cover_feedback_changes_ranking_but_never_another_live_event(self):
   admin=self.server.admin;self.login()
   for i in range(7):
@@ -3691,6 +3739,15 @@ class EventCoverTests(AdminBase):
   pictures=self.server.uploads.events()
   pictures[0]['photos'][1].update(width=1000,height=500)
   with patch.object(self.server.store,'events',return_value=pictures):
+   # Seven historical deltas alone cannot provide a blind comparison.
+   card=admin.cover_review()['card']
+   self.assertEqual([p['id'] for p in card['photos']],['photo-a','photo-b','photo-c'])
+   from hosting import cover_evidence as c
+   with admin.store.connect() as db:
+    for n in range(16):
+     event=f'trip-{n}'
+     values={event+'-wide':[0.,1.]+[0.]*7,event+'-tall':[0.]*9}
+     c.vote(db,event,event+'-tall',[dict(id=k) for k in values],values,'review')
    card=admin.cover_review()['card']
    self.assertEqual([p['id'] for p in card['photos']],['photo-a','photo-c','photo-b'])
   self.assertEqual(self.request('/api/library/year/2020')[1]['events'][0]['cover'],'photo-a')
