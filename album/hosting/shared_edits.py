@@ -3149,6 +3149,9 @@ class Admin:
           db.execute("SELECT batch FROM scene_review").fetchone(),
           tuple(db.execute('SELECT event,photo FROM event_cover_vote ORDER BY event')),
           db.execute("SELECT max(id) FROM training_action WHERE module='series'").fetchone(),
+          tuple(p for p, in db.execute("""SELECT DISTINCT p.value FROM training_round r
+                JOIN training_question q ON r.id=q.round JOIN json_each(q.subject,'$.photos') p
+                WHERE r.module='series' AND r.closed IS NULL ORDER BY p.value""")),
           tuple(db.execute("SELECT object_id,max(version_after) FROM training_action WHERE module='series' AND object_type='partition' GROUP BY object_id ORDER BY object_id")))
 
  def scene_start(self):
@@ -3216,6 +3219,9 @@ class Admin:
   preference=series_rounds.preference(examples,quality,boxes)
   batch='scene-'+secrets.token_hex(12);stamp=now()
   frozen=set(reviewed);replaceable={}
+  # The current round is applied when it closes, including earlier answers.
+  # Do not let a subsequent arrival take those frames out of the round.
+  if prepare=='incoming':frozen.update(version[-2])
   for ident,row in rows.items():
    event,shown,other,members,origin=row[1],row[2],row[3],row[5],row[4]
    keys=json.loads(members) if members else [shown,other]

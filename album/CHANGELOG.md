@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Series are stacked from the first import
+
+Bursts of similar photos are folded into stacks right after the first import, using the built-in starting numbers. Every frame stays one tap away, your own choices always win, and Undo restores the import. Checked: the series and training tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The admin page says when faces paused
 
 The admin page now says when face recognition waited for arriving photos, and that it continues by itself. Checked: the page and translation tests. No deployment.
