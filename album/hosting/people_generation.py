@@ -201,11 +201,13 @@ def agreement(people, db):
     if not row or not isinstance(row[0],str) or not re.fullmatch('[a-f0-9]{32}',row[0]):
         return []
     path = filename(people.store.db,row[0])
-    if people.path != path or not people.available():
-        return []
     try:
-        with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as index:
-            summary = json.loads(index.execute('SELECT data FROM summary').fetchone()[0])
+        with people.lock:
+            if people.path != path or not people.available():
+                return []
+            with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro',uri=True)) as index:
+                row = index.execute('SELECT data FROM summary').fetchone()
+        summary = json.loads(row[0])
         fields = ('checked','wrong','per100','policy')
         return [dict(member=m, **{k:s['agreement'][k] for k in fields}) for m,s in summary.items() if 'agreement' in s]
     except (sqlite3.Error, OSError, TypeError, KeyError, ValueError, AttributeError):

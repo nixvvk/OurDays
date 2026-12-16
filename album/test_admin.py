@@ -262,6 +262,21 @@ class AdminBase(unittest.TestCase):
   status,d=self.request('/api/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
 class TrainingTests(AdminBase):
  root_url='/api/admin/training'
+ def test_face_dashboard_distinguishes_unconfigured_reader_from_empty_album(self):
+  from types import SimpleNamespace
+  self.assertEqual(self.request(self.root_url)[0],401)
+  self.login()
+  def module():
+   return next(m for m in self.request(self.root_url)[1]['modules'] if m['module']=='faces')
+  self.assertIs(module()['readerConfigured'],False)
+  handler=SimpleNamespace(reader=None)
+  service=SimpleNamespace(processing_handlers={'faces':handler})
+  with patch.object(self.server.store,'uploads',service,create=True):
+   self.assertIs(module()['readerConfigured'],False)
+   handler.reader=object()
+   self.assertIs(module()['readerConfigured'],True)
+   self.assertEqual(module()['agreement'],[])
+
  def test_retry_is_private_and_resumes_once_from_last_committed_position(self):
   from contextlib import closing
   from hosting import processing as q
@@ -2145,8 +2160,9 @@ class PeopleReviewTests(AdminBase):
     def guard():
      self.assertFalse(dashboard_db.in_transaction)
      return check()
-    with patch.object(people,'available',guard):
+    with patch.object(people,'available',guard),patch.object(people,'lock') as lock:
      training.dashboard(dashboard_db,self.people.admin,begin=True)
+     lock.__enter__.assert_called_once()
    self.assertEqual(report['audit']['state'],'none')
    with db:db.execute("INSERT INTO photo_hold VALUES('unrelated','manual','admin','now',NULL)")
    people.queue()

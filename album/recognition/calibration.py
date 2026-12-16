@@ -9,17 +9,21 @@ def number(kind, value):
     return int.from_bytes(sha256(f'{kind}/{value}'.encode()).digest()[:8], 'big') + 1
 
 
-def improve(candidate, baseline, holdout):
-    """Use only independent cases to decide whether to switch the review rule."""
-    if not candidate or candidate == baseline:
-        return False
+def independent(holdout):
     distinct = {}
     for probe in holdout:
         if probe.block is not None:
             distinct.setdefault(probe.block, probe)
-    if len(distinct) < 100:
+    return list(distinct.values())
+
+
+def improve(candidate, baseline, holdout):
+    """Use only independent cases to decide whether to switch the review rule."""
+    if not candidate or candidate == baseline:
         return False
-    checked = list(distinct.values())
+    checked = independent(holdout)
+    if len(checked) < 100:
+        return False
     new, old = (benchmark.count(checked, rule) for rule in (candidate, baseline))
     accepted = new['correct'] + new['wrong']
     return (accepted >= 100 and new['wrong'] * 100 <= accepted
@@ -89,14 +93,11 @@ def calibrate(photos, faces, labels, members, starter):
         selected[m] = personal or household or starter
         policy = 'person' if personal else 'family' if household else 'starter'
         reports[m] = dict(policy=policy, score=selected[m].score, margin=selected[m].margin)
-    for probe in holdout:
-        if not probe.ranking:
-            continue
-        m = members[probe.ranking[0].member-1]
-        decision = decide(probe.ranking,selected[m],good=True)
-        if decision > 0:
-            samples[m] += 1
-            errors[m] += int(decision != probe.expected)
+        for probe in independent(tests[names[m]]):
+            decision = decide(probe.ranking,selected[m],good=True)
+            if decision > 0:
+                samples[m] += 1
+                errors[m] += int(decision != probe.expected)
     for m, result in reports.items():
         result.update(checked=samples[m], wrong=errors[m],
                       per100=round(errors[m]*100/samples[m],1) if samples[m] else None)

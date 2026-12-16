@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The service tells the page whether a face reader is set up
+
+The admin page can now tell "no face reader on this computer" apart from "nothing found yet". Agreement counts are measured on independent groups of photos. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Imported names are used the same way everywhere
 
 Names you approved when importing photos are used by face recognition exactly as the album shows them. A name you removed is not used. Checked: the service tests with made-up data. No deployment.
