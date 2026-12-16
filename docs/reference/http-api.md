@@ -357,7 +357,15 @@ An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
-On direct HTTPS, discovery also returns `updateModes` (names and exact), `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
+On HTTPS (including an explicitly trusted local proxy), discovery also returns `updateModes` (names and exact), `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
+
+### POST /api/admin/import/members
+
+Only when `GET /api/import/info` advertises `createMembers: true`. After the owner confirms the names and presses Send, sign in once over HTTPS. Supply the administrator session cookie and matching HTTPS Origin. Sign out after use. Never persist credentials. A comparison alone cannot add anyone.
+
+- Send `{albumId, generation, members: [{sourceKey, name, kind, group}]}`. Each sourceKey is the lowercase SHA-256 hex of the local library ID, one NUL byte and a stable local card ID in UTF-8. Send only included named cards with no existing match. The regular Family validation applies, including its limit of 40 members in total. People use family, relatives or friends. Pets use pets.
+- The response contains `members` in request order with the same fields as discovery. An unchanged retry returns the same IDs. A different album, generation or conflicting retry returns 409. Invalid additions reject the entire list. An administrator can rename or regroup the new members in Family. Refresh discovery and verify the destination again before transferring files.
+- A new family configuration may start with `"members": []`. Older clients may still need the administrator to create the first names in Family.
 
 ### POST /api/admin/import/update/preview
 

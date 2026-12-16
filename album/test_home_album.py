@@ -293,6 +293,24 @@ class HomeAlbumTests(unittest.TestCase):
   with patch.object(sys,'argv',['home_album.py','--https','--address','https://pictures.local']), \
        patch('readers.activate'),patch.object(home_album,'build',side_effect=PermissionError(13,'Denied')):
    with self.assertRaisesRegex(SystemExit,'--proxy-url.*:8770'):home_album.main()
+ def test_new_album_can_start_without_named_people(self):
+  family=json.loads(FAMILY.read_text(encoding='utf-8'))
+  family['members']=[]
+  src=self.folder.parent/'empty.json'
+  src.write_text(json.dumps(family),encoding='utf-8')
+  server,facts=self.start(src)
+  self.assertEqual(facts['members'],[])
+  self.assertEqual(server.admin.members()['members'],[])
+  info=server.name_checks.info()
+  self.assertNotIn('createMembers',server.name_checks.info(secure=False))
+  payload={k:info[k] for k in ('albumId','generation')}
+  payload['members']=[dict(name='Demo Sky',kind='person',group='family',sourceKey='c'*64)]
+  reply=server.name_checks.add_members(payload)
+  self.assertEqual(server.admin.members()['members'][0]['id'],reply['members'][0]['id'])
+  self.stop(*self.servers.pop())
+  restarted,facts=self.start(src)
+  self.assertEqual(facts['members'],['Demo Sky'])
+  self.assertEqual(restarted.name_checks.add_members(payload),reply)
 
  def test_proxy_is_explicit_and_https_port_is_unambiguous(self):
   self.assertEqual(home_album.listener_port(None,'https://album.local',True),443)

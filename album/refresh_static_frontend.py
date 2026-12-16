@@ -28,8 +28,11 @@ def guide_for(family,text):
  name=host+suffix
  others=[h for h in family.server_hosts if h!=host]
  members='\n'.join(f"{m['id']} = "+' / '.join(dict.fromkeys([names[m['id']],*m['aliases']]))+'.' for m in family.members)
+ if not ids and '{{first_id}}' in text:
+  return ('First import\n\nUse the Mac or Windows importer to build the family, or add names in Admin > Family. '
+          'Check the current names and IDs at '+family.server_url+'/api/import/info before preparing files.\n')
  values={'album':scheme+'//'+name,'album_https':family.server_url if scheme=='https:' else 'https://'+name,'members':members,'member_ids':', '.join(ids),
-  'first_id':ids[0],'second_id':ids[min(1,len(ids)-1)],'member_names':', '.join(names[i] for i in ids),
+  'first_id':ids[0] if ids else '','second_id':ids[min(1,len(ids)-1)] if ids else '','member_names':', '.join(names[i] for i in ids),
   'other_addresses':''.join(f'Other address of the same album: {scheme}//{h}{suffix}/\n' for h in others)}
  text=re.sub(r'\{\{(\w+)\}\}',lambda m:values[m[1]],text)
  return text

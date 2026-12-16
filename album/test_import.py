@@ -634,6 +634,41 @@ class NameUpdateTests(unittest.TestCase):
   self.info=self.call('/api/import/info')[1]
   self.scope={k:self.info[k] for k in ('albumId','generation')}
   self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
+ def test_first_members_require_admin_and_are_atomic_and_repeatable(self):
+  path='/api/admin/import/members'
+  self.assertTrue(self.info['createMembers'])
+  first=dict(sourceKey='a'*64,name='Juniper',kind='person',group='friends')
+  pet=dict(sourceKey='b'*64,name='Dewdrop',kind='pet',group='pets')
+  request=dict(self.scope,members=[first,pet])
+  cookie=self.cookie
+  self.cookie=''
+  self.assertEqual(self.call(path,request)[0],401)
+  self.cookie=cookie
+  self.assertEqual(self.call(path,request,origin='https://elsewhere.invalid')[0],403)
+  self.assertEqual(self.call(path,dict(request,generation=request['generation']+1))[0],409)
+  for bad in [dict(pet,group='family'),dict(pet,name='<invalid>'),dict(pet,id='other'),
+              dict(pet,sourceKey='invalid'),first,dict(pet,name=first['name']),
+              dict(pet,name=self.info['members'][0]['name'])]:
+   self.assertEqual(self.call(path,dict(request,members=[first,bad]))[0],400,bad)
+  self.assertEqual(self.call('/api/import/info')[1]['members'],self.info['members'])
+  code,answer=self.call(path,request)
+  self.assertEqual(code,200,answer)
+  self.assertEqual([x['group'] for x in answer['members']],['friends','pets'])
+  self.assertNotIn('sourceKey',str(answer))
+  with self.server.store.connect() as db:
+   before=db.execute("SELECT COUNT(*) FROM admin_log WHERE action='members'").fetchone()[0]
+  self.assertGreater(before,0)
+  self.assertEqual(self.call(path,request),(200,answer))
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_log WHERE action='members'").fetchone()[0],before)
+  self.assertEqual(self.call(path,dict(request,members=[dict(first,name='Changed')]))[0],409)
+  after=self.call('/api/import/info')[1]['members']
+  self.assertEqual(after,self.info['members']+answer['members'])
+  self.assertEqual([m['id'] for m in self.call('/api/admin/members')[1]['members']],[m['id'] for m in after])
+  self.assertEqual(self.call('/api/admin/logout',{})[0],200)
+  self.cookie=cookie
+  self.assertEqual(self.call(path,request)[0],401)
+
  def test_check_new_and_known_without_writing(self):
   # Finish unrelated background writes before comparing complete snapshots.
   workers=self.server.uploads
