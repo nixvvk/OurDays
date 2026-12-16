@@ -1,8 +1,10 @@
 # Private face recognition and grouped review
 
-**Running in the album today.** [Grouped review](#enable-grouped-review-on-a-home-album) is optional and off by default. The administrator runs `recognition.build_index` after setup and again after imports. The service uses this private index for review. Only a parent's explicit decision adds a name.
+**Grouped review is optional.** An administrator can use the offline index below or explicitly enable incremental updates. With permission to process visible pictures, set both **OURDAYS_FACE_PYTHON** (absolute path to the dedicated Python executable) and **OURDAYS_FACE_MODELS** (absolute path to the checked model folder) in the service environment. Use the same recognition environment described below. Restart the upload-enabled album. No model is downloaded by the service.
 
-**Separate development tools.** The incremental reader (`recognition.read`), planner (`recognition.plan`) and benchmarks have no connection to the live review queue. Never point them at the album database or its current index. A normal installation needs none of these commands. Start with [home setup](../SETUP.md) and the [setup guide for agents](../../docs/Agent-setup.md).
+The first run reads the visible archive in portions. Later imports and corrections refresh suggestions in the background. The active and previous review plans, readings and ranking cache live beside the album database outside the web root. Backups keep decisions and rebuild the disposable plans. After a restore allow time for a fresh pass. A failure keeps the last working index. Remove both variables and restart to return to the original offline reader. Keep all private files on protected storage.
+
+Start with [home setup](../SETUP.md) and the [setup guide for agents](../../docs/Agent-setup.md).
 
 ## Run the tests
 

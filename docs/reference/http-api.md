@@ -720,7 +720,7 @@ The input snapshot and the changed-file worker for the second reader are interna
 Changing a review generation adds no response fields. An open review can become stale. Reload after a conflict. The service uses proposals only for the current input revision.
 
 #### GET /api/admin/people
-The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
+When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 

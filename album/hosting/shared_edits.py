@@ -1374,9 +1374,12 @@ class PeopleReview:
   db.execute('PRAGMA people.secure_delete=ON')
 
  def erase(self,db,photo):
-  if self.available():
-   self.attach(db)
-   db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  try:from . import people_live
+  except ImportError:import people_live
+  active=self.available()
+  if active:self.attach(db)
+  people_live.erase(self,db,photo)
+  if active:db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
   db.execute('DELETE FROM person_check WHERE photo=?',(photo,))
@@ -2398,7 +2401,7 @@ class Admin:
   if confirm!=photo:raise ValueError('Confirm deleting this photo')
   kind='upload' if photo.startswith('upload-') else 'album';uploads=getattr(self.store,'uploads',None)
   if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
-  with self.people.lock,self.store.connect() as db:
+  with self.import_review_lock,self.people.lock,self.store.connect() as db:
    self.people.erase(db,photo)
    self.store.release(db,{photo},None)
    try:from . import processing
@@ -4152,6 +4155,9 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
    server.uploads.processing_handlers['nudity']=privacy_rounds.Privacy(server.admin)
    try:from . import series_rounds
    except ImportError:import series_rounds
+   try:from . import people_live
+   except ImportError:import people_live
+   server.uploads.processing_handlers['faces']=people_live.configured(server.admin)
    server.uploads.processing_handlers['series']=series_rounds.Series(server.admin)
   server.name_checks=Checks(server.admin)
  return server

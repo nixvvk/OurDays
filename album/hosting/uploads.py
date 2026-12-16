@@ -920,6 +920,8 @@ class UploadStore:
     # Editing service snapshots use tuples for optimistic version comparisons.
     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
     with closing(connect()) as db:
+     poll=getattr(self.processing_handlers.get('faces'),'poll',None)
+     if self.index_ready and poll:poll(db)
      more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot)
      self.processing_error=False
      if more:continue

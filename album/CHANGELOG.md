@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Optional background face reading, with complete erasure
+
+When a face reader is set up, new and changed photos are read in the background, and suggestions are refreshed after you change names. "Delete for good" also erases the photo's face readings. Without a reader, nothing changes. Checked: the service and home-service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The new face index switches over only when it is complete
 
 The new face reader prepares each new index separately. It switches to it only after the finished file passes its checks, and otherwise keeps the previous one. It is not switched on for the live album yet. Checked: the service tests with made-up data. No deployment.

@@ -1,5 +1,5 @@
 """Disposable, private readings. The worker sees neither album database nor live index."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 import math
 import os
@@ -18,7 +18,11 @@ except ImportError:
     import processing
     from people_input import stamp
 
-from recognition.pins import VERSION
+if __package__:
+    from recognition.pins import VERSION
+else:
+    from runpy import run_path
+    VERSION = run_path(str(Path(__file__).resolve().parents[1]/'recognition'/'pins.py'))['VERSION']
 
 
 def check_readings(encoded, width, height):
@@ -140,16 +144,30 @@ class Reader:
                     raise FileExistsError
                 if (w, h, faces) != (None, None, '[]'):  # failed decode, tied to this revision
                     check_readings(faces, w, h)
-            if guard:
-                guard(missing)
-            self.check()
-            if not self.path.exists():
-                self.path.touch(mode=0o600, exist_ok=False)
+            with guard(missing) if guard else nullcontext():
+                self.save(rows)
+
+    def prune(self, snapshot):
+        """Drop readings for photos no longer included in recognition."""
+        self.check()
+        if self.path.is_file():
             with closing(sqlite3.connect(self.path)) as db, db:
-                db.execute('PRAGMA secure_delete=ON')
-                db.execute('''CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,
-                              faces TEXT,width INTEGER,height INTEGER)''')
-                db.executemany('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)', rows)
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE name='readings'").fetchone():
+                    return
+                excluded = [(p,) for p, in db.execute('SELECT photo FROM readings') if p not in snapshot.files]
+                if excluded:
+                    db.execute('PRAGMA secure_delete=ON')
+                    db.executemany('DELETE FROM readings WHERE photo=?', excluded)
+
+    def save(self, rows):
+        self.check()
+        if not self.path.exists():
+            self.path.touch(mode=0o600, exist_ok=False)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute('PRAGMA secure_delete=ON')
+            db.execute('''CREATE TABLE IF NOT EXISTS readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,
+                          faces TEXT,width INTEGER,height INTEGER)''')
+            db.executemany('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,?,?)', rows)
 
     @property
     def links(self):

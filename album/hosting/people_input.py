@@ -82,6 +82,11 @@ def snapshot(admin, rule=None):
                 aliases[alias] = None  # shared aliases never provide a reference
     photos, files = {}, {}
     birthdays = admin.store.birthdays()
+    added = {}
+    with admin.store.connect() as db:
+        for photo, member in admin.store.approved_names(db):
+            if member in members:
+                added.setdefault(photo,set()).add(member)
     for key, (event, photo, hidden) in sorted(admin.album_index().items()):
         if hidden:
             continue
@@ -94,6 +99,7 @@ def snapshot(admin, rule=None):
             continue
         year = str(photo.get('date') or '')[:4]
         names = {aliases.get(person_key(t)) for t in photo.get('people', []) + photo.get('selections', []) if t}
+        names.update(added.get(key, ()))
         blocked = sorted(before_birth(photo, birthdays))
         # Never turn an ambiguous group label into a single-person reference.
         valid = names if None not in names and names.isdisjoint(blocked) else set()

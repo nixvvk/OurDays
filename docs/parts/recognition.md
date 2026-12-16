@@ -9,7 +9,7 @@ verified: f4e97d8
 
 # People recognition worker
 
-The recognition worker is an optional, offline program. It finds faces in the album's visible photos and builds a private index that lets the admin page suggest "this face looks like Anna". It never names anyone by itself: a name reaches a photo only when a signed-in administrator confirms it.
+The recognition worker is optional. It can run as a separate background process for the service or as a standalone tool. It finds faces in the album's visible photos and builds a private index that lets the admin page suggest "this face looks like Anna". It never names anyone by itself: a name reaches a photo only when a signed-in administrator confirms it.
 
 The worker is off by default. A fresh album has no index, and the People tools stay hidden until a populated index exists.
 
