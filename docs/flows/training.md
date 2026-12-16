@@ -81,12 +81,15 @@ See [Series flow](series.md) for the full matching rules. On `main` today:
 - **Undo per group.** Every automatic series pass is journalled per connected group (`scene_journal.py`). Undoing a run (`POST /api/admin/stacks/undo` or **Run history**) restores the prior stacks for each unchanged group and skips only groups touched by later human edits, cover changes, holds, purges or a newer undo — reporting `removed`, `restored`, and `skipped` reasons (`laterEdit`, `laterUndo`, `changed`).
 - **Learning from deliberate stack and cover corrections.** Explicit stack actions — separating a stack (`separate`), hiding extra frames (`hide`), and changing a stack's shown cover photo (`cover`) — each record one current signal per stack (latest cover wins; general photo hides never count; undo removes the signal from future training). Ten active manual signals can trigger a background pass when no round is open. Cover learning uses held-out events (at least 8 training examples and 8 independent checks, keeping the starting rule on a tie). Once the series rule is ready, a new import revisits only groups containing a new photo.
 
+### Other faces
+
+Review [recurring faces](people.md#review-other-faces) that appear at several events. A name applies only to the examples you select. Leave a group for later or bring it back if you change your mind.
+
 ## Coming later
 
-The admin page already renders controls for the remaining stages where safe and hides or falls back cleanly until their service routes land:
-
-- **People (`#217`–`#229`).** Second face reader, **Other faces** discovery service, held-out library-label tuning, per-person blind verification and explicit **Automatic naming** switch, **Set by the system** removal, and **Forget** (including keeping Forget requests outside replaced backup files so restoring an older backup pauses recognition until later Forgets are applied again or recognition data is cleared).
-- **Event covers (`#230`–`#231`).** Training cover rounds that keep earlier votes and never overwrite a manually chosen cover. Activated once `/api/admin/training` advertises `questions: true` on the `covers` module; until then the existing Event covers screen stays active.
+- **People.** Planned: a per-person automatic naming switch that is off until that person's check passes, **Set by the system** names with **Remove name**, and **Forget** for people who are not relatives.
+- **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
+- **Older backups and Forget.** Forget requests will be kept outside the files a restore replaces. Restoring an older backup will then pause recognition until an administrator applies the later Forget requests again or clears recognition data.
 
 ## Backup and restore
 

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Name only the faces you tick
+
+In "Other faces", a name goes only to the faces you select, and the other faces in the group wait for later. "Later" and "Not a relative" can be undone. It is not switched on for the live album yet. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Recurring unknown faces are grouped, never merged across one picture
 
 The new face reader can find people who appear often but have no name yet. Two faces in the same photo are never treated as the same person. It is not switched on for the live album yet. Checked: the service tests with made-up data. No deployment.

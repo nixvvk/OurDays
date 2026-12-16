@@ -1102,6 +1102,132 @@ class TrainingTests(AdminBase):
    self.assertEqual(db.execute("SELECT rule,source FROM training_rule WHERE module='documents' AND version=4").fetchone(),('{}','restore'))
    self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='documents'").fetchone()[0],11)
    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND state='queued'").fetchone()[0],1)
+class RecurringFacesTests(AdminBase):
+ def extra_events(self,photos):
+  p=photos.pop()
+  return [dict(id='second',title='Visit',place='',start='2020-05-03',end='2020-05-03',cover=p['id'],photos=[p])]
+ def recurring_group(self):
+  self.people=self.server.admin.people
+  self.route='/api/admin/people'
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  source=snapshot(self.people.admin)
+  readings=self.root/'readings'
+  with opened(readings) as db:
+   db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.5,width=.4,height=.5,strong=True)])))
+  keys=[[k,0] for k in source.files]
+  out=dict(faces=[dict(photo=k,index=0,usable=True,saved=None) for k,_ in keys],cards=[],people={},placements=[],names=[],
+           unknown=[dict(members=keys,faces=keys[:2],uncertain=keys[1:2],occasions=2)])
+  with opened(self.people.store.db) as db:
+   gen.prepare(self.people.store.db,readings,source,out,gen.revision(db))(db)
+  self.assertTrue(gen.activate(self.people))
+
+ def test_only_selected_examples_get_a_name(self):
+  self.recurring_group()
+  route=self.route+'/other-faces'
+  self.assertEqual(self.request(route)[0],401)
+  self.login()
+  panel=self.request(route)[1]
+  item=panel['items'][0]
+  self.assertEqual((item['photos'],len(item['faces'])),(3,2))
+  self.assertTrue(item['faces'][1]['uncertain'])
+  data=dict(action='new',id=item['id'],revision=panel['revision'],retry='fictional-attempt',name='Robin',
+            faces=[item['faces'][0]['face']])
+  bad=dict(data,faces=['12345'])
+  self.assertIn(self.request(route+'/decide',bad)[0],(400,409))
+  code,result=self.request(route+'/decide',data)
+  self.assertEqual(code,200,result)
+  self.assertEqual(self.request(route+'/decide',data),(code,result))
+  self.assertEqual(self.request(route+'/decide',dict(data,retry='another-attempt'))[0],409)
+  with opened(self.people.store.db) as db:
+   self.assertEqual(db.execute('SELECT member,photo FROM person_choice').fetchall(),[(result['member'],'photo-a')])
+   self.assertEqual(db.execute("SELECT count(*) FROM person_other WHERE action='follow'").fetchone()[0],2)
+   family=json.loads(db.execute("SELECT value FROM settings WHERE key='members'").fetchone()[0])
+   self.assertEqual(family[-1]['group'],'relatives')
+   self.assertEqual(len([m for m in family if m['id']==result['member']]),1)
+  follow=self.request(self.route+'?view=focus&person='+result['member'])[1]
+  self.assertEqual(follow['card']['member'],result['member'])
+  # Focus prioritises the unseen event. Both candidates are in the full pool.
+  self.assertEqual(len(follow['card']['faces']),1)
+  self.assertEqual(len(self.request(self.route)[1]['card']['faces']),2)
+  self.assertEqual(follow['examples'][result['member']],1)
+
+ def test_reconfirm_uses_existing_position_and_rejects_another_photo(self):
+  self.recurring_group()
+  self.login()
+  route=self.route+'/other-faces'
+  def choose(key,**values):
+   page=self.request(route)[1]
+   card=page['items'][0]
+   return self.request(route+'/decide',dict(id=card['id'],revision=page['revision'],
+                       retry=key,faces=[card['faces'][0]['face']],**values))
+  def undo():
+   page=self.request(self.route)[1]
+   req={k:page[k] for k in ('view','person','revision','offset')}
+   status,result=self.request(self.route+'/decide',dict(req,action='undo',batch=page['undo'],faces=[]))
+   self.assertEqual(status,200,result)
+  def rows():
+   with opened(self.people.store.db) as db:
+    return db.execute('SELECT id,photo FROM person_face').fetchall()
+  status,result=choose('add',action='new',name='Верба')
+  self.assertEqual(status,200,result)
+  person=result['member']
+  first=rows()
+  self.assertEqual(len(first),1)
+  undo()
+  self.assertEqual(choose('again',action='assign',member=person)[0],200)
+  self.assertEqual(rows(),first)
+  undo()
+  with opened(self.people.store.db) as db:
+   self.assertIn('Верба',db.execute("SELECT value FROM settings WHERE key='members'").fetchone()[0])
+   db.execute("UPDATE person_face_link SET photo='photo-c'")
+  self.assertEqual(choose('wrong-picture',action='assign',member=person)[0],409)
+  self.assertEqual(rows(),first)
+
+ def test_changed_review_input_cannot_name_an_old_group(self):
+  from hosting import other_faces
+  self.recurring_group()
+  self.login()
+  route=self.route+'/other-faces'
+  panel=self.request(route)[1]
+  item=panel['items'][0]
+  data=dict(action='new',id=item['id'],revision=panel['revision'],retry='before-change',
+            name='Willow',faces=[item['faces'][0]['face']])
+  inventory=other_faces.inventory
+  def changed(people,db):
+   result=inventory(people,db)
+   with opened(people.store.db,timeout=.1) as peer:
+    peer.execute('UPDATE people_generation SET revision=revision+1')
+   return result
+  with patch.object(other_faces,'inventory',changed):
+   self.assertEqual(self.request(route+'/decide',data)[0],409)
+  with opened(self.people.store.db) as db:
+   for table in ('person_choice','person_request','person_other'):
+    self.assertEqual(db.execute('SELECT count(*) FROM '+table).fetchone()[0],0)
+   self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='members'").fetchone())
+
+ def test_set_aside_and_return_recurring_group(self):
+  self.recurring_group()
+  route=self.route+'/other-faces'
+  self.login()
+  for action in ('later','not_relative'):
+   panel=self.request(route)[1]
+   key=panel['items'][0]['id']
+   # Existing clients send checked examples even for a group-wide deferral.
+   data=dict(id=key,action=action,revision=panel['revision'],retry='plan-test-'+action,
+             faces=[panel['items'][0]['faces'][0]['face']] if action=='later' else [])
+   self.assertEqual(self.request(route+'/decide',data)[0],200)
+   self.assertEqual(self.request(route)[1]['items'],[])
+   skipped=self.request(route+'?state='+action)[1]
+   self.assertEqual(skipped['total'],1)
+   back=dict(data,revision=skipped['revision'],action='return',retry='plan-back-'+action,faces=[])
+   selected=[skipped['items'][0]['faces'][0]['face']]
+   self.assertEqual(self.request(route+'/decide',dict(back,faces=selected))[0],400)
+   self.assertEqual(self.request(route+'/decide',back)[0],200)
+   self.assertEqual(self.request(route)[1]['total'],1)
+
 class PeopleReviewTests(AdminBase):
  """No face model or real people needed. Numeric links stand in for the offline worker."""
  def setUp(self):
@@ -5524,6 +5650,20 @@ class BackupTests(AdminBase):
      before=pb.proof(db)['decisionsSHA256']
      db.execute(change)
      self.assertNotEqual(pb.proof(db)['decisionsSHA256'],before)
+
+ def test_original_recurring_face_schema_protects_the_selected_photo(self):
+  from hosting import processing_backup as pb,shared_edits
+  import restore_check as rc
+  from contextlib import closing
+  with closing(sqlite3.connect(':memory:')) as db:
+   with patch.object(shared_edits,'SCHEMA_VERSION',10),db:
+    Store.upgrade(db)
+    db.execute("INSERT INTO person_other VALUES(1,'photo-a','sky','later','',1)")
+   saved={'processing':pb.proof(db)}
+   with db:Store.upgrade(db)
+   self.assertEqual(rc.verify_processing(db,saved,10),saved['processing'])
+   db.execute("UPDATE person_other SET photo='photo-b'")
+   with self.assertRaises(rc.Mismatch):rc.verify_processing(db,saved,10)
 
  def test_processing_proof_stays_bound_to_the_source_schema_after_an_upgrade(self):
   from hosting import processing_backup as pb,shared_edits
