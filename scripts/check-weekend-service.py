@@ -1,4 +1,5 @@
 """Run the Swift importer against the public service, temporary data and real OCR."""
+from contextlib import closing
 from datetime import datetime
 import json
 import os
@@ -97,6 +98,22 @@ def check(server, exe, folder, weekend):
     def events():
         return {e['id']: e for e in get('library/year/2026')['events']}
 
+    def completed_jobs():
+        # A successful send means the originals are safe. The cover worker can
+        # still change the year until the last publication finishes processing.
+        deadline = time.monotonic() + 60
+        with closing(store.connect()) as con:
+            while True:
+                jobs = [tuple(row) for row in con.execute(
+                    "SELECT id, module, state, cursor, total FROM processing_job ORDER BY id")]
+                pending = [row for row in jobs if row[2] != 'done']
+                if jobs and not pending:
+                    return jobs
+                if any(row[2] == 'failed' for row in pending) or time.monotonic() >= deadline:
+                    raise AssertionError(('Unfinished weekend processing', pending))
+                time.sleep(0.05)
+
+    initial_jobs = completed_jobs()
     initial = receipts()
     assert set(initial) == {k for k, p in frames.items() if not p['late']}
     assert initial['frame-5'][1] == 'similar', initial
@@ -117,6 +134,10 @@ def check(server, exe, folder, weekend):
     assert before[trip_id]['stacks'][0]['cover'] == selected
 
     send('late')
+    settled = completed_jobs()
+    assert {module for job, module, *_ in settled if job > initial_jobs[-1][0]} == {
+        'documents', 'nudity', 'faces', 'series', 'covers'
+    }, 'Expected all five stages for the late contribution'
     after = events()
     final = receipts()
     assert set(final) == set(frames), final
@@ -151,6 +172,7 @@ def check(server, exe, folder, weekend):
             home_days.add(event['id'])
     assert len(home_days) == 3
     send('replay')
+    assert completed_jobs() == settled, 'Replaying known photos scheduled new processing'
     assert receipts() == final and events() == after
     print('Two libraries and nine original files checked. Eight published, one held, no repeats.')
     print('Home days, trip, manual split, title, notes, covers and the late contribution passed.')
