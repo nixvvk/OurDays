@@ -88,7 +88,7 @@ def snapshot(admin, rule=None):
     birthdays = admin.store.birthdays()
     added = {}
     with admin.store.connect() as db:
-        for photo, member in admin.store.approved_names(db):
+        for photo, member in admin.store.visible_approved_names(db):
             if member in members:
                 added.setdefault(photo,set()).add(member)
     for key, (event, photo, hidden) in sorted(admin.album_index().items()):

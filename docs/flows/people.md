@@ -85,6 +85,7 @@ A photo can carry a member's name from several places. The rules, in code order:
 | Tags from the photo library (first archive): `people` and `selections` on the photo | Album files | The baseline. Never rewritten or removed by People review. |
 | Names sent by an import app or chosen on the upload page (`members`) | Stored as `people` on the photo when it is published (`UploadStore._publish`) | Same as library tags once published. |
 | Names added later to uploaded photos by `POST /api/uploads/people` | `people` of the upload row. Only adds, never removes | Same as library tags. No administrator sign-in, home network only. |
+| Names added by an approved import update | The original import operation | The album and recognition both skip a name if there is an exclusion or a decision other than confirmation for that member on that photo. Undoing that decision makes the approved name available again. |
 | A confirmed face (`person_choice`, action `confirm`) | Album database | Overlaid at read time by `Store.confirmed_names`. Added only if the photo does not already carry that member under any alias. |
 | A system assignment (person_system) | Album database | Added when the checked rule is enabled for this person. Library labels and manual answers take priority. |
 | A suggestion | Index plus current decisions | Never a name. It is a question. |

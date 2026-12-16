@@ -351,6 +351,13 @@ class Store:
  def approved_names(db):
   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
   return {tuple(pair) for raw, in db.execute("SELECT names FROM import_operations WHERE undone=0") for pair in json.loads(raw)}
+ def visible_approved_names(self,db):
+  # Keep the operation itself intact for history, undo and member protection.
+  approved=self.approved_names(db)
+  if approved:
+   approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
+   approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action!='confirm'"))
+  return approved
  def confirmed_names(self,events):
   # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
@@ -360,10 +367,7 @@ class Store:
     try:from . import face_audit
     except ImportError:import face_audit
     rows.extend(face_audit.visible_assignments(db,events,rows))
-   approved=self.approved_names(db)
-   if approved:
-    approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
-    approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action!='confirm'"))
+   approved=self.visible_approved_names(db)
   if not rows and not approved:return events
   cfg=self.site_settings()
   source=cfg['site']['sourceLanguage']
