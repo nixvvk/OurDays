@@ -1,4 +1,5 @@
 """One fixed verification per filter rule. Only that population can earn permission."""
+from datetime import datetime, timezone
 import hashlib
 import json
 from math import comb
@@ -62,14 +63,15 @@ def status(db, module, admin=None):
     signature = reader(admin, module)
     key = policy(db, module, signature)
     row = db.execute("""SELECT a.state,a.checked,a.errors,a.bound,json_array_length(a.sample),
-        a.candidates,a.reader,a.id,a.policy,a.version=m.version
+        a.candidates,a.reader,a.id,a.policy,a.version=m.version,a.enabled
         FROM training_audit a JOIN training_module m USING(module)
         WHERE a.module=? AND (a.version=m.version OR a.policy=?)
         ORDER BY a.version=m.version DESC LIMIT 1""", (module, key)).fetchone()
     if not row:
-        return dict(state='none', checked=0, planned=0, candidates=0, errors=0, unsure=0, bound=None, target=.05)
-    state, n, errors, upper, planned, pool, expected, audit, verified, current = row
-    if not current or (state == 'passed' and (not key or verified != key or expected != signature)):
+        return dict(state='none', enabled=False, checked=0, planned=0, candidates=0, errors=0, unsure=0, bound=None, target=.05)
+    state, n, errors, upper, planned, pool, expected, audit, verified, current, switched = row
+    if not current or (state == 'passed' and (not signature or not key or n < MINIMUM or errors
+            or upper is None or upper > .05 or verified != key or expected != signature)):
         state = 'paused'
     if state == 'running':
         n += db.execute("""SELECT count(*) FROM training_answer a JOIN training_question q ON a.question=q.id
@@ -78,17 +80,45 @@ def status(db, module, admin=None):
     unsure = None if state == 'running' else db.execute("""SELECT count(*) FROM training_answer a
         JOIN training_question q ON q.id=a.question WHERE a.undone IS NULL AND a.answer='unsure'
         AND a.module=? AND q.kind='audit' AND json_extract(q.subject,'$.audit')=?""", (module, audit)).fetchone()[0]
-    return dict(state=state, checked=n, candidates=len(json.loads(pool)), planned=planned, unsure=unsure,
+    return dict(state=state, enabled=bool(switched and state == 'passed'), checked=n, candidates=len(json.loads(pool)), planned=planned, unsure=unsure,
                 errors=None if state == 'running' else errors, bound=upper, target=.05)
 
 
-def approved(db, module, admin):
+def verified(db, module, admin):
     signature = reader(admin, module)
     key = policy(db, module, signature)
-    row = db.execute("""SELECT candidates FROM training_audit JOIN training_module USING(module,version)
+    row = db.execute("""SELECT id,candidates,sample,enabled FROM training_audit JOIN training_module USING(module,version)
         WHERE module=? AND state='passed' AND reader=? AND policy=? AND checked>=? AND errors=0
         AND bound<=.05""", (module, signature, key, MINIMUM)).fetchone()
-    return json.loads(row[0]) if row and key else {}
+    return row if signature and key else None
+
+
+def approved(db, module, admin):
+    row = verified(db, module, admin)
+    return json.loads(row[1]) if row and row[3] else {}
+
+
+def toggle(db, module, admin, actor, enabled):
+    """The same write transaction owns the decision, the run and its receipt."""
+    if module not in FILTERS or type(enabled) is not bool:
+        raise ValueError('Invalid request')
+    run = None
+    if enabled:
+        row = verified(db, module, admin)
+        if not row:
+            raise FileExistsError
+        audit, pool, sample, switched = row
+        if switched:
+            return None
+        db.execute('UPDATE training_audit SET enabled=1 WHERE id=?', (audit,))
+        run = journal.start(db, module, sorted(json.loads(pool).keys() - set(json.loads(sample))))
+    else:
+        # Even an unavailable reader must not prevent switching off.
+        db.execute('UPDATE training_audit SET enabled=0 WHERE module=?', (module,))
+    db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
+                VALUES(?,'filter-automatic','','',?,?)""",
+               (datetime.now(timezone.utc).isoformat(), module + ('-on' if enabled else '-off'), actor))
+    return run
 
 
 def prepare(admin, db, module):
@@ -148,7 +178,7 @@ def close(db, module, rid, actor, admin):
     if state != 'running':
         return None
     if reader(admin, module) != expected:
-        db.execute("UPDATE training_audit SET state='paused' WHERE id=?", (audit,))
+        db.execute("UPDATE training_audit SET state='paused',enabled=0 WHERE id=?", (audit,))
         return None
     sample, candidates = json.loads(sample), json.loads(pool)
     answers = list(db.execute("""SELECT json_extract(q.subject,'$.photos[0]'),a.answer
@@ -166,6 +196,5 @@ def close(db, module, rid, actor, admin):
         state = 'passed' if checked >= MINIMUM and wrong == 0 and upper <= .05 else 'insufficient'
     db.execute("UPDATE training_audit SET checked=?,errors=?,state=?,bound=? WHERE id=?",
                (checked, wrong, state, upper, audit))
-    if state == 'passed':
-        return journal.start(db, module, sorted(candidates.keys() - set(sample)))
+    # A successful audit only makes the switch available.
     return None
