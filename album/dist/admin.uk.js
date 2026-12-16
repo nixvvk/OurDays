@@ -1851,7 +1851,8 @@ function trainingAuditLine(audit){
  }
  const total=audit.planned??audit.candidates??0;
  if(min>0&&audit.state!=='running'&&audit.state!=='paused'&&total<min){
-  return `Замало фото для перевірки (${audit.checked||0} з ${min}) — лише підказки.`;
+  const errSuffix=(audit.errors||0)>0?`, помилок: ${audit.errors}`:'';
+  return `Замало фото для перевірки (${audit.checked||0} з ${min}${errSuffix}) — лише підказки.`;
  }
  // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
  const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':min>0&&(audit.candidates||0)<min?` Замало фото для перевірки (${audit.candidates||0} з ${min}).`:' Нових фото для перевірки поки немає.';
@@ -2029,6 +2030,7 @@ function drawTrainingCards(){
   const disabledNote=id==='nudity'&&m.enabled===false?'<p class="training-ocr-note">Перевірка приватних фото вимкнена на цьому комп’ютері.</p>':'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — навчене правило не перевершило його на перевірених прикладах.</p>':'';
+  const faceReaderNote=id==='faces'&&m.readerConfigured===false?'<p class="training-ocr-note">Зчитувач облич не налаштовано.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
@@ -2038,7 +2040,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
+   ${ocrNote}${disabledNote}${sensNote}${missNote}${seriesFallbackNote}${faceReaderNote}${agreementBlock}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
@@ -2508,7 +2510,7 @@ async function decideOtherFace(card,action){
  const stale=()=>version!==navigation||load!==otherFacesLoad;
  const slot=`other-faces:${id}:${action}`;
  const payload={id,action,revision:otherFacesState?.revision??0};
- if(action!=='return')payload.faces=faces;
+ if(action==='assign'||action==='new')payload.faces=faces;
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
   if(!member)return;

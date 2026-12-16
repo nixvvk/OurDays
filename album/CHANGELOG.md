@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The admin page says when no face reader is set up
+
+The Training page says when no face reader is set up on this computer. "Later" and "Not a relative" in Other faces apply to the whole group. A small filter check shows any errors it found. Checked: the page tests in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the pages agent and merged by the reviewer.
 ## 2026-12-16 — A steadier series test
 
 A series test that sometimes failed on Windows now waits for exactly one worker. Nothing changes for the family. Checked: the series tests on Linux and Windows. No deployment.
