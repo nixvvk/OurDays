@@ -75,6 +75,8 @@ def proof(db, source_schema=None):
         decisions.append(('history','SELECT token,member,created,scope FROM forget_history ORDER BY token'))
     if schema >= 14:
         decisions.append(('examples','SELECT event,version,choices FROM cover_examples ORDER BY event'))
+    if schema >= 15:
+        decisions.append(('covers','SELECT event,photo,version FROM automatic_cover ORDER BY event'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Better event covers, never over your own choice
+
+After a cover round, the album may replace a cover with a clearly better photo, but never a cover you picked yourself. Each such change can be undone. Checked: the service tests and the cover pages in English and Ukrainian. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Event covers learn from your choices, checked on separate events
 
 The album records which cover options you saw and picked. It changes how it ranks covers only if that clearly does better on events it did not learn from. Earlier votes are kept. Checked: the service tests with made-up data. No deployment.

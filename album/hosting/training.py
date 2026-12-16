@@ -97,6 +97,9 @@ def current(db, module, revision):
         s = json.loads(raw)
         q = dict(id=key, position=pos, kind=kind, photos=s['photos'],
                  choices=CHOICES[module]+['unsure'], private=module in ('documents', 'nudity'))
+        if module == 'covers' and 'values' in s:
+            q['current'] = s['photos'][0]
+            q['choices'] = ['first','second','third'][:len(s['photos'])]+['current','unsure']
         if module == 'faces':
             q['subject'] = dict(photo=s['photos'][0], face=s['face'])
         result.update(round=rid, total=pos-1+len(rows), answered=pos-1, question=q)
@@ -151,6 +154,10 @@ def dashboard(db, admin=None, *, begin=False):
             token, report = agreement
             current = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
             modules[-1]['agreement'] = report if current == token else []
+        if m == 'covers':
+            if m in getattr(admin, 'training_sources', {}):
+                modules[-1]['questions'] = True
+            modules[-1]['answers'] = db.execute("SELECT count(*) FROM event_cover_vote").fetchone()[0]
         if m == 'series':
             last = db.execute("SELECT value='1' FROM settings WHERE key='series.fallback'").fetchone()
             if not last:
@@ -240,6 +247,12 @@ def choose(db, module, cards):
         except ImportError:
             import series_rounds
         chosen = list(series_rounds.select(cards, seen))
+    elif module=='covers' and cards and hasattr(cards[0],'values'):
+        try:
+            from . import cover_rounds
+        except ImportError:
+            import cover_rounds
+        chosen = list(cover_rounds.select(cards,seen))
     else:
         chosen = list(select(cards, seen))
     return chosen

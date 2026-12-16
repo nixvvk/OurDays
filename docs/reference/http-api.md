@@ -518,7 +518,7 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 ### Training
 
 #### GET /api/admin/training
-Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
+Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. The covers module advertises `questions: true` when its question worker is registered. Without this field, use the existing event covers page. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 
 The series module also returns `fallback`. True means the last completed pass kept the starter after the learned rule failed to improve on it in an independent check. The indicator survives undo and reflects the last completed stack or scene pass. Previewing a pass leaves it alone. The scores stay private.
@@ -534,7 +534,7 @@ Sign-in is required. Optional query parameters are `module` (`all`, `documents` 
 Send `module` (`documents` or `nudity`), `photos` (1–96 distinct IDs), the list's `revision` and a fresh `retry` token. The result gives `ok, returned, stillHidden, revision`. A stale revision gives 409. Repeat the same request and token after a lost reply. Returning releases only this filter's hold. Other holds still apply. A passed check pauses and a check in progress continues. With the worker off, the answer is saved and learning waits for an enabled reader. Undo restores the previous suggestion if there was one and records no Keep vote.
 
 #### GET /api/admin/training/<module>/round
-Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only.
+Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only. Cover comparisons include `question.current`, the photo ID of the current cover.
 
 Series questions have a `kind` from `width-1` (closest) to `width-5` (most varied). The first ID in `photos` is the proposed cover. The choices are `compact`, `all`, `different` and `unsure`.
 
@@ -708,6 +708,8 @@ Request `{"series": "<24 hex digits>", "keep": [<photo ids>], "skip"?: true}`. R
 ### Event covers
 
 A cover vote stores a private versioned comparison of the displayed choices. The existing event cover response has no additional fields for these measurements.
+
+The covers run report uses `changed` for the number of updated covers, including zero. A restored rule uses the saved weights and does not request another review round.
 
 #### GET /api/admin/event-covers
 Query `offset`. Response `{"card": {"event", "title", "date", "photos": [{"id", "url"}]} | null, "answered", "offset", "more", "undo", "revision"}`.

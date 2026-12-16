@@ -3653,6 +3653,115 @@ class SeriesReviewTests(AdminBase):
   self.assertEqual(self.request(url+'/undo',{'choice':token})[0],409)
   self.assertIsNone(self.request(url)[1]['undo'])
 
+class CoverJourney(AdminBase):
+ uploads=True
+ api='/api/admin/training/covers'
+ def extra_events(self,photos):
+  result=[]
+  for n in range(34):
+   keys=[f'sky-{n}',f'group-{n}']
+   rows=[dict(photos[0],id=keys[0],width=900,height=600),
+         dict(photos[1],id=keys[1],width=600,height=900,people=['Guest A'])]
+   result.append(dict(id=f'day-{n}',title='A day',place='',start='2020-05-01',end='2020-05-01',photos=rows,cover=keys[0]))
+  del photos[1:]
+  return result
+ def test_cover_worker_ignores_titles_and_never_asks_outside_the_scored_event(self):
+  from hosting import processing
+  self.login()
+  admin,store=self.server.admin,self.server.uploads
+  store.rebuild_index()
+  store.close()
+  handler=store.processing_handlers['covers']
+  with opened(admin.store.db) as db:
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    processing.enqueue(db,'rescore-all','covers','round:trial','1',['sky-1'])
+   def change(part):
+    apply=handler(part)
+    with db:
+     # A reader can be absent while the generation counter advances on
+     # event edits. An unready index supplied no face boxes to this pass.
+     db.execute("UPDATE people_generation SET revision=revision+1")
+     db.execute("""INSERT INTO edits VALUES('day-1','{"title":"Another day","notes":"Example"}',1,'now')""")
+     db.execute("""INSERT INTO edits VALUES('day-2','{"deleted":true}',1,'now')""")
+    return apply
+   change.admin=admin
+   self.assertTrue(processing.work(db,{('rescore-all','covers'):change}))
+   questions=db.execute("SELECT subject FROM training_question").fetchall()
+   self.assertEqual([json.loads(r[0])['event'] for r in questions],['day-1'])
+ def test_cover_worker_rechecks_real_inputs_without_needing_a_reader(self):
+  admin=self.server.admin
+  self.server.uploads.close()
+  scope=({'day-1'},{'sky-1','group-1'})
+  with opened(admin.store.db) as db:
+   previous=admin.cover_stamp(db,scope)
+   db.execute("UPDATE people_generation SET revision=revision+1")
+   self.assertEqual(previous,admin.cover_stamp(db,scope))
+   db.execute("INSERT INTO person_birthday VALUES('anna','2001')")
+   born=admin.cover_stamp(db,scope)
+   self.assertNotEqual(previous,born)
+   db.execute("INSERT INTO person_exclusion VALUES(1,'sky-1','anna',1)")
+   changed=admin.cover_stamp(db,scope)
+   self.assertNotEqual(born,changed)
+   db.execute("UPDATE people_generation SET active='current',ready=revision")
+   with_index=admin.cover_stamp(db,scope)
+   self.assertNotEqual(changed,with_index)
+   db.execute("UPDATE people_generation SET revision=revision+1")
+   self.assertNotEqual(with_index,admin.cover_stamp(db,scope))
+
+ def test_cover_pass_preserves_manual_history_repeats_and_undo(self):
+  from hosting import processing,training_journal as journal
+  self.login()
+  admin=self.server.admin
+  store=self.server.uploads
+  store.rebuild_index()
+  store.close()
+  modules=self.request('/api/admin/training')[1]['modules']
+  self.assertTrue(next(m for m in modules if m['module']=='covers')['questions'])
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES('day-33','sky-33','[0,0,0,0]','first')")
+   db.commit()
+   def drain():
+    while processing.work(db,store.processing_handlers):pass
+    self.assertFalse(db.execute("SELECT id FROM processing_job WHERE state!='done'").fetchall())
+   def more():
+    rev=db.execute("SELECT revision FROM training_module WHERE module='covers'").fetchone()[0]
+    code,res=self.request(self.api+'/more',dict(revision=rev,retry='more-'+str(rev)))
+    self.assertEqual(code,200,res)
+    drain()
+   more()
+   applied=[]
+   for step in range(3):
+    page=self.request(self.api+'/round')[1]
+    if not page['round']:
+     more()
+     page=self.request(self.api+'/round')[1]
+    self.assertEqual(page['total'],10,page)
+    for _ in range(10):
+     page=self.request(self.api+'/round')[1]
+     q=page['question']
+     self.assertEqual(q['current'],q['photos'][0])
+     pick=next((i for i,p in enumerate(q['photos']) if p.startswith('group-')),0)
+     result=self.request(self.api+'/answer',dict(question=q['id'],revision=page['revision'],
+                       answer=['first','second','third'][pick],retry='cover-'+str(q['id'])))
+     self.assertEqual(result[0],200,result)
+    applied.append(result[1]['run'])
+    drain()
+   self.assertEqual(db.execute('SELECT count(*) FROM event_cover_vote').fetchone()[0],31)
+   self.assertEqual(db.execute("SELECT photo FROM event_cover_vote WHERE event='day-33'").fetchone()[0],'sky-33')
+   changed=dict(db.execute('SELECT event,photo FROM automatic_cover'))
+   self.assertTrue(any(p.startswith('group-') for p in changed.values()))
+   events=admin.public_year(admin.store.events())
+   self.assertTrue(all(e['cover'].startswith('group-') for e in events if e['id'].startswith('day-') and e['id']!='day-33'))
+   with db:run=journal.start(db,'covers',['photo-a'])
+   drain()
+   self.assertEqual(json.loads(db.execute('SELECT report FROM training_run WHERE id=?',(run,)).fetchone()[0]),{'changed':0})
+   with db:
+    restored=sum(journal.undo(admin,db,'covers',r,'second')['restored'] for r in applied[::-1])
+   self.assertGreater(restored,0)
+   self.assertEqual(db.execute("SELECT count(*) FROM event_cover_vote").fetchone()[0],31)
+   self.assertFalse(db.execute("""SELECT 1 FROM automatic_cover WHERE event NOT IN (SELECT event FROM event_cover_vote)""").fetchall())
+
 class EventCoverTests(AdminBase):
  uploads=True
  path='/api/admin/event-covers'
@@ -3670,13 +3779,15 @@ class EventCoverTests(AdminBase):
   code,saved=self.request(self.path,req)
   self.assertEqual(code,200,saved)
   self.assertEqual(current(),'photo-b')
+  from hosting import training_journal as j
+  with opened(self.server.store.db) as db:
+   self.assertEqual(j.latest(db,'covers','event','event')[1],1)
   self.assertEqual(self.request(self.path,req)[0],409)
   self.assertEqual(saved['answered'],1)
   self.assertIsNone(saved['card'])
   back=self.request(self.path,{'action':'undo','revision':saved['revision'],'undo':saved['undo']})[1]
   self.assertEqual(back['answered'],0)
   self.assertEqual(current(),'photo-a')
-  from hosting import training_journal as j
   with opened(self.server.store.db) as db:
    self.assertEqual(j.latest(db,'covers','event','event')[1],2)
   self.hide(['photo-b'])
@@ -3719,6 +3830,25 @@ class EventCoverTests(AdminBase):
    self.assertNotEqual(list(c.PRIORS),c.checked(db,votes,[]))
    for n in range(24):votes[n]=row(n,0)
    self.assertEqual(list(c.PRIORS),c.checked(db,votes,[]))
+
+ def test_saved_cover_rule_cannot_learn_from_a_held_pick(self):
+  from hosting import cover_evidence as c
+  learn=self.server.admin.training_learners['covers']
+  with opened(self.server.store.db) as db:
+   for n in range(16):
+    event='walk-'+str(n)
+    a,b=event+'a',event+'b'
+    values={a:[0.,1.]+[0.]*7,b:[.25]+[0.]*8}
+    c.vote(db,event,b,[dict(id=a),dict(id=b)],values,'review')
+   first=learn(db,None)['weights']
+   self.assertNotEqual(first,list(c.PRIORS))
+   for reason in ('documents','manual'):
+    db.execute("INSERT INTO photo_hold VALUES(?,?,'test','now',NULL)",(b,reason))
+   db.execute("UPDATE photo_hold SET released='later' WHERE reason='documents' AND photo=?",(b,))
+   self.assertEqual(learn(db,None)['weights'],list(c.PRIORS))
+   self.assertEqual(db.execute('SELECT count(*) FROM event_cover_vote').fetchone()[0],16)
+   db.execute("UPDATE photo_hold SET released='finally' WHERE photo=?",(b,))
+   self.assertEqual(learn(db,None)['weights'],first)
 
  def test_records_all_shown_features_and_removes_them_on_undo(self):
   self.login()
