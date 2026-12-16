@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Forget a person in face recognition
+
+"Forget" removes what the album learned about a person, keeps your own labels, and stops the album from learning those faces again. You see what will be removed before you confirm. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Switch on automatic names for one checked person at a time
 
 After a passed check, you can let the album name one person by itself. Names it adds show as "set by the system" and can be removed. One mistake pauses it for that person. It stays off until you switch it on. Checked: the service tests with made-up data. No deployment.

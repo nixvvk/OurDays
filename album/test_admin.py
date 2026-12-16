@@ -1533,6 +1533,87 @@ class PersonalNamingTests(AdminBase):
   self.assertEqual((status()['state'],status()['checked']),('running',0))
   self.assertEqual(status()['remaining'],10)
 
+ def test_forget_suppresses_relearn_and_keeps_source(self):
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.people.path) as index,opened(admin.store.db) as db:
+   i=index.execute("SELECT id FROM face WHERE photo='photo-a'").fetchone()[0]
+   index.execute("UPDATE face SET example='anna' WHERE id=?",(i,))
+   db.execute("INSERT INTO person_choice VALUES(?,'photo-a','confirm','anna',1,'user','time','')",(i,))
+   db.execute("INSERT INTO person_choice VALUES(2,'photo-c','confirm','ben',2,'user','time','')")
+   from hosting.people_input import stamp
+   version=stamp(admin.file_of(admin.album_index()['photo-a'][1],'full'))
+   db.execute("INSERT INTO person_face VALUES('old','photo-a',.45,.50,.40,300,200,?,'upright-center-long-v1','now')",(version,))
+   db.execute("INSERT INTO person_face_link VALUES(?,'photo-a','old',NULL)",(i,))
+   for person in ('anna','ben'):
+    db.execute("INSERT INTO person_exclusion VALUES(?,'photo-a',?,1)",(i,person))
+    db.execute("INSERT INTO person_rejected VALUES(?,'photo-a',?)",(i,person))
+   db.execute("UPDATE people_generation SET previous=?",('%032x'%0,))
+  import shutil
+  from hosting import people_generation as gen
+  copies=[gen.filename(admin.store.db,'%032x'%n) for n in range(13)]
+  for n,file in enumerate(copies):
+   shutil.copyfile(admin.people.path,file)
+   with opened(file) as old:old.execute('UPDATE meta SET generation=?',('%032x'%n,))
+  path=self.api+'/forget'
+  preview=self.request(path+'?member=anna')[1]
+  self.assertEqual((preview['examples'],preview['prints'],preview['confirmations'],preview['automatic']),(1,1,1,0))
+  data=dict(member='anna',retry='forget-1',revision=preview['revision'])
+  self.assertEqual(self.request(path,data)[0],400)
+  data['confirm']=True
+  self.assertEqual(self.request(path,dict(data,revision='stale'))[0],409)
+  from hosting import processing
+  with opened(admin.store.db) as db:
+   db.execute("BEGIN IMMEDIATE")
+   job=processing.enqueue(db,'rescore-all','faces','writing','mock',['photo-a'])
+   db.execute("UPDATE processing_job SET state='working' WHERE id=?",(job,))
+  self.assertEqual(self.request(path,data)[0],409)
+  self.assertTrue(all(f.exists() for f in copies))
+  with opened(admin.store.db) as db:db.execute("UPDATE processing_job SET state='failed' WHERE id=?",(job,))
+  data['revision']=self.request(path+'?member=anna')[1]['revision']
+  from hosting import forget
+  calls=[]
+  attach=forget.attach
+  def record(db,file,alias):
+   calls.append(db.in_transaction)
+   return attach(db,file,alias)
+  with patch.object(forget,'attach',record):
+   result=self.request(path,data)
+  self.assertEqual(result[0],200,result)
+  self.assertTrue(calls)
+  self.assertFalse(any(calls))
+  self.assertLessEqual(len(calls),7)
+  self.assertTrue(copies[0].exists())
+  for file in [admin.people.path,*copies]:
+   if file.exists():
+    with opened(file) as old:
+     self.assertFalse(old.execute("SELECT id FROM face WHERE photo='photo-a'").fetchone())
+     self.assertTrue(old.execute("SELECT id FROM face WHERE photo='photo-b'").fetchone())
+  self.assertEqual(self.request(path,data),result)
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT member FROM person_choice').fetchall(),[('ben',)])
+   self.assertEqual(db.execute('SELECT face FROM person_forgotten').fetchall(),[(i,)])
+   for table in ('person_exclusion','person_rejected'):
+    self.assertEqual(db.execute('SELECT face,member FROM '+table).fetchall(),[(i,'ben')])
+   stamp=db.execute("SELECT at FROM admin_log WHERE kind='forget'").fetchone()[0]
+   self.assertRegex(stamp,r'^\d{4}-\d\d-\d\dT.*(Z|\+00:00)$')
+   self.assertTrue(db.execute("SELECT 1 FROM person_birthday WHERE member='anna'").fetchone())
+  from hosting import people_input,forget
+  source=people_input.snapshot(admin)
+  raw=json.dumps([dict(x=.45,y=.5,width=.4,height=.5,strong=True,vector='fictional'),
+                  dict(x=.88,y=.35,width=.14,height=.18,strong=True,vector='other')])
+  row=('photo-a',source.files['photo-a'][1],'test',raw,300,200)
+  # A single physical face may have links in both the previous and current index.
+  repeated={'photo-a':source.refusals['photo-a']*2}
+  duplicate=forget.mask([row],repeated)
+  self.assertEqual([r['vector'] for r in json.loads(duplicate[0][3])],['other'])
+  masked=forget.mask([row],source.refusals)
+  self.assertEqual([r['vector'] for r in json.loads(masked[0][3])],['other'])
+  self.assertEqual(next(p for p in source.data['photos'] if p['photo']=='photo-a')['names'],[])
+  with opened(Path(str(admin.store.db)+'.readings-v2.sqlite3')) as cache:
+   self.assertEqual(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-a'").fetchone()[0]),[])
+   self.assertTrue(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-b'").fetchone()[0]))
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)

@@ -89,6 +89,10 @@ Review [recurring faces](people.md#review-other-faces) that appear at several ev
 
 A blind check for [one person](people.md#turn-on-names-for-one-person) needs at least 100 independent answers and no mistakes. The administrator still chooses whether to turn it on. Removing a mistaken system name pauses that person. Library tags stay in place.
 
+### Forget a person
+
+[Preview the counts](people.md#forget-a-person) before confirming. The album remembers which face locations to exclude on later readings. Photos and names from the original library stay in the album. If a location can no longer be matched safely, the picture is left out of recognition.
+
 ## Coming later
 
 - **Event covers.** Cover rounds that keep earlier votes and never overwrite a cover chosen by hand.
