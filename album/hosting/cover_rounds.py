@@ -96,7 +96,13 @@ class Covers:
         return sorted(ids-{p for p, in db.execute('SELECT photo FROM admin_purged')})
 
     def learn(self, db, prior):
-        votes = db.execute('SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id').fetchall()
+        # A restore uses these weights directly. Keep saved rules subject to
+        # active holds too, without opening the catalogue in the writer.
+        votes = db.execute("""SELECT id,event,photo,delta,actor FROM event_cover_vote AS v
+                              WHERE NOT EXISTS (SELECT 1 FROM photo_hold AS h
+                                                WHERE h.photo=v.photo AND h.released IS NULL)
+                                AND NOT EXISTS (SELECT 1 FROM admin_purged AS p WHERE p.photo=v.photo)
+                              ORDER BY id""").fetchall()
         return dict(weights=evidence.checked(db,votes,[]),rounds=db.execute(
             "SELECT count(*) FROM training_round WHERE module='covers' AND closed IS NOT NULL").fetchone()[0])
 

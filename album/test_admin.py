@@ -3335,6 +3335,9 @@ class CoverJourney(AdminBase):
    def change(part):
     apply=handler(part)
     with db:
+     # A reader can be absent while the generation counter advances on
+     # event edits. An unready index supplied no face boxes to this pass.
+     db.execute("UPDATE people_generation SET revision=revision+1")
      db.execute("""INSERT INTO edits VALUES('day-1','{"title":"Another day","notes":"Example"}',1,'now')""")
      db.execute("""INSERT INTO edits VALUES('day-2','{"deleted":true}',1,'now')""")
     return apply
@@ -3342,6 +3345,26 @@ class CoverJourney(AdminBase):
    self.assertTrue(processing.work(db,{('rescore-all','covers'):change}))
    questions=db.execute("SELECT subject FROM training_question").fetchall()
    self.assertEqual([json.loads(r[0])['event'] for r in questions],['day-1'])
+ def test_cover_worker_rechecks_real_inputs_without_needing_a_reader(self):
+  admin=self.server.admin
+  self.server.uploads.close()
+  scope=({'day-1'},{'sky-1','group-1'})
+  with opened(admin.store.db) as db:
+   previous=admin.cover_stamp(db,scope)
+   db.execute("UPDATE people_generation SET revision=revision+1")
+   self.assertEqual(previous,admin.cover_stamp(db,scope))
+   db.execute("INSERT INTO person_birthday VALUES('anna','2001')")
+   born=admin.cover_stamp(db,scope)
+   self.assertNotEqual(previous,born)
+   db.execute("INSERT INTO person_exclusion VALUES(1,'sky-1','anna',1)")
+   changed=admin.cover_stamp(db,scope)
+   self.assertNotEqual(born,changed)
+   db.execute("UPDATE people_generation SET active='current',ready=revision")
+   with_index=admin.cover_stamp(db,scope)
+   self.assertNotEqual(changed,with_index)
+   db.execute("UPDATE people_generation SET revision=revision+1")
+   self.assertNotEqual(with_index,admin.cover_stamp(db,scope))
+
  def test_cover_pass_preserves_manual_history_repeats_and_undo(self):
   from hosting import processing,training_journal as journal
   self.login()
@@ -3463,6 +3486,25 @@ class EventCoverTests(AdminBase):
    self.assertNotEqual(list(c.PRIORS),c.checked(db,votes,[]))
    for n in range(24):votes[n]=row(n,0)
    self.assertEqual(list(c.PRIORS),c.checked(db,votes,[]))
+
+ def test_saved_cover_rule_cannot_learn_from_a_held_pick(self):
+  from hosting import cover_evidence as c
+  learn=self.server.admin.training_learners['covers']
+  with opened(self.server.store.db) as db:
+   for n in range(16):
+    event='walk-'+str(n)
+    a,b=event+'a',event+'b'
+    values={a:[0.,1.]+[0.]*7,b:[.25]+[0.]*8}
+    c.vote(db,event,b,[dict(id=a),dict(id=b)],values,'review')
+   first=learn(db,None)['weights']
+   self.assertNotEqual(first,list(c.PRIORS))
+   for reason in ('documents','manual'):
+    db.execute("INSERT INTO photo_hold VALUES(?,?,'test','now',NULL)",(b,reason))
+   db.execute("UPDATE photo_hold SET released='later' WHERE reason='documents' AND photo=?",(b,))
+   self.assertEqual(learn(db,None)['weights'],list(c.PRIORS))
+   self.assertEqual(db.execute('SELECT count(*) FROM event_cover_vote').fetchone()[0],16)
+   db.execute("UPDATE photo_hold SET released='finally' WHERE photo=?",(b,))
+   self.assertEqual(learn(db,None)['weights'],first)
 
  def test_records_all_shown_features_and_removes_them_on_undo(self):
   self.login()

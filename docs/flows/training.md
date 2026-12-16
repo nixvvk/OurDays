@@ -82,7 +82,7 @@ A blind check for [one person](people.md#turn-on-names-for-one-person) needs at 
 
 When you pick a cover, the album remembers the options you saw. It can compare framing, family presence, light, contrast and position within the event alongside the earlier cues. Only the size of the largest clear face is used for framing. Earlier votes keep their original four measurements. An explicit stack cover contributes half a vote.
 
-At least eight training events and eight independent events kept aside for checking are needed. Learned weights must predict more of those reserved choices correctly than the starting rule. A tie keeps the starting rule. A manual cover remains in place even when face information is unavailable.
+At least eight training events and eight independent events kept aside for checking are needed. Learned weights must predict more of those reserved choices correctly than the starting rule. A tie keeps the starting rule. A manual cover remains in place even when face information is unavailable. While a photo is held, the album keeps your choice but leaves that vote out when saving a new rule. Once all holds on the photo are lifted, the vote counts again the next time it learns.
 
 ### Applying event covers
 

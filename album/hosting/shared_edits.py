@@ -2254,12 +2254,23 @@ class Admin:
    self.cache,self.cache_key=frozenset(ids),key
   return self.cache
  def cover_stamp(self,db,scope=None):
+  # A scoped job already checks visibility in the affected events. A title
+  # edit can invalidate a pending face plan, but no boxes were read from it.
+  # Keep the generation that actually supplied boxes and the independent
+  # name and date inputs, even on an installation without a face reader.
+  if scope is None:
+   people=db.execute("SELECT revision,ready,active FROM people_generation").fetchone()
+  else:
+   people=(db.execute("SELECT active FROM people_generation WHERE active IS NOT NULL AND ready=revision").fetchone(),
+           tuple(db.execute("SELECT member,born FROM person_birthday ORDER BY member")),
+           db.execute("SELECT sum(rev) FROM processing_input").fetchone(),
+           db.execute("SELECT count(*),max(created) FROM person_system").fetchone())
   return (self.fingerprint(db,scope),db.execute('SELECT count(*),max(id) FROM event_cover_vote').fetchone(),
           db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone(),
           db.execute('SELECT count(*),max(id) FROM event_series_choices').fetchone(),
           db.execute("SELECT max(id) FROM admin_log WHERE action IN ('members','person-confirm','person-undo','person-reopen','person-automatic','event-cover','event-cover-undo')").fetchone(),
           db.execute("SELECT max(id) FROM training_action WHERE module='covers'").fetchone(),
-          db.execute("SELECT revision,ready,active FROM people_generation").fetchone(),
+          people,
           db.execute("SELECT max(id) FROM training_answer WHERE module='series' AND signal IS NOT NULL AND undone IS NULL").fetchone(),
           tuple(db.execute('SELECT photo FROM favourites ORDER BY photo')))
 
