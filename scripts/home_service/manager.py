@@ -43,7 +43,7 @@ def install_images(python, release):
                     "--require-hashes", "-r", str(lock)], check=True)
 
 
-def stage(root, https):
+def stage(root, https, *, manual_readers=False):
     check_python()
     def git(*args):
         return subprocess.check_output(["git", "-C", str(SOURCE), *args])
@@ -62,7 +62,10 @@ def stage(root, https):
     env = release / "runtime"
     venv.EnvBuilder(with_pip=True).create(env)
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    install_images(python, release)
+    if manual_readers:
+        install_images(python, release)
+    else:
+        subprocess.run([python, "-I", "-B", release / "album/setup_readers.py"], check=True)
     write(release / "python.json", str(python))
     return release
 
@@ -268,8 +271,14 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
     if not family.is_file():
         raise RuntimeError("Prepare family.json first (album/SETUP.md)")
     root.mkdir(mode=0o700)
-    with exclusive(root):
+    # Nothing has been registered or written into the album yet. Move a
+    # failed stage aside so the exact same install command is safe to repeat.
+    try:
         release = prepare(root, config["https"])
+    except BaseException:
+        root.rename(root.with_name(root.name + "-unfinished-" + secrets.token_hex(5)))
+        raise
+    with exclusive(root):
         write(root / "config.json", config)
         write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
         shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")

@@ -6,7 +6,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from .opencv import YUNET, SFACE
+from .pins import YUNET, SFACE
 
 MODELS = (
     ("face_detection_yunet", "face_detection_yunet_2023mar.onnx", "233 kB", "MIT", YUNET, 300_000),

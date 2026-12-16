@@ -65,7 +65,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
-        run: python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+        run: python -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 
       - name: Check standalone service updates without registering any job
         env:

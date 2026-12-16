@@ -13,6 +13,8 @@ Preview for a **new album on one computer**. One installation per operating-syst
 
 ## First install
 
+Read the [reader requirements and license note](../album/SETUP.md#1-get-the-code) first. Use CPython 3.12 for a new server. Install Tesseract with English. Both `install` and `update` provision the pinned readers before switching the service. They need a network connection on first setup. The service itself never downloads models. On a download failure, repeat the same command. Verified downloads remain in `~/.ourdays-readers/downloads`. Failed first stages are set aside beside the service folder. A failed update leaves the current album running. Use `--manual-readers` for installations where you provide the readers separately. Check all three reader states before adding photos.
+
 1. Use a regular user account with private local storage. Install Git and CPython 3.12+ with venv and pip. Use a reviewed checkout. Run commands from the repository root. Check `git status --short --branch` and `git rev-parse --short HEAD`. Prepare [your family settings](../album/SETUP.md#2-describe-your-family) locally. Keep a separate copy of the settings and a separate backup disk.
 2. Select a startup mode below. This changes persistent settings on this computer. Get the owner's permission before registering a job, downloading packages or changing certificate trust.
 3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer asks the owner to set an administrator name and password privately in the terminal.

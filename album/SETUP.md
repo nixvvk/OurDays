@@ -18,11 +18,15 @@ To look at the album with a made-up family before you put your own in, run `.ven
 
 ## 1. Get the code
 
+Use **64-bit CPython 3.12** for the widest model support. The server itself supports newer Python, but ONNX Runtime wheels are missing for some combinations, including Python 3.15. Choose a regular account with a private home folder and about 3 GB of free space. On Ubuntu install `python3-venv`, `tesseract-ocr` and `tesseract-ocr-eng` first. See below for other systems.
+
+**Before setup**, review the [component terms](../THIRD-PARTY-NOTICES.md#screening-detector) with your household. The terms for NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT, its repository says AGPL-3 and the 320n weights come from the publisher’s PyPI wheel. Our Days does not redistribute them. For a new installation where you do not accept these downloads, append `--manual-readers` to the setup command. Check readiness before importing anything.
+
 ```sh
 git clone https://github.com/nixvvk/OurDays.git
 cd OurDays/album
 python3 -m venv .venv
-.venv/bin/pip install -r hosting/requirements.txt
+.venv/bin/python setup_readers.py
 ```
 
 On Windows, in PowerShell:
@@ -31,18 +35,20 @@ On Windows, in PowerShell:
 git clone https://github.com/nixvvk/OurDays.git
 cd OurDays\album
 py -m venv .venv
-.venv\Scripts\pip install -r hosting\requirements.txt
+.venv\Scripts\python setup_readers.py
 ```
 
 From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\python` on Windows.
 
-Optional, and worth it: install `tesseract`, the text reader the album uses to notice photos of documents (passports, tickets, invoices) and hold them back for you instead of showing them to the family.
+Setup fetches pinned Python wheels from PyPI and about 660 MB of models from the NudeNet wheel and the OpenCV and Xenova repositories on Hugging Face. It checks SHA-256 hashes, builds a separate environment under `~/.ourdays-readers` and runs both workers on generated inputs. Keep that folder private, outside your album and backups. Only the installer fetches files. If interrupted, repeat the setup command. Verified files are reused.
+
+Install Tesseract with English for local text checks on documents.
 
 - Mac: `brew install tesseract`
-- Linux: `sudo apt install tesseract-ocr`
+- Linux: `sudo apt install tesseract-ocr tesseract-ocr-eng`
 - Windows: the installer linked from the tesseract project's installation page. Afterwards `tesseract --version` must work in a new PowerShell window; if it does not, add its folder to PATH.
 
-Without it the album still works; it just holds nothing back as a document.
+After adding Tesseract, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
 
 ## 2. Describe your family
 
@@ -107,7 +113,7 @@ You choose who is in the photos; the album sorts them into trips and weeks at ho
 
 The "Just for us" link in the album's header, signed in as the administrator from step 3. There you:
 
-- check **Is everything ready?** on the overview (nine readiness checks: sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, document check and optional privacy check);
+- check **Is everything ready?** on the overview (sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, documents, privacy and faces);
 - look at photos that wait for a decision, and add them or set them aside;
 - hide photos, return them, or delete them for good;
 - edit private **Homes and trips** rules and **Fix dates** (exact date, year only, or unknown year) with a count preview and Undo;
@@ -118,7 +124,7 @@ The "Just for us" link in the album's header, signed in as the administrator fro
 
 Administrators sign in again after every restart of the album.
 
-For optional face suggestions and grouped private confirmation, follow [People review setup](recognition/README.md#enable-grouped-review-on-a-home-album).
+For details on face suggestions and grouped private confirmation, see [People review setup](recognition/README.md#enable-grouped-review-on-a-home-album).
 
 ## 7. The TV
 

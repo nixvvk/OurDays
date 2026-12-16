@@ -272,6 +272,8 @@ def main():
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
+    import readers
+    readers.activate()
     try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog)
     except OSError as e:
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')

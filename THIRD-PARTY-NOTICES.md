@@ -12,7 +12,7 @@ The [base requirements](album/hosting/requirements.txt) install the two Python p
 | [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. The underlying [libheif library](https://github.com/strukturag/libheif/blob/master/COPYING) uses the LGPL. Codecs can have separate terms. |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) and [tessdata](https://github.com/tesseract-ocr/tessdata/blob/main/LICENSE) | Optional local document checks | Apache-2.0 for the linked projects. Check any additional language data you obtain. |
 
-## Optional People and screening tools
+## People and screening tools
 
 Before activating either tool, review the following sources and obtain the household's permission. The [People guide](album/recognition/README.md) and [screening guide](album/hosting/README.md#restore-or-install-local-upload-screening) describe the separate environments. Model integrity checks establish which bytes are loaded. They cannot establish redistribution rights.
 
@@ -31,7 +31,7 @@ Before activating either tool, review the following sources and obtain the house
 
 The publisher's [3.4.2 packaging file](https://github.com/notAI-tech/NudeNet/blob/v3/setup.py) states MIT, while its [v3 license file](https://github.com/notAI-tech/NudeNet/blob/v3/LICENSE) contains GNU AGPL version 3. The [model description](https://github.com/notAI-tech/NudeNet/blob/v3/README.md) identifies 320n as based on Ultralytics YOLOv8n. See [Ultralytics' licensing information](https://www.ultralytics.com/license). We have no separate verified permissive grant for the bundled weights.
 
-For a household, screening is optional. Leave it off on a new installation if you do not accept the terms. The AGPL permits running an unmodified program. Section 13 addresses providing source to network users of a modified program. Redistribution and integration into a service require separate review. Do not bundle this detector or assume it is covered by the album's MIT license. Seek clarification from the publisher before shipping it or offering hosted screening.
+Standard setup downloads the detector directly from PyPI. Use `--manual-readers` on a new installation if you do not accept the terms. The AGPL permits running an unmodified program. Section 13 addresses providing source to network users of a modified program. Redistribution and integration into a service require separate review. Do not bundle this detector or assume it is covered by the album's MIT license. Seek clarification from the publisher before shipping it or offering hosted screening.
 
 For the LGPL libraries above, a household can use the installed libraries locally. Repackaging or modifying them may require notices, corresponding source and a way to replace or relink libraries. Check the actual distribution before sharing a bundle. Keep all upstream licenses and notices when redistributing.
 

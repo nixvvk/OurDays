@@ -51,7 +51,10 @@ def main():
     create.add_argument("--https", action="store_true", help="use built-in TLS and a private home certificate")
     create.add_argument("--lan", action="store_true", help="also accept home network connections over HTTPS")
     create.add_argument("--address", help="stable home HTTPS origin with port, required for --lan")
-    sub.add_parser("update", help="install the reviewed local Git commit with automatic rollback")
+    update = sub.add_parser("update", help="install the reviewed local Git commit with automatic rollback")
+    for action in (create, update):
+        action.add_argument("--manual-readers", action="store_true",
+                            help="Provide readers separately / Встановити зчитувачі окремо")
     sub.add_parser("status", help="check the running service")
     sub.add_parser("stop", help="pause the album, keeping registration")
     sub.add_parser("start", help="resume a deliberately stopped album")
@@ -91,7 +94,9 @@ def main():
             test.bind(("0.0.0.0" if args.lan else "127.0.0.1", args.port))
         config = dict(folder=str(args.folder.expanduser().resolve()), port=args.port,
                       this_computer_only=not args.lan, https=args.https, address=args.address)
-        install(root, config, args.family.expanduser(), args.boot)
+        from functools import partial
+        install(root, config, args.family.expanduser(), args.boot,
+                prepare=partial(stage, manual_readers=args.manual_readers))
     else:
         with exclusive(root):
             manager = Manager(root)
@@ -101,7 +106,7 @@ def main():
                 return
             if args.action == "update":
                 manager.active()
-                candidate = stage(root, manager.config["https"])
+                candidate = stage(root, manager.config["https"], manual_readers=args.manual_readers)
                 manager.update(candidate.name)
             elif args.action == "stop":
                 manager.stop()

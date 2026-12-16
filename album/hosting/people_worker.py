@@ -56,6 +56,8 @@ def check_readings(encoded, width, height):
 
 
 class Reader:
+    failed = False
+
     def __init__(self, database, python, models):
         self.path = Path(str(database)+'.readings-v2.sqlite3').absolute()
         self.python, self.models = Path(python).absolute(), Path(models).absolute()
@@ -72,12 +74,14 @@ class Reader:
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
                 try:
                     if child.wait(timeout=timeout) == 0:
+                        self.failed = False
                         return
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
         except OSError:
             pass
+        self.failed = True
         raise RuntimeError('Face worker unavailable')
 
     def sweep(self):

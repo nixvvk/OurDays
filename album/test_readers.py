@@ -1,0 +1,93 @@
+"""Fictional inputs only. The real model rehearsal is separate."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import readers
+import setup_readers as setup
+from hosting.uploads import PrivacyGate
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.marker = self.root / "settings.json"
+        old = patch.dict(os.environ)
+        old.start()
+        self.addCleanup(old.stop)
+
+    def test_bad_download_never_activated_retry_reuses_verified_asset(self):
+        data = b"fixture 1"
+        digest = hashlib.sha256(data).hexdigest()
+        url = "https://example.invalid/file"
+        args = (self.root, "fixture", len(data), digest, url)
+        class Response(io.BytesIO):
+            def geturl(self):
+                return url
+        with patch.object(setup.urllib.request, "build_opener") as build:
+            fetch = build.return_value.open
+            fetch.side_effect = [Response(b"fixture 2"), Response(data + b"!"), Response(data), Response(data)]
+            for _ in range(2):
+                with self.assertRaises(ValueError):
+                    setup.asset(*args)
+                self.assertEqual(list(self.root.iterdir()), [])
+            path = setup.asset(*args)
+            self.assertEqual(setup.asset(*args), path)
+            self.assertEqual(fetch.call_count, 3)
+            path.write_bytes(b"fixture 2")
+            self.assertEqual(setup.asset(*args).read_bytes(), data)
+            self.assertEqual(fetch.call_count, 4)
+        with self.assertRaises(ValueError):
+            setup.SecureRedirect().redirect_request(None, None, 302, "", {}, "http://example.invalid/")
+
+    def test_pip_uses_hashes_and_local_cache(self):
+        with patch.object(subprocess, "run") as run:
+            setup.packages("python", setup.LOCK, self.root)
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertIn("--only-binary=:all:", call.args[0])
+                self.assertIn("--require-hashes", call.args[0])
+            self.assertIn("--no-index", run.call_args.args[0])
+
+    def test_failed_probe_preserves_previous_configuration(self):
+        self.marker.write_bytes(b"existing")
+        with patch.object(setup, "sources", return_value=[]), patch.object(setup, "packages"), \
+                patch.object(setup.venv.EnvBuilder, "create"), patch.object(readers, "probe", return_value=False), \
+                patch.object(readers, "ocr", return_value=None), patch.object(readers, "guidance") as guide:
+            with self.assertRaisesRegex(ValueError, "self-test"):
+                setup.install(self.root / "models", self.marker)
+            guide.assert_called_once()
+        self.assertEqual(self.marker.read_bytes(), b"existing")
+
+    def test_start_offline_and_broken_reader_is_never_an_all_clear(self):
+        self.marker.write_text(json.dumps({"directory": str(self.root)}), encoding="utf-8")
+        with patch.object(setup.urllib.request, "build_opener", side_effect=AssertionError), \
+                patch.object(readers, "probe", side_effect=[True, True, False, False]):
+            readers.activate(self.marker)
+            self.assertEqual(os.environ["OURDAYS_FACE_PYTHON"], str(self.root / "venv" / readers.PYTHON))
+            self.assertEqual(os.environ["OURDAYS_FACE_MODELS"], str(self.root / "face"))
+            self.assertEqual(os.environ["OURDAYS_PRIVACY_DIR"], str(self.root))
+            readers.activate(self.marker)
+            self.assertNotIn("OURDAYS_FACE_PYTHON", os.environ)
+            self.assertEqual(os.environ["OURDAYS_PRIVACY_STATE"], "failed")
+            self.assertEqual(PrivacyGate(self.root).exchange(self.root), "unavailable")
+
+    def test_manual_install_keeps_legacy_paths(self):
+        os.environ["OURDAYS_FACE_MODELS"] = "manual"
+        with patch.object(readers, "probe", side_effect=AssertionError):
+            readers.activate(self.marker)
+        self.assertEqual(os.environ["OURDAYS_FACE_MODELS"], "manual")
+
+    def test_corrupt_marker_starts_in_repair_state(self):
+        self.marker.write_bytes(b"{")
+        readers.activate(self.marker)
+        self.assertEqual(os.environ["OURDAYS_FACE_STATE"], "failed")
+        self.assertEqual(os.environ["OURDAYS_PRIVACY_STATE"], "failed")

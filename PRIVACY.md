@@ -6,6 +6,12 @@ Our Days runs on the computer your household chooses. You decide which libraries
 
 **At home**, treat anyone who can reach the album as a viewer. The administrator password protects management functions. Plain HTTP leaves network traffic unencrypted. Keep the service on a trusted network. Protect the database, settings, photos, optional face index and backups together. A copy someone saved elsewhere can outlive a deletion.
 
+## Local readers
+
+Standard setup downloads the packages and models before starting the album. PyPI and Hugging Face see the download requests. The server runs the readers locally. The workers use a separate environment. Treat the local face index and any restored copies of it as private. Starting a reader does not turn on automatic naming or automatic hiding.
+
+The terms of NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT and the repository says AGPL-3. Setup downloads the 320n weights directly in the publisher’s PyPI wheel. See the [component notices](THIRD-PARTY-NOTICES.md#screening-detector) and the [manual alternative](album/SETUP.md#1-get-the-code) before installing.
+
 ## Reporting a problem
 
 GitHub issues are public. Use the fictional demo when possible. Keep screenshots, logs, names, locations, dates of birth, addresses, identifiers, private paths, files and credentials out of issues. For a security concern follow [the private reporting guide](SECURITY.md).
