@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The Windows app leaves hidden and archived photos out
+
+When importing on Windows, archived, trashed and hidden photos are no longer offered unless you choose to include archived ones. Checked: the Windows import checks. No deployment.
+
+Requested by the maintainer. Built by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The admin page shows whether each photo reader works
 
 The readiness list and the Training page show whether the document, private-content and face readers are active, and what to do if one is not. Checked: the page tests in English and Ukrainian. No deployment.

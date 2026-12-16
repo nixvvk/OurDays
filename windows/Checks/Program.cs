@@ -278,6 +278,10 @@ try
     await CheckTakeoutVetoIncomplete(root.FullName);
     Console.WriteLine("Windows Takeout never sends while a copy could not be read (missing part, hidden folder, locked copy, unreadable sidecar) passed.");
 
+    // M1b-W: hidden, archived, and trashed items are skipped by default and never offered or sent.
+    await CheckHiddenItemsSkipped(root.FullName);
+    Console.WriteLine("Windows hidden-item protection (Takeout trash/archived skipped by default, OS/ZIP hidden flags respected) passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -1396,7 +1400,7 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     var badMeta = ByEnd("bad-meta.jpg");
     Check(badMeta.Data.Status == Match.Invalid, "corrupt JSON sidecar yields Match.Invalid");
 
-    // 2. G3 flags in Selection: trashed never selected or assignable; archived included by default and toggleable.
+    // 2. G3 flags in Selection: trashed never selected or assignable; archived skipped by default and opt-in toggleable.
     var members = new[]
     {
         new Member("sky", "Sky", ["Sky"], "person", "family"),
@@ -1418,19 +1422,23 @@ static async Task CheckTakeoutZipAndFlags(string parentRoot)
     Check(!sel.CanChoose(trashedPhoto), "trashed photo cannot be chosen");
     await Refused(() => { sel.Assign(trashedPhoto, [members[0]]); return Task.CompletedTask; }, "manual Assign refuses trashed photo");
 
+    Check(!sel.IncludeArchived, "archived photos skipped by default");
+    Check(!sel.CanChoose(sharedA), "archived photo cannot be chosen while IncludeArchived is off");
+    await Refused(() => { sel.Assign(sharedA, [members[0]]); return Task.CompletedTask; }, "manual Assign refuses archived photo by default");
+
     sel.Rules["Sky"].Include = members[0];
     sel.Rules["Fern"].Include = members[1];
     sel.Rules["Reed"].Include = members[2];
     sel.ApplyRules();
     Check(sel.Get(trashedPhoto) == null && sel.IsBlocked(trashedPhoto), "trashed photo excluded by ApplyRules");
-    Check(sel.Get(sharedA) != null, "archived photo included by default");
-    Check(sel.Count == 5, $"expected 5 selected with archived on, got {sel.Count}");
+    Check(sel.Get(sharedA) == null, "archived photo skipped by default");
+    Check(sel.Count == 4, $"expected 4 selected with archived skipped by default, got {sel.Count}");
 
-    sel.SetIncludeArchived(false);
-    Check(sel.Get(sharedA) == null && sel.Count == 4, "disabling IncludeArchived removes archived photo");
     sel.SetIncludeArchived(true);
     sel.ApplyRules();
-    Check(sel.Get(sharedA) != null && sel.Count == 5, "re-enabling IncludeArchived restores archived photo");
+    Check(sel.Get(sharedA) != null && sel.Count == 5, "enabling IncludeArchived includes archived photo");
+    sel.SetIncludeArchived(false);
+    Check(sel.Get(sharedA) == null && sel.Count == 4, "disabling IncludeArchived removes archived photo");
 
     // Midnight capture timestamp shifts date cleanly across time zones.
     var midnight = ByEnd("midnight.jpg");
@@ -2550,6 +2558,166 @@ static async Task CheckTakeoutVetoIncomplete(string parentRoot)
     badSel.ApplyRules();
     Check(badSel.Count == 0, $"W5: the merged photo is not chosen by rules, got {badSel.Count}");
     badLib.ReleaseArchives();
+}
+
+static async Task CheckHiddenItemsSkipped(string parentRoot)
+{
+    var fixedTime = new DateTimeOffset(2025, 5, 10, 12, 0, 0, TimeSpan.Zero);
+    static void AddZip(ZipArchive zip, string name, string text, DateTimeOffset time, int externalAttributes = 0)
+    {
+        var entry = zip.CreateEntry(name);
+        entry.LastWriteTime = time;
+        if (externalAttributes != 0) entry.ExternalAttributes = externalAttributes;
+        using var w = new StreamWriter(entry.Open(), Encoding.UTF8);
+        w.Write(text);
+    }
+
+    // 1. Takeout ZIP: trashed, archived (including single-copy duplicate), dotfiles, and ZIP Hidden/System entries are never offered or sent.
+    var zipDir = Path.Combine(parentRoot, "m1b-takeout-zip");
+    Directory.CreateDirectory(zipDir);
+    using (var z = ZipFile.Open(Path.Combine(zipDir, "takeout-m1b-001.zip"), ZipArchiveMode.Create))
+    {
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/visible.jpg", "visible-photo-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/visible.jpg.json",
+            """{"title":"visible.jpg","people":[{"name":"Ivy"}],"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/in-trash.jpg", "trashed-photo-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/in-trash.jpg.json",
+            """{"title":"in-trash.jpg","people":[{"name":"Ivy"}],"trashed":true,"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/in-archive.jpg", "archived-photo-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/in-archive.jpg.json",
+            """{"title":"in-archive.jpg","people":[{"name":"Ivy"}],"archived":true,"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+
+        // Duplicate photo where only one copy carries archived:true (strictest rule must win).
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/dup-archived.jpg", "dup-archived-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/dup-archived.jpg.json",
+            """{"title":"dup-archived.jpg","people":[{"name":"Ivy"}],"archived":false,"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Album Private/dup-archived.jpg", "dup-archived-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Album Private/dup-archived.jpg.json",
+            """{"title":"dup-archived.jpg","people":[{"name":"Ivy"}],"archived":true,"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+
+        // Dotfile, dot-folder, ZIP hidden file attribute, and ZIP hidden directory entry.
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/.dot-hidden.jpg", "dot-hidden-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/.secret/inside-dotdir.jpg", "dot-dir-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/attr-hidden.jpg", "attr-hidden-bytes", fixedTime, (int)FileAttributes.Hidden);
+        AddZip(z, "Takeout/Google Photos/Photos from 2025/attr-hidden.jpg.json",
+            """{"title":"attr-hidden.jpg","people":[{"name":"Ivy"}],"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+        var hiddenDirEntry = z.CreateEntry("Takeout/Google Photos/HiddenAlbum/");
+        hiddenDirEntry.LastWriteTime = fixedTime;
+        hiddenDirEntry.ExternalAttributes = (int)(FileAttributes.Directory | FileAttributes.Hidden);
+        AddZip(z, "Takeout/Google Photos/HiddenAlbum/inside-hidden-dir.jpg", "inside-hidden-dir-bytes", fixedTime);
+        AddZip(z, "Takeout/Google Photos/HiddenAlbum/inside-hidden-dir.jpg.json",
+            """{"title":"inside-hidden-dir.jpg","people":[{"name":"Ivy"}],"photoTakenTime":{"timestamp":"1746878400"}}""", fixedTime);
+    }
+
+    var zipLib = Library.Scan(zipDir, takeout: true);
+    try
+    {
+        Check(zipLib.Photos.Count == 4, $"M1b-W: expected 4 non-filesystem-hidden photos (visible, trashed, archived, dup-archived), got {zipLib.Photos.Count}");
+        Check(zipLib.Photos.All(p => !p.Relative.Contains("hidden", StringComparison.OrdinalIgnoreCase) && !p.Relative.Contains(".secret", StringComparison.OrdinalIgnoreCase)),
+            "M1b-W: dot-hidden and ZIP-hidden entries never enter Library.Photos");
+        Check(zipLib.Counts().Contains("Archived (skipped by default)   2"), "M1b-W: Counts reports archived skipped by default");
+
+        var server = new ResumeSimulated { AlbumId = "alb-m1b", Generation = 1L };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://m1b.home.test/");
+        var ivy = dest.Info.Members.Single(m => m.Id == "ivy");
+        var sel = new Selection(zipLib, dest);
+
+        Check(!sel.IncludeArchived, "M1b-W: IncludeArchived defaults to false");
+        Check(sel.TrashedCount == 1 && sel.ArchivedCount == 2,
+            $"M1b-W: expected TrashedCount=1 and ArchivedCount=2, got {sel.TrashedCount}/{sel.ArchivedCount}");
+
+        var visible = zipLib.Photos.Single(p => p.Relative.EndsWith("visible.jpg", StringComparison.OrdinalIgnoreCase));
+        var trashed = zipLib.Photos.Single(p => p.Relative.EndsWith("in-trash.jpg", StringComparison.OrdinalIgnoreCase));
+        var archived = zipLib.Photos.Single(p => p.Relative.EndsWith("in-archive.jpg", StringComparison.OrdinalIgnoreCase));
+        var dupArchived = zipLib.Photos.Single(p => p.Relative.EndsWith("dup-archived.jpg", StringComparison.OrdinalIgnoreCase));
+
+        Check(sel.CanChoose(visible), "M1b-W: visible photo can be chosen");
+        Check(!sel.CanChoose(trashed) && !sel.CanChoose(archived) && !sel.CanChoose(dupArchived),
+            "M1b-W: trashed, archived, and duplicate-archived photos cannot be chosen by default");
+        await Refused(() => { sel.Assign(trashed, [ivy]); return Task.CompletedTask; }, "M1b-W: manual Assign refuses trashed");
+        await Refused(() => { sel.Assign(archived, [ivy]); return Task.CompletedTask; }, "M1b-W: manual Assign refuses archived by default");
+        await Refused(() => { sel.Assign(dupArchived, [ivy]); return Task.CompletedTask; }, "M1b-W: manual Assign refuses duplicate-archived by default");
+
+        sel.Rules["Ivy"].Include = ivy;
+        sel.ApplyRules();
+        Check(sel.Count == 1 && sel.Get(visible) != null, $"M1b-W: ApplyRules selects only visible photo, got {sel.Count}");
+
+        var stateDir = Path.Combine(parentRoot, "m1b-state");
+        var stateStore = new StateStore(stateDir);
+        var outcome = await client.SendWithState(sel, "m1b-key", stateStore, null, default);
+        Check(outcome.Summary.Added == 1 && server.TotalUploads == 1,
+            $"M1b-W: SendWithState sends only the 1 visible photo, got added={outcome.Summary.Added}, uploads={server.TotalUploads}");
+
+        // Legacy saved state without includeArchived must restore IncludeArchived=false (never re-enabling archived).
+        var legacyDir = Path.Combine(parentRoot, "m1b-legacy-state");
+        Directory.CreateDirectory(legacyDir);
+        var legacyStore = new StateStore(legacyDir);
+        File.WriteAllText(legacyStore.PathFor(dest.Address, "alb-m1b"),
+            """{"version":2,"address":"https://m1b.home.test/","source":"google-takeout","root":"x","defaultZoneId":"UTC","rules":[],"choices":[],"tripZones":[],"pending":null,"receipts":{},"albumId":"alb-m1b","generation":1}""");
+        var legacy = legacyStore.Load(dest.Address, "alb-m1b", 1L);
+        Check(legacy != null && !legacy.IncludeArchived, "M1b-W: legacy saved state without includeArchived defaults to false");
+    }
+    finally
+    {
+        zipLib.ReleaseArchives();
+    }
+
+    // 2. Plain Windows folder: dotfiles, dot-folders, and Windows Hidden files/folders are never offered or sent.
+    var folderDir = Path.Combine(parentRoot, "m1b-plain-folder");
+    Directory.CreateDirectory(folderDir);
+    Directory.CreateDirectory(Path.Combine(folderDir, ".dotdir"));
+    Directory.CreateDirectory(Path.Combine(folderDir, "HiddenFolder"));
+    var visiblePath = Path.Combine(folderDir, "visible-local.jpg");
+    var hiddenFilePath = Path.Combine(folderDir, "attr-hidden-local.jpg");
+    var hiddenDirPhotoPath = Path.Combine(folderDir, "HiddenFolder", "inside-hidden.jpg");
+    File.WriteAllText(visiblePath, "visible-local-bytes");
+    File.WriteAllText(Path.Combine(folderDir, ".dot-local.jpg"), "dot-local-bytes");
+    File.WriteAllText(Path.Combine(folderDir, ".dotdir", "inside-dot.jpg"), "dot-dir-bytes");
+    File.WriteAllText(hiddenFilePath, "attr-hidden-bytes");
+    File.WriteAllText(hiddenDirPhotoPath, "inside-hidden-bytes");
+
+    var hiddenDirInfo = new DirectoryInfo(Path.Combine(folderDir, "HiddenFolder"));
+    if (OperatingSystem.IsWindows())
+    {
+        File.SetAttributes(hiddenFilePath, File.GetAttributes(hiddenFilePath) | FileAttributes.Hidden);
+        hiddenDirInfo.Attributes |= FileAttributes.Hidden;
+    }
+    try
+    {
+        var folderLib = Library.Scan(folderDir, takeout: false);
+        if (OperatingSystem.IsWindows())
+        {
+            Check(folderLib.Photos.Count == 1 && folderLib.Photos[0].Relative == "visible-local.jpg",
+                $"M1b-W: Windows folder scan skips Hidden file/folder and dotfiles, got {folderLib.Photos.Count}");
+            // Marking a previously scanned file as Hidden before opening must refuse to read/send it.
+            File.SetAttributes(visiblePath, File.GetAttributes(visiblePath) | FileAttributes.Hidden);
+            try
+            {
+                await Refused(() => { using var _ = folderLib.Photos[0].Open(); return Task.CompletedTask; },
+                    "M1b-W: Photo.Open refuses a file marked Hidden after scan");
+            }
+            finally
+            {
+                File.SetAttributes(visiblePath, File.GetAttributes(visiblePath) & ~FileAttributes.Hidden);
+            }
+        }
+        else
+        {
+            Check(folderLib.Photos.All(p => !p.Relative.StartsWith('.') && !p.Relative.Contains(".dotdir")),
+                "M1b-W: folder scan skips dot-prefixed hidden files and folders");
+        }
+    }
+    finally
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(hiddenFilePath, File.GetAttributes(hiddenFilePath) & ~FileAttributes.Hidden);
+            hiddenDirInfo.Attributes &= ~FileAttributes.Hidden;
+        }
+    }
 }
 
 sealed class ExactUpdateSimulated : HttpMessageHandler

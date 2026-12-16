@@ -118,7 +118,7 @@
                         </Border>
                         <Border x:Name="ArchivedPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
-                                <CheckBox x:Name="IncludeArchivedCheck" IsChecked="True" Checked="ArchivedToggled" Unchecked="ArchivedToggled"/>
+                                <CheckBox x:Name="IncludeArchivedCheck" IsChecked="False" Checked="ArchivedToggled" Unchecked="ArchivedToggled"/>
                                 <TextBlock x:Name="TrashedHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>

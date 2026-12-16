@@ -379,11 +379,27 @@ public sealed record Library(
         return string.Join('/', parts);
     }
 
+    private static string? NormalizeZipDirPath(string fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName)) return null;
+        if (fullName.StartsWith('/') || fullName.StartsWith('\\') || (fullName.Length >= 2 && fullName[1] == ':'))
+            return null;
+        string clean = fullName.Replace('\\', '/').TrimEnd('/');
+        if (clean.Length == 0) return null;
+        var parts = clean.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || parts.Any(p => p is "." or ".." || p.StartsWith('.') || p.Contains(':')))
+            return null;
+        return string.Join('/', parts);
+    }
+
     private static bool IsZipSymlink(ZipArchiveEntry entry)
     {
         uint unixMode = (uint)(entry.ExternalAttributes >> 16);
         return (unixMode & 0xF000) == 0xA000;
     }
+
+    private static bool IsZipHidden(ZipArchiveEntry entry) =>
+        (entry.ExternalAttributes & (int)(FileAttributes.Hidden | FileAttributes.System)) != 0;
 
     internal static string[] DetectMissingZipParts(IEnumerable<string> zipPaths)
     {
@@ -488,6 +504,7 @@ public sealed record Library(
 
         // Pass 1: read archive directory listings and group every photo + JSON sidecar by logical directory across all parts.
         var byDir = new Dictionary<string, List<ZipEntryRef>>(StringComparer.OrdinalIgnoreCase);
+        var hiddenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenPhotoPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var jsonCache = new Dictionary<(string archive, string entry), byte[]>();
         foreach (var zipFile in files)
@@ -502,6 +519,13 @@ public sealed record Library(
                 foreach (var entry in archive.Entries)
                 {
                     stop.ThrowIfCancellationRequested();
+                    if ((entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
+                        && IsZipHidden(entry)
+                        && NormalizeZipDirPath(entry.FullName) is { } hiddenDir)
+                    {
+                        hiddenDirs.Add(hiddenDir);
+                        continue;
+                    }
                     string? normalized = NormalizeZipEntryPath(entry.FullName);
                     if (photosScope && normalized != null && !InPhotosScope(normalized))
                     {
@@ -509,7 +533,12 @@ public sealed record Library(
                         if (IsPhotoName(normalized) || IsJsonName(normalized)) otherProducts++;
                         continue;
                     }
-                    if (IsZipSymlink(entry)) { skipped++; continue; }
+                    if (IsZipSymlink(entry) || IsZipHidden(entry))
+                    {
+                        if (!string.IsNullOrEmpty(entry.FullName) && !entry.FullName.EndsWith('/') && !entry.FullName.EndsWith('\\'))
+                            skipped++;
+                        continue;
+                    }
                     if (normalized == null)
                     {
                         if (!string.IsNullOrEmpty(entry.FullName) && !entry.FullName.EndsWith('/') && !entry.FullName.EndsWith('\\'))
@@ -589,9 +618,16 @@ public sealed record Library(
         // Pass 2: match JSON sidecars to photos strictly inside each logical folder (pairing across ZIP parts).
         bool incompleteArchive = missingParts.Length > 0 || corrupt > 0;
         var pool = new ZipArchivePool();
-        foreach (var (_, items) in byDir.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var (dirKey, items) in byDir.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
             stop.ThrowIfCancellationRequested();
+            if (hiddenDirs.Count > 0 && hiddenDirs.Any(d =>
+                dirKey.Equals(d, StringComparison.OrdinalIgnoreCase)
+                || dirKey.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase)))
+            {
+                skipped += items.Count;
+                continue;
+            }
             var sourceItems = items.Select(it => new TakeoutSourceItem(
                 it.FileName,
                 it.Length,
@@ -889,7 +925,7 @@ public sealed record Library(
             int archived = Photos.Count(p => p.Data.Archived == true);
             int favorited = Photos.Count(p => p.Data.Favorited == true);
             if (trashed > 0) output.AppendLine($"In trash (not sent)   {trashed}");
-            if (archived > 0) output.AppendLine($"Archived   {archived}");
+            if (archived > 0) output.AppendLine($"Archived (skipped by default)   {archived}");
             if (favorited > 0) output.AppendLine($"Favourites   {favorited}");
             if (MissingParts is { Length: > 0 })
                 output.AppendLine($"Missing archive parts   {string.Join(", ", MissingParts)}");

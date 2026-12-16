@@ -223,7 +223,7 @@ public partial class MainWindow : Window
                     MissingPartsText.Text = string.Join(" ", parts);
                 }
                 Samples.Children.Clear();
-                foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
+                foreach (var photo in library.Photos.Where(p => p.Data.Trashed != true && p.Data.Archived != true).Take(5)) Samples.Children.Add(Thumbnail(photo, 94));
                 Next.Content = Strings.T("Connect", "Під’єднатися");
                 Next.IsEnabled = CanContinueFromAlbumStep();
                 break;
