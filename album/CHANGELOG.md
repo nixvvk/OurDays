@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — A clearer demo start
+
+The demo now tells you where the TV view is, that no sign-in is needed to look around, and that the document check is optional. The README commands fit on a phone. Checked: the demo and documentation checks. No deployment.
+
+Requested by the maintainer after his own test. Built by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Guides describe the install with models
 
 The setup and test guides now say that a normal install brings the face, privacy and document readers. They list what is downloaded and how to check that everything is ready before the first import. Checked: the documentation checks. No deployment.

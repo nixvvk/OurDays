@@ -136,7 +136,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
     server = shared_edits.serve(web, db, port, hosts={'127.0.0.1', 'localhost'}, uploads=True)
     server.RequestHandlerClass = local_handler(shared_edits.Handler, web)
     store = server.uploads; uploads.save_homes(db, raw, startup=True)
-    checks = 'a stand-in' if document_check else 'on (tesseract)' if store.available else 'off: tesseract is not installed, so nothing is held back as a document'
+    checks = 'a stand-in' if document_check else 'on (tesseract)' if store.available else 'off (optional; the demo works without it, and documents are not held back in the demo)'
     if document_check or not store.available:
         store.ocr_function = document_check or (lambda path: {'suspected': False, 'reason': ''}); store.available = True; store.wake.set()
     password = secrets.token_urlsafe(9); stamp = shared_edits.now()
@@ -175,6 +175,21 @@ def plain_output():
         if hasattr(stream, 'reconfigure'): stream.reconfigure(errors='backslashreplace')
 
 
+def startup_lines(facts, folder, kept=False):
+    """Lines printed when the interactive demo starts."""
+    return [
+        f"Local album \"{facts['album']}\" is running: {facts['address']}/   (opens directly, no sign-in needed)",
+        f"  TV view: {facts['address']}/tv.html   (arrow keys, Enter, Esc/Backspace)",
+        f"  made-up family: {', '.join(facts['members'])}",
+        f"  {facts['photos']} photos in {facts['events']} events; {facts['waiting']} waiting on the admin page",
+        f"  document check: {facts['documentCheck']}",
+        f"  admin page (optional, only for /admin.html): {facts['address']}/admin.html   name: {facts['admin']}   password: {facts['password']}",
+        f"  import app: connect it to {facts['address']}",
+        f"  kept in: {folder}" + ('' if kept else '   (removed when the album stops)'),
+        'Stop with Ctrl+C.',
+    ]
+
+
 def main():
     plain_output()
     p = argparse.ArgumentParser(description='A local album to try things on, with a made-up family. 127.0.0.1 only.')
@@ -201,14 +216,8 @@ def main():
         except OSError as e:
             if e.errno in (48, 98): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
             raise
-        print(f"Local album \"{facts['album']}\" is running: {facts['address']}/")
-        print(f"  made-up family: {', '.join(facts['members'])}")
-        print(f"  {facts['photos']} photos in {facts['events']} events; {facts['waiting']} waiting on the admin page")
-        print(f"  document check: {facts['documentCheck']}")
-        print(f"  admin page: {facts['address']}/admin.html   name: {facts['admin']}   password: {facts['password']}")
-        print(f"  import app: connect it to {facts['address']}")
-        print(f"  kept in: {folder}" + ('' if a.folder else '   (removed when the album stops)'))
-        print('Stop with Ctrl+C.', flush=True)
+        for line in startup_lines(facts, folder, kept=bool(a.folder)):
+            print(line, flush=True)
         try: server.serve_forever()
         except KeyboardInterrupt: print()
         finally: server.server_close(); server.uploads.close()
