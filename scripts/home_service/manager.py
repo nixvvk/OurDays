@@ -300,6 +300,26 @@ def capacity(*reservations):
                                "/ Звільніть місце на диску")
 
 
+def backup_target(folder, root, album):
+    if folder is None:
+        return None
+    from hosting.shared_edits import BACKUP_FOLDER
+    path = folder.expanduser().resolve(strict=True)
+    if not path.is_dir() or len(str(path)) > 500 or any(ord(c)<32 or ord(c)==127 for c in str(path)):
+        raise ValueError("Choose an existing backup folder / Виберіть наявну теку для копій")
+    target = path / BACKUP_FOLDER
+    for private in (root,album,SOURCE,Path.home()/".ourdays-readers"):
+        private = private.resolve()
+        if path.is_relative_to(private) or private.is_relative_to(target):
+            raise ValueError("Choose a backup folder outside the installation and the album")
+    if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise ValueError("This backup belongs to another album. Choose a new folder")
+    with tempfile.NamedTemporaryFile(dir=target if target.exists() else path) as probe:
+        probe.write(b"ok")
+    identity = path.stat()
+    return str(path),identity.st_dev,identity.st_ino
+
+
 def initial_admin(name, password_stdin):
     import re
     from hosting.shared_edits import administrator_passwords, hash_password
@@ -327,7 +347,7 @@ def initial_admin(name, password_stdin):
 
 
 def install(root, config, family, boot, prepare=stage, register=native.register, *,
-            administrator=None, instance=""):
+            administrator=None, instance="", backup_folder=None):
     check_python()
     folder = Path(config["folder"])
     if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
@@ -340,6 +360,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
     if administrator is not None:
         from album_config import load
         load(family)
+        backup = backup_target(backup_folder,root,folder)
         native.preflight(root, boot, instance)
         administrator = initial_admin(*administrator)
     root.mkdir(mode=0o700)
@@ -363,7 +384,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
                 subprocess.run(command, check=True)
             else:
                 subprocess.run([*command, "--initial-admin"], check=True,
-                               input=json.dumps(administrator).encode("ascii"))
+                               input=json.dumps([administrator,backup]).encode("ascii"))
         finally:
             setup.unlink()
         manager = Manager(root)

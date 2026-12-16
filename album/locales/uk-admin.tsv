@@ -1010,3 +1010,5 @@ Face reader not verified yet. Check the face reader setup and restart the album.
 Starting parameters	Стартові параметри
 Built-in starting parameters are fine-tuned by your family’s answers.	Вбудовані стартові параметри донавчаються за відповідями вашої родини.
 Starts from built-in starting parameters. Your answers fine-tune it for your family.	Починає з вбудованих стартових параметрів. Ваші відповіді доналаштують його для вашої родини.
+Renew the HTTPS certificate by	Оновіть сертифікат HTTPS до
+. Restart the album after renewal.	. Після оновлення перезапустіть альбом.

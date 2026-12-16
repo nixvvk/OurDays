@@ -529,6 +529,7 @@ def clean_homes(homes):
  out=[]
  for h in homes:
   if not isinstance(h,dict) or any(type(h.get(k)) not in (int,float) for k in ('lat','lon')) or not -90<=h['lat']<=90 or not -180<=h['lon']<=180:raise ValueError('Homes: each home needs lat and lon')
+  if h['lat']==h['lon']==0:raise ValueError('Homes: replace 0,0 with the home coordinates or omit this home')
   days=[]
   for key,open_end in (('from','0001-01-01'),('until','9999-12-31')):
    day=h.get(key) or open_end

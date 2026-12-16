@@ -135,7 +135,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - `Store.lock` guards settings writes. `Admin.lock` guards sessions and the wrong-password list. `PeopleReview.lock` guards the face review and the family list. `Backup.lock` is taken without waiting: a second run is refused ("A backup is already running"). `Admin.download_lock` guards the prepared downloads. `PrivacyGate.lock` makes one image go through the child process at a time.
 - Stale pages are detected by version numbers rather than by locks: an event `revision`, the `revision` token of the people review and the cover review, the `ticket` of the held list, and a fingerprint of the stack and decision tables checked before the compaction writes. A mismatch answers `409`.
 - Caches in memory (hidden ids, favourites, held list, look-alike groups, learned model, focus points) are keyed by a fingerprint of the tables they depend on, and are rebuilt when it changes.
-- Sessions are in memory only. A restart signs everyone out.
+- Named sign-ins survive restarts for the remainder of the original 12 hours. Each session is tied to the current password verifier. A password change revokes other devices. Signing out, removing an account or restoring a backup invalidates the relevant sessions. Shared setup credentials are memory-only.
 - The database is opened with a wait of 10 seconds (`Store`) or 30 seconds (`UploadStore`) for a lock. `opened()` closes a connection at the end of its block, so Windows can move the file.
 
 ### Security model

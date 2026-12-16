@@ -140,7 +140,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.3-dev'
-SCHEMA_VERSION=17
+SCHEMA_VERSION=18
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -226,6 +226,12 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_18(db):
+  # Only digests are durable. A restored backup cannot grant a session.
+  db.execute("""CREATE TABLE admin_session(
+    digest TEXT PRIMARY KEY,account TEXT NOT NULL,credential TEXT NOT NULL,
+    issued REAL NOT NULL,expires REAL NOT NULL)""")
  @staticmethod
  def _schema_17(db):
   db.execute('ALTER TABLE processing_job ADD COLUMN revision_retries INTEGER NOT NULL DEFAULT 0')
@@ -963,6 +969,7 @@ class Backup:
    if pending:
     try:from . import processing
     except ImportError:import processing
+    db.execute('DELETE FROM admin_session')
     # A backup carries the review evidence, never authority to resume hiding.
     db.execute("""UPDATE training_module SET revision=revision+1 WHERE module IN
                   (SELECT module FROM training_audit WHERE state='passed')""")
@@ -1097,6 +1104,7 @@ class Backup:
     if not owner or owner!=self.read('albumId'):raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
     # Only the copy is marked. Its first startup after recovery consumes
     # the marker atomically, even when restoring the same old backup again.
+    copy.execute("DELETE FROM admin_session")
     copy.execute("INSERT OR REPLACE INTO settings VALUES('restore.pending','true',?)",(now(),))
     legacy=0
     if hasattr(self.store,'uploads'):
@@ -2002,7 +2010,7 @@ class Admin:
   with self.lock:
    moment=time.monotonic();self.failures=[t for t in self.failures if moment-t<ADMIN_FAILURE_WINDOW]
    if len(self.failures)>=ADMIN_MAX_FAILURES:raise TimeoutError('Too many wrong attempts. Wait 15 minutes.')
- def verify(self,name,password,message='Wrong name or password'):
+ def verify(self,name,password,message='Wrong name or password',*,session=False):
   """Check a password; returns the administrator's name ('' for the shared setup password). Wrong tries count
   against the same limit whether they come from the sign-in form or from a form that asks for the current password."""
   self.guard();accounts=self.accounts();found=None
@@ -2015,6 +2023,8 @@ class Admin:
   if found is None:
    with self.lock:self.failures.append(time.monotonic())
    self.log('login-failed');time.sleep(1);raise PermissionError(message)
+  # A concurrent reset must never authorize the new account with an old password.
+  if session:return found,account['hash'] if found else None
   return found
  @staticmethod
  def new_password(password):
@@ -2026,6 +2036,9 @@ class Admin:
  def drop_sessions(self,name=None,keep=''):
   kept=hashlib.sha256(keep.encode()).hexdigest() if keep else None
   with self.lock:self.sessions={k:v for k,v in self.sessions.items() if k==kept or (name is not None and v[1]!=name)}
+  with self.store.connect() as db:
+   if name is None:db.execute('DELETE FROM admin_session')
+   else:db.execute('DELETE FROM admin_session WHERE account=? AND digest IS NOT ?',(person_key(name),kept))
  def add_account(self,name,password,current):
   """Add an administrator. Asks for the acting administrator's own password again. The first account replaces the
   shared setup password: from then on everyone signs in by name."""
@@ -2043,9 +2056,15 @@ class Admin:
   me=getattr(self.actor,'name','')
   if not me:raise ValueError('Create your own administrator account first')
   self.verify(me,current,'Wrong current password');stored=self.new_password(new)
-  with self.store.lock,self.store.connect() as db:db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),person_key(me)))
-  # Other devices signed in as this administrator must sign in again with the new password.
-  self.drop_sessions(me,keep=token);self.log('password-changed',me);return {'ok':True,**self.account_list()}
+  # Rebind only the live caller without extending expiry or resurrecting a sign-out.
+  key=person_key(me);digest=self.session_digest(token)
+  with self.store.lock,self.store.connect() as db:
+   db.execute('BEGIN IMMEDIATE')
+   if self.session_owner(db,digest)!=me:raise PermissionError('Sign in again')
+   db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),key))
+   db.execute('DELETE FROM admin_session WHERE account=? AND digest!=?',(key,digest))
+   db.execute('UPDATE admin_session SET credential=? WHERE digest=?',(self.session_digest(stored),digest))
+  self.log('password-changed',me);return {'ok':True,**self.account_list()}
  def remove_account(self,name,current):
   me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password');accounts=self.accounts()
   account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
@@ -2097,7 +2116,10 @@ class Admin:
   rows=[]
   def add(key,state,**facts):rows.append({'id':key,'state':state,**facts})
   add('signIn','done' if self.configured() else 'needs')
-  add('secure',secure)
+  expires=getattr(self,'certificate_expiry',None)
+  if expires is not None and expires-time.time()<=30*86400:
+   add('secure','needs',expires=datetime.datetime.fromtimestamp(expires,datetime.timezone.utc).isoformat())
+  else:add('secure',secure)
   uploads=getattr(self.store,'uploads',None)
   paths=[Path(self.store.db).parent]
   if uploads:paths.append(uploads.root)
@@ -2229,18 +2251,42 @@ class Admin:
   with self.store.connect() as db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
  def login(self,password,name=None):
   if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
-  who=self.verify(name,password);token=secrets.token_urlsafe(32)
-  with self.lock:
-   moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
+  who,verified=self.verify(name,password,session=True);token=secrets.token_urlsafe(32)
+  digest=self.session_digest(token)
+  if who:
+   moment=time.time()
+   with self.store.connect() as db:
+    db.execute('DELETE FROM admin_session WHERE expires<=? OR issued>?',(moment,moment))
+    added=db.execute("""INSERT INTO admin_session(digest,account,credential,issued,expires)
+      SELECT ?,key,?,?,? FROM admins WHERE key=? AND hash=?""",
+      (digest,self.session_digest(verified),moment,moment+ADMIN_SESSION_SECONDS,person_key(who),verified))
+    if not added.rowcount:raise PermissionError('Sign in again')
+  else:
+   # The legacy bootstrap secret has no durable identity.
+   with self.lock:
+    moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment}
+    self.sessions[digest]=(moment+ADMIN_SESSION_SECONDS,who)
   self.actor.name=who;self.log('login');return token
+ @staticmethod
+ def session_digest(value):return hashlib.sha256((value or '').encode()).hexdigest()
+ def session_owner(self,db,digest):
+  moment=time.time()
+  row=db.execute("""SELECT a.name,a.hash,s.credential FROM admin_session s JOIN admins a ON s.account=a.key
+    WHERE s.digest=? AND s.issued<=? AND s.expires>?""",(digest,moment,moment)).fetchone()
+  # A separate command may have reset this password while the service was stopped.
+  if row and hmac.compare_digest(self.session_digest(row[1]),row[2]):return row[0]
+  return None
  def who(self,token):
-  """The signed-in administrator's name ('' for the shared setup password), or None when not signed in."""
   if not token:return None
-  with self.lock:expires,name=self.sessions.get(hashlib.sha256(token.encode()).hexdigest(),(0,''))
-  return name if expires>time.monotonic() else None
+  digest=self.session_digest(token)
+  with self.lock:expires,name=self.sessions.get(digest,(0,''))
+  if expires>time.monotonic() and not self.accounts():return name
+  with self.store.connect() as db:return self.session_owner(db,digest)
  def valid(self,token):return self.who(token) is not None
  def logout(self,token):
-  with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
+  digest=self.session_digest(token)
+  with self.lock:self.sessions.pop(digest,None)
+  with self.store.connect() as db:db.execute('DELETE FROM admin_session WHERE digest=?',(digest,))
   self.log('logout')
  def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the

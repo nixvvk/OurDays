@@ -46,6 +46,17 @@ class HomeAlbumTests(unittest.TestCase):
   raw['grouping']['awayKm']=2001
   with self.assertRaisesRegex(album_config.ConfigError,'2000'):album_config.Config(raw)
 
+ def test_placeholder_home_is_rejected_at_setup_and_in_admin_but_one_zero_is_valid(self):
+  import album_config
+  raw=json.loads((home_album.ROOT/'fixtures/small-family.json').read_text(encoding='utf-8'))
+  raw['homes'][0].update(lat=0,lon=0)
+  with self.assertRaises(album_config.ConfigError):album_config.Config(raw)
+  with self.assertRaisesRegex(ValueError,'0,0'):u.clean_homes(raw['homes'])
+  for lat,lon in [(0,13),(51,0)]:
+   raw['homes'][0].update(lat=lat,lon=lon)
+   album_config.Config(raw)
+   u.clean_homes(raw['homes'])
+
  def test_first_start_makes_an_empty_album_for_the_family_and_a_restart_keeps_it(self):
   sources={n:(home_album.ROOT/'dist'/n).read_bytes() for n in ('family-filter.js','locale.js','locale-data.js')}
   server,facts=self.start()
@@ -93,6 +104,40 @@ class HomeAlbumTests(unittest.TestCase):
   self.assertEqual(drill(drive/'album-backup',drive.parent),before)
   next((drive/'album-backup'/'uploads'/'images').iterdir()).unlink()
   with self.assertRaises(ValueError):drill(drive/'album-backup',drive.parent)
+
+ def test_named_session_restart_expiry_logout_reset_and_backup(self):
+  import sqlite3
+  from contextlib import closing
+  from hosting import shared_edits as edits
+  server,_=self.start()
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('tester','Tester',edits.hash_password('fictional initial'),edits.now(),edits.now()))
+  token=server.admin.login('fictional initial','Tester')
+  other=server.admin.login('fictional initial','Tester')
+  with server.store.connect() as db:
+   rows=db.execute('SELECT digest FROM admin_session').fetchall()
+  self.assertEqual(len(rows),2)
+  self.assertNotIn(token,str(rows))
+  self.stop(*self.servers.pop())
+  server,_=self.start()
+  self.assertEqual(server.admin.who(token),'Tester')
+  server.admin.logout(other)
+  expired=server.admin.login('fictional initial','Tester')
+  with server.store.connect() as db:
+   db.execute('UPDATE admin_session SET expires=0 WHERE digest=?',(edits.Admin.session_digest(expired),))
+  self.assertIsNone(server.admin.who(expired))
+  drive=self.folder.parent/'backup';drive.mkdir()
+  server.backup.set_folder(str(drive));self.assertTrue(server.backup.run()['ok'])
+  snapshot=next((drive/'album-backup/database').glob('edits-*.sqlite3'))
+  with closing(sqlite3.connect(snapshot)) as copy:
+   self.assertEqual(copy.execute('SELECT count(*) FROM admin_session').fetchone()[0],0)
+  self.stop(*self.servers.pop())
+  server,_=self.start()
+  self.assertIsNone(server.admin.who(other))
+  self.assertTrue(server.admin.valid(token))
+  with server.store.connect() as db:
+   db.execute('UPDATE admins SET hash=?',(edits.hash_password('fictional reset'),))
+  self.assertIsNone(server.admin.who(token))
 
  def test_automatic_backup_and_private_rehearsal(self):
   import restore_check
@@ -368,6 +413,12 @@ class HomeAlbumTests(unittest.TestCase):
   status,body,_=request('/api/admin/ready',Cookie=cookie.split(';')[0])
   self.assertEqual(status,200)
   self.assertEqual(json.loads(body)['points'][1],{'id':'secure','state':'done'})
+  import time
+  server.admin.certificate_expiry=time.time()+30*86400
+  soon=json.loads(request('/api/admin/ready',Cookie=cookie.split(';')[0])[1])['points'][1]
+  self.assertEqual(soon['state'],'needs')
+  self.assertIn('expires',soon)
+  self.assertEqual(request('/api/admin/ready')[0],401)
   with self.assertRaises((OSError,http.client.HTTPException)):self.get(server,'/api/health')
   checker=[sys.executable,str(home_album.ROOT.parent/'scripts/check-install.py'),facts['here']]
   self.assertEqual(subprocess.run(checker+['--ca-file',str(certs/'ca.crt')],capture_output=True,timeout=60).returncode,0)

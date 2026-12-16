@@ -78,7 +78,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 ### Sign-in cookie
 
 - `POST /api/admin/login` sets an album-specific cookie on the home service (`album_admin_<scope>=<token>`, derived from album ID and listener port). Legacy standalone services use `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
-- The token is random (32 bytes). The service keeps only its SHA-256 hash, in memory. A restart ends every session.
+- The token is random (32 bytes). The service stores its SHA-256 digest. Named sign-ins keep the original 12-hour deadline across restarts. The legacy shared setup password grants an in-memory session only. Sign-out revokes the token. A restored album always requires a fresh sign-in.
 - The cookie is sent only to paths under `/api/admin/`. Every administrator answer carries `X-Robots-Tag: noindex, nofollow`.
 - Changing a password ends the administrator's other sessions. Adding the first named administrator ends all sessions.
 
@@ -452,7 +452,7 @@ Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person w
 
 #### GET /api/admin/ready
 
-Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`.
+Requires an administrator session. For a certificate served directly by the album, the `secure` point switches to `needs` and includes an ISO UTC `expires` value at 30 days remaining. A reverse proxy manages its own certificate. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`.
 
 ```json
 {"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"done"},{"id":"faces","state":"done"}]}
