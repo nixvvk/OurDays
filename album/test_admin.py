@@ -6312,7 +6312,12 @@ class HeldInboxTests(AdminBase):
   status,r=self.request('/api/admin/held/add',{'photo':paper,'members':['ben']});self.assertEqual((status,r.get('eventTitle'),r.get('year')),(200,'Family day · 3 June 2020','2020'),r)
   self.assertEqual([p['id'] for p in self.album(r['event'])['photos']],['upload-'+paper])
   self.assertEqual(self.request('/api/admin/held/add',{'photo':paper,'members':['ben']})[0],404)
-  self.assertEqual(self.request('/api/admin/inbox')[1]['total'],0)
+  # A cover question may arrive before this read. It counts in the inbox,
+  # independently of the two resolved uploads.
+  inbox=self.request('/api/admin/inbox')[1]
+  self.assertEqual(inbox['held'],{'copy':0,'frame':0,'unsure':0})
+  self.assertEqual(inbox['review'],0)
+  self.assertEqual(inbox['total'],inbox.get('training',0))
   log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual([(l['action'],l['photo']) for l in log[:2]],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
  def test_bulk_add_is_explicit_atomic_and_reversible_across_batches(self):
   event,original=self.publish(held_scene(1))
