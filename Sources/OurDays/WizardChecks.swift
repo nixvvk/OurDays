@@ -11,6 +11,7 @@ struct WizardChecks {
         let input = base.appendingPathComponent("Google Photos")
         try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
+        try firstImport(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
         let wizard = Wizard()
@@ -77,6 +78,46 @@ struct WizardChecks {
         precondition(trashed.totals.trashed == 1 && trashed.totals.archived == 0)
         print("Wizard archive recovery, merged copies and Trash precedence passed")
         try await interruptedSend(base)
+    }
+
+    @MainActor static func firstImport(_ base: URL) throws {
+        let w = Wizard(), root = base.appendingPathComponent("first")
+        let store = try HistoryFile(package: base, root: root, takeout: true)
+        let card = Person(id:"s",name:"Sky"), veto = Person(id:"v",name:"Maple")
+        var shot = Shot(id:"a",cards:["s"])
+        shot.date = Date()
+        shot.revision = shot.date
+        w.library = Catalog(people:[card,veto],shots:[shot])
+        let empty = #"{"contract":2,"album":"Example","members":[],"albumId":"one","generation":2,"catalogRevision":8,"pageSize":2000,"updateModes":["names"],"update":1,"createMembers":true}"#
+        let before = try JSONDecoder().decode(AlbumInfo.self,from:Data(empty.utf8))
+        let filled = empty.replacingOccurrences(of:"[]",with:#"[{"name":"Sky","kind":"person","group":"family","id":"member","aliases":[]}]"#)
+        let after = try JSONDecoder().decode(AlbumInfo.self,from:Data(filled.utf8))
+        w.album = before
+        w.policy.rules = ["s":.withOthers,"v":.exclude]
+        w.address = "http://127.0.0.1"
+        precondition(w.memberProblem?.contains("HTTPS") == true && w.mappingCards == [card])
+        w.chooseMember("#skip",for:card)
+        precondition(w.unlinked.isEmpty && w.policy.rules["v"] == .exclude)
+        w.chooseMember("#new",for:card)
+        precondition(w.policy.rules["s"] == .withOthers)
+        w.address = "https://album.invalid"
+        w.policy.rules["s"] = .include
+        w.needsNaming = false
+        w.store = store
+        var saved = try store.load()
+        try saved.connect(w.address,album:before)
+        saved.policy = w.policy
+        try store.save(saved)
+        w.history = saved
+        w.stage = .preview
+        precondition(!w.mapped && w.unlinked == [card] && w.memberProblem == nil)
+        w.beginApprovedSend(unchecked:false)
+        precondition(w.memberLogin)
+        w.cancelMemberLogin()
+        precondition(w.memberLoginCancelled && w.unlinked == [card] && !w.memberLogin)
+        try w.applyMembers(after.members,cards:[card],previous:before,latest:after)
+        let check = try store.load()
+        precondition(check.policy.aliases["s"] == "member" && w.mapped && w.toSend == [shot])
     }
 
     @MainActor static func interruptedSend(_ base: URL) async throws {

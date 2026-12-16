@@ -440,7 +440,6 @@ struct WizardView: View {
                     Text(previewText("Check shares library and photo IDs and edit dates only. No pictures are sent.",
                                      "Для перевірки надсилаються лише ідентифікатори медіатеки й фото та дати змін. Зображення залишаються на Mac."))
                     Button(previewText("Check this album", "Перевірити альбом")) { model.compareOnly() }
-                        .disabled(!model.mapped)
                 }
             }
             if model.source?.takeout != nil {
@@ -453,7 +452,7 @@ struct WizardView: View {
                                      "Точне порівняння недоступне. Кількість повторів з інших комп’ютерів невідома."))
                 }
             }
-            if let album = model.album, album.canCheckNames, let source = model.source,
+            if model.mapped, let album = model.album, album.canCheckNames, let source = model.source,
                model.address.hasPrefix("https://"), !model.comparing {
                 Button(previewText("Check for changes…","Перевірити зміни…")) { model.checkingNames = true }
                     .disabled(!model.mapped || !model.allowed || model.needsNaming != false)
@@ -546,7 +545,8 @@ struct WizardView: View {
                 }
                 if let album = model.album {
                     note("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", warning: true)
-                    if !model.mapped { Text("Go back to Rules and match each included card to an album member.") }
+                    MemberSummary(model: model)
+                        .sheet(isPresented: $model.memberLogin) { MemberApproval(model: model) }
                 }
                 if model.album == nil {
                     note("To send photos, go back to Rules and connect your home album. You can also save local copies without a server.")
@@ -594,7 +594,7 @@ struct WizardView: View {
                 if model.album != nil {
                     Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.comparing || !model.allowed || !model.mapped || model.toSend.isEmpty)
+                        .disabled(model.comparing || !model.allowed || model.memberProblem != nil || model.toSend.isEmpty)
                 }
                 Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)

@@ -28,7 +28,7 @@ extension Wizard {
 
     func confirmSend() {
         let count = uncheckedFiles
-        guard count > 0 else { send(); return }
+        guard count > 0 else { beginApprovedSend(unchecked: false); return }
         let question = NSAlert()
         question.messageText = previewText("Send without finishing the exact check?",
                                            "Надіслати без повної перевірки збігів?")
@@ -37,7 +37,7 @@ extension Wizard {
             "Файлів без точної перевірки: \(count). Можливе повторне надсилання. Поверніться й перевірте зміни або продовжте. Збіги й спірні файли з цієї перевірки не надсилатимуться.")
         question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
         question.addButton(withTitle: previewText("Send without checking", "Надіслати без перевірки"))
-        if question.runModal() == .alertSecondButtonReturn { send(allowUnchecked: true) }
+        if question.runModal() == .alertSecondButtonReturn { beginApprovedSend(unchecked: true) }
     }
 
     func send(allowUnchecked: Bool = false) {

@@ -44,12 +44,16 @@ extension Wizard {
             policy = next.policy
             address = next.address
             album = info
-            if switched { reviewDestination() }
+            if switched {
+                memberGroups = [:]
+                skippedCards = [:]
+                reviewDestination()
+            }
         } catch { message = error.localizedDescription }
     }
 }
 
-private func groupName(_ group: String) -> String {
+func groupName(_ group: String) -> String {
     switch group {
     case "relatives": previewText("Relatives", "Родичі")
     case "friends": previewText("Friends", "Друзі")
@@ -95,36 +99,18 @@ struct AlbumConnection: View {
                                      "Відправника бачать лише адміністратори. Вибір діє для нових партій."))
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                ForEach(model.selectedCards) { card in
-                    HStack {
-                        if card.unnamed, let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {
-                            LocalThumbnail(id: crop.id, region: crop.region, since: nil)
-                                .id(crop.id + card.id)
-                        }
-                        Text(card.unnamed ? "Group …\(card.id.suffix(5))" : card.name)
-                        Spacer()
-                        Picker("Album member", selection: Binding(
-                            get: { model.policy.aliases[card.id] ?? "" },
-                            set: { model.policy.aliases[card.id] = $0.isEmpty ? nil : $0 })) {
-                            Text("Choose a member").tag("")
-                            ForEach(["family", "relatives", "friends", "pets"], id: \.self) { group in
-                                let choices = album.choices(for: card).filter { $0.displayGroup == group }
-                                if !choices.isEmpty {
-                                    Section(groupName(group)) {
-                                        ForEach(choices) { member in Text(member.name).tag(member.id) }
-                                    }
-                                }
-                            }
-                        }.labelsHidden().frame(maxWidth: 250)
-                    }
+                ForEach(model.mappingCards) { card in
+                    MemberChoice(model: model, card: card, album: album)
+                }
+                if let problem = model.memberProblem {
+                    Text(problem).foregroundStyle(.orange)
                 }
                 if !model.policy.conflicts.isEmpty {
                     let names = model.library.people.filter { model.policy.conflicts.contains($0.id) }.map(\.name)
                     Text(previewText("In People, give all cards for this member the same rule. Choose Keep out for all to exclude them, or Include for all to share. Check these cards — ",
                                      "У розділі «Люди» застосуйте одне правило до всіх карток цієї людини. Щоб виключити, виберіть Keep out для всіх, щоб додати — Include для всіх. Перевірте картки — ") + names.joined(separator: ", "))
                         .foregroundStyle(.orange)
-                } else if !model.mapped {
-                    Text("Missing someone? Add them on the album’s admin page, then press Refresh. Match each included card before sending.")
+                    Button(previewText("Fix rules in People", "Змінити правила в розділі «Люди»")) { model.stage = .people }
                 }
             } else {
                 Text("Paste the address printed by the computer running your album. Connect to match names. Allow Local Network access if asked. Leave this blank for local copies.")
