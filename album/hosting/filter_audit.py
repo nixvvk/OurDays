@@ -39,6 +39,8 @@ def bound(total, n, errors):
 
 def reader(admin, module):
     worker = getattr(admin, 'training_snapshots', {}).get(module)
+    if module == 'nudity' and not getattr(getattr(worker, 'uploads', None), 'screening', None):
+        return ''
     return worker.model if worker else ''
 
 

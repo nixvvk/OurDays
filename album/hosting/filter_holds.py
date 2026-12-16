@@ -170,7 +170,8 @@ def prepare(worker, part):
         return None
 
     def apply(db):
-        if not allowed(db, module, version, worker.model):
+        signature = filter_audit.reader(worker.admin, module)
+        if not signature or signature != worker.model or not allowed(db, module, version, signature):
             return
         rid = int(part.retry.removeprefix('run:'))
         for action in actions:

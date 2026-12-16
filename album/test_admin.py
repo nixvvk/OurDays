@@ -653,7 +653,9 @@ class TrainingTests(AdminBase):
   from hosting import filter_audit,document_rounds,privacy_rounds,processing_backup
   admin=self.server.admin
   docs=document_rounds.Documents(admin)
+  from types import SimpleNamespace
   privacy=privacy_rounds.Privacy(admin)
+  privacy.uploads=SimpleNamespace(screening=False)
   api=self.root_url+'/documents/toggle'
   body=dict(retry='first',revision=0,enabled=True)
   self.assertEqual(self.request(api,body)[0],401)
@@ -674,6 +676,9 @@ class TrainingTests(AdminBase):
    self.assertFalse(filter_audit.approved(db,'nudity',admin))
    self.assertNotEqual(first['decisionsSHA256'],processing_backup.proof(db)['decisionsSHA256'])
    private=self.root_url+'/nudity/toggle'
+   self.assertEqual(self.request(private,dict(body,retry='second'))[0],409)
+   self.assertEqual(filter_audit.status(db,'nudity',admin)['state'],'paused')
+   privacy.uploads.screening=True
    self.assertEqual(self.request(private,dict(body,retry='second'))[0],200)
    self.assertTrue(filter_audit.approved(db,'nudity',admin))
    again=self.request(private,dict(body,revision=1,retry='repeat'))
