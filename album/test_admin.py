@@ -231,6 +231,7 @@ class FaceAuditTests(unittest.TestCase):
 
 class AdminBase(unittest.TestCase):
  uploads=False
+ rehearsal=False
  def extra_events(self,photos):return []
  def manifest(self):return {'years':[{'year':'2020','url':'/assets/year.json'}]}
  def setUp(self):
@@ -241,7 +242,7 @@ class AdminBase(unittest.TestCase):
   events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
   (self.root/'assets/year.json').write_text(json.dumps({'events':events}),encoding='utf-8')
   self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n',encoding='utf-8')
-  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
+  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file,rehearsal=self.rehearsal);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
  def tearDown(self):
   if getattr(self.server,'uploads',None):self.server.uploads.close()
   self.server.shutdown();self.server.server_close();self.thread.join();self.tmp.cleanup()
@@ -1317,6 +1318,278 @@ class TrainingTests(AdminBase):
    self.assertEqual(db.execute("SELECT rule,source FROM training_rule WHERE module='documents' AND version=4").fetchone(),('{}','restore'))
    self.assertEqual(db.execute("SELECT count(*) FROM training_answer WHERE module='documents'").fetchone()[0],11)
    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='run' AND state='queued'").fetchone()[0],1)
+class PersonalNamingTests(AdminBase):
+ # Serve the real family endpoints while the tests drive each processing step.
+ uploads=True
+ rehearsal=True
+ api='/api/admin/people/auto-name'
+ def extra_events(self,photos):
+  return [dict(id=f'visit-{i}',title='Visit',start='2020-05-01',end='2020-05-01',place='',cover=f'pic-{i}',
+               photos=[dict(photos[0],id=f'pic-{i}')]) for i in range(110)]
+ def index(self):
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  admin=self.server.admin
+  with opened(admin.store.db) as db:db.execute("INSERT OR REPLACE INTO person_birthday(member,born) VALUES('anna','1998')")
+  source=snapshot(admin)
+  readings=Path(str(admin.store.db)+'.readings-v2.sqlite3')
+  with opened(readings) as db:
+   db.execute('CREATE TABLE IF NOT EXISTS readings(photo PRIMARY KEY,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT OR REPLACE INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.5,width=.4,height=.5,strong=True)])))
+  out=dict(faces=[dict(photo=k,index=0,usable=True,saved=None,eligible='anna' if k.startswith('pic-') else None)
+                  for k in source.files],cards=[],people={'anna':{}},placements=[],names=[],unknown=[])
+  from hosting import auto_name
+  with opened(admin.store.db) as db:
+   generation=gen.prepare(admin.store.db,readings,source,out,gen.revision(db))
+   auto_name.prepare(admin.store,generation)(db)
+  self.assertTrue(gen.activate(admin.people))
+ def post(self,path,**data):
+  panel=self.request(self.api)[1]
+  body=dict(member='anna',retry='check-'+panel['revision'][:24],revision=panel['revision'],**data)
+  result=self.request(self.api+'/'+path,body)
+  self.assertEqual(result[0],200,result)
+  self.assertEqual(self.request(self.api+'/'+path,body),result)
+ def test_system_rejection_preserves_an_existing_position(self):
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.people.path) as index,opened(admin.store.db) as db:
+   for photo in ('pic-55','pic-56'):
+    i=index.execute('SELECT id FROM face WHERE photo=?',(photo,)).fetchone()[0]
+    db.execute("INSERT INTO person_system VALUES(?,?,'anna','test',1,0)",(i,photo))
+    db.execute("INSERT INTO person_face VALUES(?,?,.45,.5,.4,300,200,'v','upright-center-long-v1','now')",(photo,photo))
+    db.execute("INSERT INTO person_face_link VALUES(?,?,?,NULL)",(i,photo if photo=='pic-55' else 'pic-99',photo))
+  with opened(admin.store.db) as db:
+   first=db.execute("SELECT face FROM person_system WHERE photo='pic-55'").fetchone()[0]
+   self.post('remove',photo='pic-55',face=str(first))
+   self.assertEqual(db.execute('SELECT count(*) FROM person_face').fetchone()[0],2)
+   self.assertEqual(db.execute('SELECT saved FROM person_face_link WHERE face=?',(first,)).fetchone(),('pic-55',))
+   panel=self.request(self.api)[1]
+   body=dict(member='anna',retry='mismatch',revision=panel['revision'],photo='pic-56',face=str(i))
+   self.assertEqual(self.request(self.api+'/remove',body)[0],409)
+   self.assertEqual(db.execute('SELECT photo FROM person_system').fetchall(),[('pic-56',)])
+
+ def test_second_check_remembers_the_position_of_an_existing_name(self):
+  self.index()
+  self.login()
+  self.post('audit')
+  page=self.request(self.api+'/check?member=anna')[1]
+  first=page['items'][0]
+  with opened(self.server.admin.store.db) as db:
+   db.execute("INSERT INTO person_system VALUES(?,?,'anna','old',1,0)",(int(first['face']),first['photo']))
+  self.post('check',answers=[dict(face=q['face'],answer='no' if n<2 else 'yes') for n,q in enumerate(page['items'])])
+  with opened(self.server.admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT face,photo FROM person_face_link WHERE saved IS NOT NULL').fetchall(),
+                    [(int(first['face']),first['photo'])])
+
+ def family_labels(self):
+  code,year=self.request('/api/library/year/2020')
+  self.assertEqual(code,200)
+  return {p['id'] for e in year['events'] for p in e['photos'] if p['id'].startswith('pic-') and p.get('people')}
+
+ def test_system_labels_require_a_matching_pass_and_permission(self):
+  store=self.server.admin.store
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','test',1,0)")
+   db.execute("INSERT INTO person_choice VALUES(8,'pic-2','confirm','anna',1,'user','time','')")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.executemany("INSERT INTO person_audit VALUES(?,?,0,100,100,'passed',1)",
+                  [('anna','other'),('someone','test')])
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('anna','test',0,100,100,'paused',1)")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("UPDATE person_audit SET state='passed',enabled=0 WHERE member='anna' AND rule='test'")
+  self.assertEqual(self.family_labels(),{'pic-2'})
+  with opened(store.db) as db:
+   db.execute("UPDATE person_audit SET enabled=1 WHERE member='anna' AND rule='test'")
+  self.assertEqual(self.family_labels(),{'pic-1','pic-2'})
+
+ def test_missing_policy_turns_automatic_naming_off(self):
+  from hosting import auto_name
+  with opened(self.server.admin.store.db) as db:
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','earlier',1,0)")
+   db.execute("INSERT INTO person_audit VALUES('anna','earlier',0,100,100,'passed',1)")
+  self.assertEqual(self.family_labels(),{'pic-1'})
+  with opened(self.server.admin.store.db) as db:
+   auto_name.checkpoint(db,lambda db:None,{}, {})
+   self.assertEqual(db.execute("SELECT enabled FROM person_audit").fetchone(),(0,))
+   self.assertEqual(db.execute("SELECT count(*) FROM person_system").fetchone(),(1,))
+  self.assertEqual(self.family_labels(),set())
+
+ def test_automatic_checkpoint_rechecks_the_completed_generation_before_publish(self):
+  from hosting import auto_name,people_generation as gen
+  self.index()
+  store=self.server.admin.store
+  path=self.server.admin.people.path
+  stamp=path.stat()
+  with opened(store.db) as db:
+   current=db.execute('SELECT active FROM people_generation').fetchone()
+   token=current[0]
+   generation=gen.Generation(token,path,gen.revision(db),(stamp.st_size,stamp.st_mtime_ns))
+   apply=auto_name.prepare(store,generation)
+   # Simulate another file taking its place after the inventory was read.
+   path.rename(self.root/'removed-index')
+   path.write_bytes(b'changed')
+   with self.assertRaises(FileExistsError):apply.before_write()
+   self.assertEqual(db.execute('SELECT active FROM people_generation').fetchone(),current)
+
+ def test_unavailable_blind_sample_cannot_be_substituted_or_pass(self):
+  self.index()
+  self.login()
+  self.post('audit')
+  page=self.request(self.api+'/check?member=anna')[1]
+  self.post('check',answers=[dict(face=item['face'],answer='yes') for item in page['items']])
+  photo=self.request(self.api+'/check?member=anna')[1]['items'][0]['photo']
+  self.assertEqual(self.request('/api/events/'+photo.replace('pic-','visit-'),dict(hiddenPhotos=[photo],revision=0))[0],200)
+  self.index()
+  info=self.request(self.api+'?member=anna')[1]['people'][0]
+  self.assertEqual(info['audit']['state'],'insufficient')
+  self.assertEqual(info['audit']['checked'],10)
+  self.assertEqual(info['audit']['remaining'],10)
+  self.assertFalse(info['enabled'])
+  self.assertIsNone(info['audit']['bound'])
+  self.assertEqual(self.request(self.api+'/check?member=anna')[1]['items'],[])
+ def test_hidden_followup_does_not_block_the_visible_controls(self):
+  self.index()
+  self.login()
+  admin=self.server.admin
+  self.request(self.api)
+  with opened(admin.store.db) as db:
+   for i,row in admin.people.frames.items():
+    if row[0] in ('pic-1','pic-2'):
+     db.execute("INSERT INTO person_system VALUES(?,?,'anna','test',1,1)",(i,row[0]))
+  self.assertEqual(len(self.request(self.api+'/check?member=anna')[1]['items']),2)
+  self.assertEqual(self.request('/api/events/visit-1',dict(hiddenPhotos=['pic-1'],revision=0))[0],200)
+  def panel():return self.request(self.api+'?member=anna')[1]['people'][0]
+  self.assertEqual(panel()['controls'],1)
+  code,page=self.request(self.api+'/check?member=anna')
+  self.assertEqual(code,200,page)
+  self.assertEqual([item['photo'] for item in page['items']],['pic-2'])
+  # Hiding schedules a new generation. The old one must still refuse writes.
+  stale=dict(member='anna',retry='stale',revision=page['revision'],
+             answers=[dict(face=page['items'][0]['face'],answer='yes')])
+  self.assertEqual(self.request(self.api+'/check',stale)[0],409)
+  self.index()
+  self.assertEqual(panel()['controls'],1)
+  page=self.request(self.api+'/check?member=anna')[1]
+  self.post('check',answers=[dict(face=page['items'][0]['face'],answer='yes')])
+  self.assertEqual(panel()['controls'],0)
+  self.assertEqual(self.request('/api/admin/restore',dict(photo='pic-1'))[0],200)
+  self.index()
+  self.assertEqual(panel()['controls'],1)
+ def test_updated_dates_hide_ineligible_system_names_only(self):
+  store=self.server.admin.store
+  with opened(store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('anna','test',0,100,100,'passed',1)")
+   db.execute("INSERT INTO person_birthday VALUES('anna','1998')")
+   db.execute("INSERT INTO person_system VALUES(4,'pic-1','anna','test',1,0)")
+   db.execute("INSERT INTO person_choice VALUES(8,'pic-2','confirm','anna',1,'user','time','')")
+  def labels(**capture):
+   events=store.events()
+   photos={p['id']:p for e in events for p in e['photos']}
+   photos['pic-1'].update(capture)
+   photos['pic-3']['people']=['Source label']
+   store.confirmed_names(events)
+   self.assertTrue(photos['pic-2']['people'])
+   self.assertEqual(photos['pic-3']['people'],['Source label'])
+   return bool(photos['pic-1'].get('people'))
+  self.assertTrue(labels())
+  self.assertFalse(labels(date='1997-12-31'))
+  self.assertFalse(labels(dateFrom='estimated'))
+  with opened(store.db) as db:db.execute("UPDATE person_birthday SET born='2021' WHERE member='anna'")
+  self.assertFalse(labels())
+  with opened(store.db) as db:db.execute("UPDATE person_birthday SET born='2011' WHERE member='anna'")
+  self.assertTrue(labels(date='2022-01-03'))
+  self.assertFalse(labels(date='2023-01-03'))
+  with opened(store.db) as db:db.execute("DELETE FROM person_birthday")
+  self.assertTrue(labels())
+  self.assertFalse(labels(date='2021-01-03'))
+  with opened(store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],1)
+
+ def test_new_blind_cohort_from_a_failed_check(self):
+  from contextlib import closing
+  from hosting import auto_name,face_audit
+  self.index()
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db,closing(auto_name.read_index(admin.people.path)) as index:
+   rules,_=auto_name.candidates.inventory(index,db)
+   rule=rules['anna']
+   old={i+10000:f'earlier-{i}' for i in range(100)}
+   face_audit.start(db,'anna',rule,old)
+   for n in range(10):
+    page=face_audit.page(db,'anna',rule)
+    face_audit.check(db,'anna',rule,[(i,'unsure' if not n else 'yes') for i,p in page])
+  def status():return self.request(self.api+'?member=anna')[1]['people'][0]['audit']
+  self.assertEqual(status()['state'],'insufficient')
+  self.post('audit')
+  self.assertEqual((status()['state'],status()['checked']),('running',0))
+  self.assertEqual(status()['remaining'],10)
+
+ def test_manual_switch_control_and_rejection(self):
+  self.index()
+  self.assertEqual(self.request(self.api)[0],401)
+  self.login()
+  old=self.request(self.api)[1]['revision']
+  self.assertEqual(self.request(self.api+'/toggle',dict(enabled=True,member='anna',retry='premature',revision=old))[0],409)
+  self.post('audit')
+  for n in range(10):
+   page=self.request(self.api+'/check?member=anna')[1]
+   self.assertEqual(len(page['items']),10)
+   self.assertIsNone(page['audit']['bound'])
+   self.post('check',answers=[dict(face=item['face'],answer='yes') for item in page['items']])
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],0)
+   self.post('toggle',enabled=True)
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],110)
+   self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+   pictures=admin.store.events()
+   admin.store.confirmed_names(pictures)
+   self.assertEqual(sum(bool(p.get('people')) for e in pictures for p in e['photos']),110)
+   self.assertEqual(len(self.family_labels()),110)
+   self.post('toggle',enabled=False)
+   self.assertEqual(self.family_labels(),set())
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],110)
+   self.post('toggle',enabled=True)
+   self.assertEqual(len(self.family_labels()),110)
+   page=self.request(self.api+'/check?member=anna')[1]
+   self.assertEqual(len(page['items']),5)
+   self.post('check',answers=[dict(face=item['face'],answer='no' if not n else 'yes') for n,item in enumerate(page['items'])])
+   card=next(m for m in self.request(self.api)[1]['people'] if m['member']=='anna')
+   self.assertIsInstance(card['name'],str)
+   self.assertGreater(card['controls'],0)
+   self.assertTrue(card['paused'])
+   self.assertFalse(card['enabled'])
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],109)
+   self.assertEqual(self.family_labels(),set())
+   shown=[]
+   for start,count in ((0,50),(50,50),(100,9)):
+    cards=self.request(self.api+f'?member=anna&offset={start}')[1]['people']
+    self.assertEqual(len(cards),1)
+    row=cards[0]
+    self.assertEqual((row['total'],len(row['recent'])),(109,count))
+    self.assertEqual(row['nextOffset'],start+50 if start<100 else None)
+    shown.extend(row['recent'])
+   self.assertEqual(len({s['face'] for s in shown}),109)
+   for query in ('?offset=50','?member=anna&offset=-1','?member=anna&offset=0&offset=50'):
+    self.assertEqual(self.request(self.api+query)[0],400)
+   row=shown[-1]
+   panel=self.request(self.api)[1]
+   body=dict(member='anna',retry='oversize',revision=panel['revision'],photo=row['photo'],face=str(2**63))
+   self.assertEqual(self.request(self.api+'/remove',body)[0],400)
+   self.post('remove',face=row['face'],photo=row['photo'])
+   self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],2)
+   self.index()
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],108)
+   self.assertEqual(db.execute('SELECT count(*) FROM person_choice').fetchone()[0],0)
 class RecurringFacesTests(AdminBase):
  def extra_events(self,photos):
   p=photos.pop()

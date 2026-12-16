@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Switch on automatic names for one checked person at a time
+
+After a passed check, you can let the album name one person by itself. Names it adds show as "set by the system" and can be removed. One mistake pauses it for that person. It stays off until you switch it on. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Face checks use only independent, correctly dated photos
 
 A check of the face suggestions for one person uses only strong suggestions, one photo per scene, and leaves out photos taken before that person was born. Changing a birthday or the examples cancels an earlier permission. Checked: the service tests with made-up data. No deployment.

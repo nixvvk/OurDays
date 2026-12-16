@@ -723,6 +723,36 @@ Changing a review generation adds no response fields. An open review can become 
 
 The optional reader can prepare recurring groups from two or more events. The full membership stays private. The list returns only the displayed examples and counts.
 
+#### GET /api/admin/people/auto-name
+
+Only verified face and photo pairs for the selected person and rule can get a system name. A new picture never inherits that permission. Check answers stay separate from manual confirmations. Scores and birthdays stay out of family and importer responses.
+
+Without the new index the overview returns an empty list and an empty revision. A stale write returns 409. Successful writes return `ok`, `paused` and `audit`.
+
+The `audit` object has `state` (none, running, insufficient, passed or paused), `checked`, `candidates`, `planned`, `remaining`, `errors`, `bound` and `target`. Errors and the upper bound remain null until all answers are definite. The target and bound are fractions. Entries in `recent` and check `items` have `face`, `photo`, `date`, `source`, `crop`, `private` and `eventTitle`. The source is system even for a question and does not indicate the correct answer.
+
+An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
+
+#### POST /api/admin/people/auto-name/audit
+
+Send `member`, `revision` and a unique `retry` key on each write. Reuse the key when retrying the same request. After a pause or inconclusive check, `audit.remaining` counts fresh candidates. A new check requires enough unused pictures for the whole sample. Earlier answers stay separate. A passed check still requires an administrator to enable automatic naming.
+
+#### GET /api/admin/people/auto-name/check
+
+With `member`, returns the revision, audit and current questions. Control questions are independent of the recent names page.
+
+#### POST /api/admin/people/auto-name/check
+
+Add `answers` in page order with one string `face` and one `answer` per item. Answers are `yes`, `no` or `unsure`. A confirmed control error pauses automatic naming for that member. Hidden controls stay pending until visible again. If an unanswered example in the fixed blind sample becomes unavailable on refresh, the audit ends with insufficient evidence. The album keeps earlier answers and never substitutes another example.
+
+#### POST /api/admin/people/auto-name/toggle
+
+Add the boolean `enabled`. Enabling requires a passed check for the current rule and person. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
+
+#### POST /api/admin/people/auto-name/remove
+
+Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically. A mismatched face and photo returns 409. This check also applies to a refusal during repeat verification.
+
 #### GET /api/admin/people/other-faces
 
 With administrator access, request `offset` and `limit` (up to 24 groups). The optional `state` is `open`, `later` or `not_relative`. Returns a revision, total and items in descending photo count. Each item lists its id, photo and event counts, years, companion ids and up to six faces. Crops require an administrator session. Keep face ids as strings.
@@ -732,10 +762,6 @@ With administrator access, request `offset` and `limit` (up to 24 groups). The o
 Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign` with a member id or `new` with a name and optional group (default `relatives`). Only selected, displayed faces get that name. Follow up on the remaining candidates in People. The actions `later` and `not_relative` always set the entire group aside. Omit `faces` for these actions. Existing clients can still send checked examples. Use `return` without any selected faces to bring the whole group back. Reconfirming an example after undo keeps its original face link. A link to a different photo returns 409. A stale revision returns 409. Repeat the exact request with its original key to recover a lost receipt.
 
 The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Respect the privacy flag before requesting the crop. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
-
-The per-person audit records an independent sample. It has no new public route. An audit pass is limited to the recorded face and photo pairs for one person and rule. It never counts as a manual confirmation.
-
-Independent candidate selection is private. Birthdays, scores and the links between related pictures stay out of family and importer responses.
 
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.

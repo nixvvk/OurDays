@@ -26,7 +26,8 @@ def answers(db, photos, members, files):
     confirmed, refused = {}, {}
     rows = db.execute("""WITH decisions AS (
         SELECT face,photo,action,member,batch FROM person_choice WHERE action IN ('confirm','dismiss')
-        UNION ALL SELECT face,photo,'exclude',member,batch FROM person_exclusion)
+        UNION ALL SELECT face,photo,'exclude',member,batch FROM person_exclusion
+        UNION ALL SELECT face,photo,'exclude',member,0 FROM person_rejected)
         SELECT d.photo,d.action,d.member,d.batch,s.id,s.x,s.y,s.size,s.width,s.height,s.revision
         FROM decisions d LEFT JOIN person_face_link l ON d.face=l.face AND d.photo=l.photo
         LEFT JOIN person_face s ON s.id=l.saved AND s.photo=l.photo AND s.convention='upright-center-long-v1'

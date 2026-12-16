@@ -42,7 +42,7 @@ With administrator approval, the upload service can run the separate reader on v
 
 When the background reader is enabled, one clear face with one unambiguous label can serve as an example. Related photos, stacks and events stay together when the worker splits the data. It selects a household rule on validation examples and compares it against the starter on separate evidence. It can also test a personal rule against the one already selected. A switch requires at least 100 independent accepted checks, more correct answers or fewer errors, and no increase in wrong answers or false matches in the missing-person check. A tie keeps the existing rule.
 
-The administrator sees counts of checked predictions and disagreements. The labels can themselves be wrong. With no checks the rate is unknown. The separate decision about automatic names remains off.
+The administrator sees counts of checked predictions and disagreements. The labels can themselves be wrong. With no checks the rate is unknown. Automatic naming stays off unless an administrator separately verifies and enables it.
 
 ### Recurring faces
 
@@ -62,6 +62,12 @@ A blind check applies to one person, one rule and a fixed set of eligible faces.
 
 The check skips scenes used for learning. It takes at most one face per person across events connected by stacks or copies. A child needs a confirmed example within two years. A confirmation dated before the person’s birth cannot serve as that example. Without a birthday, only years with a confirmed example qualify. Uncertain dates and ambiguous age boundaries go to review. A change to the model, examples or relevant birthday invalidates the old permission.
 
+### Turn on names for one person
+
+An administrator starts the check in People and answers ten at a time. Come back later to finish it. A pass lets you enable automatic names for this person. You can turn the switch off again. When you switch it off, a check pauses or the rule loses permission, its automatic names disappear from family views on refresh. Administrators can still review them. Enabling the same qualified rule again restores eligible names. Library tags and names you confirmed stay visible. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal at the same face position. Losing the checked rule turns the switch off.
+
+Check up to five randomly selected additions after a pass. One confirmed mistake pauses automatic naming for this person. An unavailable item during qualification cannot be replaced with an easier case.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:
@@ -72,6 +78,7 @@ A photo can carry a member's name from several places. The rules, in code order:
 | Names sent by an import app or chosen on the upload page (`members`) | Stored as `people` on the photo when it is published (`UploadStore._publish`) | Same as library tags once published. |
 | Names added later to uploaded photos by `POST /api/uploads/people` | `people` of the upload row. Only adds, never removes | Same as library tags. No administrator sign-in, home network only. |
 | A confirmed face (`person_choice`, action `confirm`) | Album database | Overlaid at read time by `Store.confirmed_names`. Added only if the photo does not already carry that member under any alias. |
+| A system assignment (person_system) | Album database | Added when the checked rule is enabled for this person. Library labels and manual answers take priority. |
 | A suggestion | Index plus current decisions | Never a name. It is a question. |
 
 Consequences:

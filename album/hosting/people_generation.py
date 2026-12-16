@@ -30,7 +30,7 @@ def observe(db):
         return
     for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
                   'person_face','person_face_link','edits','upload_events','upload_folders',
-                  'photo_dates','import_hidden','import_operations','settings','admin_log'):
+                  'photo_dates','import_hidden','import_operations','settings','admin_log','person_rejected'):
         if table not in tables:
             continue
         for op in ('INSERT','UPDATE','DELETE'):
