@@ -8,7 +8,15 @@ Our Days runs on the computer your household chooses. You decide which libraries
 
 ## Local readers
 
-Standard setup downloads the packages and models before starting the album. PyPI and Hugging Face see the download requests. The server runs the readers locally. The workers use a separate environment. Treat the local face index and any restored copies of it as private. Starting a reader does not turn on automatic naming or automatic hiding.
+Standard setup downloads the packages and four pinned models (~660 MB total) before starting the album:
+
+- **OpenCV YuNet** (`233 kB`, MIT) and **OpenCV SFace** (`38.7 MB`, Apache-2.0) from Hugging Face for local face detection and comparison;
+- **Xenova CLIP ViT-B/32** (`608 MB`, MIT; see OpenAI CLIP terms) from Hugging Face for local scene, document and screenshot cues;
+- **NudeNet 3.4.2** (`320n.onnx`, `12.2 MB`, inside the publisher’s PyPI wheel) for local exposure checks, plus pinned Python wheels (`Pillow`, `pillow-heif`, `NumPy`, `opencv-python-headless`, `onnxruntime`, `tokenizers`) from PyPI. **Tesseract OCR** with English data (`eng`, Apache-2.0) is installed locally from your operating system package manager or official installer.
+
+PyPI and Hugging Face see those setup download requests. **The album service is offline afterwards.** Only the setup step downloads packages or weights; the running server and both reader workers execute locally in a separate private environment (`~/.ourdays-readers`) and never send photos, face vectors or decisions off your computer. Treat the local face index and any restored copies of it as private. Starting a reader does not turn on automatic naming or automatic hiding.
+
+**Built-in starting parameters are aggregate numbers only.** Default thresholds and weights for privacy holds, documents, series grouping, covers and face review are shipped as numeric parameters so screening and grouping work from the first import. No family photos, face prints, names, locations or identifiers are ever included in the repository. Who is who comes solely from your household’s own imported library tags and explicit confirmations, and your Training rounds fine-tune the parameters locally.
 
 The terms of NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT and the repository says AGPL-3. Setup downloads the 320n weights directly in the publisher’s PyPI wheel. See the [component notices](THIRD-PARTY-NOTICES.md#screening-detector) and the [manual alternative](album/SETUP.md#1-get-the-code) before installing.
 

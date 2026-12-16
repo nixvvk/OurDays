@@ -42,6 +42,21 @@ From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\p
 
 Setup fetches pinned Python wheels from PyPI and about 660 MB of models from the NudeNet wheel and the OpenCV and Xenova repositories on Hugging Face. It checks SHA-256 hashes, builds a separate environment under `~/.ourdays-readers` and runs both workers on generated inputs. Keep that folder private, outside your album and backups. Only the installer fetches files. If interrupted, repeat the setup command. Verified files are reused.
 
+### What setup downloads
+
+| Component | Role | Approximate size | License |
+| --- | --- | --- | --- |
+| [OpenCV YuNet](https://huggingface.co/opencv/face_detection_yunet) (`face_detection_yunet_2023mar.onnx`) | Local face detection | 233 kB | MIT |
+| [OpenCV SFace](https://huggingface.co/opencv/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`) | Local face comparison | 38.7 MB | Apache-2.0 |
+| [Xenova CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) (`text_model.onnx`, `vision_model.onnx`, `tokenizer.json`) | Local scene, document and screenshot cues | 608 MB | MIT (see [OpenAI CLIP](../THIRD-PARTY-NOTICES.md#people-and-screening-tools)) |
+| [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) (`320n.onnx`, in the publisher's PyPI wheel) | Local exposure region checks | 12.2 MB | Unclear (PyPI says MIT; repo says GNU AGPL-3 — see [notices](../THIRD-PARTY-NOTICES.md#screening-detector)) |
+| Pinned Python wheels (`workers.lock`, `scripts/home_service/requirements.lock`) | Pillow, pillow-heif, NumPy, OpenCV, ONNX Runtime, Tokenizers | Included in ~3 GB space | See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
+| Tesseract OCR + English data (`eng`) | Local text checks on documents (system package below) | OS package | Apache-2.0 |
+
+**Offline after setup.** Only `setup_readers.py` (and `scripts/album-service.py install` / `update`) contacts PyPI and Hugging Face. Once setup finishes, the running album server and both reader workers operate strictly offline on your home computer and never download models or send photos outside your home.
+
+**Built-in starting parameters.** The album ships with starting parameters (thresholds and weights for privacy holds, documents, series grouping, covers and face review) so screening and grouping work from the first import. These starting parameters are **aggregate numbers only** — no family photos, face prints, names or IDs are ever shipped in the repository. Your household fine-tunes them locally in **Admin → Training** rounds, and person identities come only from your own imports and confirmations.
+
 Install Tesseract with English for local text checks on documents.
 
 - Mac: `brew install tesseract`
@@ -175,7 +190,7 @@ For a standalone album, keep the same Python environment, folder, family file an
 - **HTTP remains possible for a fresh album.** Keep unencrypted trials local. An album with a built-in HTTPS identity refuses to restart in HTTP mode.
 - **The address can change.** Your router may give the computer another address after a restart, and `home_album.py` then prints the new one. Reserve the computer's address in the router's settings to keep it. If the family should type a name instead, give the computer one on your network and start with `--address http://that-name:8770`. For plain HTTP the importers need a private numeric address. For built-in HTTPS use the certified name or address and port.
 - **Nothing outside your home can open it,** by design: a caller whose address is not a home-network address is refused. Do not forward a port to it from the internet.
-- **People suggestions are optional.** By default names come from library tags or manual choices. The experimental private index requires separate setup and rebuilding for new photos. Confirm names yourself.
+- **People suggestions stay under family control.** Standard setup activates the local face reader so suggestions refresh in the background after imports, seeded from your library tags and confirmations. Automatic naming stays off until you explicitly enable it for a person after a blind check. Use `--manual-readers` during setup if you want to manage or omit the local readers yourself.
 
 ## If something goes wrong
 
