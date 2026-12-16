@@ -21,15 +21,17 @@ concurrency:
 
 jobs:
   test:
-    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}${{ matrix.suite == 'installer' && ' · installer' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     strategy:
       fail-fast: false
+      # On Mac the two suites together can exceed 45 minutes. Keep both
+      # versions and run the standalone rehearsal in its own job for each.
       matrix: >-
         ${{ fromJSON(github.event_name == 'pull_request'
-          && '{"os":["ubuntu-latest","windows-latest"],"python":["3.12","3.15"],"exclude":[{"os":"windows-latest","python":"3.12"}]}'
-          || '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python":["3.12","3.15"]}') }}
+          && '{"os":["ubuntu-latest","windows-latest"],"python":["3.12","3.15"],"suite":["album"],"exclude":[{"os":"windows-latest","python":"3.12"}]}'
+          || '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python":["3.12","3.15"],"suite":["album","installer"],"exclude":[{"os":"ubuntu-latest","suite":"installer"},{"os":"windows-latest","suite":"installer"}]}') }}
     defaults:
       run:
         working-directory: album
@@ -56,10 +58,13 @@ jobs:
           python -B ../scripts/test_check_docs.py
           python -B -m unittest test_restore_guide
       - name: Support report privacy checks
+        if: matrix.suite != 'installer'
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
+        if: matrix.suite != 'installer'
         run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
       - name: Service tests
+        if: matrix.suite != 'installer'
         # Strict: reading or writing text without naming its encoding is an error, because on Windows the default is not UTF-8.
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -68,6 +73,7 @@ jobs:
         run: python -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 
       - name: Check standalone service updates without registering any job
+        if: runner.os != 'macOS' || matrix.suite == 'installer'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
