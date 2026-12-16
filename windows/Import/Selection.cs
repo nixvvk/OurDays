@@ -83,7 +83,7 @@ public sealed class Selection
     public string? SenderId { get; private set; }
     public bool SenderChosen { get; private set; }
     public bool IncludePets { get; set; } = true;
-    public bool IncludeArchived { get; private set; } = true;
+    public bool IncludeArchived { get; private set; } = false;
     public ScanSettings? Scans { get; private set; }
     public Member[] MembersByGroup => Album.Info.Members
         .Select((m, index) => (m, index, rank: Array.IndexOf(Member.GroupOrder, m.EffectiveGroup)))
@@ -108,7 +108,7 @@ public sealed class Selection
     public IReadOnlyList<Photo> AlonePhotos => Library.Photos.Where(aloneOnly.ContainsKey).ToArray();
     public bool IsAloneOnly(Photo photo) => aloneOnly.ContainsKey(photo);
     public int Unsupported => Library.Photos.Count - available.Count;
-    public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && p.Data.Trashed != true && !MatchesStartDate(p));
+    public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && p.Data.Trashed != true && (IncludeArchived || p.Data.Archived != true) && !MatchesStartDate(p));
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
     public bool CanChoose(Photo photo) => available.Contains(photo)
         && photo.Data.Trashed != true

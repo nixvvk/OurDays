@@ -167,6 +167,14 @@ Beside each received file: the photo's id in the sender's library and its edit t
 
 For the drawn weekend in `../demo`, start it with that weekend's family: `python3 local_album.py --family fixtures/lantern-bay-family.json --empty`. Ivy, Kit and the pet Pip live at Acorn Quay; home days are single events there, so the two home days of the weekend stay apart from the trip. The real album holds one of the nine drawings back: the two pictures taken at home on different days look alike to it, and a look-alike that is not another frame of the same minute waits for a parent. A check that expects every picture to be added at once has to allow for that.
 
+## Hidden items skipped by import apps
+
+Before offering or sending photos, import apps skip hidden items by default:
+
+- **Apple Photos (Mac):** items in the **Hidden** album are never offered or sent.
+- **Google Takeout (Mac and Windows):** items marked `trashed: true` are never offered or sent; items marked `archived: true` are skipped by default in Release 1 (a duplicate copy marked trashed or archived applies that restriction to the merged photo). Google Photos Locked Folder is not exported in Google Takeout.
+- **OS and archive hidden flags:** hidden files and folders exposed by the operating system or archive metadata (such as Windows `Hidden`/`System` file and ZIP attributes, and dot-prefixed hidden names) are skipped automatically.
+
 ## Known limits
 
 - A new trip is named at country level unless the album already knows a place nearby.
