@@ -357,7 +357,8 @@ Optional improvements:	Необов’язкові покращення:
 Technical failures:	Технічні збої:
 Blocked stages (	Заблоковані етапи (
 Blocked stages:	Заблоковані етапи:
-Face revision retries:	Повтори перевірки облич через оновлення:
+Faces paused while new photos were arriving:	Розпізнавання облич чекало, поки надходили нові фото:
+times. They continue on their own.	раз(и). Воно продовжиться саме.
 Retry failed jobs	Повторити невдалі завдання
 No failed jobs left to retry.	Не залишилось невдалих завдань для повтору.
 The album changed. Showing the latest processing status.	Альбом змінився. Показуємо актуальний стан обробки.

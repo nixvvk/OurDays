@@ -3024,7 +3024,9 @@ for(const lang of ['en','uk']){
   };
   const prevQuery=ctx.document.querySelector;
   ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
-  const label=uk?'Повтори перевірки облич через оновлення:':'Face revision retries:';
+  const expected=counts=>uk
+   ?`Розпізнавання облич чекало, поки надходили нові фото: ${counts} раз(и). Воно продовжиться саме.`
+   :`Faces paused while new photos were arriving: ${counts} times. They continue on their own.`;
   const baseModules=[
    {module:'documents',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',hiddenCount:0,running:false,
     readerState:'done',audit:{state:'none',checked:0,planned:0,candidates:0,minimum:60,errors:0,bound:null,target:0.05}},
@@ -3036,18 +3038,24 @@ for(const lang of ['en','uk']){
   ctx.drawTrainingSummary({modules:baseModules,jobs:{ready:0,waiting:0,background:0,failed:0,faceRevisionRetries:[0,-2,'3']}});
   assert.equal(nodes['#training-summary'].hidden,true);
   vm.runInContext(`trainingState=${JSON.stringify({modules:baseModules,jobs:{faceRevisionRetries:[]}})};drawTrainingCards();`,ctx);
-  assert.ok(!nodes['#training-cards'].innerHTML.includes(label));
+  assert.ok(!nodes['#training-cards'].innerHTML.includes(uk?'Розпізнавання облич чекало':'Faces paused while new photos were arriving'));
 
-  // Positive per-job counts appear in job order in both summary and the People card, never on Documents.
+  // Single job shows just the number.
+  const single={modules:baseModules,jobs:{ready:0,waiting:0,background:0,failed:0,faceRevisionRetries:[2]}};
+  ctx.drawTrainingSummary(single);
+  assert.equal(nodes['#training-summary'].hidden,false);
+  assert.ok(nodes['#training-summary-detail'].textContent.includes(expected('2')),nodes['#training-summary-detail'].textContent);
+
+  // Multiple jobs show per-job counts in job order in both summary and the People card, never on Documents.
   const active={modules:baseModules,jobs:{ready:0,waiting:0,background:0,failed:0,faceRevisionRetries:[3,1]}};
   ctx.drawTrainingSummary(active);
   assert.equal(nodes['#training-summary'].hidden,false);
-  assert.ok(nodes['#training-summary-detail'].textContent.includes(`${label} 3, 1`),nodes['#training-summary-detail'].textContent);
+  assert.ok(nodes['#training-summary-detail'].textContent.includes(expected('3, 1')),nodes['#training-summary-detail'].textContent);
   vm.runInContext(`trainingState=${JSON.stringify(active)};drawTrainingCards();`,ctx);
   const rendered=nodes['#training-cards'].innerHTML;
   const docSplit=rendered.split('data-training-module="faces"');
   assert.equal(docSplit.length,2);
-  assert.ok(!docSplit[0].includes(label),'documents card must not show face revision retries');
-  assert.ok(docSplit[1].includes(`${label} 3, 1`),docSplit[1]);
+  assert.ok(!docSplit[0].includes(uk?'Розпізнавання облич чекало':'Faces paused while new photos were arriving'),'documents card must not show face pause counts');
+  assert.ok(docSplit[1].includes(expected('3, 1')),docSplit[1]);
  });
 }

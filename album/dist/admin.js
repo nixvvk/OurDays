@@ -1949,6 +1949,9 @@ function trainingRunReportText(module,run){
 function faceRevisionRetryCounts(jobs){
  return Array.isArray(jobs?.faceRevisionRetries)?jobs.faceRevisionRetries.filter(n=>Number.isInteger(n)&&n>0):[];
 }
+function faceRevisionRetryText(counts){
+ return counts.length?`Faces paused while new photos were arriving: ${counts.join(', ')} times. They continue on their own.`:'';
+}
 function drawTrainingSummary(data){
  const box=$('#training-summary');
  if(!box)return;
@@ -1970,7 +1973,7 @@ function drawTrainingSummary(data){
   const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
   parts.push(names?`Blocked stages (${blocked||blockedMods.length}): ${names}`:`Blocked stages: ${blocked}`);
  }
- if(faceRetries.length)parts.push(`Face revision retries: ${faceRetries.join(', ')}`);
+ if(faceRetries.length)parts.push(faceRevisionRetryText(faceRetries));
  $('#training-summary-detail').textContent=parts.join(' · ');
  const btn=$('#training-summary-review');
  if(btn){
@@ -2081,7 +2084,7 @@ function drawTrainingCards(){
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — the learned rule did not beat it on checked examples.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
-  const faceRetryNote=id==='faces'&&faceRetries.length?`<p class="muted training-audit">Face revision retries: ${esc(faceRetries.join(', '))}</p>`:'';
+  const faceRetryNote=id==='faces'&&faceRetries.length?`<p class="muted training-audit">${esc(faceRevisionRetryText(faceRetries))}</p>`:'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const autoHideToggleBtn=canToggleAutoHide
