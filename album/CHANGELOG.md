@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Guides describe the install with models
+
+The setup and test guides now say that a normal install brings the face, privacy and document readers. They list what is downloaded and how to check that everything is ready before the first import. Checked: the documentation checks. No deployment.
+
+Requested by the maintainer. Written by the pages agent and merged by the reviewer.
 ## 2026-12-16 — A flaky inbox test is fixed
 
 An automatic check sometimes failed when a cover question arrived in the background. Only the test changed. No deployment.

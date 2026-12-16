@@ -1,8 +1,10 @@
 # Private face recognition and grouped review
 
-**Grouped review is optional.** An administrator can use the offline index below or explicitly enable incremental updates. With permission to process visible pictures, set both **OURDAYS_FACE_PYTHON** (absolute path to the dedicated Python executable) and **OURDAYS_FACE_MODELS** (absolute path to the checked model folder) in the service environment. Use the same recognition environment described below. Restart the upload-enabled album. No model is downloaded by the service.
+**Included in standard setup, offline afterwards.** Standard server setup (`album/setup_readers.py` in [home setup](../SETUP.md#1-get-the-code) or `scripts/album-service.py install` in [Start the album automatically](../../docs/Home-service.md)) downloads and hash-checks **OpenCV YuNet** (`233 kB`, MIT) and **OpenCV SFace** (`38.7 MB`, Apache-2.0) into the isolated `~/.ourdays-readers` worker environment, and activates the local background face reader automatically when the album starts. No model is ever downloaded by the running service; once setup completes, the album and face worker run completely offline. Built-in review starting thresholds are **aggregate numbers only** — no family photos, face prints, names or IDs are shipped in the repository, and identities come strictly from your household's own imports and confirmations. Starting the reader never turns on automatic naming.
 
-The first run reads the visible archive in portions. Later imports and corrections refresh suggestions in the background. The active and previous review plans, readings and ranking cache live beside the album database outside the web root. Backups keep decisions and rebuild the disposable plans. After a restore allow time for a fresh pass. A failure keeps the last working index. Remove both variables and restart to return to the original offline reader. Keep all private files on protected storage.
+The first run reads the visible archive in portions. Later imports and corrections refresh suggestions in the background. The active and previous review plans, readings and ranking cache live beside the album database outside the web root. Backups keep decisions and rebuild the disposable plans. After a restore allow time for a fresh pass. A failure keeps the last working index. Keep all private files on protected storage.
+
+If you installed with `--manual-readers` or maintain an older custom server, you can still supply both **OURDAYS_FACE_PYTHON** (absolute path to the dedicated Python executable) and **OURDAYS_FACE_MODELS** (absolute path to the checked model folder) in the service environment, or build the standalone offline index below. Removing those variables and restarting returns a manual installation to the offline reader.
 
 Start with [home setup](../SETUP.md) and the [setup guide for agents](../../docs/Agent-setup.md).
 
@@ -42,15 +44,17 @@ For an explicitly authorized local run only, install a compatible OpenCV build e
 
 ## Model setup
 
-In the isolated Python environment described below, use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
+On a standard installation, `.venv/bin/python setup_readers.py` (see [home setup](../SETUP.md#1-get-the-code)) fetches and SHA-256-verifies both pinned face models (`face_detection_yunet_2023mar.onnx`, 233 kB, MIT; `face_recognition_sface_2021dec.onnx`, 38.7 MB, Apache-2.0) alongside the screening models into `~/.ourdays-readers`.
+
+For a `--manual-readers` or custom isolated Python environment, use `python -m recognition.models --models DIR` for an offline check. It lists the two pinned files. Review the [YuNet terms](https://huggingface.co/opencv/face_detection_yunet/blob/main/LICENSE) and [SFace terms](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE) first. Only the explicit `--fetch` option retrieves missing files over HTTPS. A mismatched existing file is never overwritten. The album and recognition worker do not invoke this command.
 
 ## Enable grouped review on a home album
 
-An optional indexing command creates a private database alongside the album. An administrator can then review faces in groups. The server never applies a predicted name. Explicit confirmations add to existing photo tags when the album or TV reads them. Reopening a decision removes that extra name and its influence. The original tags stay intact.
+Standard setup activates the background face reader automatically so grouped review works as soon as you import photos. An administrator reviews faces in groups; the server never applies a predicted name without confirmation unless automatic naming is explicitly enabled per person after a blind check. Explicit confirmations add to existing photo tags when the album or TV reads them. Reopening a decision removes that extra name and its influence. The original tags stay intact.
 
-### Before indexing
+### Manual or offline indexing (`--manual-readers`)
 
-Get the household's permission to process visible faces and keep a biometric index. Check an existing backup and make sure the album directory is private, outside the web root and outside cloud sync. The optional index contains face vectors, positions and similarity links. Keep it on the server. It is separate from the built-in database backup. The decisions are part of the ordinary album database and its backups.
+Use this manual flow only if you skipped standard reader setup (`--manual-readers`) or are managing a separate offline index. Get the household's permission to process visible faces and keep a biometric index. Check an existing backup and make sure the album directory is private, outside the web root and outside cloud sync. The local index contains face vectors, positions and similarity links. Keep it on the server. It is separate from the built-in database backup. The decisions are part of the ordinary album database and its backups.
 
 First complete [home setup](../SETUP.md) and add a small set with known people. Stop the album before indexing. The command needs the installed service code for this version and **the same data directory**, including the generated web folder. Use a separate Python environment with the hosting requirements, NumPy and an OpenCV build that supports the [two model APIs](https://docs.opencv.org/4.x/d0/dd4/tutorial_dnn_face.html). The original service needs no additional packages.
 
