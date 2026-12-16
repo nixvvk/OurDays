@@ -4,7 +4,7 @@ summary: Rehearsal script for a fresh assistant on a made-up family (including d
 type: flow
 audience: [family, developer, agent]
 sources: [scripts/rehearse-install.py, scripts/try-demo.py, album/home_album.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/training.py, album/hosting/series_rounds.py, album/hosting/other_faces.py, album/hosting/auto_name.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/cover_rounds.py, album/restore_check.py]
-verified: 002d856
+verified: d75e9ee
 ---
 
 # Fresh-agent rehearsal and owner test script
@@ -59,7 +59,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 
 1. **Documents:**
    - Start a short round if questions are available; answer one question, press **Back** to verify the previous answer can be changed, press **Pause** and reload to confirm progress is preserved, then finish the round.
-   - Check the verification card: when fewer than `60` candidates exist, confirm the page shows `"Too few photos to check yet (N of 60) — suggestions only."` and does not offer **Start verification**. When `60+` candidates exist, start a verification sample and confirm automatic hiding stays off until verification passes (`0` errors, upper bound `<= 5%`).
+   - Check the verification card: when fewer than `60` candidates exist, confirm the page shows `"Too few photos to check yet (N of 60) — suggestions only."` and does not offer **Start verification**. When `60+` candidates exist, start a verification sample and confirm that even after verification passes (`0` errors, upper bound `<= 5%`), the card stays in **Suggestions only** until you press **Turn on auto-hide** (`POST /api/admin/training/documents/toggle`), and that **Turn off auto-hide**, a rule change, a confirmed error, or a backup restore clears the switch while keeping existing holds in **Hidden by filter**.
    - Open **Hidden by filter** (`GET /api/admin/training/hidden`) and verify returning a photo releases only that filter's hold and keeps any other hold intact.
 2. **Privacy (optional worker):**
    - On a fresh install without a `privacy/` folder, verify the optional privacy worker is off by default and does not fail uploads or block other modules.
@@ -80,14 +80,14 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 ### 4. Degraded and interrupted-processing checks
 
 1. **Disabled OCR (`tesseract` unavailable):** Start the service in an environment without `tesseract` on `PATH`. Open `/upload.html` and confirm the page displays the notice that automatic document and screenshot checks are off, while uploads and other modules keep working.
-2. **Unavailable optional privacy model:** Confirm an album without `privacy/` (or with the worker stopped) keeps uploads and other Training modules working and never silently opens a previously held photo.
+2. **Unavailable optional privacy model:** Confirm an album without `privacy/` (or with the worker stopped) keeps uploads and other Training modules working and never silently opens a previously held photo. If privacy screening was previously verified, confirm an unavailable worker shows it as paused and blocks both holds and enabling, while a temporary outage alone keeps the stored switch so the same reader can resume once available again (switching off, a confirmed error, a rule change, or a backup restore clears permission).
 3. **Interrupted processing:** Stop the album service cleanly (or terminate it) while background work or a round is in progress, restart the service, and confirm committed answers and holds remain intact while unfinished queue work resumes without duplicating actions.
 
 ### 5. Backup and restore rehearsal
 
 1. Configure a second empty local folder under **Admin → Backup** and run a backup.
 2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir> --scratch <scratch-dir> --port 8779` (pick any free loopback port so it cannot collide with a running album on default `8770`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `jobsSHA256`).
-3. Restore the backup into a separate clean folder, start the service on a different loopback port, and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match.
+3. Restore the backup into a separate clean folder, start the service on a different loopback port, and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match, while filter auto-hide switches start off (`enabled: false`) after restore.
 4. Stop all temporary servers and delete the temporary rehearsal folders.
 
 ---
@@ -118,7 +118,7 @@ Use this checklist before approving a new release for the household album. Run i
 
 Open **Admin → Training** and check each active module:
 
-- [ ] **Documents:** Complete one short round (try **Back** once and **Pause** / reload once). Check the verification message (`Too few photos to check yet` below 60, or **Start verification** at 60+). If any photo is held by the filter, inspect **Hidden by filter** and test returning one photo.
+- [ ] **Documents:** Complete one short round (try **Back** once and **Pause** / reload once). Check the verification message (`Too few photos to check yet` below 60, or **Start verification** at 60+); verify a passed check stays in **Suggestions only** until you explicitly press **Turn on auto-hide**, and turning it off leaves existing holds in **Hidden by filter** until returned. If any photo is held by the filter, inspect **Hidden by filter** and test returning one photo.
 - [ ] **Privacy:** Confirm it is off by default on a fresh install unless you deliberately installed `privacy/`. If installed, complete one short round and confirm no held photo leaks to the album or TV.
 - [ ] **Series:** Complete one five-width round (`compact` / `all` / `different` / `unsure`) so the stacks run applies to the test album (note that **Collapse** starts on by default), inspect a stack on the album page, test **Undo** on the run and check the confirmation message, and test pinning a cover in **Groups and covers**.
 - [ ] **People:** Confirm the optional background face reader is off unless you configure it. With a face index, check **Confirm people**, review one recurring group in **Other faces** (naming only ticked examples), verify **Automatic naming** stays off unless a person passes a 100-photo blind check and you explicitly switch them on (and that switching off or rejecting one control hides system names from the family view immediately), and test **Forget** preview/confirm on a test person (verifying library labels stay intact).

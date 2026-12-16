@@ -4,7 +4,7 @@ summary: Every function of the product on one page, who uses it, where it is, an
 type: overview
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/upload.js, album/dist/tv.js, Sources/OurDays/Wizard.swift, windows/Desktop/MainWindow.xaml.cs]
-verified: 002d856
+verified: d75e9ee
 ---
 
 # Function catalogue
@@ -71,7 +71,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | See post-import processing status and module cards | Parent | "Training" | [Training](flows/training.md) | `GET /api/admin/training` |
 | Answer short rounds for documents, privacy or five-width series | Parent | "Training" | [Training](flows/training.md), [Series](flows/series.md) | `GET /api/admin/training/<module>/round`, `POST /api/admin/training/<module>/answer` |
-| Verify a filter before it can auto-hide its tested population | Parent | "Training" | [Training](flows/training.md), [Privacy check](parts/privacy-check.md) | `POST /api/admin/training/<module>/audit` |
+| Verify a filter and switch auto-hide on or off per filter | Parent | "Training" | [Training](flows/training.md), [Privacy check](parts/privacy-check.md) | `POST /api/admin/training/<module>/audit`, `POST /api/admin/training/<module>/toggle` |
 | Review and return photos held by an automatic filter | Parent | "Training" → "Hidden by filter" | [Training](flows/training.md), [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return` |
 | Undo an automatic training run or restore an earlier rule version | Parent | "Training" → "Run history" | [Series](flows/series.md), [Training](flows/training.md) | `GET /api/admin/training/<module>/runs`, `POST /api/admin/training/<module>/runs/<id>/undo`, `POST /api/admin/training/<module>/restore` |
 | Review recurring unnamed faces and name only selected examples | Parent | "Training" → "Other faces" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/other-faces`, `POST /api/admin/people/other-faces/decide` |

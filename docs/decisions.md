@@ -4,7 +4,7 @@ summary: The design decisions that shape Our Days, why they were made and what f
 type: overview
 audience: [developer, agent]
 sources: [album/CHANGELOG.md, album/AGENTS.md, album/IMPORT.md, AGENTS.md]
-verified: 002d856
+verified: d75e9ee
 ---
 
 # Decisions
@@ -33,7 +33,7 @@ Each entry is a decision that is in force. Change one only with a pull request t
 
 ## D6. The album suggests, a person decides
 
-**Because** picture models make mistakes, and a wrong name or a lost photo costs trust. **So** doubtful photos wait for a parent, and automatic actions stay behind independent verification: a document or privacy filter can hold photos automatically only after passing a blind verification check (`60+` checked photos, `0` errors, upper error bound `<= 5%`) on its tested population; automatic face naming stays off by default until a person passes a separate `100+`-photo blind check (`0` errors, upper error bound `<= 3%`) and an administrator explicitly switches that person on (one confirmed mistake pauses that person and hides their system names from family views immediately); automatic cover passes never overwrite a manual choice. Every automatic hold, series pass, cover change or system name is reversible.
+**Because** picture models make mistakes, and a wrong name or a lost photo costs trust. **So** doubtful photos wait for a parent, and automatic actions stay behind independent verification and explicit opt-in: a document or privacy filter stays off by default even after passing a blind verification check (`60+` checked photos, `0` errors, upper error bound `<= 5%`) on its tested population until an administrator switches **Turn on auto-hide** on that filter's card (cleared by switching off, a confirmed error, a rule change, or a backup restore; a temporary reader outage pauses holds and blocks enabling while keeping the stored switch for the same reader); automatic face naming stays off by default until a person passes a separate `100+`-photo blind check (`0` errors, upper error bound `<= 3%`) and an administrator explicitly switches that person on (one confirmed mistake pauses that person and hides their system names from family views immediately); automatic cover passes never overwrite a manual choice. Every automatic hold, series pass, cover change or system name is reversible.
 
 ## D7. Series and cover rules learn locally and fall back to the starter rule
 
