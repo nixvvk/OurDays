@@ -12,6 +12,14 @@ Standard setup downloads the packages and models before starting the album. PyPI
 
 The terms of NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT and the repository says AGPL-3. Setup obtains the 320n weights from the publisher’s PyPI wheel. The weights are never bundled in this repository. See the [component notices](THIRD-PARTY-NOTICES.md#screening-detector) and the [manual alternative](album/SETUP.md#1-get-the-code) before installing.
 
+## Privacy questions
+
+During import the three existing exposure checks remain independent. A scene score of 0.44, either additional region score at its own boundary (0.45 or 0.30), or a specific intimate-scene score of 0.80 also pauses an upload for a household decision. The scores measure visual cues. They do not give the probability that a photo is private. Inside an existing album the additional signals can ask a question. They cannot hide a photo by themselves. Answering Keep does not clear a separate document hold.
+
+On a held-out set of previously flagged photos, this starting rule recovered **43 of 52** Hide decisions, missed **9**, and flagged **358 of 423** Keep decisions. The narrower rule recovered 19 and flagged 157. These counts describe a difficult, preselected sample. They cannot estimate how often the check will interrupt an ordinary import or catch unreviewed private photos. Check what you send.
+
+Training asks up to ten questions per round. Five distinct nearby Keep answers with just one cause can move a scene or extra-region boundary by up to 0.05. A Hide blocks that relaxation for signals that caught it. An upload hold can still require a decision after training.
+
 ## Reporting a problem
 
 GitHub issues are public. Use the fictional demo when possible. Keep screenshots, logs, names, locations, dates of birth, addresses, identifiers, private paths, files and credentials out of issues. For a security concern follow [the private reporting guide](SECURITY.md).

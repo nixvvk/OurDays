@@ -205,6 +205,8 @@ def dashboard(db, admin=None, *, begin=False):
                 last = db.execute("SELECT json_extract(report,'$.fallback') FROM scene_review").fetchone()
             modules[-1]['fallback'] = bool(last and last[0])
         if m == 'nudity':
+            if version == 1:
+                modules[-1]['startingParameters'] = True
             try:
                 from . import privacy_rounds
             except ImportError:

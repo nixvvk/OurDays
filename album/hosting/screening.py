@@ -40,10 +40,20 @@ def decode(raw, request):
     return scores
 
 
-def classify(scores, thresholds=None):
+# Additional review signals are deliberately separate from hard zones. They
+# can interrupt intake, but never authorize hiding an existing album photo.
+QUESTIONS = {'context': 44, 'BUTTOCKS_EXPOSED': 45, 'ANUS_EXPOSED': 30}
+
+
+def questions(scores, offsets=None):
+    return [k for k, start in QUESTIONS.items()
+            if scores[k] >= (start + (offsets or {}).get(k, 0)) / 100]
+
+
+def classify(scores, thresholds=None, offsets=None):
     if any(scores[k] >= (thresholds or {}).get(k, .25) for k in ZONES):
         return 'hold'
-    if scores['erotic'] >= .80:
+    if scores['erotic'] >= .80 or questions(scores, offsets):
         return 'question'
     return 'clear'
 
@@ -56,8 +66,8 @@ class Admission(tuple):
         return value
 
 
-def admission(scores, thresholds=None):
-    privacy = 'clear' if classify(scores, thresholds) == 'clear' else 'hold'
+def admission(scores, thresholds=None, offsets=None):
+    privacy = 'clear' if classify(scores, thresholds, offsets) == 'clear' else 'hold'
     document = 'clear'
     if scores['screen'] >= max(.80, scores['paper']):
         document = 'screenshot'

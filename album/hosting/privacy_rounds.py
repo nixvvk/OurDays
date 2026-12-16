@@ -13,10 +13,34 @@ except ImportError:
 LABELS = dict(zip(('female', 'male', 'breast'), screening.ZONES))
 
 
+def review_limits(examples, prior):
+    """Move a single soft boundary by at most five hundredths.
+
+    A recalled Hide vetoes relaxation of every soft signal that would have
+    caught it. A Keep needs a single cause and four other nearby Keep votes.
+    """
+    blocked = set(prior.get('reviewBlocks', []))
+    positive = {k: [] for k in screening.QUESTIONS}
+    for scores, answer, reason in examples:
+        signals = screening.questions(scores)
+        if answer == 'hide':
+            blocked.update(signals)
+        elif (answer == 'keep' and not reason and len(signals) == 1
+              and scores['erotic'] < .80 and all(scores[z] < .20 for z in screening.ZONES)):
+            k = signals[0]
+            step = floor(scores[k]*100) - screening.QUESTIONS[k] + 1
+            if 1 <= step <= 5:
+                positive[k].append(step)
+    offsets = {k: (sorted(rows)[4] if len(rows) >= 5 and k not in blocked else 0)
+               for k, rows in positive.items()}
+    return dict(reviewOffsets=offsets, reviewBlocks=sorted(blocked))
+
+
 def fit(examples, prior=None):
     # Store only grid points. A confirmed boundary rounds toward caution,
     # and later Keep answers can never cross it, even after cache loss.
     prior = prior or {}
+    examples = list(examples)
     ceiling = {k: floor(prior.get('ceilings', {}).get(k, .70)*20) for k in screening.ZONES}
     threshold = {k: floor(prior.get('thresholds', {}).get(k, .25)*20) for k in screening.ZONES}
     misses = 0
@@ -24,7 +48,8 @@ def fit(examples, prior=None):
         zone = LABELS.get(reason)
         if not zone:
             signals = [k for k in screening.ZONES if scores[k] >= .20]
-            if len(signals) != 1 or scores['erotic'] >= .80:
+            if (len(signals) != 1 or scores['erotic'] >= .80
+                    or (answer == 'keep' and screening.questions(scores))):
                 continue
             zone = signals[0]
         step = floor(scores[zone]*20)
@@ -37,7 +62,8 @@ def fit(examples, prior=None):
             threshold[zone] = max(threshold[zone], step+1)
     return dict(thresholds={k: min(v, ceiling[k])/20 for k, v in threshold.items()},
                 ceilings={k: v/20 for k, v in ceiling.items()},
-                misses=max(misses, prior.get('misses', 0)))
+                misses=max(misses, prior.get('misses', 0)),
+                **review_limits(examples, prior))
 
 
 def summary(rule):
@@ -97,6 +123,14 @@ class Privacy(document_rounds.Documents):
                 return (isinstance(table, dict) and set(table) == set(screening.ZONES) and
                         all(type(v) in (float, int) and .20 <= v <= .70 and v*20 == int(v*20)
                             for v in table.values()))
+            if 'reviewBlocks' in rule or 'reviewOffsets' in rule:
+                blocked = rule.get('reviewBlocks')
+                offsets = rule.get('reviewOffsets')
+                if (not isinstance(blocked, list) or not isinstance(offsets, dict)
+                        or set(offsets) != set(screening.QUESTIONS)
+                        or any(type(n) is not int or not 0 <= n <= 5 for n in offsets.values())
+                        or any(not isinstance(k, str) or offsets.get(k) != 0 for k in blocked)):
+                    return None
             if valid(levels) and valid(caps) and all(levels[k] <= caps[k] for k in screening.ZONES):
                 return rule
         except (ValueError, TypeError, RecursionError):
@@ -110,14 +144,20 @@ class Privacy(document_rounds.Documents):
         if rule is None:
             return None
         limits = dict(rule.get('ceilings', dict.fromkeys(screening.ZONES, .70)))
+        blocked = set(rule.get('reviewBlocks', []))
         for saved, in db.execute("SELECT rule FROM training_rule WHERE module='nudity'"):
             known = cls.read_rule(saved)
             if known:
+                blocked.update(known.get('reviewBlocks', []))
                 for zone in limits:
                     limits[zone] = min(limits[zone], known['ceilings'][zone])
-        if not rule and min(limits.values()) == .70:
+        if not rule and min(limits.values()) == .70 and not blocked:
             return {}
-        return dict(fit((), dict(rule, ceilings=limits)), model=cls.model)
+        restored = fit((), dict(rule, ceilings=limits, reviewBlocks=sorted(blocked)))
+        for k, step in rule.get('reviewOffsets', {}).items():
+            if k not in blocked:
+                restored['reviewOffsets'][k] = step
+        return dict(restored, model=cls.model)
 
     def admit(self, features):
         try:
@@ -128,7 +168,7 @@ class Privacy(document_rounds.Documents):
         rule = self.read_rule(saved[1]) if saved else None
         if rule is None:
             return 'unavailable'
-        return screening.admission(features, rule.get('thresholds'))
+        return screening.admission(features, rule.get('thresholds'), rule.get('reviewOffsets'))
 
     def learn(self, db, prior):
         rows = list(db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),
@@ -142,17 +182,20 @@ class Privacy(document_rounds.Documents):
             return prior
         if not saved:
             return protected
-        examples = ((saved[p], answer, reason) for p, answer, reason in rows if p in saved)
+        # Repeated replies for a single photo cannot train a new boundary.
+        # Always keep a Hide as a guard, even if a later review changed.
+        examples = {(p, answer): (saved[p], answer, reason)
+                    for p, answer, reason in rows if p in saved}.values()
         return dict(fit(examples, protected), model=self.model)
 
     def auto_kind(self, values, rule):
-        if self.uploads.screening and screening.classify(values, rule.get('thresholds')) == 'hold':
+        if self.uploads.screening and screening.classify(values, rule.get('thresholds'), rule.get('reviewOffsets')) == 'hold':
             return 'sensitive'
         return None
 
     def rating(self, values, rule):
         thresholds = rule.get('thresholds', {})
-        decision = screening.classify(values, thresholds)
+        decision = screening.classify(values, thresholds, rule.get('reviewOffsets'))
         distances = [values[k]-thresholds.get(k, .25) for k in screening.ZONES]
         if decision == 'question' or max(distances) >= -.05 and max(distances) < .10:
             kind = 'border'

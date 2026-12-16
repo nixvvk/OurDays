@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Starting privacy rule
+
+New uploads that might be private now wait for you on broader evidence than the three exposure zones. Photos already in the album are only asked about, never hidden automatically. Your answers adjust the rule within small, safe steps. Checked: the upload and admin tests. No deployment.
+
+Requested by the maintainer, who chose the rule. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Model setup prints safely on Windows
 
 Setup no longer stops on a Windows console that cannot show Ukrainian text; it prints the English line instead. Checked: the reader tests with a forced Windows encoding. No deployment.
