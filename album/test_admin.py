@@ -14,6 +14,171 @@ def album_jpeg(name):
  seed=ord(name);im=Image.new('RGB',(300,200),(seed*3%255,60,140));d=ImageDraw.Draw(im)
  for n in range(8):d.ellipse((n*35,(n*seed)%120,n*35+30,(n*seed)%120+60),fill=((n*53+seed*7)%255,(seed*11)%255,n*29))
  out=io.BytesIO();im.save(out,'JPEG',quality=90);return out.getvalue()
+
+class FaceAuditTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import face_audit as audit
+  self.a=audit
+  self.db=sqlite3.connect(':memory:')
+  self.addCleanup(self.db.close)
+  audit.migrate(self.db)
+  self.pool={i:'p'+str(i) for i in range(1,1001)}
+ def answer(self,kind='yes'):
+  group=self.a.page(self.db,'m','r')
+  self.a.check(self.db,'m','r',[(i,kind) for i,p in group])
+ def status(self):
+  return self.a.status(self.db,'m','r')
+ def test_freeze_check_enable_then_pause(self):
+  a,db=self.a,self.db
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  a.start(db,'m','r',self.pool)
+  self.assertEqual(self.status()['planned'],100)
+  with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
+  first=a.page(db,'m','r')
+  self.assertEqual(len(first),10)
+  with self.assertRaises(ValueError):a.check(db,'m','r',[(i,'yes') for i,p in first[:-1]])
+  for n in range(9):self.answer()
+  self.assertEqual(self.status()['checked'],90)
+  self.assertIsNone(self.status()['bound'])
+  self.assertEqual(a.status(db,'m','new')['state'],'none')
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  self.answer()
+  self.assertEqual(self.status()['bound'],.028)
+  self.assertFalse(a.enabled(db,'m','r'))
+  a.toggle(db,'m','r',True)
+  self.assertFalse(a.enabled(db,'m','new'))
+  self.assertTrue(a.enabled(db,'m','r'))
+  a.install(db,'m','r',self.pool)
+  self.assertEqual(len(a.page(db,'m','r')),5)
+  a.install(db,'m','r',self.pool)
+  self.answer('no')
+  self.assertEqual(self.status()['state'],'paused')
+  self.assertFalse(a.enabled(db,'m','r'))
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+  self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],995)
+  self.assertEqual(db.execute('SELECT count(*) FROM person_rejected').fetchone()[0],5)
+ def test_recheck_can_reject_an_existing_system_name(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  a.install(db,'m','r',self.pool)
+  controls=a.page(db,'m','r')
+  a.check(db,'m','r',[(i,'no' if n==0 else 'yes') for n,(i,p) in enumerate(controls)])
+  self.assertEqual(self.status()['state'],'paused')
+  a.start(db,'m','r',self.pool)
+  page=a.page(db,'m','r')
+  face,photo=page[0]
+  self.assertEqual(db.execute('SELECT member FROM person_system WHERE face=?',(face,)).fetchone(),('m',))
+  for i,p in page[1:3]:db.execute('UPDATE person_system SET control=1 WHERE face=?',(i,))
+  a.check(db,'m','r',[(i,'no' if not n else 'unsure' if n==1 else 'yes') for n,(i,p) in enumerate(page)])
+  self.assertIsNone(db.execute('SELECT 1 FROM person_system WHERE face=?',(face,)).fetchone())
+  self.assertEqual(db.execute('SELECT member,photo FROM person_rejected WHERE face=?',(face,)).fetchone(),('m',photo))
+  for n in (1,2):
+   self.assertEqual(db.execute('SELECT control FROM person_system WHERE face=?',(page[n][0],)).fetchone(),(n+1,))
+  self.assertEqual(self.status()['state'],'running')
+  for _ in range(9):self.answer()
+  self.assertEqual(self.status()['state'],'insufficient')
+  self.assertFalse(a.enabled(db,'m','r'))
+
+ def test_followup_prefers_not_to_repeat_the_sample(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  checked=[i for i, in db.execute('SELECT face FROM person_sample WHERE answer IS NOT NULL')]
+  fresh=[i for i in self.pool if i not in checked][:5]
+  with patch.object(a.random.SystemRandom,'sample',lambda _,items,n:items[:n]):
+   a.install(db,'m','r',{i:self.pool[i] for i in checked+fresh})
+  self.assertEqual(set(dict(a.page(db,'m','r'))),set(fresh))
+
+ def test_pass_covers_only_the_original_face_photo_pairs(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  a.install(db,'m','r',{1:'other',3000:'p2',4000:'late',4:'p4'})
+  self.assertEqual(list(db.execute('SELECT face,photo FROM person_system')),[(4,'p4')])
+  self.assertEqual(a.page(db,'m','r'),[(4,'p4')])
+
+ def test_answered_controls_are_not_blind_examples_after_a_pause(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  for _ in range(10):self.answer()
+  a.toggle(db,'m','r',True)
+  fresh=a.fresh_pool(db,'m',self.pool)
+  a.install(db,'m','r',fresh)
+  controls=dict(a.page(db,'m','r'))
+  self.assertEqual(len(controls),5)
+  a.check(db,'m','r',[(i,'yes' if n else 'unsure') for n,i in enumerate(controls)])
+  self.assertFalse(a.page(db,'m','r'))
+  victim=next(i for i in fresh if i not in controls)
+  a.remove(db,'m',victim)
+  self.assertEqual(self.status()['state'],'paused')
+  # A rebuilt index can assign a different integer to the same picture.
+  moved={i+1000:p for i,p in fresh.items()}
+  again=a.fresh_pool(db,'m',moved)
+  self.assertTrue(set(controls.values()).isdisjoint(again.values()))
+  self.assertEqual(len(again),len(fresh)-6)
+  self.assertTrue(set(controls).isdisjoint(dict(a.page(db,'m','r'))))
+  self.assertEqual(a.fresh_pool(db,'other',moved),moved)
+ def test_undersized_and_uncertain(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',{1:'p'})
+  self.assertEqual(a.status(db,'m','r',1)['state'],'insufficient')
+  a.start(db,'m','r',self.pool)
+  self.answer('unsure')
+  for n in range(9):self.answer()
+  self.assertEqual(self.status()['checked'],90)
+  self.assertIsNone(self.status()['bound'])
+  self.assertEqual(self.status()['state'],'insufficient')
+  # A smaller retry must leave the fixed sample and its answers intact.
+  with self.assertRaises(FileExistsError):a.start(db,'m','r',{1:'other'})
+  self.assertEqual(self.status()['checked'],90)
+  self.assertEqual(a.required(100000),100)
+ def test_retry_uses_fresh_photos_keeps_failed_answers_and_requires_enable(self):
+  a,db=self.a,self.db
+  a.start(db,'m','r',self.pool)
+  top=a.page(db,'m','r')
+  a.check(db,'m','r',[(i,kind) for (i,p),kind in zip(top,['no','unsure']+['yes']*8)])
+  for _ in range(9):self.answer()
+  self.assertEqual(self.status()['state'],'insufficient')
+  seen=dict(db.execute("SELECT face,photo FROM person_sample WHERE answer IS NOT NULL"))
+  moved=dict(self.pool)
+  del moved[top[0][0]]
+  moved[1001]=top[0][1]
+  a.start(db,'m','r',moved)
+  self.assertEqual((self.status()['checked'],self.status()['candidates']),(0,900))
+  self.assertEqual(db.execute("SELECT count(*) FROM person_sample WHERE answer IS NOT NULL").fetchone()[0],100)
+  for _ in range(10):
+   page=a.page(db,'m','r')
+   self.assertTrue(all(i not in seen and p not in seen.values() for i,p in page))
+   self.answer()
+  self.assertFalse(a.enabled(db,'m','r'))
+  a.toggle(db,'m','r',True)
+  a.install(db,'m','r',moved)
+  for _,p in top[:2]:self.assertIsNone(db.execute("SELECT 1 FROM person_system WHERE photo=?",(p,)).fetchone())
+  victim=db.execute("SELECT face FROM person_system LIMIT 1").fetchone()[0]
+  a.remove(db,'m',victim)
+  self.assertEqual(self.status()['state'],'paused')
+  a.start(db,'m','r',moved)
+  self.assertFalse(a.enabled(db,'m','r'))
+  self.assertEqual((self.status()['state'],self.status()['checked']),('running',0))
+  self.assertFalse(db.execute("SELECT 1 FROM person_sample WHERE rule='r' AND face=?",(victim,)).fetchone())
+  with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
+ def test_age(self):
+  a=self.a.eligible_age
+  day={'date':'2016-05-04'}
+  self.assertFalse(a(day,None,[2015]))
+  self.assertTrue(a(day,None,[2016]))
+  self.assertFalse(a(day,'2017',[]))
+  self.assertFalse(a(day,'2000',[2016]))
+  self.assertFalse(a(day,'2003-10-11',[2020]))
+  self.assertTrue(a(day,'2003-10-11',[2018]))
+  self.assertTrue(a(day,'1998',[]))
+  self.assertFalse(a(dict(day,dateFrom='event'),'1998',[2016]))
+  self.assertFalse(a({'date':'2016'},'1998',[2016]))
+
 class AdminBase(unittest.TestCase):
  uploads=False
  def extra_events(self,photos):return []

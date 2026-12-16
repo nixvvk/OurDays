@@ -63,6 +63,12 @@ def proof(db, source_schema=None):
         decisions.append(('training_audit', 'SELECT id,module,version,created,admin,candidates,sample,checked,errors,state,bound,reader,policy FROM training_audit ORDER BY id'))
     if schema >= 10:
         decisions.append(('person_other', 'SELECT face,photo,collection,action,member,batch FROM person_other ORDER BY face'))
+    if schema >= 11:
+        decisions += [
+            ('person_audit','SELECT member,rule,started,total,planned,state,enabled FROM person_audit ORDER BY member,rule'),
+            ('person_sample','SELECT member,rule,face,photo,number,answer FROM person_sample ORDER BY member,rule,face'),
+            ('person_system','SELECT face,photo,member,rule,created,control FROM person_system ORDER BY face'),
+            ('person_rejected','SELECT face,photo,member FROM person_rejected ORDER BY face,member')]
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
