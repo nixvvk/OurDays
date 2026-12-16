@@ -98,13 +98,21 @@ def checked(db, votes, weak):
     return candidate if correct(candidate) > correct(default) else default
 
 
-def collect(admin, db, events, hidden, votes, favourites):
+def first_score(row, sharp):
+    """First event pick only. Keep the vote feature scale and stack ranking intact."""
+    people, wide, star, _, area, family_count, light, contrast, position = row
+    return (.32*people + .12*wide + .55*star + .30*min(1., sharp/7000)
+            + .18*area + .16*family_count + .02*light + .02*contrast + .04*position)
+
+
+def collect(admin, db, events, hidden, votes, favourites, *, quality=None):
     if __package__:
         from .series_rounds import cover_examples
     else:
         from series_rounds import cover_examples
     aliases = family(admin.store.site_settings()['members'])
-    quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+    if quality is None:
+        quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
     tones = {k:(a,b) for k,a,b in db.execute('SELECT * FROM cover_tone')}
     area = boxes(admin.people,db)
     values = {}

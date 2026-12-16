@@ -122,7 +122,11 @@ class Covers:
             events = admin.store.events()
             admin.store.confirmed_names(events)
             hidden = admin.hidden_ids()
-            values,weights = evidence.collect(admin,db,events,hidden,votes,{p for p, in stamp[-1]})
+            quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+            values,weights = evidence.collect(admin,db,events,hidden,votes,{p for p, in stamp[-1]},quality=quality)
+            initial = part.kind=='index-new' and version==1 and not votes and not part.retry.startswith('round:')
+            if initial:
+                already = set(versions) | {k for k, in db.execute('SELECT event FROM automatic_cover')}
             restored = db.execute("SELECT source='restore' FROM training_rule WHERE module='covers' AND version=?",
                                   (version,)).fetchone()
             if restored and restored[0]:
@@ -143,7 +147,11 @@ class Covers:
             for shown,others in stacks.get(key,{}).values():
                 if shown in ids:
                     omitted.update({shown,*others}-{current if current in others else shown})
+            first = (initial and key not in already and fresh.issuperset(ids) and not (restored and restored[0])
+                     and all(quality.get(k) is not None for k in ids if k not in omitted))
             def score(k):
+                if first:
+                    return evidence.first_score(values[k], quality[k])
                 return sum(w*v for w,v in zip(weights,values[k]))
             options = sorted((p for p in ids if p!=current and p not in omitted),key=score,reverse=True)
             if not options:
