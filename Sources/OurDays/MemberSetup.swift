@@ -1,6 +1,10 @@
 import AlbumCore
 import SwiftUI
 
+private func cardLabel(_ card: Person) -> String {
+    card.unnamed ? previewText("Group …","Група …") + card.id.suffix(5) : card.name
+}
+
 extension Wizard {
     var mappingCards: [Person] {
         library.people.filter { (policy.rules[$0.id]?.selected == true || skippedCards[$0.id] != nil)
@@ -36,6 +40,12 @@ extension Wizard {
         }
         let cards = unlinked
         guard !cards.isEmpty else { return nil }
+        let unnamed = cards.filter(\.unnamed)
+        if !unnamed.isEmpty {
+            return previewText("Link each unnamed group to an existing member or choose Not included — ",
+                               "Пов’яжіть кожну групу без імені з учасником або виберіть «Не додавати» — ") +
+                unnamed.map(cardLabel).joined(separator: ", ")
+        }
         let names = cards.map(\.name).joined(separator: ", ")
         if history.unfinished {
             return previewText("Finish or set aside the previous import before adding ", "Завершіть або відкладіть попередній імпорт, перш ніж додати ") + names
@@ -114,13 +124,24 @@ struct MemberChoice: View {
                              set: { model.chooseMember($0, for: card) })
         VStack(alignment: .leading) {
             HStack {
-                Text(card.name).lineLimit(2)
+                if card.unnamed, let crop = model.library.crops.example(for: card.id, since: model.policy.startDate) {
+                    LocalThumbnail(id: crop.id, region: crop.region, since: nil)
+                        .id(crop.id + card.id)
+                }
+                Text(cardLabel(card)).lineLimit(2)
                 Spacer()
-                Picker(card.name, selection: choice) {
+                Picker(cardLabel(card), selection: choice) {
                     Text(card.unnamed ? previewText("Choose a member", "Виберіть учасника")
                          : previewText("New member", "Новий учасник")).tag("#new")
-                    ForEach(album.choices(for: card)) { member in
-                        Text(previewText("Linked to ", "Пов’язано з ") + member.name).tag(member.id)
+                    ForEach(["family","relatives","friends","pets"], id: \.self) { group in
+                        let choices = album.choices(for: card).filter { $0.displayGroup == group }
+                        if !choices.isEmpty {
+                            Section(groupName(group)) {
+                                ForEach(choices) { member in
+                                    Text(previewText("Linked to ", "Пов’язано з ") + member.name).tag(member.id)
+                                }
+                            }
+                        }
                     }
                     Text(previewText("Not included", "Не додавати")).tag("#skip")
                 }.labelsHidden().frame(maxWidth: 250)

@@ -94,6 +94,14 @@ struct WizardChecks {
         let after = try JSONDecoder().decode(AlbumInfo.self,from:Data(filled.utf8))
         w.album = before
         w.policy.rules = ["s":.withOthers,"v":.exclude]
+        let unknown = Person(id:"group-12345",name:"",unnamed:true)
+        let named = w.library
+        w.library = Catalog(people:[unknown],shots:[])
+        w.policy.rules[unknown.id] = .include
+        precondition(w.memberProblem?.contains("12345") == true)
+        w.chooseMember("#skip",for:unknown)
+        precondition(w.memberProblem == nil)
+        w.library = named
         w.address = "http://127.0.0.1"
         precondition(w.memberProblem?.contains("HTTPS") == true && w.mappingCards == [card])
         w.chooseMember("#skip",for:card)
