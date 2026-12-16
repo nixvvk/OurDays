@@ -109,8 +109,6 @@ Restart the album. In **People to confirm**, open a full photo to check the high
 - Hiding a photo excludes it from review and example matching. Deleting it for good also removes its choices, face records and similarity links from the active databases. Hiding takes effect in the review immediately. The private index can retain old rows until the next successful rebuild, which excludes hidden photos. Keep separate backups private and follow the album's backup retention procedures.
 
 To turn off review, stop the album and move the file ending in `.people.sqlite3` out of the data directory into a private offline location. Restart the album. The confirmations stay with the album. Reopen any decisions you want to remove before disabling review.
-## Incremental reader
-
 
 ### Optional birth dates
 
@@ -127,20 +125,6 @@ This optional step uses an existing local index and saved decisions. The album n
 ```sh
 python -B -m recognition.prepare_checks --webroot WEB_ROOT --db EDITS_DB
 python -B -m recognition.prepare_checks --webroot WEB_ROOT --db EDITS_DB --save
-```
-
-The worker requires the interface 2 planner from #42 together with the missing-name scheduler from #47. A checkout with only interface 1 cannot prepare a draw. The running service needs neither dependency. To reproduce the combined worker before those reviews land, make a **disposable code-only copy** from the repository root with the three commits fetched. Run these commands in a shell with Git and tar, using a fresh temporary directory. The working tree and the installed reader stay unchanged.
-
-```sh
-scratch=$(mktemp -d)
-git archive HEAD album/recognition album/hosting/shared_edits.py | tar -xf - -C "$scratch"
-git archive c036d94 album/recognition/sources.py | tar -xf - -C "$scratch"
-git archive 05b385e album/recognition/guided.py album/recognition/named.py album/recognition/questions.py | tar -xf - -C "$scratch"
-git show c036d94:album/recognition/plan.py > "$scratch/positions.py"
-git show 05b385e:album/recognition/plan.py > "$scratch/schedule.py"
-git show 1f347c0:album/recognition/plan.py > "$scratch/base.py"
-git merge-file -p "$scratch/positions.py" "$scratch/base.py" "$scratch/schedule.py" > "$scratch/album/recognition/plan.py" &&
-cd "$scratch/album"
 ```
 
 The first worker command prints counts. Only `--save` stores a draw. Add `--expected-pools UNCERTAIN CONFIDENT` using the two pool sizes from the preview to stop if those counts change. A second draw is refused. The worker reads existing vectors in memory, never opens pictures and writes no vectors to the edits database. A database change during planning stops the save. The service checks that the index generation and photo still match when you answer. A hidden or stale face is skipped without a replacement. A permanent deletion removes its check.

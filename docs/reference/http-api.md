@@ -540,7 +540,7 @@ Send `module` (`documents` or `nudity`), `photos` (1–96 distinct IDs), the lis
 #### GET /api/admin/training/<module>/round
 Reads `{module, revision, round, total, answered, question}`. Without an open round, both round and question are null. A question supplies `id, position, kind, photos, choices, private`, plus `subject: {photo, face}` for faces. Photos are identifiers only. Cover comparisons include `question.current`, the photo ID of the current cover.
 
-Series questions have a `kind` from `width-1` (closest) to `width-5` (most varied). The first ID in `photos` is the proposed cover. The choices are `compact`, `all`, `different` and `unsure`.
+Series questions have a `kind` from `width-1` (closest) to `width-5` (most varied). The first ID in `photos` is the proposed cover. Offered `choices` tokens are: `documents` (`document`, `screenshot`, `ordinary`, `unsure`), `nudity` (`hide`, `keep`, `unsure`), `faces` (`yes`, `other`, `outside`, `unsure`), `series` (`compact`, `all`, `different`, `unsure`), and `covers` (`first`, `second`, `third`, `current`, `unsure`, subset offered per question).
 
 #### GET /api/admin/training/photo/<id>/preview
 Private, uncached JPEG for a current question or a listed filter hold. For closed cards wait for an explicit Show action before fetching. Cover the next card again.

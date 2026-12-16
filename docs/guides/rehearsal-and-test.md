@@ -4,7 +4,7 @@ summary: Rehearsal script for a fresh assistant on a made-up family (including d
 type: flow
 audience: [family, developer, agent]
 sources: [scripts/rehearse-install.py, scripts/try-demo.py, album/home_album.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/training.py, album/hosting/series_rounds.py, album/hosting/other_faces.py, album/hosting/auto_name.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/cover_rounds.py, album/restore_check.py]
-verified: d75e9ee
+verified: 29113c8
 ---
 
 # Fresh-agent rehearsal and owner test script
@@ -40,14 +40,14 @@ Start from a clean checkout of `main` in a temporary workspace with Python 3.12+
    ```sh
    album/.venv/bin/python scripts/rehearse-install.py
    ```
-3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback with a throwaway admin password created via `shared_edits.py add-admin`).
+3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback with a throwaway admin password created via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`, or `album/hosting/shared_edits.py add-admin <name> --db <folder>/album.sqlite3`).
 4. Stop the album, restart it with the same folder, sign in to `/admin.html`, and confirm `/api/health`, `/api/admin/ready`, `/`, and `/tv.html` all answer cleanly.
 
 ### 2. Made-up family groups, Takeout preview and first import
 
 1. In **Admin → Family**, verify member groups (`family`, `relatives`, `friends`, `pets`) save and survive reload, and appear correctly on the album page and `/tv.html`.
-2. Prepare a small synthetic photo set and a synthetic Google Takeout folder/ZIP (made-up drawings only, e.g. via `demo/weekend.mjs` and a synthetic Takeout directory with `.json` sidecars).
-3. Test the **"Only together with others"** (`withOthers`) rule on a member: verify a solo photo of that member is skipped, while a group photo with an included member is selected, and a photo carrying a `"Keep out"` person is always blocked.
+2. Prepare a small synthetic photo set and a synthetic Google Takeout folder/ZIP (made-up drawings only, e.g. `node demo/weekend.mjs <new-dir>` — metadata lives in `weekend.json`, not embedded EXIF — plus a synthetic Takeout directory with `.json` sidecars).
+3. Test the **"Only together with others"** (`withOthers`) and Takeout rules in an import app (these rules run in the desktop importers, not on `/upload.html`; for a headless check without a GUI or real library, run `swift run ImportChecks` on macOS or `dotnet run --project windows/Checks` on Windows): verify a solo photo of a `withOthers` member is skipped, a group photo with an included member is selected, and a photo carrying a `"Keep out"` person is always blocked.
 4. Import one batch (via an import app or `/upload.html`) into the made-up album:
    - Confirm visible events and trips form as described in [Events and trips](../flows/events-and-trips.md).
    - Confirm doubtful documents or look-alikes wait in **Sort imports** and never reach the public album or TV.
@@ -64,13 +64,13 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 2. **Privacy (optional worker):**
    - On a fresh install without a `privacy/` folder, verify the optional privacy worker is off by default and does not fail uploads or block other modules.
 3. **Series:**
-   - Open a five-width series round (`width-1` through `width-5`) and answer a full round (`compact`, `all`, `different`, `unsure`); finishing the round starts the background stacks run (`GET /api/admin/training/series/runs`).
-   - Confirm **Collapse** starts on by default (`collapse: true`) and can be switched off and saved when testing uncollapsed stacks.
-   - Open **Undo** on a completed stacks run and confirm the dialog explains which groups will be restored and why any later-edited or already-undone groups are skipped.
+   - Open a series round (`width-1` through `width-5`, depending on the burst widths present in the test album) and answer a full round (`compact`, `all`, `different`, `unsure`); finishing the round starts the background stacks run (`GET /api/admin/training/series/runs`).
+   - Confirm **Collapse** is offered by default (`collapse: true` on `GET /api/admin/series/wider` and `GET /api/admin/event-series/<id>`) and that uncollapsed handling (**Keep all separately** or **Hide extra frames**) can be chosen per review group.
+   - Run **Undo** on a completed stacks run and confirm the post-undo message reports restored stacks and why any later-edited or already-undone groups were skipped (`laterEdit`, `laterUndo`, `changed`).
    - Make a deliberate cover or stack correction in **Groups and covers** and confirm the series module keeps manual choices intact on subsequent runs.
 4. **People (optional background reader, Other faces, Automatic naming, Forget & Restore):**
    - Confirm the optional background face reader is off by default on a fresh installation and leaves the rest of the album working.
-   - With a synthetic face index/readings fixture, confirm:
+   - With a test-only synthetic face fixture (a real background reader needs both `OURDAYS_FACE_PYTHON` as an absolute interpreter path and `OURDAYS_FACE_MODELS` as an absolute directory path; for a no-weights rehearsal from `album/`, run `album/.venv/bin/python -B -m unittest test_admin.PersonalNamingTests test_admin.RecurringFacesTests` — keep synthetic fixtures in test albums only), confirm:
      - **Other faces** lists recurring unnamed groups (`>= 2` events) with up to 6 examples, names only ticked examples, and supports **Later**, **Not a relative**, and **Return**.
      - **Automatic naming** requires a `100+`-photo independent blind check with `0` mistakes before the per-person opt-in switch can be enabled; toggling off or answering `no` on one follow-up control immediately pauses that person and removes their system names from family views (`/api/library/year/<yyyy>`) while keeping library tags and manual confirmations visible.
      - **Forget** previews counts before confirming, removes learned examples, confirmations, system names and prints for that person without altering original photos or library labels, and restoring a pre-Forget backup pauses recognition until the administrator chooses **Reapply** or **Clear** (`POST /api/admin/people/auto-name/recover`).
@@ -86,7 +86,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 ### 5. Backup and restore rehearsal
 
 1. Configure a second empty local folder under **Admin → Backup** and run a backup.
-2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir> --scratch <scratch-dir> --port 8779` (pick any free loopback port so it cannot collide with a running album on default `8770`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `jobsSHA256`).
+2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir>/album-backup --scratch <scratch-dir>` (point `--backup` at the `album-backup` child folder holding `ALBUM-BACKUP.json`; the `--backup` drill picks a free loopback port internally, while `--port` is only used with `--live-db`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `checkpointsSHA256`).
 3. Restore the backup into a separate clean folder, start the service on a different loopback port, and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match, while filter auto-hide switches start off (`enabled: false`) after restore.
 4. Stop all temporary servers and delete the temporary rehearsal folders.
 

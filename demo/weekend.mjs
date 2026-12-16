@@ -1,6 +1,6 @@
 // Run with Node. The inputs below are the entire library.
 import { deflateSync } from 'node:zlib'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -128,7 +128,7 @@ export function generate(dir) {
   for (const p of photos) writeFileSync(join(dir, p.file), draw(p), { flag: 'wx' })
   writeFileSync(join(dir, 'weekend.json'), JSON.stringify({ members, photos }, null, 2), { flag: 'wx' })
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv.length !== 3) throw Error('Supply a new output directory')
   generate(process.argv[2])
 }
