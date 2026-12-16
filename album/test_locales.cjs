@@ -2770,6 +2770,8 @@ for(const lang of ['en','uk']){
   const insuffFew=ctx.trainingAuditLine({state:'insufficient',checked:15,planned:15,candidates:15,errors:0,bound:0.18,target:0.05,minimum:60});
   assert.ok(insuffFew.includes(tooFewPhrase)&&insuffFew.includes('15')&&insuffFew.includes('60'),insuffFew);
   assert.doesNotMatch(insuffFew,/%/);
+  const insuffFewErr=ctx.trainingAuditLine({state:'insufficient',checked:15,planned:15,candidates:15,errors:2,bound:0.30,target:0.05,minimum:60});
+  assert.ok(insuffFewErr.includes(tooFewPhrase)&&insuffFewErr.includes(uk?'помилок: 2':'errors: 2'),insuffFewErr);
 
   const pausedFew=ctx.trainingAuditLine({state:'paused',errors:0,planned:0,candidates:20,minimum:60});
   assert.ok(pausedFew.includes(tooFewPhrase)&&pausedFew.includes('20')&&pausedFew.includes('60'),pausedFew);
@@ -2778,11 +2780,48 @@ for(const lang of ['en','uk']){
    {module:'documents',revision:2,version:1,rounds:1,answers:10,pending:0,state:'idle',hiddenCount:0,ocr:true,running:false,
     audit:{state:'none',checked:0,planned:0,candidates:12,minimum:60,errors:0,bound:null,target:0.05}},
    {module:'nudity',revision:2,version:1,rounds:1,answers:10,pending:0,state:'idle',hiddenCount:0,running:false,
-    audit:{state:'none',checked:0,planned:0,candidates:60,minimum:60,errors:0,bound:null,target:0.05}}
+    audit:{state:'none',checked:0,planned:0,candidates:60,minimum:60,errors:0,bound:null,target:0.05}},
+   {module:'faces',revision:1,version:0,rounds:0,answers:0,pending:0,state:'idle',running:false,readerConfigured:false,
+    audit:{state:'none',checked:0,planned:0,candidates:0}}
   ],jobs:{}};drawTrainingCards();`,ctx);
   const cardsHtml=nodes['#training-cards'].innerHTML;
   assert.ok(cardsHtml.includes(tooFewPhrase),cardsHtml);
   assert.doesNotMatch(cardsHtml,/data-training-act="audit" data-module="documents"/);
   assert.match(cardsHtml,/data-training-act="audit" data-module="nudity"/);
+  const noReaderPhrase=uk?'Зчитувач облич не налаштовано.':'No face reader set up.';
+  assert.ok(cardsHtml.includes(noReaderPhrase),cardsHtml);
+  // Note only appears when readerConfigured === false (never when true or absent).
+  vm.runInContext(`trainingState={modules:[
+   {module:'faces',revision:1,version:0,rounds:0,answers:0,pending:0,state:'idle',running:false,readerConfigured:true,
+    audit:{state:'none',checked:0,planned:0,candidates:0}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  assert.ok(!nodes['#training-cards'].innerHTML.includes(noReaderPhrase));
+  vm.runInContext(`trainingState={modules:[
+   {module:'faces',revision:1,version:0,rounds:0,answers:0,pending:0,state:'idle',running:false,
+    audit:{state:'none',checked:0,planned:0,candidates:0}}
+  ],jobs:{}};drawTrainingCards();`,ctx);
+  assert.ok(!nodes['#training-cards'].innerHTML.includes(noReaderPhrase));
+
+  // (c) Other faces omits faces on all non-naming actions (later, not_relative, return) even when boxes are ticked.
+  const otherCalls=[];
+  nodes['#training-error']=el();
+  ctx.fetch=async(url,opts={})=>{
+   otherCalls.push({url,body:opts.body?JSON.parse(opts.body):null});
+   if(url==='/api/admin/people/other-faces/decide')return res(200,{ok:true});
+   return res(200,{revision:'rev-1',total:0,offset:0,items:[]});
+  };
+  const tickedCard={dataset:{otherGroup:'g-1',otherPhotos:'4'},
+   querySelectorAll:()=>[{dataset:{otherFace:'101'},disabled:false}],
+   querySelector:sel=>sel==='[data-other-member]'?{value:'anna'}:null};
+  for(const act of ['later','not_relative','return']){
+   otherCalls.length=0;
+   await ctx.decideOtherFace(tickedCard,act);
+   assert.equal(otherCalls[0].url,'/api/admin/people/other-faces/decide');
+   assert.equal(otherCalls[0].body.action,act);
+   assert.equal('faces' in otherCalls[0].body,false,act);
+  }
+  otherCalls.length=0;
+  await ctx.decideOtherFace(tickedCard,'assign');
+  assert.deepEqual(otherCalls[0].body.faces,['101']);
  });
 }
