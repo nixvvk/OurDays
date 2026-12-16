@@ -181,6 +181,8 @@ def dashboard(db, admin=None, *, begin=False):
             state IN ('queued','working') AND retry LIKE 'round:%' ORDER BY id LIMIT 1""", (m,)).fetchone()
         modules.append(dict(module=m, revision=rev, version=version, rounds=rounds, answers=answers,
                             pending=count, state='review' if count else 'idle', audit=audit, running=running or bool(job)))
+        if m in ('faces', 'series') and version == 1:
+            modules[-1]['startingParameters'] = True
         if job:
             modules[-1]['progress'] = dict(done=job[0], total=job[1])
         if m in filter_audit.FILTERS:

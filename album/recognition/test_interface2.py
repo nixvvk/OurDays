@@ -23,6 +23,24 @@ class InterfaceTests(unittest.TestCase):
         self.data.update(interface=2, saved=[])
         self.shape = {p: (800, 600) for p in self.readings}
 
+    def test_review_alternative_preserves_the_original_gate_and_never_grants_eligibility(self):
+        from .matcher import Evidence, Gallery
+        self.data['rule'].update(score=.68, margin=.10, wideReview=[.52, .20])
+        def result(score, other, count=3):
+            ranking = [Evidence(1, score, tuple(range(count))), Evidence(2, other, (4, 5, 6))]
+            with patch.object(Gallery, 'rank', return_value=iter([ranking]*200)):
+                output = plan(self.data, self.readings, self.shape)
+            self.assertEqual(output['names'], [])
+            self.assertTrue(all(p['automatic']=='off' for p in output['people'].values()))
+            row = next(r for r in output['faces'] if r['photo']=='80')
+            return row['suggestion']['strength'], row['eligible']
+        self.assertEqual(result(.55, .30), ('sure', None))
+        self.assertEqual(result(.55, .36), ('ask', None))
+        self.assertEqual(result(.55, .30, 2), ('ask', None))
+        self.assertEqual(result(.70, .56), ('sure', 'a'))
+        del self.data['rule']['wideReview']
+        self.assertEqual(result(.55, .30), ('ask', None))
+
     def test_failed_picture_has_no_candidate_but_keeps_its_saved_position_unplaced(self):
         self.readings['80'] = []
         self.shape['80'] = (None, None)

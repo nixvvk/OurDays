@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — More face suggestions from the start
+
+The people page proposes more faces for you to confirm from the first import, without naming anyone automatically. Series grouping starts from refitted built-in numbers. Checked: the recognition and admin tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Starting privacy rule
 
 New uploads that might be private now wait for you on broader evidence than the three exposure zones. Photos already in the album are only asked about, never hidden automatically. Your answers adjust the rule within small, safe steps. Checked: the upload and admin tests. No deployment.

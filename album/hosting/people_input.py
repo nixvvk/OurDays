@@ -135,7 +135,8 @@ def snapshot(admin, rule=None):
     for p in missing | conflicts:
         del photos[p], files[p], calendar[p]
     data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
-                rule=rule or dict(version='review-1', score=.68, margin=.10, line=.40, calibrate=True), saved=saved, hints=[])
+                rule=rule or dict(version='review-2', score=.68, margin=.10, line=.40,
+                                  wideReview=[.52, .20], calibrate=True), saved=saved, hints=[])
     payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar)
