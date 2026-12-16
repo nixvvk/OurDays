@@ -40,7 +40,7 @@ Start from a clean checkout of `main` in a temporary workspace with Python 3.12+
    ```sh
    album/.venv/bin/python scripts/rehearse-install.py
    ```
-3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback with a throwaway admin password created via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`, or `album/hosting/shared_edits.py add-admin <name> --db <folder>/album.sqlite3`).
+3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback with a throwaway admin password created via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`).
 4. Stop the album, restart it with the same folder, sign in to `/admin.html`, and confirm `/api/health`, `/api/admin/ready`, `/`, and `/tv.html` all answer cleanly.
 
 ### 2. Made-up family groups, Takeout preview and first import
@@ -70,7 +70,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
    - Make a deliberate cover or stack correction in **Groups and covers** and confirm the series module keeps manual choices intact on subsequent runs.
 4. **People (optional background reader, Other faces, Automatic naming, Forget & Restore):**
    - Confirm the optional background face reader is off by default on a fresh installation and leaves the rest of the album working.
-   - With a test-only synthetic face fixture (a real background reader needs both `OURDAYS_FACE_PYTHON` as an absolute interpreter path and `OURDAYS_FACE_MODELS` as an absolute directory path; for a no-weights rehearsal from `album/`, run `album/.venv/bin/python -B -m unittest test_admin.PersonalNamingTests test_admin.RecurringFacesTests` — keep synthetic fixtures in test albums only), confirm:
+   - With a test-only synthetic face fixture (a real background reader needs both `OURDAYS_FACE_PYTHON` as an absolute interpreter path and `OURDAYS_FACE_MODELS` as an absolute directory path; for a no-weights rehearsal from `album/`, run `.venv/bin/python -B -m unittest test_admin.PersonalNamingTests test_admin.RecurringFacesTests` — keep synthetic fixtures in test albums only), confirm:
      - **Other faces** lists recurring unnamed groups (`>= 2` events) with up to 6 examples, names only ticked examples, and supports **Later**, **Not a relative**, and **Return**.
      - **Automatic naming** requires a `100+`-photo independent blind check with `0` mistakes before the per-person opt-in switch can be enabled; toggling off or answering `no` on one follow-up control immediately pauses that person and removes their system names from family views (`/api/library/year/<yyyy>`) while keeping library tags and manual confirmations visible.
      - **Forget** previews counts before confirming, removes learned examples, confirmations, system names and prints for that person without altering original photos or library labels, and restoring a pre-Forget backup pauses recognition until the administrator chooses **Reapply** or **Clear** (`POST /api/admin/people/auto-name/recover`).
