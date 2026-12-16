@@ -4,6 +4,8 @@ import hashlib
 import http.client
 import json
 import os
+import platform
+import sysconfig
 from pathlib import Path
 import shutil
 import subprocess
@@ -99,11 +101,44 @@ def packages(python, lock, cache, *, offline=False, download_only=False):
         subprocess.run(cmd, check=True)
 
 
+def supported(system, cpu, python, release, bits, free_threaded):
+    # Intersection of the pinned binary wheel tags in workers.lock.
+    if bits != 64 or free_threaded or python not in ((3,12),(3,13),(3,14)):
+        return False
+    if system == "win32":
+        return cpu in ("amd64","x86_64")
+    if system == "darwin":
+        return release >= (15,) and (cpu == "arm64" or (cpu == "x86_64" and python <= (3,13)))
+    return system == "linux" and cpu in ("x86_64","aarch64") and release >= (2,28)
+
+
+def check_platform():
+    cpu = platform.machine().lower()
+    version = ""
+    if sys.platform == "linux":
+        try:
+            version = os.confstr("CS_GNU_LIBC_VERSION").split()[-1]
+        except (AttributeError, OSError, ValueError, IndexError):
+            pass
+    elif sys.platform == "darwin":
+        version = platform.mac_ver()[0]
+    elif sys.platform == "win32":
+        cpu = sysconfig.get_platform().lower().removeprefix("win-")
+    numbers = tuple(int(v) for v in version.split(".")[:2] if v.isdigit())
+    if sys.implementation.name != "cpython" or not supported(
+            sys.platform,cpu,sys.version_info[:2],numbers,sys.maxsize.bit_length()+1,
+            sysconfig.get_config_var("Py_GIL_DISABLED")):
+        raise ValueError("No compatible pinned reader wheels. Use Python 3.12 for the readers, or --manual-readers. "
+                         "See SETUP.md for supported computers. / Для зчитувачів виберіть Python 3.12 "
+                         "на сумісній системі або --manual-readers.")
+
+
 def notice():
-    readers.say("Local readers, about 660 MB plus Python wheels. NudeNet 3.4.2 has conflicting licence "
+    readers.say("Local readers, download about 660 MB of models plus Python wheels, about 1.9 GB installed. "
+                "NudeNet 3.4.2 has conflicting licence "
                 "information (MIT / AGPL-3). Review THIRD-PARTY-NOTICES.md before use. "
                 "Use --manual-readers to skip automatic model downloads.",
-                "Моделі займають приблизно 660 МБ. Дані про ліцензію NudeNet 3.4.2 суперечливі "
+                "Завантаження моделей — близько 660 МБ плюс пакети Python. Після встановлення — близько 1,9 ГБ. Дані про ліцензію NudeNet 3.4.2 суперечливі "
                 "(MIT / AGPL-3). Див. THIRD-PARTY-NOTICES.md. Пропустити — --manual-readers.")
     sys.stdout.flush()
     sys.stderr.flush()
@@ -185,12 +220,18 @@ def main():
     args = parser.parse_args()
     if args.download_only is not None and sys.version_info >= (3, 12):
         try:
+            check_platform()
             download(args.download_only.expanduser().resolve())
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
             raise SystemExit(f"Download failed. Retry with the same folder. {error}") from None
         return
     if sys.prefix == sys.base_prefix or sys.version_info < (3, 12):
         raise SystemExit("Run in a Python 3.12+ virtual environment / Потрібне віртуальне середовище Python 3.12+")
+    if not args.manual_readers:
+        try:
+            check_platform()
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
     try:
         install(Path.home() / ".ourdays-readers", readers.MARKER,
                 workers_only=args.workers_only, manual=args.manual_readers, readers_folder=args.readers_folder)

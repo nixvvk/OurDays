@@ -88,6 +88,13 @@ def listener(args, parser):
     return config
 
 
+def check_readers(args):
+    if not args.manual_readers:
+        sys.path.insert(0,str(SOURCE / "album"))
+        import setup_readers
+        setup_readers.check_platform()
+
+
 def main():
     console_output()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -147,6 +154,7 @@ def main():
             parser.error("Choose a separate --port for each named instance")
         args.folder = args.folder or Path.home() / ("OurDaysAlbum" + suffix)
         config = listener(args, parser)
+        check_readers(args)
         capacity((root, 512 if args.manual_readers else 4096), (Path(config["folder"]), 128))
         from functools import partial
         install(root, config, args.family.expanduser(), args.boot,
@@ -167,6 +175,7 @@ def main():
                     args.proxy_url = home_album.proxy_origin(args.proxy_url)
                     if manager.config["https"] or not manager.config["this_computer_only"]:
                         parser.error("Use update --proxy-url only for an existing loopback HTTP listener")
+                check_readers(args)
                 capacity((root, 512 if args.manual_readers else 4096))
                 candidate = stage(root, manager.config["https"], manual_readers=args.manual_readers,
                                   readers_folder=args.readers_folder)
