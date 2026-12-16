@@ -18,7 +18,7 @@ def migrate(db):
 
 def refusals(db):
     out = defaultdict(list)
-    for p,raw in db.execute("SELECT photo,box FROM person_forgotten ORDER BY face"):
+    for p,raw in db.execute("SELECT photo,box FROM person_forgotten ORDER BY face,photo,box"):
         out[p].append(json.loads(raw))
     return dict(out)
 
@@ -84,6 +84,11 @@ def targets(people, db, member):
 def attach(db,path,alias):
     if path.is_symlink() or path.stat().st_nlink!=1:
         raise ValueError('Unsafe index')
+    for _,name,attached in db.execute('PRAGMA database_list'):
+        if name==alias:
+            if not Path(attached).samefile(path):
+                raise FileExistsError
+            return
     db.execute(f'ATTACH DATABASE ? AS {alias}',(str(path),))
     db.execute(f'PRAGMA {alias}.secure_delete=ON')
 
@@ -186,12 +191,18 @@ def request(admin, member, data, actor):
             raise FileExistsError
         if data is None:
             return dict(revision=revision,member=member,**counts)
+        if __package__:
+            from . import forget_history as history
+        else:
+            import forget_history as history
+        history.attach(db,history.path(admin.store))
         schemas = prepare(people,db)
         with db:
             db.execute('BEGIN IMMEDIATE')
             if (revision != data.get('revision') or start != people.db_stamp(db)
                     or epoch != db.execute('PRAGMA main.data_version').fetchone()):
                 raise FileExistsError
+            history.record(db,member,rows)
             erase(people,db,member,rows,schemas)
             db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
                         VALUES(?,'person-automatic','','','forget',?)""",(now(),actor))

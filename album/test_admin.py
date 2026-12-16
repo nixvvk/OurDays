@@ -1614,6 +1614,144 @@ class PersonalNamingTests(AdminBase):
   with opened(Path(str(admin.store.db)+'.readings-v2.sqlite3')) as cache:
    self.assertEqual(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-a'").fetchone()[0]),[])
    self.assertTrue(json.loads(cache.execute("SELECT faces FROM readings WHERE photo='photo-b'").fetchone()[0]))
+ def test_forget_history_does_not_activate_or_deactivate_upload_screening(self):
+  from hosting import forget_history,uploads
+  admin=self.server.admin
+  self.server.backup.album_id()
+  forget_history.inspect(admin,restored=True)
+  self.assertTrue(forget_history.path(admin.store).is_file())
+  for enabled in (False,True):
+   if enabled:
+    with opened(admin.store.db) as db:db.execute('INSERT INTO privacy_gate VALUES(1)')
+   store=uploads.UploadStore(self.root,admin.store.db,start_worker=False)
+   try:
+    with opened(admin.store.db) as db:
+     self.assertEqual(bool(db.execute('SELECT 1 FROM privacy_gate').fetchone()),enabled)
+    self.assertEqual(store.screening is not None,enabled)
+   finally:
+    store.close()
+
+ def test_history_upgrade_preserves_existing_refusals(self):
+  from hosting import forget,forget_history
+  with opened(':memory:') as db:
+   forget.migrate(db)
+   db.execute("INSERT INTO person_forgotten VALUES(3,'photo-a','null')")
+   forget_history.migrate(db)
+   db.execute("INSERT OR REPLACE INTO person_forgotten VALUES(3,'photo-b','[1,2,3,4]')")
+   self.assertEqual(forget.refusals(db),{'photo-a':[None],'photo-b':[[1,2,3,4]]})
+
+ def test_reapply_reads_legacy_labels_before_first_review_after_restart(self):
+  self.restored_legacy(999)
+
+ def test_reapply_handles_a_legacy_id_reused_on_another_photo(self):
+  self.restored_legacy(2)
+
+ def restored_legacy(self,recorded_id):
+  from hosting import forget_history as history
+  self.login()
+  admin=self.server.admin
+  self.people=admin.people
+  PeopleReviewTests.index(self)
+  year=self.root/'assets/year.json'
+  page=json.loads(year.read_text(encoding='utf-8'))
+  page['events'][0]['photos'][1]['people']=['Anna']
+  year.write_text(json.dumps(page),encoding='utf-8')
+  admin.store.catalog_key=None
+  with opened(admin.store.db) as db:
+   history.attach(db,history.path(admin.store))
+   history.record(db,'anna',[(recorded_id,'photo-a',[.8,.8,.1,.1])])
+   db.execute('DELETE FROM forget_history')
+  history.inspect(admin,restored=True)
+  result=self.request(self.api)[1]
+  self.assertFalse(getattr(self.people,'anchors',{}))
+  data=dict(action='reapply',retry='legacy',revision=result['revision'],confirm=True)
+  self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  with opened(admin.store.db) as db, opened(self.people.path) as index:
+   self.assertEqual(db.execute('SELECT photo FROM person_forgotten ORDER BY photo').fetchall(),
+                    [('photo-a',),('photo-b',)])
+   self.assertEqual(db.execute("SELECT face FROM person_forgotten WHERE photo='photo-b'").fetchone(),(2,))
+   self.assertEqual(index.execute('SELECT id FROM face ORDER BY id').fetchall(),[(1,),(3,)])
+  self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+
+ def test_restore_cannot_resurrect_a_forgotten_person(self):
+  from hosting import forget_history as history
+  self.index()
+  self.login()
+  admin=self.server.admin
+  self.server.backup.album_id()
+  original=self.root/'before.sqlite3'
+  with opened(admin.people.path) as index,opened(admin.store.db) as db, opened(original) as copy:
+   i=index.execute("SELECT id FROM face WHERE photo='photo-a'").fetchone()[0]
+   db.execute("INSERT INTO person_choice VALUES(?,'photo-a','confirm','anna',1,'user','time','')",(i,))
+   db.execute("INSERT INTO person_choice VALUES(2,'photo-c','confirm','ben',2,'user','time','')")
+   db.execute("INSERT INTO person_audit VALUES('ben','rule',0,100,100,'passed',1)")
+   db.commit()
+   db.backup(copy)
+  path=self.api+'/forget'
+  rev=self.request(path+'?member=anna')[1]['revision']
+  self.assertEqual(self.request(path,dict(member='anna',retry='forget-2',revision=rev,confirm=True))[0],200)
+  with opened(admin.store.db) as db,opened(original) as copy:copy.backup(db)
+  history.inspect(admin,restored=True)
+  result=self.request(self.api)[1]
+  self.assertEqual(result['recovery']['count'],1)
+  self.assertEqual(result['people'],[])
+  self.assertEqual(self.request('/api/admin/people')[0],409)
+  self.assertEqual(self.server.backup.status()['recovery'],result['recovery'])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT enabled FROM person_audit').fetchone()[0],0)
+  data=dict(action='reapply',retry='protect',revision=result['revision'],confirm=True)
+  phases=[]
+  attach,targets=history.forget.attach,history.forget.targets
+  def observe(db,path,alias):
+   phases.append(db.in_transaction)
+   return attach(db,path,alias)
+  def inspect_targets(people,db,member):
+   phases.append(db.in_transaction)
+   return targets(people,db,member)
+  with patch.object(history.forget,'attach',observe),patch.object(history.forget,'targets',inspect_targets):
+   self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  self.assertTrue(phases)
+  self.assertFalse(any(phases))
+  history.inspect(admin)
+  self.assertNotIn('recovery',self.request(self.api)[1])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT member FROM person_choice').fetchall(),[('ben',)])
+   self.assertEqual(db.execute('SELECT face FROM person_forgotten').fetchall(),[(i,)])
+  # A new computer without the current ledger cannot certify the old examples.
+  history.path(admin.store).rename(self.root/'away.sqlite3')
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO settings VALUES('restore.pending','true','2030-07-14')")
+  self.server.backup.initialize_generation()
+  history.inspect(admin)
+  self.assertEqual(self.server.backup.status()['recovery']['at'],'2030-07-14')
+  self.assertTrue(self.server.backup.status()['recovery']['missing'])
+  self.assertNotIn('recovery',self.request(self.api)[1])
+  with opened(admin.store.db) as db:
+   self.assertEqual(db.execute('SELECT member FROM person_choice').fetchall(),[('ben',)])
+   self.assertTrue(db.execute('SELECT * FROM person_birthday').fetchall())
+  with opened(history.path(admin.store)) as ledger:
+   self.assertEqual(ledger.execute("SELECT member FROM request").fetchall(),[('anna',)])
+  with opened(admin.store.db) as db,opened(original) as copy:copy.backup(db)
+  history.inspect(admin,restored=True)
+  result=self.request(self.api)[1]
+  with opened(admin.people.path) as index,opened(admin.store.db) as db:
+   other=index.execute("SELECT id FROM face WHERE photo='photo-b'").fetchone()[0]
+   index.execute('INSERT INTO edge VALUES(?,?,.9)',(other,other))
+   index.execute('INSERT INTO hint VALUES(?,?,.9,.2)',(other,other))
+   index.execute("INSERT OR REPLACE INTO proposal VALUES(?,'ben','ask')",(other,))
+   db.execute("INSERT INTO person_rejected VALUES(?,'photo-b','ben')",(other,))
+  data.update(retry='clear-history',revision=result['revision'],action='clear')
+  self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  self.assertEqual(self.request(self.api+'/recover',data)[0],200)
+  with opened(admin.people.path) as index,opened(admin.store.db) as db:
+   for table in ('edge','hint','proposal','face','image'):
+    self.assertFalse(index.execute('SELECT * FROM '+table).fetchall(),table)
+   self.assertEqual(index.execute('SELECT version FROM snapshot').fetchone(),('',))
+   self.assertFalse(db.execute('SELECT * FROM person_rejected').fetchall())
+   self.assertIn('T',db.execute("SELECT at FROM admin_log WHERE kind='recovery'").fetchone()[0])
+  with opened(admin.store.db) as db:
+   self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
+   self.assertTrue(db.execute('SELECT * FROM person_birthday').fetchall())
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)

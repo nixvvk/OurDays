@@ -234,7 +234,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 | Administrator name, password | up to 30 characters; 10 to 1,000 |
 | Sign-in | 12 hours; 5 wrong passwords in 15 minutes lock everyone |
 | Backup | one run at a time; a daily run; 7 database copies; stalled after 15 minutes without progress |
-| Database | Schema 12 keeps refusals across recognition rebuilds. A newer schema is refused. |
+| Database | Schema 13 reconciles later Forget requests on restore. A newer schema is refused. |
 | Methods | `GET` and `POST` only |
 | Import app questions | 2,000 photos per `known` call |
 
@@ -257,3 +257,19 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads te
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.
+
+### Restoring People decisions
+
+The album database includes the Forget requests made before the backup.
+The service also keeps a private copy under `recognition-history/` beside the database.
+The managed removal tool keeps this folder for later restores.
+Keep this folder separate from the public site. Carry it to the new computer
+if it survives a disk failure. Preserve later requests when restoring an older copy.
+
+If the private copy holds newer requests for the same album, the administrator must
+reapply them or clear recognition data. Recognition is paused until then.
+Reapplying removes the affected examples and prints. Automatic naming stays off
+until the administrator authorizes it again. The original source labels remain.
+
+If only the backup survives, the service uses its history and keeps recognition
+available. Check People for requests made after the backup date in the warning.

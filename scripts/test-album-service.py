@@ -234,6 +234,10 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         from contextlib import closing
         with closing(sqlite3.connect(readings)) as db:
             db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+        history = self.folder / "recognition-history"
+        history.mkdir()
+        self.assertIn(history, inventory(service, None)[1])
+        history.rmdir()
         self.assertIn(readings, inventory(service, None)[0])
         for ext in ('-journal', '-shm', '-wal'):
             sidecar = readings.with_name(readings.name + ext)

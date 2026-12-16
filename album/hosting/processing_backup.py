@@ -70,7 +70,9 @@ def proof(db, source_schema=None):
             ('person_system','SELECT face,photo,member,rule,created,control FROM person_system ORDER BY face'),
             ('person_rejected','SELECT face,photo,member FROM person_rejected ORDER BY face,member')]
     if schema >= 12:
-        decisions.append(('forgotten','SELECT face,photo,box FROM person_forgotten ORDER BY face'))
+        decisions.append(('forgotten','SELECT face,photo,box FROM person_forgotten ORDER BY face,photo,box'))
+    if schema >= 13:
+        decisions.append(('history','SELECT token,member,created,scope FROM forget_history ORDER BY token'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
     return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),

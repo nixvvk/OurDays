@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Restoring an old backup does not bring forgotten faces back
+
+If you restore a backup made before you asked the album to forget someone, face recognition pauses until you apply that request again or clear the recognition data. Checked: the service and home-service tests with made-up backups. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Forget a person in face recognition
 
 "Forget" removes what the album learned about a person, keeps your own labels, and stops the album from learning those faces again. You see what will be removed before you confirm. Checked: the service tests with made-up data. No deployment.
