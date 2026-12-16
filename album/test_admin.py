@@ -3362,19 +3362,27 @@ class SeriesReviewTests(AdminBase):
   key=self.request('/api/admin/series')[1]['series'][0]['id']
   admin=self.server.admin
   acquire=admin.locked_events
-  attempts=[]
+  attempted=threading.Event()
+  waiters=[]
   def score():
    guard=self.server.uploads.processing_commit
-   if not guard.acquire(blocking=False):return False
+   entered=guard.acquire(blocking=False)
+   attempted.set()
+   if entered:
+    guard.release()
+    return 'too early'
+   if not guard.acquire(timeout=5):return 'never released'
    guard.release()
-   return True
+   return 'after decision'
   def snapshot(db):
-   attempts.append(writer.submit(score).result(timeout=5))
+   waiters.append(writer.submit(score))
+   if not attempted.wait(5):raise AssertionError('No score attempted')
    return acquire(db)
   with ThreadPoolExecutor(1) as writer,patch.object(admin,'locked_events',side_effect=snapshot):
    self.assertEqual(self.request('/api/admin/series/decide',dict(series=key,keep=['photo-s1']))[0],200)
-   self.assertEqual(attempts,[False])
-   self.assertTrue(writer.submit(score).result(timeout=5))
+   # Observe the same waiter. A different worker may already own the lock
+   # by the time the client reads the HTTP response.
+   self.assertEqual([w.result(timeout=6) for w in waiters],['after decision'])
  def insert_stack(self,first,second):
   with opened(self.server.store.db) as db:
    db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('prior','burst',?,?,'original')",

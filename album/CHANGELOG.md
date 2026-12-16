@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — A steadier series test
+
+A series test that sometimes failed on Windows now waits for exactly one worker. Nothing changes for the family. Checked: the series tests on Linux and Windows. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Better event covers, never over your own choice
 
 After a cover round, the album may replace a cover with a clearly better photo, but never a cover you picked yourself. Each such change can be undone. Checked: the service tests and the cover pages in English and Ukrainian. No deployment.
