@@ -413,6 +413,34 @@ def build(*args, **kwargs):
     def test_healthy_update_then_failed_upgrade(self):
         self.exercise()
 
+    def test_existing_loopback_migrates_with_rollback(self):
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        service = manager.Manager(self.root)
+        prior_job = read(self.root / "registration.json")
+        proxy = "https://photos.example.org"
+        def forwarded():
+            with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=8)) as conn:
+                conn.request("GET", "/api/import/info", headers={"Host": "photos.example.org",
+                             "X-Forwarded-Proto": "https", "X-Forwarded-For": "10.1.1.2"})
+                with conn.getresponse() as result:
+                    return result.status, result.read()
+        status, body = forwarded()
+        self.assertEqual(status, 403)
+        self.assertIn(b"--proxy-url", body)
+        bad = self.release("broken") / "album/home_album.py"
+        with bad.open("a", encoding="utf-8") as file:
+            file.write("\nraise RuntimeError('simulated activation failure')\n")
+        with self.assertRaisesRegex(RuntimeError, "Previous album restored"):
+            service.update("broken", proxy_url=proxy)
+        self.assertEqual(read(self.root / "config.json"), self.config)
+        self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+        self.release("second")
+        service.update("second", proxy_url=proxy)
+        self.assertEqual(forwarded()[0], 200)
+        self.assertEqual(read(self.folder / "family.json")["server"]["url"], proxy)
+        self.assertEqual(read(self.root / "registration.json"), prior_job)
+        self.assertEqual(manager.probe(manager.Manager(self.root).config, "second"), (1, 1))
+
     def test_proxy_health_restart_and_rollback(self):
         self.config["proxy_url"] = "https://pictures.example.org:9443"
         self.exercise()
@@ -445,6 +473,22 @@ def build(*args, **kwargs):
         self.assertEqual(manager.probe(self.config, "first"), (1, 1))
         self.assertFalse((self.folder / "https").exists())
         self.assertFalse(list(self.folder.rglob("*.key")))
+
+    def test_unusable_key_is_an_option_error_before_installation(self):
+        import contextlib, runpy
+        sys.path.insert(0, str(ROOT / "album"))
+        self.addCleanup(sys.path.pop, 0)
+        import home_album
+        cli = runpy.run_path(str(ROOT / "scripts/album-service.py"))
+        args = ["album-service.py", "install", "--https", "--lan", "--address",
+                "https://pictures.example.org:8770", "--cert-file", str(self.base / "missing.pem"),
+                "--key-file", str(self.base / "missing.key")]
+        out = io.StringIO()
+        with patch.object(home_album, "network_address", return_value="10.0.0.8"), \
+                patch.object(sys, "argv", args), patch("os.umask"), contextlib.redirect_stderr(out):
+            with self.assertRaises(SystemExit):
+                cli["main"]()
+        self.assertIn("PEM files", out.getvalue())
 
     def test_https_443_explains_both_choices_before_installation(self):
         result = subprocess.run([sys.executable, ROOT / "scripts/album-service.py", "install",

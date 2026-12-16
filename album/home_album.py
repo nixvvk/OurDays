@@ -120,7 +120,7 @@ def home_handler(base, client_check=home_address):
                     self.reply(403, {'error': 'Use a proxy on this computer only. Check Host, HTTPS and the home client address'})
                     return False
             elif any(key in self.headers for key in ('X-Forwarded-For', 'X-Forwarded-Proto', 'X-Real-IP')):
-                self.reply(403, {'error': 'Forwarded requests require proxy mode'})
+                self.reply(403, {'error': 'Start with --proxy-url https://photos.example.org for a proxy on this computer, or run album-service.py update --proxy-url with your HTTPS address'})
                 return False
             return super().allowed()
     return Home
@@ -361,6 +361,9 @@ def main():
     readers.activate()
     try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file)
     except OSError as e:
+        if e.errno == 13:
+            sys.exit('This account cannot bind the port. Use --proxy-url https://photos.example.org '
+                     'on this computer or --address https://photos.example.org:8770 with --port 8770.')
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise
     try:

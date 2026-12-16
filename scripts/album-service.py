@@ -71,6 +71,8 @@ def listener(args, parser):
         cert, key = (f.expanduser().absolute() for f in (args.cert_file, args.key_file))
         try:
             home_tls.own_context(cert, key, host, folder)
+        except ValueError as error:
+            parser.error(str(error))
         except OSError as error:
             parser.error(f"Cannot read both PEM files as the album account. Check read permission ({error.strerror})")
         config.update(cert_file=str(cert), key_file=str(key))
@@ -99,6 +101,7 @@ def main():
     create.add_argument("--lan", action="store_true", help="also accept home network connections over HTTPS")
     create.add_argument("--address", help="home HTTPS origin for --lan (default HTTPS port 443)")
     update = sub.add_parser("update", help="install the reviewed local Git commit with automatic rollback")
+    update.add_argument("--proxy-url", help="move a loopback installation behind a local HTTPS proxy")
     for action in (create, update):
         action.add_argument("--manual-readers", action="store_true",
                             help="Provide readers separately / Встановити зчитувачі окремо")
@@ -129,8 +132,14 @@ def main():
                 return
             if args.action == "update":
                 manager.active()
+                if args.proxy_url is not None:
+                    sys.path.insert(0, str(SOURCE / "album"))
+                    import home_album
+                    args.proxy_url = home_album.proxy_origin(args.proxy_url)
+                    if manager.config["https"] or not manager.config["this_computer_only"]:
+                        parser.error("Use update --proxy-url only for an existing loopback HTTP listener")
                 candidate = stage(root, manager.config["https"], manual_readers=args.manual_readers)
-                manager.update(candidate.name)
+                manager.update(candidate.name, proxy_url=args.proxy_url)
             elif args.action == "stop":
                 manager.stop()
                 print("Album stopped. Run start to resume.")

@@ -243,8 +243,11 @@ class Manager:
             raise
         (self.root / "resume.json").unlink()
 
-    def update(self, candidate):
+    def update(self, candidate, *, proxy_url=None):
         prior = self.active()
+        original = self.config
+        if proxy_url is not None and (original["https"] or not original["this_computer_only"]):
+            raise ValueError("A local HTTP backend is required")
         if prior == candidate:
             raise ValueError("A separate release is required")
         expected = probe(self.config, prior)
@@ -260,12 +263,18 @@ class Manager:
                 shutil.rmtree(scratch)
             raise
         try:
+            if proxy_url is not None:
+                self.config = dict(original, proxy_url=proxy_url, address=None)
+                write(self.root / "config.json", self.config)
             self.activate(candidate, expected)
         except BaseException as error:
             # Never overwrite edits made after activation, even on Ctrl+C.
             if read(self.job)["mode"] == "active":
                 raise
             self.pause()
+            if proxy_url is not None:
+                write(self.root / "config.json", original)
+                self.config = original
             self.folder.rename(scratch / "failed")
             (scratch / "before").rename(self.folder)
             self.activate(prior)

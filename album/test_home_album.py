@@ -287,6 +287,13 @@ class HomeAlbumTests(unittest.TestCase):
   with self.assertRaisesRegex(SystemExit,'HTTPS'):
    home_album.build(self.folder,source,port=0,this_computer_only=True)
 
+ def test_standalone_privileged_port_explains_the_alternatives(self):
+  import sys
+  from unittest.mock import patch
+  with patch.object(sys,'argv',['home_album.py','--https','--address','https://pictures.local']), \
+       patch('readers.activate'),patch.object(home_album,'build',side_effect=PermissionError(13,'Denied')):
+   with self.assertRaisesRegex(SystemExit,'--proxy-url.*:8770'):home_album.main()
+
  def test_proxy_is_explicit_and_https_port_is_unambiguous(self):
   self.assertEqual(home_album.listener_port(None,'https://album.local',True),443)
   self.assertEqual(home_album.listener_port(None,'https://pictures.example.org:8772',True),8772)
