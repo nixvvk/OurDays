@@ -58,6 +58,10 @@ The album names only the examples you selected. Use the one-person review to che
 
 A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and an upper error bound of about 3% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. A pass by itself leaves automatic naming off. Follow-up checks prefer pictures outside the sample. Rejecting a system name during a repeat check removes that name immediately. The check still runs to the end of its fixed sample. A later arrival or a changed face needs separate evidence.
 
+### Choosing independent examples
+
+The check skips scenes used for learning. It takes at most one face per person across events connected by stacks or copies. A child needs a confirmed example within two years. A confirmation dated before the person’s birth cannot serve as that example. Without a birthday, only years with a confirmed example qualify. Uncertain dates and ambiguous age boundaries go to review. A change to the model, examples or relevant birthday invalidates the old permission.
+
 ## Which source of a name wins
 
 A photo can carry a member's name from several places. The rules, in code order:

@@ -100,7 +100,7 @@ def build(db, database, readings, source, output, token):
         CREATE TABLE meta(version,generation);
         CREATE TABLE image(photo TEXT PRIMARY KEY,stamp,detections);
         CREATE TABLE face(id INTEGER PRIMARY KEY,photo REFERENCES image(photo) ON DELETE CASCADE,
-                          x,y,w,h,strong,vector,cluster,sample,uncertain);
+                          x,y,w,h,strong,vector,cluster,sample,uncertain,eligible,example);
         CREATE INDEX by_picture ON face(photo);
         CREATE TABLE edge(query,ref,score);
         CREATE TABLE hint(query,ref,score,gap);
@@ -110,7 +110,13 @@ def build(db, database, readings, source, output, token):
     """)
     db.execute('INSERT INTO meta VALUES(?,?)',(VERSION,token))
     db.execute('INSERT INTO snapshot VALUES(?)',(source.version,))
-    db.execute('INSERT INTO summary VALUES(?)',(json.dumps(output['people']),))
+    if __package__:
+        from .face_candidates import plan
+    else:
+        from face_candidates import plan
+    policies, targets = plan(source,output)
+    summary = {m:dict(stats,auditKey=policies[m]) for m,stats in output['people'].items()}
+    db.execute('INSERT INTO summary VALUES(?)',(json.dumps(summary),))
     groups, candidates, display = {}, {}, {}
     for number, group in enumerate(output['cards']+output['unknown'],1):
         for pos, ref in enumerate(group.get('members',group['faces'])):
@@ -148,8 +154,9 @@ def build(db, database, readings, source, output, token):
                     # An id from an open page must never drift to a different box.
                     material = json.dumps([p,version,x,y,w,h]).encode()
                     ident = 1+int(hashlib.sha256(material).hexdigest()[:15],16)
-                db.execute('INSERT INTO face VALUES(?,?,?,?,?,?,?,NULL,?,?,?)',
-                           (ident,p,x-w/2,y-h/2,w,h,int(item['strong']),groups.get(key,-ident),*display.get(key,(-1,0))))
+                db.execute('INSERT INTO face VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,?)',
+                           (ident,p,x-w/2,y-h/2,w,h,int(item['strong']),groups.get(key,-ident),*display.get(key,(-1,0)),
+                            targets.get(key),row.get('person')))
                 if key in candidates:
                     strength = (row.get('suggestion') or {}).get('strength','ask')
                     db.execute('INSERT INTO proposal VALUES(?,?,?)',(ident,candidates[key],strength))

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Face checks use only independent, correctly dated photos
+
+A check of the face suggestions for one person uses only strong suggestions, one photo per scene, and leaves out photos taken before that person was born. Changing a birthday or the examples cancels an earlier permission. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Per-person checks before any automatic naming
 
 Before the album may ever name a person by itself, a blind check must confirm the rule for that person. The check covers a fixed set of photos, and you have to switch it on yourself. One confirmed mistake pauses it. Automatic naming stays off. Checked: the service tests with made-up data. No deployment.
