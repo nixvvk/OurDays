@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Imported names are used the same way everywhere
+
+Names you approved when importing photos are used by face recognition exactly as the album shows them. A name you removed is not used. Checked: the service tests with made-up data. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — The admin page says when no face reader is set up
 
 The Training page says when no face reader is set up on this computer. "Later" and "Not a relative" in Other faces apply to the whole group. A small filter check shows any errors it found. Checked: the page tests in English and Ukrainian. No deployment.

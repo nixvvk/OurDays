@@ -715,6 +715,34 @@ class NameUpdateTests(unittest.TestCase):
   self.assertIn('Scout',json.dumps(self.call('/api/import/info')))
   self.assertEqual(self.call('/api/import/known',known)[1]['known'],[])
   self.assertEqual(self.call('/api/import/known',dict(known,library='sample'))[1]['known'],[row['id']])
+ def test_reviewer_corrections_override_the_same_pair_in_recognition(self):
+  from hosting import people_input
+  def labels():
+   photos=people_input.snapshot(self.server.admin).data['photos']
+   return next(p['names'] for p in photos if p['photo']==self.target)
+  original=labels()
+  self.assertNotIn(self.person,original)
+  self.assertEqual(self.call('apply',self.approve())[0],200)
+  updated=sorted([*original,self.person])
+  self.assertEqual(labels(),updated)
+  version=people_input.snapshot(self.server.admin).files[self.target][1]
+  with self.server.store.connect() as db:
+   db.execute("INSERT INTO person_face VALUES('seen',?,.45,.50,.40,300,200,?,'upright-center-long-v1','now')",(self.target,version))
+   db.execute("INSERT INTO person_face_link VALUES(3,?,'seen',NULL)",(self.target,))
+   db.execute("INSERT INTO person_exclusion VALUES(1,'different',?,1)",(self.person,))
+  self.assertEqual(labels(),updated)
+  with self.server.store.connect() as db:
+   db.execute('INSERT INTO person_exclusion VALUES(3,?,?,2)',(self.target,self.person))
+  self.assertEqual(labels(),original)
+  with self.server.store.connect() as db:
+   db.execute('DELETE FROM person_exclusion WHERE face=3')
+   db.execute("INSERT INTO person_choice VALUES(3,?,'later',?,3,'admin','','')",(self.target,self.person))
+  self.assertEqual(labels(),original)
+  with self.server.store.connect() as db:
+   self.assertIn((self.target,self.person),self.server.store.approved_names(db))
+   db.execute('DELETE FROM person_choice WHERE face=3')
+  self.assertEqual(labels(),updated)
+
  def test_later_exclusion_overrides_the_approved_pair_only(self):
   before=self.call('/api/library/year/2016')
   self.assertEqual(self.call('apply',self.approve())[0],200)
