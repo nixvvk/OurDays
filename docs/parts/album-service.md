@@ -110,6 +110,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 |---|---|---|
 | Fingerprint the archive, check queued uploads | `UploadStore.worker`, one daemon thread | From start. It wakes when a file arrives or the archive changes, and every 3 seconds. A row left `processing` by a stopped service goes back to `queued` at start. |
 | Compare an upload with the others | the worker | Inside `process_one` |
+| Resume face processing after a concurrent publication | `hosting/processing.py` | An album revision change during a face read or index swap discards the stale result and pauses face work for 60 seconds. Other stages can run. |
 | Private content check | child process of `PrivacyGate` | One image at a time, 30 seconds at most, then it is killed and the file is held as "unavailable" |
 | Text recognition | a `tesseract` process | 60 seconds at most per file |
 | All-years compaction of similar photos | `Admin.scene_worker`, started by `POST /api/admin/stacks/compact` | One at a time. Progress is read with `GET /api/admin/stacks/compact`. |
@@ -122,6 +123,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - Each method opens its own SQLite connection. The service does not share a connection between threads.
 - Changes that must not interleave begin with `BEGIN IMMEDIATE`, which takes the write lock at once: saving an event (`Store.save` checks the `revision` inside it), publish, merge, move, held steps, restore, delete for good and the stack and series decisions.
 - `UploadStore.lock` (re-entrant) guards load of the archive, receiving a file, publishing and every upload-event change, so two of them cannot run together. The worker checks files outside the write transaction and uses the lock only to claim and to write the result.
+- Face work resumes automatically at the same position after a revision change. Earlier reader failures still count toward the three-attempt limit. Training reports the number of interruptions for each affected job. For a job already marked failed, use Retry in Training.
 - Two threads that see the same queued file race on an `UPDATE ... WHERE status='queued'`. Only the one whose update changed the row checks the file.
 - `Store.lock` guards settings writes. `Admin.lock` guards sessions and the wrong-password list. `PeopleReview.lock` guards the face review and the family list. `Backup.lock` is taken without waiting: a second run is refused ("A backup is already running"). `Admin.download_lock` guards the prepared downloads. `PrivacyGate.lock` makes one image go through the child process at a time.
 - Stale pages are detected by version numbers rather than by locks: an event `revision`, the `revision` token of the people review and the cover review, the `ticket` of the held list, and a fingerprint of the stack and decision tables checked before the compaction writes. A mismatch answers `409`.

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Faces keep going during a big import
+
+When new photos keep arriving, face recognition now waits a minute and continues by itself instead of stopping with an error. Checked: the training, backup and recognition tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — Guides checked by a fresh install with models
 
 An independent install from zero with the real models passed. The few guide lines it found out of date are corrected. Checked: the documentation checks. No deployment.

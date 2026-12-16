@@ -10,8 +10,10 @@ import sqlite3
 
 try:
     from .people_input import stamp
+    from .processing import FaceRevisionChanged
 except ImportError:
     from people_input import stamp
+    from processing import FaceRevisionChanged
 
 VERSION = 'review-interface-2'
 
@@ -69,7 +71,7 @@ class Generation:
     def __call__(self, db):
         if not db.execute('''UPDATE people_generation SET previous=active,active=?,ready=revision
                              WHERE revision=?''', (self.token,self.revision)).rowcount:
-            raise FileExistsError
+            raise FaceRevisionChanged
 
 
 def prepare(database, readings, source, output, expected):

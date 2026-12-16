@@ -240,6 +240,10 @@ def dashboard(db, admin=None, *, begin=False):
         jobs['revision'] = progress['revision']
     jobs['blocked'] = progress.get('blocked', 0)
     jobs['blockedModules'] = progress.get('blockedModules', [])
+    retries = [n for n, in db.execute("""SELECT revision_retries FROM processing_job
+        WHERE module='faces' AND state IN ('queued','working') AND revision_retries>0 ORDER BY id""")]
+    if retries:
+        jobs['faceRevisionRetries'] = retries
     return dict(modules=modules, jobs=jobs)
 
 

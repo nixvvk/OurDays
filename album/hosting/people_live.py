@@ -91,7 +91,7 @@ class Live:
     def guard(self, ids):
         with self.admin.import_review_lock, self.people.lock, closing(self.admin.store.connect()) as db:
             if self.batch is not None and generations.revision(db)!=self.batch[1]:
-                raise FileExistsError
+                raise processing.FaceRevisionChanged
             if any(db.execute('SELECT 1 FROM admin_purged WHERE photo=?',(p,)).fetchone() for p in ids):
                 raise FileExistsError
             yield

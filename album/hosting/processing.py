@@ -15,6 +15,11 @@ STAGES = ('documents', 'nudity', 'faces', 'series', 'covers')
 LEASE = 120
 MAX_SECONDS = 600
 LIMIT = 32
+REVISION_WAIT = 60
+
+
+class FaceRevisionChanged(FileExistsError):
+    """The album changed during a face read or before its generation could be installed."""
 
 
 def migrate(db):
@@ -97,6 +102,7 @@ def inputs(db, photos, module=None, scope=None):
 
 def restored(db):
     db.execute("UPDATE processing_epoch SET value=?", (secrets.token_hex(16),))
+    db.execute("UPDATE processing_job SET resume_after=0 WHERE resume_after>0")
     db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=0 WHERE state='working'")
 
 
@@ -348,13 +354,19 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
                       token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
         placeholders = ','.join('(?,?)' for _ in registered)
         values = tuple(value for pair in registered for value in pair)
+        # All face jobs read the same album revision. During a pause another
+        # batch would just repeat the same work. Other stages can still run.
+        # Ignore a delay beyond the full interval if the wall clock moved back.
         row = db.execute(f"""SELECT j.id,j.module,j.version,j.cursor,j.kind,j.retry,j.total,j.attempts FROM processing_job j
                     LEFT JOIN processing_job prev ON prev.id=j.predecessor
                     WHERE j.state='queued' AND (j.predecessor IS NULL OR prev.state='done')
                     AND (j.kind,j.module) IN (VALUES {placeholders})
+                    AND (j.module!='faces' OR NOT EXISTS (
+                        SELECT 1 FROM processing_job WHERE state='queued' AND module='faces'
+                        AND resume_after>? AND resume_after<=?))
                     AND NOT ({WAITING_FOR_RESTORE})
                     ORDER BY (j.kind='rescore-all' AND j.retry LIKE 'restore:%'),j.id LIMIT 1""",
-                    (*values, rebuilders(registered))).fetchone()
+                    (*values, moment, moment+REVISION_WAIT, rebuilders(registered))).fetchone()
         if not row:
             return None
         job, module, version, cursor, kind, retry, total, attempts = row
@@ -369,7 +381,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
         photos = tuple(p for p, in db.execute("""SELECT photo FROM processing_item WHERE job=?
             AND position>=? ORDER BY position LIMIT ?""", (job, cursor, limit)))
         token = secrets.token_hex(16)
-        db.execute("""UPDATE processing_job SET token=?,expiry=?,state='working',attempts=attempts+1
+        db.execute("""UPDATE processing_job SET token=?,expiry=?,resume_after=0,state='working',attempts=attempts+1
                       WHERE id=?""", (token, moment + LEASE, job))
         start = time.monotonic() if clock is None else clock
         return Portion(job, module, version, cursor, start + MAX_SECONDS, photos, current, token,
@@ -543,6 +555,18 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None):
                 slot.release()
         with guard:
             return finish(db, part, apply)
+    except FaceRevisionChanged:
+        # A concurrent publication invalidated the work. Discard its result
+        # and return only this attempt, without advancing or forgiving real errors.
+        with guard, db:
+            db.execute('BEGIN IMMEDIATE')
+            if epoch(db) == part.epoch and not expired(db, part, None):
+                now = time.time()
+                db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=attempts-1,
+                              revision_retries=revision_retries+1,resume_after=?
+                              WHERE id=? AND token=? AND state='working' AND expiry>?""",
+                           (now + REVISION_WAIT, part.job, part.token, now))
+        return False
     except Exception:
         # Never persist paths, model output or exception details in the album.
         with guard:
