@@ -1946,13 +1946,20 @@ function trainingRunReportText(module,run){
  if(typeof rep.unchanged==='number'&&parts.length)parts.push(`Unchanged: ${rep.unchanged}`);
  return parts.join(' · ');
 }
+function faceRevisionRetryCounts(jobs){
+ return Array.isArray(jobs?.faceRevisionRetries)?jobs.faceRevisionRetries.filter(n=>Number.isInteger(n)&&n>0):[];
+}
+function faceRevisionRetryText(counts){
+ return counts.length?`Faces paused while new photos were arriving: ${counts.join(', ')} times. They continue on their own.`:'';
+}
 function drawTrainingSummary(data){
  const box=$('#training-summary');
  if(!box)return;
  const jobs=data&&data.jobs;
  const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
+ const faceRetries=faceRevisionRetryCounts(jobs);
  const trainingJobsRetry=$('#training-jobs-retry');
- if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length)){
+ if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length&&!faceRetries.length)){
   box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;return;
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
@@ -1966,6 +1973,7 @@ function drawTrainingSummary(data){
   const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
   parts.push(names?`Blocked stages (${blocked||blockedMods.length}): ${names}`:`Blocked stages: ${blocked}`);
  }
+ if(faceRetries.length)parts.push(faceRevisionRetryText(faceRetries));
  $('#training-summary-detail').textContent=parts.join(' · ');
  const btn=$('#training-summary-review');
  if(btn){
@@ -2057,6 +2065,7 @@ function drawTrainingCards(){
  const anyPassed=trainingState.modules.some(isFilterAutoActive);
  if(lead)lead.textContent=anyPassed?'Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.':'Short rounds of up to 10 questions teach the album your family’s rules.';
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
+ const faceRetries=faceRevisionRetryCounts(trainingState.jobs);
  container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Scoring in the background (${m.progress.done||0} of ${m.progress.total})…`:'Scoring in the background…';
@@ -2075,6 +2084,7 @@ function drawTrainingCards(){
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Some photos could not be checked by the model.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Using the default series rule — the learned rule did not beat it on checked examples.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
+  const faceRetryNote=id==='faces'&&faceRetries.length?`<p class="muted training-audit">${esc(faceRevisionRetryText(faceRetries))}</p>`:'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Start verification</button>`:'';
   const autoHideToggleBtn=canToggleAutoHide
@@ -2088,7 +2098,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}
+   ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}${faceRetryNote}
    <div class="training-card-actions">
     <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
     ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Another round</button>`:''}
