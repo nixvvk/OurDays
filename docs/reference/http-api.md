@@ -77,7 +77,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 
 ### Sign-in cookie
 
-- `POST /api/admin/login` sets `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
+- `POST /api/admin/login` sets an album-specific cookie on the home service (`album_admin_<scope>=<token>`, derived from album ID and listener port). Legacy standalone services use `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
 - The token is random (32 bytes). The service keeps only its SHA-256 hash, in memory. A restart ends every session.
 - The cookie is sent only to paths under `/api/admin/`. Every administrator answer carries `X-Robots-Tag: noindex, nofollow`.
 - Changing a password ends the administrator's other sessions. Adding the first named administrator ends all sessions.

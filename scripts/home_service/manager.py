@@ -44,7 +44,7 @@ def install_images(python, release):
                     "--require-hashes", "-r", str(lock)], check=True)
 
 
-def stage(root, https, *, manual_readers=False):
+def stage(root, https, *, manual_readers=False, readers_folder=None):
     check_python()
     def git(*args):
         return subprocess.check_output(["git", "-C", str(SOURCE), *args])
@@ -66,7 +66,8 @@ def stage(root, https, *, manual_readers=False):
     if manual_readers:
         install_images(python, release)
     else:
-        subprocess.run([python, "-I", "-B", release / "album/setup_readers.py"], check=True)
+        offline = ["--readers-folder", readers_folder] if readers_folder else []
+        subprocess.run([python, "-I", "-B", release / "album/setup_readers.py", *offline], check=True)
     write(release / "python.json", str(python))
     return release
 
@@ -285,7 +286,48 @@ class Manager:
         shutil.rmtree(scratch)
 
 
-def install(root, config, family, boot, prepare=stage, register=native.register):
+def capacity(*reservations):
+    # Combine reservations when the private album and service are on one disk.
+    totals = {}
+    for folder, mib in reservations:
+        parent = next((p for p in (folder, *folder.parents) if p.exists()), None)
+        if not parent or not parent.is_dir() or not os.access(parent, os.W_OK):
+            raise RuntimeError("Choose a writable folder / Виберіть доступну для запису теку")
+        disk = parent.stat().st_dev
+        totals[disk] = totals.get(disk, 0) + mib
+        if shutil.disk_usage(parent).free < totals[disk] * 1024**2:
+            raise RuntimeError(f"Allow at least {totals[disk]} MiB free on the disk for {folder} "
+                               "/ Звільніть місце на диску")
+
+
+def initial_admin(name, password_stdin):
+    import re
+    from hosting.shared_edits import administrator_passwords, hash_password
+    try:
+        if password_stdin and (not name or sys.stdin is None or sys.stdin.isatty()):
+            raise ValueError("Use --admin NAME and pipe a password from a secret manager to --password-stdin")
+        name = " ".join((name if name is not None else input("Choose an administrator name: ")).split())
+        if not re.fullmatch(r"[^\W_][\w .'-]{0,29}", name):
+            raise ValueError("Choose a valid administrator name (1–30 characters) / Перевірте ім’я адміністратора")
+        if password_stdin:
+            first = second = input()
+        else:
+            import getpass, warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                try:
+                    first, second = administrator_passwords()
+                except getpass.GetPassWarning:
+                    raise ValueError("Cannot hide the password. Use a terminal or a private pipe.") from None
+        if first != second or not 10 <= len(first) <= 1000:
+            raise ValueError("Choose matching passwords of 10–1000 characters / Перевірте пароль")
+        return name, hash_password(first)
+    except (EOFError, UnicodeError):
+        raise ValueError("Could not read the administrator details / Перевірте облікові дані") from None
+
+
+def install(root, config, family, boot, prepare=stage, register=native.register, *,
+            administrator=None, instance=""):
     check_python()
     folder = Path(config["folder"])
     if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
@@ -293,6 +335,13 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
         raise RuntimeError("Use a new private album folder outside the checkout")
     if not family.is_file():
         raise RuntimeError("Prepare family.json first (album/SETUP.md)")
+    native.instance_suffix(instance)
+    options = {"instance": instance} if instance else {}
+    if administrator is not None:
+        from album_config import load
+        load(family)
+        native.preflight(root, boot, instance)
+        administrator = initial_admin(*administrator)
     root.mkdir(mode=0o700)
     # Nothing has been registered or written into the album yet. Move a
     # failed stage aside so the exact same install command is safe to repeat.
@@ -303,18 +352,23 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
         raise
     with exclusive(root):
         write(root / "config.json", config)
-        write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
+        write(root / "registration.json", {"python": sys._base_executable, "boot": boot, **options})
         shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
         setup = root / "initial.json"
         shutil.copyfile(family, setup)
         try:
-            subprocess.run([read(release / "python.json"), "-I", "-B",
-                            str(release / "scripts/home_service/runner.py"), "--setup"], check=True)
+            command = [read(release / "python.json"), "-I", "-B",
+                       str(release / "scripts/home_service/runner.py"), "--setup"]
+            if administrator is None:
+                subprocess.run(command, check=True)
+            else:
+                subprocess.run([*command, "--initial-admin"], check=True,
+                               input=json.dumps(administrator).encode("ascii"))
         finally:
             setup.unlink()
         manager = Manager(root)
         manager.request("pause")
-        register(root, sys._base_executable, boot)
+        register(root, sys._base_executable, boot, **options)
         try:
             manager.activate(release.name)
         except BaseException:

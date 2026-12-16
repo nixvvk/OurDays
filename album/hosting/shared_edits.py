@@ -3993,10 +3993,12 @@ class Handler(BaseHTTPRequestHandler):
   cookie=SimpleCookie()
   try:cookie.load(self.headers.get('Cookie',''))
   except Exception:return ''
-  return cookie[ADMIN_COOKIE].value if ADMIN_COOKIE in cookie else ''
+  key=getattr(self.server,'admin_cookie',ADMIN_COOKIE)
+  return cookie[key].value if key in cookie else ''
  def admin_request(self,method,path):
   admin=self.server.admin;robots=[('X-Robots-Tag','noindex, nofollow')]
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
+  cookie_name=getattr(self.server,'admin_cookie',ADMIN_COOKIE)
   token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
    name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
@@ -4014,10 +4016,10 @@ class Handler(BaseHTTPRequestHandler):
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path=='/api/admin/login':
     token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
-    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
+    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{cookie_name}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
    if method=='POST' and path=='/api/admin/logout':
     if signed_in:admin.logout(token)
-    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
+    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{cookie_name}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
    if method=='POST' and name_route and hasattr(self.server,'name_checks'):
     verb=path.rsplit('/',1)[1]

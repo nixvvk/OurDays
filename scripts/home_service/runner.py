@@ -45,7 +45,8 @@ def run():
     readers.activate()
     config = load("config.json")
     folder = Path(config.pop("folder"))
-    setup = sys.argv[1:] == ["--setup"]
+    supplied = sys.argv[1:] == ["--setup", "--initial-admin"]
+    setup = supplied or sys.argv[1:] == ["--setup"]
     if not setup and not (folder / "album.sqlite3").is_file():
         raise SystemExit("Album data unavailable")
     if not config["https"]:
@@ -56,7 +57,17 @@ def run():
     server, facts = home_album.build(folder, ROOT / "initial.json" if setup else family, **config)
     try:
         if setup:
-            if not facts["admins"]:
+            if supplied:
+                import json
+                import re
+                from hosting.shared_edits import now, person_key
+                name, stored = json.load(sys.stdin.buffer)
+                if facts["admins"] or not re.fullmatch(r"pbkdf2_sha256\$\d+\$[0-9a-f]{32}\$[0-9a-f]{64}", stored):
+                    raise SystemExit("Cannot create initial administrator")
+                with server.store.connect() as db:
+                    moment = now()
+                    db.execute("INSERT INTO admins VALUES(?,?,?,?,?)", (person_key(name),name,stored,moment,moment))
+            elif not facts["admins"]:
                 name = input("Choose an administrator name: ").strip()
                 if not name or not home_album.add_admin(folder / "album.sqlite3", name):
                     raise SystemExit("No administrator created. See the service recovery guide.")
