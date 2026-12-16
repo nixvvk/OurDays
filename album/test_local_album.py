@@ -75,4 +75,18 @@ class LocalAlbumTests(unittest.TestCase):
    self.assertEqual(re.findall(r"id: '(\w+)', name: '(\w+)', kind: '(\w+)'",text),[(m['id'],m['name'],m['kind']) for m in info['members']])
    self.assertRegex(text,r"const home = \{ place: 'Acorn Quay', latitude: 38\.1, longitude: -29\.8 \}")
 
+ def test_startup_lines_name_tv_and_clarify_optional_admin_login_and_ocr(self):
+  import os
+  from unittest.mock import patch
+  with patch.dict(os.environ,{'OURDAYS_TESSERACT':str(self.folder/'missing-tesseract')}):
+   server,facts=self.start()
+  self.assertIn('demo works without it',facts['documentCheck'])
+  self.assertIn('documents are not held back in the demo',facts['documentCheck'])
+  self.assertNotIn('tesseract is not installed',facts['documentCheck'])
+  lines='\n'.join(local_album.startup_lines(facts,self.folder))
+  self.assertIn(f"{facts['address']}/   (opens directly, no sign-in needed)",lines)
+  self.assertIn(f"TV view: {facts['address']}/tv.html",lines)
+  self.assertIn(f"admin page (optional, only for /admin.html): {facts['address']}/admin.html",lines)
+  self.assertIn('Stop with Ctrl+C.',lines)
+
 if __name__=='__main__':unittest.main()

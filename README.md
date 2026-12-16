@@ -14,15 +14,18 @@ Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for
 
 Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.
 
-With Git and Python 3.12+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout. On Windows use `py` in place of `python3`.
+With Git and Python 3.12+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout.
+
+Copy and run these commands to try a temporary fictional album (use the block’s Copy button; on Windows PowerShell put the clone URL on one line and use `py` instead of `python3`):
 
 ```sh
-git clone https://github.com/nixvvk/OurDays.git
+git clone \
+  https://github.com/nixvvk/OurDays
 cd OurDays
 python3 scripts/try-demo.py --install
 ```
 
-This downloads the two image packages into a temporary environment and opens a **fictional** album on this computer only. Visit the printed address, open an event and try `/tv.html`. Use the temporary login privately. Stop with Ctrl+C. The demo disappears. For a test with no login printed, add `--check`.
+This downloads the two image packages into a temporary environment and opens a **fictional** album on this computer only. Visit the printed address (no sign-in needed), open an event and try `/tv.html`. The printed temporary login is only for `/admin.html` if you want to try the admin page; keep it private. Stop with Ctrl+C. The demo disappears. For a test with no login printed, add `--check`.
 
 [Keep a real album](album/SETUP.md) · [Check a running installation](docs/Agent-setup.md#3-check-the-installation) · [Watch on TV](tv/README.md)
 
