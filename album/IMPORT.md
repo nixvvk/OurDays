@@ -172,7 +172,7 @@ For the drawn weekend in `../demo`, start it with that weekend's family: `python
 - A new trip is named at country level unless the album already knows a place nearby.
 - People travelling to different places on the same days end up in one trip.
 - An edited photo arrives as a second picture; the earlier one stays until a parent removes it.
-- A member's `kind` is set in the family settings file; the admin page keeps it but cannot change it yet.
+- A member's `kind` (`person` or `pet`) can be set in the family settings file or when adding a pet on the admin page (`POST /api/admin/members` with `kind: "pet"`, `group: "pets"`); existing members keep their `kind`.
 
 ## Checking an existing album without sending photos
 

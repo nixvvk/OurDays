@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — The test guide was checked by a fresh agent and corrected
+
+An agent with no history of this work followed the new test guide on made-up photos. Every part passed. It found eight places where the steps were unclear or wrong, and those are now fixed. A demo script that silently did nothing in some folders now works. Checked: the docs checker, the demo test and the rehearsal steps again. No deployment.
+
+Requested by the maintainer. Written by the pages agent, cross-checked by the coding agent and merged by the reviewer.
 ## 2026-12-16 — The guides match what the album does now
 
 The guides now describe face naming, event covers and the switch that lets a checked filter hide photos. A new guide walks through a full test of a fresh album, kept apart from the album the family uses. Checked: the docs checker on every page and the service code for each statement. No deployment.
