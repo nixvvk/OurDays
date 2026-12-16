@@ -420,6 +420,47 @@ class TrainingTests(AdminBase):
    scan=processing.take(db,handlers)
    self.assertEqual(scan.photos,('photo-a',))
 
+ def test_face_retry_delay_and_training_counts_survive_reopening(self):
+  from hosting import processing
+  self.login()
+  def conflict(part):
+   raise processing.FaceRevisionChanged
+  handlers={'faces':conflict,'documents':lambda part:lambda con:None}
+  with opened(self.server.store.db) as db,patch.object(processing,'time',wraps=time) as clock:
+   clock.time.return_value=100
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    first=processing.enqueue(db,'index-new','faces','first','1',['private-a'])
+    processing.enqueue(db,'index-new','faces','next','1',['private-b'])
+    processing.enqueue(db,'index-new','documents','other','1',['private-c'])
+   self.assertFalse(processing.work(db,handlers))
+   self.assertTrue(processing.work(db,handlers))  # Other stages stay available.
+   self.assertIsNone(processing.take(db,handlers))
+   with opened(self.server.store.db) as fresh:
+    self.assertIsNone(processing.take(fresh,handlers,clock=159))
+    clock.time.return_value=160
+    self.assertFalse(processing.work(fresh,handlers))
+   self.assertEqual(self.request(self.root_url)[1]['jobs']['faceRevisionRetries'],[2])
+   self.assertEqual(db.execute("SELECT cursor,attempts FROM processing_job WHERE id=?",(first,)).fetchone(),(0,0))
+   clock.time.return_value=220
+   handlers['faces']=lambda part:lambda con:None
+   self.assertTrue(processing.work(db,handlers))
+   self.assertNotIn('faceRevisionRetries',self.request(self.root_url)[1]['jobs'])
+   handlers['faces']=conflict
+   self.assertFalse(processing.work(db,handlers))
+   self.assertEqual(self.request(self.root_url)[1]['jobs']['faceRevisionRetries'],[1])
+
+ def test_pending_face_job_survives_revision_delay_upgrade(self):
+  from hosting import processing,shared_edits
+  with patch.object(shared_edits,'SCHEMA_VERSION',16):
+   old=Store(self.root,self.root/'before.sqlite3')
+  with opened(old.db) as db:
+   db.execute('BEGIN IMMEDIATE')
+   job=processing.enqueue(db,'index-new','faces','first','1',['photo-a'])
+  Store(self.root,old.db)
+  with opened(old.db) as db:
+   self.assertEqual(db.execute('SELECT revision_retries,resume_after FROM processing_job').fetchone(),(0,0))
+   self.assertEqual(processing.take(db,['faces']).job,job)
  def test_failed_stage_shows_which_jobs_cannot_start(self):
   from hosting import processing
   self.login()
@@ -2202,6 +2243,7 @@ class PeopleReviewTests(AdminBase):
    self.assertTrue(db.execute("SELECT id FROM processing_job WHERE module='faces'").fetchall())
   with opened(reader.path) as cache:self.assertEqual(cache.execute('SELECT count(*) FROM readings').fetchone()[0],0)
 
+ @patch('hosting.processing.REVISION_WAIT',0)
  def test_face_portion_survives_three_album_changes_but_not_reader_failure(self):
   from hosting import people_live,processing
   from hosting.people_worker import Reader
@@ -2242,6 +2284,7 @@ class PeopleReviewTests(AdminBase):
     for _ in range(2):self.assertFalse(processing.work(db,handlers))
    self.assertEqual(state(bad),('failed',0,3))
 
+ @patch('hosting.processing.REVISION_WAIT',0)
  def test_stale_face_generation_cannot_publish_or_exhaust_attempts(self):
   from hosting import people_generation as gen,processing
   with opened(self.people.store.db) as db:
@@ -5358,9 +5401,13 @@ class HeldInboxTests(AdminBase):
    def state(job):
     return db.execute('SELECT state,cursor,attempts FROM processing_job WHERE id=?',(job,)).fetchone()
    handlers={'faces':live,'series':lambda part:lambda con:None}
+   clock=self.enterContext(patch.object(processing,'time',wraps=time))
+   clock.time.return_value=100
    with patch.object(reader,'update',during_read):
     for _ in range(3):
      self.assertFalse(processing.work(db,handlers))
+     self.assertIsNone(processing.take(db,{'faces':live}))
+     clock.time.return_value+=60
    self.assertEqual(len(set(published)),3)
    self.assertEqual(state(first),('queued',0,0))
    self.assertEqual(state(after),('queued',0,0))

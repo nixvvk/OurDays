@@ -522,6 +522,8 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 #### GET /api/admin/training
 Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. The covers module advertises `questions: true` when its question worker is registered. Without this field, use the existing event covers page. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
+When a change to the album interrupts a face job, `jobs.faceRevisionRetries` lists the positive interruption counts for queued and working face jobs in job order. For example, `[2, 1]` means one job has paused twice and another once. No identifiers are included. A completed job drops out. The field is absent when there are no such jobs.
+
 
 The series module also returns `fallback`. True means the last completed pass kept the starter after the learned rule failed to improve on it in an independent check. The indicator survives undo and reflects the last completed stack or scene pass. Previewing a pass leaves it alone. The scores stay private.
 
