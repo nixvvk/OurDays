@@ -3966,6 +3966,38 @@ class YearCoverTests(AdminBase):
 class EventCoverTests(AdminBase):
  uploads=True
  path='/api/admin/event-covers'
+ def test_initial_document_and_cover_parameters_are_announced(self):
+  self.login()
+  row=self.request(TrainingTests.root_url)[1]
+  self.assertEqual({m['module'] for m in row['modules'] if m.get('startingParameters')
+                    and m['module'] in ('documents','covers')},{'documents','covers'})
+
+ def test_first_event_pick_distinguishes_sharp_frames_without_changing_saved_features(self):
+  from hosting import processing,cover_evidence,cover_rounds
+  store=self.server.uploads
+  store.close()
+  with opened(self.server.store.db) as db:
+   def submit(retry,sharp,fresh=None):
+    with db:
+     db.executemany("INSERT OR REPLACE INTO photo_quality VALUES(?,?)",sharp.items())
+     processing.enqueue(db,'index-new','covers',retry,'1',fresh or list(sharp))
+    self.assertTrue(processing.work(db,store.processing_handlers))
+   a,b,c='photo-a','photo-b','photo-c'
+   submit('late-addition',{a:250,b:7000,c:250},[c])
+   self.assertIsNone(cover_rounds.automatic(db,'event'))
+   submit('initial',{a:250,b:7000,c:250})
+   self.assertEqual(cover_rounds.automatic(db,'event'),b)
+   submit('again',{a:7000,b:250,c:250})
+   self.assertEqual(cover_rounds.automatic(db,'event'),b)
+   rows=cover_evidence.features([dict(id=a),dict(id=b)],{},set(),{a:250,b:7000},{},{})
+   self.assertEqual(rows[a][3],rows[b][3])
+   self.assertGreater(cover_evidence.first_score(rows[b],7000),cover_evidence.first_score(rows[a],250))
+   with db:
+    cover_evidence.vote(db,'event',a,[dict(id=a),dict(id=b)],rows,'review')
+   submit('after-vote',{a:250,b:7000,c:250})
+   self.assertIsNone(cover_rounds.automatic(db,'event'))
+   self.assertEqual(cover_rounds.manual(db,'event')[0],a)
+
  def test_explicit_covers_shared_protected_and_reversible(self):
   self.assertEqual(self.request(self.path)[0],401)
   self.assertEqual(self.request(self.path,{'action':'pick'})[0],401)

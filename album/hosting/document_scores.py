@@ -181,7 +181,7 @@ def fit(answers):
             weights = [a-0.4*b for a, b in zip(weights, gradient)]
         # Evaluate the actual blended score, including evidence floors. Never
         # fit the held-out rows or enable an output on one-sided answers.
-        trial = {'count': len(data), label: weights}
+        trial = {'count': len(data), label: weights, 'starter': 2}
         def loss(rule):
             return sum((probabilities(s, rule)[index]-y)**2 for s, y in check)
         if loss(trial) <= loss({}):
@@ -211,12 +211,24 @@ def compatible(raw, model):
         return {}
 
 
+# Nonnegative residual evidence from the grouped document replay. This only
+# adds a first-pass hold. Do not reinterpret a saved household classifier.
+_PAGE_WEIGHTS = dict(lines=.31, words=.2849, unique=.4845, height=.2782,
+                     mrz=.027, bank=.0104, identity=.0097, billing=.0125,
+                     fields=.054, dense=.0578, clock=.0079, paper=.8439)
+_PAGE_START = (-.5401, *(_PAGE_WEIGHTS.get(k, 0.) for k in FIELDS))
+
+
 def probabilities(s, model):
     # Missing OCR leaves uncertainty even when the other checks found nothing.
     page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
                .14 if s.get('ocr') == 0 else 0,
                .88 if s.get('paper', 0) >= .5 else 0,
                .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
+    # The fit saw both OCR and a visual reading. A missing reader is not a zero.
+    if ((not model or model.get('starter') == 2) and s.get('ocr') == 1 and 'paper' in s
+            and page < .8 and logistic(_PAGE_START, features(s)) >= .5):
+        page = .8
     floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
     capture = max(floor, .32 if s.get('clock') else 0, s.get('screen', 0))
     n = model.get('count', 0)

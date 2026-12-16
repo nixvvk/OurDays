@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-16 — Better starting points for documents and covers
+
+Documents and screenshots are caught more often on the first import. A new event gets a sharper first cover. Your own picks always stay. Checked: the document, cover and training tests. No deployment.
+
+Requested by the maintainer. Built by the coding agent, first reviewed by the pages agent and merged by the reviewer.
 ## 2026-12-16 — More face suggestions from the start
 
 The people page proposes more faces for you to confirm from the first import, without naming anyone automatically. Series grouping starts from refitted built-in numbers. Checked: the recognition and admin tests. No deployment.

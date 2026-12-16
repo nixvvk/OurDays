@@ -251,6 +251,21 @@ def rgb_profile(adobe=False):
  return bytes(raw)
 
 class DocumentScoreTests(unittest.TestCase):
+ def test_page_starter_needs_combined_evidence_and_respects_household_rule(self):
+  from hosting import document_scores as d
+  page=dict(ocr=1,lines=6,words=18,unique=12,height=.55)
+  self.assertNotEqual(d.verdict(page,{}),'document')
+  page['paper']=.02
+  self.assertEqual(d.verdict(page,{}),'document')
+  self.assertNotEqual(d.verdict(dict(page,ocr=0),{}),'document')
+  self.assertEqual(d.verdict(page,dict(starter=2,count=30,screenshot=[0.]*len(d.features({})))),'document')
+  self.assertNotEqual(d.verdict(dict(ocr=1,words=5),{}),'document')
+  self.assertNotEqual(d.verdict(dict(ocr=1,paper=.49),{}),'document')
+  self.assertEqual(d.verdict(dict(page,marker=1),{}),'screenshot')
+  prior=dict(count=100,document=[-1.]*len(d.features({})))
+  self.assertNotEqual(d.verdict(page,prior),'document')
+  self.assertEqual(d.verdict(dict(page,mrz=1),prior),'document')
+
  def empty_album(self,path):
   import sqlite3
   from contextlib import closing

@@ -197,6 +197,8 @@ def dashboard(db, admin=None, *, begin=False):
             token, report = agreement
             current = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
             modules[-1]['agreement'] = report if current == token else []
+        if version == 1 and m in ('documents', 'covers'):
+            modules[-1]['startingParameters'] = True
         if m == 'covers':
             if m in getattr(admin, 'training_sources', {}):
                 modules[-1]['questions'] = True
