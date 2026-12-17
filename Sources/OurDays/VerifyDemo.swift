@@ -1,13 +1,16 @@
 #if DEBUG
 import AlbumCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.
 @MainActor
 func verifyDemo(_ wizard: Wizard) async {
     guard wizard.source == nil && wizard.stage == .start else { exit(2) }
     let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let package = testRoot.appendingPathComponent("Sample.photoslibrary")
+    let package = testRoot.appendingPathComponent("Тестова медіатека.photoslibrary")
+    precondition(LibraryChoice.packageType?.identifier == "com.apple.photos.library" ||
+                 LibraryChoice.packageType == nil, "The picker must never filter on a dynamic type")
     let database = package.appendingPathComponent("database")
     let reviewInfo = Data(#"{"contract":2,"members":[],"album":"Example","albumId":"sample","update":1,"updateModes":["names"],"catalogRevision":8,"pageSize":2000,"generation":1}"#.utf8)
     let reviewAlbum = try! JSONDecoder().decode(AlbumInfo.self,from:reviewInfo)
@@ -18,6 +21,10 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(NameReviewSheet.checkTitle(offset:10,limit:10,total:11) == previewText("Check 11–11 of 11","Перевірити 11–11 з 11"))
 
     try! FileManager.default.createDirectory(at: database, withIntermediateDirectories: true)
+    if let type = LibraryChoice.packageType {
+        let actual = try! package.resourceValues(forKeys: [.contentTypeKey]).contentType
+        precondition(actual?.conforms(to: type) == true, "Finder must allow the sample library")
+    }
     precondition(!LibraryChoice.readable(package))
     precondition(!LibraryChoice.accepts(database))
     precondition(!LibraryChoice.accepts(URL(string: "https://album.invalid/Sample.photoslibrary")!))

@@ -15,6 +15,11 @@ enum LibraryChoice {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
     static let usual = pictures.appendingPathComponent("Photos Library.photoslibrary", isDirectory: true)
 
+    // An extension lookup can produce a dynamic type that greys out real libraries.
+    // If Photos has no registered type, leave the panel unfiltered. We still check
+    // the selected package, its read-only index and the PhotoKit match.
+    static let packageType = UTType("com.apple.photos.library")
+
     static func accepts(_ url: URL) -> Bool {
         url.isFileURL && (url.host ?? "").isEmpty && url.pathExtension.lowercased() == "photoslibrary"
     }
@@ -52,7 +57,7 @@ enum LibraryChoice {
         panel.treatsFilePackagesAsDirectories = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        if let type = UTType(filenameExtension: "photoslibrary") { panel.allowedContentTypes = [type] }
+        if let type = packageType { panel.allowedContentTypes = [type] }
         guard panel.runModal() == .OK, let url = panel.url, accepts(url) else { return nil }
         return url
     }
