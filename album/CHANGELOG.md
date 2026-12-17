@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Weekend check stays on GitHub's Mac
+
+The fictional-weekend check opens the album pages in Google Chrome, which the family's own Mac does not have, so that one check stays on GitHub's machines. No deployment.
+
+Requested by the maintainer. Built and merged by the reviewer.
 ## 2026-12-17 — Mac importer: first import adds new people
 
 On the first import, people named in Apple Photos who are not in the album yet become new members after one admin sign-in. Every card shows what will happen to it, and Preview says what is missing instead of silently greying out its buttons. Checked: the import app checks. No deployment.
