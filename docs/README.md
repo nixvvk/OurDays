@@ -63,6 +63,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Checks](reference/checks.md)
 - [Speed measurements](reference/speed.md)
 - [Build a TV app for another brand](guides/build-a-tv-app.md)
+- [Run the long macOS checks on your own Mac](guides/home-mac-runner.md)
 - [Export photos from Google Photos (Google Takeout)](guides/google-takeout.md)
 - [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md)
 

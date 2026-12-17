@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Long Mac checks can run on the family's own Mac
+
+The long automatic checks on Mac can now run on a Mac at home instead of waiting for shared machines. It is switched on with one setting and only for this project's own changes; changes sent from other copies of the project always run on GitHub's machines. A guide explains how to keep that Mac off the home network. Checked: a test run on the home Mac confirmed it cannot reach the home network or other users' files. No deployment.
+
+Requested by the maintainer. Built and merged by the reviewer.
 ## 2026-12-16 — Two tests no longer race with background grouping
 
 Two automatic checks sometimes failed on Windows while the album grouped photos in the background. Only the tests changed. No deployment.
