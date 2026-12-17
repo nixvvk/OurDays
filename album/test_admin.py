@@ -3492,12 +3492,17 @@ class ReviewListTests(AdminBase):
   guard=self.server.admin.import_review_lock
   self.assertIs(u.processing_commit,guard)
   reached=threading.Event()
+  rebuilding=None
   class Probe:
    def __enter__(self):
-    reached.set()
+    # A background queue poll takes this guard too. Only the indexer's
+    # acquisition tells us it has finished reading the first picture.
+    if threading.current_thread() is rebuilding:reached.set()
     guard.acquire()
    def __exit__(self,*args):guard.release()
   def rebuild():
+   nonlocal rebuilding
+   rebuilding=threading.current_thread()
    try:u.rebuild_index()
    finally:reached.set()
   with ThreadPoolExecutor(1) as pool,patch.object(u,'processing_commit',Probe()),patch.object(uploads,'fingerprint',wraps=uploads.fingerprint) as read:
@@ -7893,7 +7898,10 @@ class BackupTests(AdminBase):
    if not d['running'] and d['last']:break
    time.sleep(.05)
   self.assertEqual((d['last']['ok'],d['last']['files'],d['progress']),(True,9,None))
-  self.assertEqual([l['action'] for l in self.request('/api/admin/hidden')[1]['log'][:2]],['backup-run','backup-folder'])
+  # An automatic series decision can be logged while the backup is running.
+  # Check every backup entry, including its order and any duplicates.
+  log=self.request('/api/admin/hidden')[1]['log']
+  self.assertEqual([entry['action'] for entry in log if entry['action'].startswith('backup-')],['backup-run','backup-folder'])
  def test_the_album_can_be_restored_from_its_backup(self):
   import shutil
   event,kept=self.new_event(3);_,hidden=self.new_event(5,'Other');self.request('/api/events/'+_,{'hiddenPhotos':[hidden],'revision':0})
