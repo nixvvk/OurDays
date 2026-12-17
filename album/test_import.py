@@ -149,6 +149,23 @@ class ImportTests(unittest.TestCase):
    with self.assertRaises(ValueError):flag([],*scores)
   with self.assertRaises(ValueError):flag([('ANUS_EXPOSED',.9),('other',float('nan'))],0)
 
+ def test_scored_import_finishes_only_the_clear_photo_at_the_boundary(self):
+  from hosting import screening
+  class Reader:
+   def check(self,path):return screening.admission(self.values)
+   def close(self):pass
+  self.store.screening=reader=Reader()
+  batch=self.open()
+  for tag,n,score in [('below',11,.599),('at',33,.60)]:
+   reader.values=dict.fromkeys(screening.FIELDS,0.)
+   reader.values.update(context=1.,erotic=1.,BUTTOCKS_EXPOSED=1.,MALE_GENITALIA_EXPOSED=score)
+   reply=self.send(batch,tag,base.photo_at(n,'2018-06-01T10:00:00',self.HOME))
+   self.assertEqual(reply['status']=='ready',tag=='below')
+  manifest={tag:[self.ids[1]] for tag in ('below','at')}
+  for _ in range(2):
+   self.assertEqual(self.counts(self.finish(batch,manifest)),(1,0,1,0))
+  self.assertEqual([(x['private'],x['unavailable']) for x in self.store.held({})],[(True,False)])
+
  def test_offline_gate_and_mixed_import(self):
   from privacy_worker import flag
   self.assertTrue(flag([],0.41))

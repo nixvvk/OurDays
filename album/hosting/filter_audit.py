@@ -7,9 +7,9 @@ import random
 import time
 
 try:
-    from . import training_journal as journal
+    from . import screening, training_journal as journal
 except ImportError:
-    import training_journal as journal
+    import screening, training_journal as journal
 
 FILTERS = ('documents', 'nudity')
 MINIMUM = 60
@@ -54,9 +54,10 @@ def policy(db, module, signature):
     try:
         rule = json.loads(raw)
         if module == 'nudity' and isinstance(rule, dict):
-            rule = {k:v for k,v in rule.get('thresholds', {}).items() if v != .25}
+            # A pass for the prior .25 default cannot authorize the new set.
+            rule = {'directExposure': screening.limits(rule)}
         encoded = json.dumps([signature, rule], sort_keys=True, separators=(',', ':'), allow_nan=False)
-    except (ValueError, RecursionError, AttributeError):
+    except (ValueError, RecursionError, AttributeError, TypeError):
         return ''
     return hashlib.sha256(encoded.encode()).hexdigest()
 

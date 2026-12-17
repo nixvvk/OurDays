@@ -2903,6 +2903,7 @@ class Admin:
     AND json_extract(payload,'$.privacyReview') IS NULL""") if i in ids}
   rule=reader.read_rule(saved[1]) if saved else None
   if not pending or rule is None:return {}
+  limits=screening.limits(rule)
   def current(photo):
    # Check file stamps in one pass without reading image contents.
    try:return document_scores.stamp(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
@@ -2910,7 +2911,7 @@ class Admin:
   def verdict(photo,raw):
    if (type(raw) is not dict or set(raw)!=set(screening.FIELDS)
        or not all(type(v) in (float,int) and 0<=v<=1 for v in raw.values())):return None
-   flag=screening.classify(raw,rule.get('thresholds'),rule.get('reviewOffsets'))
+   flag=screening.classify(raw,limits)
    return 'flagged' if flag=='hold' else 'recheck'
   rows=reader.cache.all('nudity',reader.model,sorted(pending),current=current,classify=verdict)
   return {photo[7:]:value for photo,value in rows.items()}
