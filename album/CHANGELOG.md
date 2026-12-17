@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Prepare matching Preview 3.1 downloads
+
+The previous tag predates the fix for unavailable Apple Photos libraries. Keep that tag intact and give the album and both importers a new version. The packaging script checks the versions, removes Mac build paths and verifies the archives. The known limits explain which sources each app can read. Tested with a fictional library, an interrupted import, both packages and separate rollback copies from Preview 2 and Preview 3. A physical Windows desktop and a second Mac library remain unverified. Requested by the owner. Implemented and reviewed by Astra. No server deployment.
+
 ## 2026-12-17 — Import unlabelled photos into private review
 
 The Mac app accepts plain folders and unnamed Takeout photos. New unlabelled imports wait privately for screening and a saved name or a verified, enabled match. Older clients keep their existing contract. Tested with fictional files and face readings. Requested by the owner. Implemented and reviewed by Astra. No deployment.
