@@ -19,10 +19,15 @@ public struct History: Codable, Sendable {
         takeoutZone = zone.identifier
     }
     public var pending: PendingBatch?
+    var delivery: Delivery?
+    public var processingOnAlbum: Bool { delivery?.sealed == true }
+    public func sameTransfer(as other: History) -> Bool {
+        pending == other.pending && delivery == other.delivery && takeoutSelection == other.takeoutSelection
+    }
     // Only the keyed source IDs the sender agreed to transfer. Never store the
     // comparison response, disputed IDs or skipped matches in the checkpoint.
     public internal(set) var takeoutSelection: Set<String>?
-    public var unfinished: Bool { pending != nil || takeoutSelection != nil }
+    public var unfinished: Bool { pending != nil || delivery != nil || takeoutSelection != nil }
     public func resumable(_ shots: [Shot]) -> [Shot] {
         guard let takeoutSelection else { return shots }
         return shots.filter { takeoutSelection.contains($0.id) }
@@ -124,6 +129,7 @@ public struct History: Codable, Sendable {
             policy.aliases.removeAll()
             receipts.removeAll()
             pending = nil
+            delivery = nil
             takeoutSelection = nil
         }
     }
@@ -173,6 +179,31 @@ public struct HistoryFile: Sendable {
         file = folder.appendingPathComponent((takeout ? "takeout-" : "") + digest + ".json")
     }
 
+    // A pointer to a private checkpoint, never the address or continuation key.
+    // The start screen can check an import without reopening the photo library.
+    func markRecent() throws {
+        let marker = file.deletingLastPathComponent().appendingPathComponent(".last-delivery")
+        try Data(file.lastPathComponent.utf8).write(to: marker, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: marker.path)
+    }
+
+    private init(checkpoint: URL, takeout: Bool) {
+        file = checkpoint
+        self.takeout = takeout
+    }
+
+    public static func recent(root: URL? = nil) -> HistoryFile? {
+        let fm = FileManager.default
+        guard let base = root ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let folder = base.appendingPathComponent("OurDays", isDirectory: true)
+        guard let name = try? String(contentsOf: folder.appendingPathComponent(".last-delivery"), encoding: .utf8),
+              name.range(of: #"^(takeout-)?[a-f0-9]{64}\.json$"#, options: .regularExpression) != nil else { return nil }
+        let path = folder.appendingPathComponent(name)
+        guard (try? path.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
+        let store = HistoryFile(checkpoint: path, takeout: name.hasPrefix("takeout-"))
+        return (try? store.load().processingOnAlbum) == true ? store : nil
+    }
+
     public func load() throws -> History {
         do {
             let result = try JSONDecoder().decode(History.self, from: Data(contentsOf: file))
@@ -194,7 +225,7 @@ public struct HistoryFile: Sendable {
               current.matches(album), expected.matches(album),
               current.sender(for: album) == expected.sender(for: album),
               current.takeoutZone == expected.takeoutZone, current.policy == expected.policy,
-              current.pending == expected.pending, current.takeoutSelection == expected.takeoutSelection
+              current.sameTransfer(as: expected)
         else { throw TransferError.changed }
         if let scope = current.takeoutSelection {
             guard shots.allSatisfy({ scope.contains($0.id) }) else { throw TransferError.changed }
@@ -209,12 +240,12 @@ public struct HistoryFile: Sendable {
     public func setAside(_ expected: History) throws -> History {
         var current = try load()
         guard expected.unfinished, current.library == expected.library,
-              current.takeoutSelection == expected.takeoutSelection,
               current.albumId == expected.albumId, current.generation == expected.generation,
-              current.address == expected.address, current.pending == expected.pending else {
+              current.address == expected.address, current.sameTransfer(as: expected) else {
             throw TransferError.changed
         }
         current.pending = nil
+        current.delivery = nil
         current.takeoutSelection = nil
         try save(current)
         return current

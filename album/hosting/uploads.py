@@ -785,6 +785,10 @@ class UploadStore:
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
   load_family(webroot)
   self.set_members=set_members
+  try:from . import import_queue
+  except ImportError:import import_queue
+  self.dispatch=import_queue
+  self.finish_in_background=None
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
@@ -834,6 +838,7 @@ class UploadStore:
    ''')
    try:from . import processing
    except ImportError:import processing
+   self.dispatch.initialize(con)
    processing.observe(con)
    try:from . import people_generation
    except ImportError:import people_generation
@@ -846,6 +851,8 @@ class UploadStore:
    if con.execute('SELECT 1 FROM privacy_gate').fetchone():self.screening=PrivacyGate(root)
    if start_worker:
     con.execute("UPDATE upload_files SET status='queued' WHERE status='processing'")
+    # Retry blocked placement after a service repair, preserving all holds.
+    con.execute("UPDATE import_dispatch SET attempts=0,retry=0 WHERE result IS NULL")
   self.thread=None
   self.processing_handlers={}
   self.processing_commit=threading.RLock()
@@ -944,10 +951,14 @@ class UploadStore:
    self.stop.wait(1)
 
  def worker(self):
+  next_finish=0
   while not self.stop.is_set():
    try:
     self._base_events()
     if not self.index_ready:self.rebuild_index()
+    if self.available and self.index_ready and self.finish_in_background and time.monotonic()>=next_finish:
+     next_finish=time.monotonic()+1
+     if self.dispatch.step(self,self.finish_in_background):continue
     if self.available and self.index_ready and self.process_one():continue
     if self.processing_handlers and self.index_ready and self.processing_thread is None:
      self.processing_thread=threading.Thread(target=self.background,daemon=True)
@@ -1020,7 +1031,8 @@ class UploadStore:
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
   meta=json.loads(item[1]) if item else {}
   if meta.get('discarded') or not (meta.get('privateDraft') or 'import' in meta):raise LookupError('Batch not found')
-  if item[0]:raise ValueError('This batch has already been published. Create a new one.')
+  if item[0] or con.execute('SELECT 1 FROM import_dispatch WHERE batch=?',(batch,)).fetchone():
+   raise ValueError('This batch has already been published. Create a new one.')
   prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
   if not prior and con.execute('SELECT count(*) FROM upload_files WHERE batch=?',(batch,)).fetchone()[0]>=MAX_BATCH:
    raise ValueError('A batch can contain up to 300 photos')
@@ -2196,14 +2208,7 @@ class UploadStore:
   item.update(date=date,datePrecision='year' if date else 'unknown')
   group=groups.setdefault(eid,{'title':title,'photoIds':[],**({'target':eid} if eid in existing else {'id':eid})})
   group['photoIds'].append(item['id'])
- def import_finish(self,ident,payload,settle=None):
-  """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
-  Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it
-  looks like another, or like a document, waits on the parents' list with the people the app named; `settle`, given
-  the ids of such photos, may settle the plain repeats at once. A photo without a day joins a folder event. Asking
-  again changes nothing: each photo is placed once. Returns the counts for the photos asked about, and the events
-  that received them."""
-  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+ def import_choices(self,payload):
   if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list) or len(payload['photos'])>MAX_BATCH:raise ValueError('Invalid photo list')
   asked={}
   for item in payload['photos']:
@@ -2214,7 +2219,20 @@ class UploadStore:
    if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
    asked[item['id']]={'members':sorted(members),'pet':pet,'petFound':item.get('petFound',False)}
    if 'scans' in item:asked[item['id']]['scans']=self.scans(item['scans'])
+  return asked
+ def import_finish(self,ident,payload,settle=None,*,dispatched=False):
+  """An import app is done with a batch. `payload`: {'photos':[{'id': the X-Upload-Id, 'members': member ids, 'pet'}]}.
+  Every photo that passed the checks goes into an event the album chooses (auto_groups). A photo held back because it
+  looks like another, or like a document, waits on the parents' list with the people the app named; `settle`, given
+  the ids of such photos, may settle the plain repeats at once. A photo without a day joins a folder event. Asking
+  again changes nothing: each photo is placed once. Returns the counts for the photos asked about, and the events
+  that received them."""
+  if not self.index_ready:raise ValueError('The existing album index is still being prepared')
+  asked=self.import_choices(payload)
   with self.lock:
+   if not dispatched:
+    with closing(self.connect()) as db:
+     if db.execute('SELECT 1 FROM import_dispatch WHERE batch=?',(ident,)).fetchone():raise ValueError('Invalid request')
    state=self.batch(ident)
    if 'import' not in state:raise LookupError('Batch not found')
    if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')

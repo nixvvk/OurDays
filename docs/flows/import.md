@@ -42,7 +42,8 @@ The numbers follow the Mac app. "Album" means the album service.
 6. Person: presses "Send to album".
    System: the app rechecks the library, the rules and the album's member list, asks `/api/uploads/status` for the limits (the album must report `enabled`, `indexReady` and `keepsOriginals` as true), and asks `/api/import/known` which photos the album has from this library already. For the rest it creates a batch of up to 300 photos, saves the batch on the Mac, and uploads the files one request each. Each file travels with its library ID, edit time, capture time and location.
 7. Album: receives each file, stores it, and puts it in a queue. A worker checks the files one at a time. See [checks the album runs](#checks-the-album-runs-on-each-file).
-8. App: polls the batch once a second until no file is queued or processing, then calls finish with the member IDs of every received photo.
+8. When the album offers `backgroundImport`, the Mac sends the member choices for each batch to `/queue` and continues uploading. Once the server confirms the full file count, the Mac shows **Upload complete**. It is safe to close the app. Follow progress on the Mac or in the admin activity log. The server finishes accepted batches independently.
+   On the original protocol the app polls the batch once a second until no file is queued or processing, then calls finish with the member IDs of every received photo.
    Album: at finish it places every photo that passed into an event, settles the plain repeats, and marks photos that need a parent. See [how events are formed](#how-events-are-formed) and [what is held and what is published](#what-is-held-and-what-is-published).
 9. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
 10. Family: sees the new events in the album at once. The year list and the event cards show them.
@@ -62,10 +63,18 @@ sequenceDiagram
         A->>S: send file
         S->>W: queue file
     end
-    W-->>S: ready, duplicate, similar, document, error
-    A->>S: poll batch
-    S-->>A: statuses
-    A->>S: finish with members
+    alt Mac with background import
+        A->>S: queue batch with members and private run key
+        S-->>A: accepted count, continue sending
+        A->>S: confirm total after last batch
+        S-->>A: upload complete, safe to close
+        W-->>S: checks complete
+    else Original protocol
+        W-->>S: ready, duplicate, similar, document, error
+        A->>S: poll batch
+        S-->>A: statuses
+        A->>S: finish with members
+    end
     S->>S: place in events, settle repeats
     S-->>A: added, already, waiting, failed
     P->>S: open album, sort held photos
@@ -186,7 +195,7 @@ When to use which:
 | Photo only in iCloud, downloads off | Counted "Not on this Mac". Offered again next time |
 | A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |
 | The connection drops mid-send | A message, and "Resume" (Windows: "Resume", with the same window open) |
-| Checks are slow | Mac: "The album is still processing this batch. Resume to check again." after 10 minutes. Windows: "Checks are taking longer than expected. Retry later." after 30 minutes |
+| Checks are slow | Mac users can close the app after the upload is confirmed and check back later. With an older server the Mac offers Resume after 10 minutes without progress. Windows: "Checks are taking longer than expected. Retry later." after 30 minutes |
 | A photo has no date | Cleared app imports appear in Old photos. A browser upload can still request a date. |
 | The album's member list changed | The album refuses finish: "The list of family members has changed. Connect to the album again" |
 
@@ -201,7 +210,7 @@ When to use which:
 
 | Piece | Where |
 |---|---|
-| Routes `GET /api/import/info`, `POST /api/import/known`, `POST /api/import/batches`, `POST /api/uploads/batches/<batch>/files`, `GET /api/uploads/batches/<batch>`, `POST /api/import/batches/<batch>/finish`, `GET /api/uploads/status` | `album/hosting/shared_edits.py` (`do_GET`, `upload_request`) |
+| Routes `GET /api/import/info`, `POST /api/import/known`, `POST /api/import/batches`, `POST /api/uploads/batches/<batch>/files`, `GET /api/uploads/batches/<batch>`, `POST /api/import/batches/<batch>/finish`, `POST /api/import/batches/<batch>/queue`, `POST /api/import/runs/status`, `GET /api/uploads/status` | `album/hosting/shared_edits.py` (`do_GET`, `upload_request`) |
 | Checks and placement | `album/hosting/uploads.py`: `UploadStore.receive`, `process_one`, `import_finish`, `auto_groups`, `adopt`, `import_summary`, `known`, `create_import`, `sender_view`, `held_add_behind`, `held_dismiss`; `read_document`, `capture_marker`, `fingerprint`, `similarity`, `clean_hints` |
 | Settling plain repeats | `album/hosting/shared_edits.py`: `Admin.import_settle`, `Admin.import_finish`, `held_undo` |
 | Mac client | `Sources/AlbumCore/Transfer.swift`, `Finish.swift`, `Known.swift`; `Sources/OurDays/Send.swift` |

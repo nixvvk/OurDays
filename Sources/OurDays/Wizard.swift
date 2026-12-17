@@ -102,6 +102,7 @@ final class Wizard: ObservableObject {
     @Published var message: String?
     @Published var sending: TransferProgress?
     @Published var sendStopped = false
+    @Published var notifyOnFinish = false
     var sendID = UUID()
     var sender: Task<TransferProgress, Error>?
     @Published var report = Report()

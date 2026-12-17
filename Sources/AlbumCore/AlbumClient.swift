@@ -35,6 +35,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let recordsSenders: Bool?
     public let createMembers: Bool?
     public let petScanReview: Bool?
+    public let backgroundImport: Bool?
     public let update, catalogRevision, pageSize: Int?
     public let updateModes: [String]?
     public let albumId: String?
@@ -153,7 +154,8 @@ public struct AlbumClient: Sendable {
         // Transfer reconciles that file before retrying. Never replay a login,
         // member change or creation of a new batch on a gateway error.
         if [408, 502, 503, 504].contains(code),
-           path.hasPrefix("uploads/batches/") || (path.hasPrefix("import/batches/") && path.hasSuffix("/finish")) {
+           path.hasPrefix("uploads/batches/") || path == "import/runs/status" ||
+            (path.hasPrefix("import/batches/") && (path.hasSuffix("/finish") || path.hasSuffix("/queue"))) {
             throw TransferError.connection
         }
         guard code == expected else {

@@ -56,7 +56,11 @@ struct WizardView: View {
                 }
                 if !model.busy && !model.exporting && model.history.unfinished {
                     HStack {
-                        Text(previewText("An import is unfinished.", "Є незавершений імпорт."))
+                        if model.history.processingOnAlbum, let store = model.store {
+                            Button(previewText("Check import progress", "Перевірити стан імпорту")) { model.checkLastImport(store) }
+                        } else {
+                            Text(previewText("An import is unfinished.", "Є незавершений імпорт."))
+                        }
                         Button(previewText("Set aside this import…", "Відкласти цей імпорт…")) {
                             model.confirmSetAside()
                         }.disabled(model.connecting || model.comparing)
@@ -196,6 +200,11 @@ struct WizardView: View {
             title("Choose which photos to share.",
                   previewText("Pick people in Apple Photos or a Google export. Check matches before sending.",
                               "Виберіть людей у Фото Apple або в експорті Google. Перевірте збіги перед надсиланням."))
+            if let recent = HistoryFile.recent() {
+                Button(previewText("Check last import", "Перевірити останній імпорт")) {
+                    model.checkLastImport(recent)
+                }.buttonStyle(.borderedProminent)
+            }
             LibraryChoiceView(model: model)
             DisclosureGroup("Google Photos Takeout") {
                 VStack(alignment: .leading) {
@@ -615,13 +624,17 @@ struct WizardView: View {
                 Button(Locale.preferredLanguages.first?.hasPrefix("uk") == true ? "Використати медіатеку" : "Use this library") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)
             case .result:
-                if model.exporting { Button("Stop") { model.stop() } }
-                else if model.sendStopped { Button("Resume") { model.send() }.buttonStyle(.borderedProminent) }
+                if model.exporting {
+                    Button(model.sending?.handedOff == true
+                           ? previewText("Stop watching", "Припинити стежити") : previewText("Stop", "Зупинити")) { model.stop() }
+                } else if model.sendStopped && !model.history.processingOnAlbum {
+                    Button("Resume") { model.send() }.buttonStyle(.borderedProminent)
+                }
             case .preview:
                 if model.album != nil {
                     Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.comparing || !model.allowed || model.memberProblem != nil || model.toSend.isEmpty)
+                        .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || model.toSend.isEmpty)
                 }
                 Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)

@@ -48,6 +48,31 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_handoff_estimate_recovery_and_stale_reply(self):
+  from unittest.mock import patch
+  from contextlib import closing
+  store=self.store;dispatch=store.dispatch
+  b=self.open();token='f'*32;body={'run':token}
+  photos=[{'id':str(i),'members':self.ids[:1]} for i in range(20)]
+  for i in range(20):store.receive(b,str(i),'test.jpg',io.BytesIO(b'fixture'),7)
+  dispatch.enqueue(store,b,dict(body,photos=photos))
+  self.assertEqual(dispatch.status(store,dict(body,batch=b)),{'accepted':20})
+  self.assertEqual(dispatch.status(store,dict(body,seal=20))['secondsRemaining'],None)
+  with closing(store.connect()) as db,db:
+   db.execute('UPDATE import_runs SET started=1000')
+   db.execute("UPDATE upload_files SET status='ready' WHERE CAST(client AS INTEGER)<10")
+  with patch.object(dispatch.time,'time',return_value=1030):
+   result=dispatch.status(store,body)
+   self.assertEqual((result['checked'],result['secondsRemaining']),(10,30))
+  with closing(store.connect()) as db,db:db.execute("UPDATE upload_files SET status='error'")
+  def broken(*args,**kwargs):raise RuntimeError('private diagnostic')
+  for i in range(5):
+   with patch.object(dispatch.time,'time',return_value=1100+100*i):self.assertTrue(dispatch.step(store,broken))
+  result=dispatch.status(store,body)
+  self.assertEqual((result['state'],result['blocked']),('attention',20))
+  self.assertNotIn('private diagnostic',str(result))
+  self.assertFalse(dispatch.step(store,broken))
+
  def test_storage_errors_do_not_create_receipts(self):
   import errno
   from unittest.mock import patch
@@ -300,13 +325,17 @@ class ImportHTTPTests(unittest.TestCase):
  HOME=ImportTests.HOME;AWAY=ImportTests.AWAY;SETTINGS=ImportTests.SETTINGS
  def setUp(self):
   ImportTests.setUp(self);self.store.close()
+  ImportHTTPTests.startServer(self)
+ def startServer(self):
   self.server=serve(self.web,self.db,0,uploads=True);self.store=self.server.uploads;self.store.available=True;self.store.ocr_function=NOT_A_DOCUMENT
   self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
   for _ in range(200):
    if self.store.index_ready:break
    time.sleep(.05)
   self.assertTrue(self.store.index_ready)
- def tearDown(self):self.server.shutdown();self.server.server_close();self.store.close();self.thread.join();self.tmp.cleanup()
+ def tearDownServer(self):
+  self.server.shutdown();self.server.server_close();self.store.close();self.thread.join()
+ def tearDown(self):ImportHTTPTests.tearDownServer(self);self.tmp.cleanup()
  req=base.HTTPUploadTests.req
  def get(self,path,payload=None,**kw):
   status,body=self.req(path,payload,**kw);return status,json.loads(body)
@@ -320,6 +349,55 @@ class ImportHTTPTests(unittest.TestCase):
  def put(self,batch,upload,content,**headers):
   sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
   status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
+
+ def test_background_import_disconnect_restart_and_private_receipt(self):
+  info=self.get('/api/import/info')[1];self.assertTrue(info['backgroundImport'])
+  member=info['members'][0]['id'];path='/api/import/batches';token='a'*32
+  spec={'source':'apple-photos','library':'TestBox'}
+  # Simulate a busy reader. The sender must be able to hand off a second
+  # batch and then disappear without either check having finished.
+  self.store.process_one=lambda:False
+  batches=[]
+  for key,seed in [('first',18),('second',41)]:
+   b=self.get(path,spec)[1]['id'];batches.append(b)
+   headers={'X-Upload-Id':key,'X-File-Name':key+'.jpg','Content-Type':'application/octet-stream'}
+   if seed==41:headers['X-Pet-Found']='1'
+   self.assertEqual(self.req('/api/uploads/batches/'+b+'/files',body=base.photo_at(seed,'2024-06-11T08:30:00'),headers=headers)[0],202)
+   route=path+'/'+b+'/queue'
+   photos=[{'id':key,'members':[member]}]
+   for invalid in [[],photos*2,[dict(photos[0],id='extra')],[dict(photos[0],members=['bogus'])]]:
+    self.assertEqual(self.get(route,{'run':token,'photos':invalid})[0],400)
+   for _ in range(2):
+    self.assertEqual(self.get(route,{'run':token,'photos':photos}),(202,{'accepted':1}))
+   self.assertEqual(self.get(route,{'run':'b'*32,'photos':photos})[0],400)
+   self.assertEqual(self.get(route,{'run':token,'photos':[dict(photos[0],pet=True)]})[0],400)
+   self.assertEqual(self.get(path+'/'+b+'/finish',{'photos':photos})[0],400)
+   self.assertEqual(self.req('/api/uploads/batches/'+b+'/files',body=b'bad',headers=headers)[0],400)
+  status='/api/import/runs/status'
+  self.assertIn(self.req('/api/admin/imports/progress')[0],(401,403))
+  self.assertEqual(self.get(status,{'run':'b'*32})[0],404)
+  self.assertEqual(self.get(status,{'run':token,'seal':1})[0],400)
+  self.assertEqual(self.get(status,{'run':token})[1]['state'],'receiving')
+  for _ in range(2):
+   reply=self.get(status,{'run':token,'seal':2})[1]
+   self.assertEqual((reply['state'],reply['checked'],reply['total']),('processing',0,2))
+  self.tearDownServer()
+  self.startServer()
+  # No calls from the app. Only the server worker completes the handoff.
+  for _ in range(320):
+   runs=self.server.admin.import_history()['background']
+   if runs[0]['state']=='complete':break
+   time.sleep(.05)
+  self.assertEqual(runs[0]['state'],'complete',runs)
+  self.assertNotIn(token,str(runs))
+  self.assertTrue(all(b not in str(runs) for b in batches))
+  result=self.get(status,{'run':token})[1]
+  self.assertEqual((result['total'],result['checked'],result['added'],result['waiting']),(2,2,1,1))
+  self.assertEqual(self.get(route,{'run':token,'photos':photos}),(202,{'accepted':1}))
+  self.assertEqual(self.get(status,{'run':token})[1],result)
+  with self.store.connect() as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM import_dispatch WHERE manifest IS NULL').fetchone()[0],2)
+  db.close()
 
  def test_optional_pet_detection_holds_even_before_finish_and_on_retry(self):
   info=self.get('/api/import/info')[1];self.assertIs(info['petScanReview'],True)

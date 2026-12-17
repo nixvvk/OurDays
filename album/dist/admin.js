@@ -19,6 +19,7 @@ let byName=false;
 function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;
  family=null;
+ clearTimeout(importPoll);importSession++;renderRunProgress([]);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  resetCoversTraining();
@@ -141,13 +142,53 @@ function senderLabel(sender){
  }
  return 'Sender not recorded';
 }
-let importsData=null;
+let importsData=null,importPoll,importSession=0;
+function importStatus(run){
+ const heading={receiving:'Receiving an import',processing:'Checking imported photos',complete:'Import finished',attention:'Import needs attention'}[run.state];
+ if(!heading)return '';
+ const counts=run.state==='complete'||run.state==='attention';
+ const detail=counts?
+  `Added ${Number(run.added)} · Already here ${Number(run.alreadyInAlbum)} · Awaiting review ${Number(run.waiting)} · Failed ${Number(run.failed)}`:
+  `Photos checked ${Number(run.checked)} / ${Number(run.total)}`;
+ const eta=run.state==='processing'&&Number(run.secondsRemaining)>0?
+  ` · Estimated checks remaining (min) ${Math.max(1,Math.ceil(run.secondsRemaining/60))}`:'';
+ const warning=run.state==='attention'?` · Unfinished ${Number(run.blocked)}`:'';
+ const when=new Date(Number(run.started)*1000).toLocaleString(Locale.locale);
+ return `<div class="held-group"><p><strong>${esc(heading)}</strong><small>${esc(when)} · ${esc(detail+eta+warning)}</small></p></div>`;
+}
+function renderRunProgress(runs){
+ const live=$('#import-progress');
+ if(!live)return;
+ const recent=runs.filter(r=>r.state==='complete'?Date.now()/1000-r.finished<3600:
+  r.state!=='receiving'||Date.now()/1000-r.started<86400);
+ const html=recent.slice(0,3).map(importStatus).join('');
+ if(live.innerHTML!==html)live.innerHTML=html;
+ live.hidden=!html;
+}
+async function watchImports(session){
+ if(session!==importSession||workspace.hidden)return;
+ clearTimeout(importPoll);
+ let active=false;
+ try{
+  const result=await api('/api/admin/imports/progress');
+  if(session!==importSession||workspace.hidden)return;
+  const rows=result.background||[];
+  active=rows.some(r=>r.state==='processing'||r.state==='receiving');
+  renderRunProgress(rows);
+  if(activeTool==='history'&&importsData&&JSON.stringify(importsData.background||[])!==JSON.stringify(rows)){
+   importsData.background=rows;
+   if(!document.querySelector('dialog[open]'))renderImports();
+  }
+ }catch(err){if(err.status===404)return}
+ if(session===importSession&&!workspace.hidden)importPoll=setTimeout(()=>watchImports(session),active?10000:60000);
+}
 function renderImports(){
  const box=$('#admin-imports'),list=$('#admin-imports-list');
  const rows=importsData?.imports||[];
- box.hidden=!rows.length;
- if(!rows.length){list.replaceChildren();return}
- list.innerHTML=rows.map(imp=>{
+ const runs=importsData?.background||[];
+ box.hidden=!rows.length&&!runs.length;
+ if(box.hidden){list.replaceChildren();return}
+ list.innerHTML=runs.map(importStatus).join('')+rows.map(imp=>{
   const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
   const who=senderLabel(imp.sender);
   const count=Number(imp.photos)||0;
@@ -3565,6 +3606,7 @@ async function load(){
  $('#sign-in-hint').hidden=true;
  $('#admin-login').hidden=true;
  workspace.hidden=false;
+ watchImports(++importSession);
  $('#admin-logout').hidden=false;
  $('#admin-status').textContent='';
  await openTool();
