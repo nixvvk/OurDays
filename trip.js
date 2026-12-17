@@ -30,9 +30,18 @@ const sourceNote = ukrainian
   : 'The beach photos are on two phones. The camping trip is still on a drive. Choose After to see where they go.'
 function showArchive() {
   const before = archiveSwitch.querySelector('input:checked').value === 'sources'
+  byId('combine').hidden = !before
   byId('sources').hidden = !before
   byId('years').hidden = before
   byId('archive-note').textContent = before ? sourceNote : timelineNote
+}
+archiveSwitch.querySelector('[value="sources"]').checked = true
+byId('combine').onclick = () => {
+  const after = archiveSwitch.querySelector('[value="years"]')
+  after.checked = true
+  showArchive()
+  after.focus({preventScroll:true})
+  archiveSwitch.scrollIntoView({block:'start'})
 }
 archiveSwitch.onchange = showArchive
 archiveSwitch.hidden = false

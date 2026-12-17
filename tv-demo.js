@@ -1,4 +1,4 @@
-// A browser preview using just the five fictional trip pictures.
+// A browser preview using fictional photos from the album and trip examples.
 (() => {
   const section = document.getElementById('tv')
   const preview = section.querySelector('.tv-preview')
@@ -18,19 +18,30 @@
     {id:'ice', w:688, h:456, alt:uk ? 'Лія їсть морозиво' : 'Lia eating ice cream'},
     {id:'family', mum:true, dad:true, w:1250, h:833, alt:uk ? 'Лія з мамою й татом на пляжі' : 'Lia with both parents on the beach'}
   ]
-  for (const [i, frame] of frames.entries()) {
+  const older = [
+    {id:'lake', alt:uk ? 'Бабуся й дідусь у поході' : 'Grandparents camping'},
+    {id:'canoe', alt:uk ? 'Каное на заході сонця' : 'Canoe at sunset'},
+    {id:'canal', alt:uk ? 'Мама й тато біля каналу' : 'Mum and Dad by the canal'}
+  ]
+  const dog = {id:'dog', alt:uk ? 'Пес на пляжі' : 'The dog on the beach'}
+  for (const [i, frame] of [...frames, ...older].entries()) {
     const img = i === 0 ? screen.firstElementChild : new Image()
     if (i) {
       img.loading = 'lazy'
       img.decoding = 'async'
-      img.width = frame.w
-      img.height = frame.h
-      img.src = 'trip/' + frame.id + '.jpg'
+      img.width = frame.w || 760
+      img.height = frame.h || 504
+      img.src = 'trip/' + frame.id + (frame.w ? '.jpg' : '.webp')
       img.alt = frame.alt
       screen.append(img)
     }
     img.dataset.photo = frame.id
   }
+  const portrait = document.createElement('div')
+  portrait.dataset.photo = dog.id
+  portrait.setAttribute('role','img')
+  portrait.setAttribute('aria-label', dog.alt)
+  screen.append(portrait)
   let trip = frames, slides = trip, index = 0, timer = null
   function display() {
     const current = slides[index]
@@ -62,11 +73,23 @@
     advance(delta)
   }
   function select(person) {
-    slides = person === 'everyone' ? trip : trip.filter(frame => frame[person])
+    if (person === 'dog') slides = [dog]
+    else if (person === 'before') slides = older
+    else if (person === 'mum') slides = trip.filter(frame => frame.mum)
+    else slides = trip
     index = 0
     playback(false)
   }
   filters.addEventListener('change', event => select(event.target.value))
+  document.getElementById('surprise').onclick = () => {
+    const all = [...trip, ...older, dog].filter(frame => frame !== slides[index])
+    const next = all[Math.floor(Math.random() * all.length)]
+    const value = next === dog ? 'dog' : older.includes(next) ? 'before' : 'everyone'
+    filters.querySelector('input[value="' + value + '"]').checked = true
+    select(value)
+    index = slides.indexOf(next)
+    display()
+  }
   section.addEventListener('sample-trip', event => {
     trip = frames.filter(frame => event.detail.includes(frame.id))
     filters.querySelector('input[value="everyone"]').checked = true

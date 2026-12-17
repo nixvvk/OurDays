@@ -13,6 +13,9 @@ Our Days is a private family photo album that runs on a household computer. The 
 - [Building a launcher for other TV brands](https://github.com/nixvvk/OurDays/blob/main/docs/guides/build-a-tv-app.md)
 - [TV platform support](https://github.com/nixvvk/OurDays/blob/main/docs/TV-platforms.md)
 - [Import apps and checksums](https://ourdays.dev/#downloads)
+- [Import options and requirements](https://ourdays.dev/features.html#versions)
+
+The website downloads target v0.1.0-preview.3.1. Use that tag for a matching new album unless the owner chooses a different version. For an existing album, ask for the version and the photo source before choosing an importer. Check the release notes for that exact app and server. In the Mac app, choose Browse in the Apple Photos panel for a System Photo Library. Use the ordinary folder option only for standalone photo files. Keep Takeout ZIP parts and JSON files together. Never ask for a photo, library screenshot or member list.
 
 Read the repository instructions and setup guide on main before starting. Check which version the household is running and use the matching guide and checker from that checkout when available. Inspect the checker before running it. Keep working installations on their current version unless the owner asks for an update.
 
