@@ -671,6 +671,23 @@ class NameUpdateTests(unittest.TestCase):
   self.info=self.call('/api/import/info')[1]
   self.scope={k:self.info[k] for k in ('albumId','generation')}
   self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
+ def test_held_choices_follow_imported_names_and_renames(self):
+  path='/api/admin/held'
+  original=self.call(path)[1]['members']
+  people=[dict(sourceKey=key*64,name=name,kind=kind,group=group) for key,name,kind,group in
+          [('c','Juniper','person','friends'),('d','Dewdrop','pet','pets')]]
+  status,added=self.call('/api/admin/import/members',dict(self.scope,members=people))
+  self.assertEqual(status,200)
+  response=self.call(path)[1];lang=response['sourceLanguage'];choices=response['members']
+  self.assertEqual(choices[:len(original)],original)
+  self.assertEqual([(m['id'],m['name'][lang]) for m in choices[-2:]],[(m['id'],m['name']) for m in added['members']])
+  self.assertTrue(all(set(m)=={'id','name'} for m in choices))
+  people=self.call('/api/admin/members')[1]['members']
+  people[-2]['name'][lang]='Tansy'
+  self.assertEqual(self.call('/api/admin/members',dict(members=people))[0],200)
+  changed=self.call(path)[1]['members'][-2]
+  self.assertEqual((changed['id'],changed['name'][lang]),(choices[-2]['id'],'Tansy'))
+
  def test_first_members_require_admin_and_are_atomic_and_repeatable(self):
   path='/api/admin/import/members'
   self.assertTrue(self.info['createMembers'])

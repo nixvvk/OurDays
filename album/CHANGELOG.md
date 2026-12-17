@@ -7,6 +7,15 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 Pets you named in Apple Photos or Google are now imported like named people, without the long "Checking for dogs and cats" step. Looking for other dogs and cats is a separate option, off by default. Photos it finds wait for your decision in Admin. Checked: the import, admin and import app tests. No deployment.
 
 Requested by the maintainer after his first install test. Built by the coding agent, reviewed and merged by the reviewer.
+
+## 2026-12-17 — Show current names in Sort imports
+
+A page that was open during an import could show codes for new people and pets. The bulk controls, individual photos and suggestions now use the names returned with the waiting photos. Selecting a name still applies its stable member ID.
+
+Checked the English and Ukrainian controls, import additions, renames and older settings with fictional data. No deployment.
+
+Requested by the maintainer. Built and reviewed by the coding agent with the maintainer’s approval.
+
 ## 2026-12-17 — Weekend check stays on GitHub's Mac
 
 The fictional-weekend check opens the album pages in Google Chrome, which the family's own Mac does not have, so that one check stays on GitHub's machines. No deployment.

@@ -2916,7 +2916,7 @@ class Admin:
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
-  members=self.store.site_settings()['members'];names={m['id'] for m in members}
+  settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
   with self.store.uploads.connect() as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
@@ -2941,7 +2941,10 @@ class Admin:
   if row:
    b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
    if row[3]:last['manual']=True
-  return {'available':True,'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  # The importer may add people while an administrator has the page open.
+  # Use the same snapshot as the suggestions without sending private profile fields.
+  choices=[{'id':m['id'],'name':m['name']} for m in members]
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
