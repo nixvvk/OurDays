@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Mac checks split in two
+
+The long automatic check on Mac now runs the installer rehearsal as its own step, so neither step hits the time limit. Nothing is checked less. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-17 — Mac checks at home use the installed Python
 
 The long Mac checks on the family's own Mac now use the Python installed there from python.org, in a fresh environment for every run, because the usual GitHub step needs administrator rights. Machines run by GitHub are unchanged. Checked: the import app checks passed on the home Mac. No deployment.
