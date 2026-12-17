@@ -5169,6 +5169,26 @@ class AdminUploadTests(AdminBase):
   self.assertTrue(read.wait(6))
   self.assertEqual(entered,[('worker',True),('admission',True)])
 
+ def test_admin_progress_tracks_last_stage_without_photo_ids(self):
+  from contextlib import closing
+  from hosting import processing
+  self.server.uploads.processing_handlers.clear()
+  ident=self.publish_upload()
+  self.login()
+  def status():
+   code,result=self.request('/api/admin/imports/progress')
+   self.assertEqual(code,200)
+   self.assertNotIn(ident,str(result))
+   return result['processing']
+  with closing(self.server.store.connect()) as db:
+   for stage in processing.STAGES:
+    self.assertEqual(status()['state'],'processing')
+    part=processing.take(db,processing.STAGES)
+    self.assertEqual(part.module,stage)
+    self.assertTrue(processing.finish(db,part,lambda db:None))
+  self.assertEqual(status()['state'],'complete')
+  self.assertEqual(sum(r['done'] for r in status()['stages']),5)
+
  def test_published_upload_queues_ordered_work_once(self):
   self.server.uploads.processing_handlers.clear()
   from hosting import processing

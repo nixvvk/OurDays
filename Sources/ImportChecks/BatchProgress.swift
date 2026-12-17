@@ -195,8 +195,12 @@ private actor LostHandoff {
                 precondition(payload?["seal"] as? Int == 2)
                 return (Data(#"{"state":"processing","total":2,"checked":1,"added":0,"waiting":0,"alreadyInAlbum":0,"failed":0,"blocked":0,"secondsRemaining":60}"#.utf8), 200)
             }
-            precondition(polls == 2 && payload?["seal"] == nil)
-            return (Data(#"{"state":"complete","total":2,"checked":2,"added":1,"waiting":1,"alreadyInAlbum":0,"failed":0,"blocked":0}"#.utf8), 200)
+            precondition(payload?["includeProcessing"] as? Bool == true && payload?["seal"] == nil)
+            if polls == 2 {
+                return (Data(#"{"state":"complete","total":2,"checked":2,"added":1,"waiting":1,"alreadyInAlbum":0,"failed":0,"blocked":0,"processing":{"state":"processing","stages":[{"module":"faces","done":0,"total":1,"active":true,"failed":false}],"secondsRemaining":42}}"#.utf8), 200)
+            }
+            precondition(polls == 3)
+            return (Data(#"{"state":"complete","total":2,"checked":2,"added":1,"waiting":1,"alreadyInAlbum":0,"failed":0,"blocked":0,"processing":{"state":"complete","stages":[{"module":"faces","done":1,"total":1,"active":false,"failed":false}]}}"#.utf8), 200)
         case "/api/uploads/batches/\(batch)":
             return (Data(#"{"files":[{"id":"one","status":"published"},{"id":"two","status":"document"}]}"#.utf8), 200)
         default: preconditionFailure("An async transfer must not issue an interactive finish")
@@ -208,7 +212,7 @@ private func checkLostHandoff(root: URL, file: CurrentFile, shots: [Shot], info:
     let path = root.appendingPathComponent("async")
     try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
     let target = try HistoryFile(package: path, root: path)
-    let enabled = Data(("{\"backgroundImport\":true," + String(decoding: info.dropFirst(), as: UTF8.self)).utf8)
+    let enabled = Data(("{\"backgroundImport\":true,\"processingProgress\":true," + String(decoding: info.dropFirst(), as: UTF8.self)).utf8)
     let peer = LostHandoff()
     let client = try AlbumClient("https://album.invalid") { try await peer.exchange($0, info: enabled, limits: limits) }
     let album = try await client.info()
@@ -229,6 +233,8 @@ private func checkLostHandoff(root: URL, file: CurrentFile, shots: [Shot], info:
     retry.pause = { _ in }
     let result = try await retry.run(shots, expected: album)
     precondition(clock.updates.contains { $0.handedOff && $0.batchDone == 1 && $0.secondsRemaining == 60 })
+    precondition(clock.updates.contains { $0.processingStages.first?.done == 0 && $0.secondsRemaining == 42 })
+    precondition(result.trackingProcessing && result.processingStages.first?.done == 1)
     precondition(result.received == 2 && result.waiting == 1 && result.added == 1)
     let completed = try target.load()
     precondition(!completed.unfinished && completed.receipts[shots[1].id]?.result == .waiting)

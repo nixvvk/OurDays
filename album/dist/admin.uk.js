@@ -19,7 +19,7 @@ let byName=false;
 function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;
  family=null;
- clearTimeout(importPoll);importSession++;renderRunProgress([]);
+ clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  resetCoversTraining();
@@ -144,7 +144,7 @@ function senderLabel(sender){
 }
 let importsData=null,importPoll,importSession=0;
 function importStatus(run){
- const heading={receiving:'Отримуємо фото',processing:'Перевіряємо імпортовані фото',complete:'Імпорт завершено',attention:'Імпорт потребує уваги'}[run.state];
+ const heading={receiving:'Отримуємо фото',processing:'Перевіряємо імпортовані фото',complete:'Перевірку файлів завершено',attention:'Імпорт потребує уваги'}[run.state];
  if(!heading)return '';
  const counts=run.state==='complete'||run.state==='attention';
  const detail=counts?
@@ -165,6 +165,70 @@ function renderRunProgress(runs){
  if(live.innerHTML!==html)live.innerHTML=html;
  live.hidden=!html;
 }
+let lastProcessing=null,notifyProcessing=false;
+function processingText(p){
+ if(p.state==='attention')return 'Обробка потребує уваги';
+ if(p.state==='complete')return 'Обробку альбому завершено';
+ if(p.receiving)return 'Отримуємо фото';
+ if(p.checking||p.placing)return 'Перевіряємо й додаємо фото';
+ return 'Упорядковуємо альбом';
+}
+function processingNote(p){
+ if(p.state==='attention')return 'Перевірте невдалі завдання в розділі навчання або відкрийте історію імпорту.';
+ if(p.state==='complete')return 'Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
+ if(p.receiving)return 'Чекаємо на завершення надсилання. Відновіть перерваний імпорт.';
+ if(p.checking||p.placing)return `Файлів для перевірки ${Number(p.checking)} · Пакетів для додавання ${Number(p.placing)}`;
+ return p.secondsRemaining>0?
+  `Орієнтовно залишилося (хв) ${Math.max(1,Math.ceil(p.secondsRemaining/60))}`:
+  'Оцінюємо час під час роботи кожного етапу…';
+}
+function renderProcessing(p){
+ const box=$('#album-processing');
+ if(!box)return;
+ if(!p){
+  box.hidden=true;lastProcessing=null;notifyProcessing=false;
+  $('#processing-stages').replaceChildren();return;
+ }
+ const finished=lastProcessing==='processing'&&p.state==='complete';
+ lastProcessing=p.state;
+ box.hidden=!p.received&&!p.stages.length&&p.state==='complete';
+ $('#processing-title').textContent=processingText(p);
+ $('#processing-note').textContent=processingNote(p)+(p.fileErrors?` · Файлів з помилками ${Number(p.fileErrors)}`:'');
+ const stages=$('#processing-stages');
+ const html=p.stages.map(s=>{
+  const label=TRAINING_LABELS[s.module];
+  if(!label||!(s.total>0))return '';
+  return `<label class="processing-row"><span>${esc(label)}${s.failed?' · Перевірка не вдалася':''}</span><progress max="${Number(s.total)}" value="${Number(s.done)}"></progress><span>${Number(s.done)} / ${Number(s.total)}</span></label>`;
+ }).join('');
+ if(stages.innerHTML!==html)stages.innerHTML=html;
+ const button=$('#processing-notify');
+ button.hidden=p.state!=='processing'||!window.Notification||!window.isSecureContext;
+ const denied=window.Notification?.permission==='denied';
+ button.disabled=denied;
+ button.textContent=denied?'Сповіщення в цьому браузері заблоковано':notifyProcessing?'Скасувати сповіщення':'Сповістити про завершення · залиште вкладку відкритою';
+ button.onclick=async()=>{
+  if(notifyProcessing){notifyProcessing=false;button.textContent='Сповістити про завершення · залиште вкладку відкритою';return}
+  const session=importSession;
+  try{
+   const permission=await Notification.requestPermission();
+   if(session!==importSession||lastProcessing!=='processing')return;
+   if(permission==='granted'){notifyProcessing=true;button.textContent='Скасувати сповіщення';return}
+  }catch{}
+  toast('Сповіщення недоступні. Стежте за обробкою в цій вкладці.');
+ };
+ if(finished){
+  const message=processingText(p);
+  toast(message);
+  if(notifyProcessing&&window.Notification?.permission==='granted'){
+   try{new Notification('Our Days',{body:message})}catch{}
+  }
+  notifyProcessing=false;
+  const session=importSession;
+  api('/api/admin/training').then(data=>{
+   if(session===importSession&&!workspace.hidden)drawTrainingSummary(data);
+  }).catch(()=>{});
+ }
+}
 async function watchImports(session){
  if(session!==importSession||workspace.hidden)return;
  clearTimeout(importPoll);
@@ -173,13 +237,19 @@ async function watchImports(session){
   const result=await api('/api/admin/imports/progress');
   if(session!==importSession||workspace.hidden)return;
   const rows=result.background||[];
-  active=rows.some(r=>r.state==='processing'||r.state==='receiving');
+  active=result.processing?.state==='processing'||rows.some(r=>r.state==='processing'||r.state==='receiving');
   renderRunProgress(rows);
+  renderProcessing(result.processing);
   if(activeTool==='history'&&importsData&&JSON.stringify(importsData.background||[])!==JSON.stringify(rows)){
    importsData.background=rows;
    if(!document.querySelector('dialog[open]'))renderImports();
   }
- }catch(err){if(err.status===404)return}
+ }catch(err){
+  if(err.status===404||session!==importSession||workspace.hidden)return;
+  const note=$('#processing-note');
+  if(note)note.textContent='Перебіг обробки невідомий. Перевіряємо знову…';
+  active=true;
+ }
  if(session===importSession&&!workspace.hidden)importPoll=setTimeout(()=>watchImports(session),active?10000:60000);
 }
 function renderImports(){

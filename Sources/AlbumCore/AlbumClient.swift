@@ -36,6 +36,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let createMembers: Bool?
     public let petScanReview: Bool?
     public let backgroundImport: Bool?
+    public let processingProgress: Bool?
     public let update, catalogRevision, pageSize: Int?
     public let updateModes: [String]?
     public let albumId: String?

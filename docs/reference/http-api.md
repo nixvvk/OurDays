@@ -409,6 +409,8 @@ Optional when `backgroundImport` is true. Send the finish photo list with the pr
 
 Pass the private key in the JSON body. Include `seal` with the total number received to close the run. With just `run`, read counts, state and estimated seconds. Use `run` plus `batch` to resolve a lost receipt. No tokens in query strings.
 
+When `processingProgress` is advertised, add `includeProcessing: true` to receive a separate `processing` object after file placement. See [the import contract](../../album/IMPORT.md) for states and timing. Receipts without this flag retain their earlier shape.
+
 ### POST /api/import/batches/<batch>/finish
 
 Each photo may carry its own `scans` object replacing the batch choice, for example `{"id":"print","members":["ren"],"scans":{"year":null,"folder":"Loose prints"}}`. Omitting both options leaves the usual metadata handling in place.
@@ -654,6 +656,8 @@ Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest reg
 #### GET /api/admin/imports/progress
 
 Administrator only. Returns up to ten recent transfers under `background`, with times, counts and states but no continuation keys. The activity log includes these summaries alongside its existing batch actions.
+
+With uploads enabled, `processing` reports album-wide `state`, `received`, `checking`, `placing` (batches), `receiving`, `fileErrors`, `stages` and nullable `secondsRemaining`. Held files awaiting a decision do not block completion. A sender who never closes a transfer will still appear as receiving.
 
 #### GET /api/admin/imports
 Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.

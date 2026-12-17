@@ -443,6 +443,27 @@ for(const lang of ['en','uk']){
   assert.match(node('#import-progress').innerHTML,lang==='uk'?/На перегляді 2/:/Awaiting review 2/);
   ctx.renderRunProgress([]);
   assert.ok(node('#import-progress').hidden);
+  const stage={module:'faces',total:11,done:7};
+  const album={state:'processing',stages:[stage],received:11,secondsRemaining:61};
+  ctx.renderProcessing(album);
+  assert.match(node('#processing-note').textContent,lang==='uk'?/залишилося .*2/:/time left .*2/);
+  assert.match(node('#processing-stages').innerHTML,/7 \/ 11/);
+  ctx.renderProcessing({...album,state:'attention'});
+  assert.match(node('#processing-title').textContent,lang==='uk'?/уваги/:/attention/);
+  const notices=[];
+  ctx.window.Notification=ctx.Notification=class {
+   static permission='granted';
+   static async requestPermission(){return 'granted'}
+   constructor(title,options){notices.push(options.body)}
+  };
+  ctx.window.isSecureContext=true;
+  ctx.renderProcessing(album);
+  await node('#processing-notify').onclick();
+  for(let i=0;i<2;i++)ctx.renderProcessing({...album,state:'complete'});
+  assert.equal(notices.length,1);
+  assert.match(notices[0],lang==='uk'?/Обробку альбому завершено/:/Album processing complete/);
+  ctx.renderProcessing(null);
+  assert.ok(node('#album-processing').hidden);
   // Older server returning 404 hides the imports block cleanly.
   status404=true;
   await ctx.loadImports();

@@ -19,7 +19,7 @@ if stage == "watch" {
     precondition(history.processingOnAlbum && history.pending == nil)
     var watcher = Transfer(client: client, store: recent, history: history,
                            read: { _ in preconditionFailure("Watch opened an image") }, update: { _ in })
-    let result = try await watcher.follow()
+    let result = try await watcher.follow(includeProcessing: album.processingProgress == true)
     let completed = try recent.load()
     precondition(result.added == 301 && completed.receipts.count == 301 && !completed.unfinished)
     precondition(HistoryFile.recent(root: folder) == nil)

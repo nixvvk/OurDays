@@ -16,6 +16,10 @@ Checked with fictional files, including interruption and retry, a server restart
 
 Requested by the maintainer. Built and reviewed by the coding agent with the maintainer’s approval.
 
+## 2026-12-17 — Follow organization after the files arrive
+
+Requested by the owner. Overview tracks file checks and the remaining work across the album. The Mac watches its own import. Both can notify while open. Per-stage timing waits for measured progress. Tested with fictional transfers, interruptions, separate senders, errors and both languages. Native notification delivery and real photos were not tested. Implemented and reviewed by Astra. No deployment.
+
 ## 2026-12-17 — Named pets need no extra scan
 
 Pets you named in Apple Photos or Google are now imported like named people, without the long "Checking for dogs and cats" step. Looking for other dogs and cats is a separate option, off by default. Photos it finds wait for your decision in Admin. Checked: the import, admin and import app tests. No deployment.
