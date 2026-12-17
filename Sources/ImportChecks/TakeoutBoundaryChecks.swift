@@ -109,7 +109,7 @@ func checkExportBoundaries() throws {
     try handle.close()
     let mixed = try TakeoutLibrary.read(.folder(input), history: history)
     var policy = Policy()
-    policy.includePets = true
+    policy.scanForPets = true
     let card = mixed.catalog.people[0].id
     policy.rules[card] = .include
     precondition(mixed.catalog.shots.count == 7 && mixed.copies == 1)
@@ -211,7 +211,7 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     _ = try one.checkedCatalog(history: choice)
     choice.policy.rules[sky] = .include
     _ = try one.checkedCatalog(history: choice)
-    choice.policy.includePets = true
+    choice.policy.scanForPets = true
     try requireBlocked(one, choice)
     choice.policy.rules[sky] = .neutral
     try requireBlocked(one, choice)
@@ -220,7 +220,7 @@ private func checkSkippedFolder(_ base: URL, history: History, label: Data) thro
     choice.policy.rules[sky] = .exclude
     try requireBlocked(one, choice)
     choice.policy.rules[sky] = .neutral
-    choice.policy.includePets = false
+    choice.policy.scanForPets = nil
     choice.policy.takeoutKinds?[sky] = nil
     choice.policy.aliases = [cloud:"same",sky:"same"]
     choice.policy.rules[cloud] = .exclude

@@ -2923,6 +2923,7 @@ class Admin:
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
+   if i.get('petFound'):card['petFound']=True
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
@@ -3929,7 +3930,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'scans':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'scans':True,'petScanReview':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -4219,6 +4220,7 @@ class Handler(BaseHTTPRequestHandler):
     except ImportError:
      from uploads import clean_hints
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
+    if self.headers.get('X-Pet-Found')=='1':hints={**(hints or {}),'petFound':True}
     return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),self.rfile,size,hints))
    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
    if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')

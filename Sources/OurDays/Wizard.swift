@@ -13,7 +13,10 @@ enum Stage: String, CaseIterable {
 final class Wizard: ObservableObject {
     @Published var stage: Stage = .start {
         didSet {
-            if stage != .preview { clearComparison() }
+            if stage != .preview {
+                stopPetSearch()
+                clearComparison()
+            }
             if stage != .preview && stage != .result { repeatCheck = TakeoutRepeat() }
         }
     }
@@ -110,7 +113,8 @@ final class Wizard: ObservableObject {
     @Published var refreshed = false
     @Published var scanningPets = false
     @Published var petStatus = ""
-    var petWorker: Task<Catalog, Error>?
+    private var petWorker: Task<Catalog, Error>?
+    private var petRun: UUID?
     private var worker: Task<Report, Error>?
 
     var demo: Bool { source == nil }
@@ -119,7 +123,10 @@ final class Wizard: ObservableObject {
     }
     var participantCount: Int {
         let people = library.people.filter { !$0.pet && policy.rules[$0.id]?.selected == true }
-        return Set(people.map { policy.aliases[$0.id] ?? $0.id }).count + (!demo && policy.includePets ? 1 : 0)
+        let pet = policy.scansPets || (policy.includePets && library.people.contains {
+            $0.pet && policy.rules[$0.id]?.selected == true
+        })
+        return Set(people.map { policy.aliases[$0.id] ?? $0.id }).count + (!demo && pet ? 1 : 0)
     }
 
     func reviewDestination() {
@@ -133,7 +140,7 @@ final class Wizard: ObservableObject {
     }
 
     var allowed: Bool {
-        (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
+        !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
             && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && participantCount >= policy.minimum
     }
 
@@ -141,7 +148,7 @@ final class Wizard: ObservableObject {
     // two-person minimum. Keep the saved threshold in force until then.
     var canAdvance: Bool {
         if stage == .people || stage == .privacy {
-            return issues.isEmpty && !plan.paused && (!policy.included.isEmpty || (!demo && policy.includePets))
+            return issues.isEmpty && !plan.paused && participantCount > 0
         }
         return allowed
     }
@@ -237,6 +244,7 @@ final class Wizard: ObservableObject {
             store = storage
             address = history.address
             policy = history.policy
+            if !history.unfinished { policy.scanForPets = nil }
             expected = history.includedCards ?? [:]
         } catch {
             message = "Could not read the private settings for this library. Check Application Support before continuing."
@@ -294,6 +302,7 @@ final class Wizard: ObservableObject {
             store = storage
             address = history.address
             policy = history.policy
+            if !history.unfinished { policy.scanForPets = nil }
             expected = history.includedCards ?? [:]
             await readExport(archives ? .archives(picker.urls) : .folder(url), at: url)
         } catch { message = error.localizedDescription }
@@ -403,7 +412,9 @@ final class Wizard: ObservableObject {
         guard source?.takeout != nil, stage == .preview, !busy, !exporting else { return }
         clearComparison()
         policy.skipArchived = !include
-        // Return to Rules on cancellation. A newly included picture may need a pet check.
+        // Archived photos can change the number of previews. Show that
+        // new total and require a fresh opt-in before looking at them.
+        policy.scanForPets = nil
         stage = .rules
         await preview()
     }
@@ -414,28 +425,59 @@ final class Wizard: ObservableObject {
         history.rememberIncluded(in: library)
         do { try store?.save(history) }
         catch { message = "Your settings could not be saved. Check Application Support and try again."; return }
-        if let source, policy.includePets {
-            busy = true
-            scanningPets = true
-            petStatus = "Checking for dogs and cats on this Mac…"
-            defer { busy = false; scanningPets = false; petWorker = nil }
-            let current = library, settings = policy, network = download
-            let update: @Sendable (Int, Int) -> Void = { [weak self] done, count in
-                Task { @MainActor in
-                    self?.petStatus = "Checking for dogs and cats · \(done.formatted()) of \(count.formatted())"
-                }
-            }
-            let work = Task.detached(priority: .utility) {
-                try source.recognizePets(in: current, policy: settings, download: network, update: update)
-            }
-            petWorker = work
-            do {
-                library = try await work.value
-                plan = policy.plan(library)
-            } catch is CancellationError { return }
-              catch { message = "Could not finish the pet check. Refresh Photos or turn off pet matching."; return }
-        }
         stage = .preview
+        guard let source, policy.scansPets, plan.petCandidates > 0 else { return }
+        let current = library, settings = policy, network = download
+        let run = UUID()
+        petRun = run
+        scanningPets = true
+        petStatus = previewText("Looking for dogs and cats…", "Шукаємо собак і котів…")
+        let update: @Sendable (Int, Int) -> Void = { [weak self] done, count in
+            Task { @MainActor in
+                guard let self, self.petRun == run else { return }
+                self.petStatus = previewText("Checking \(done.formatted()) of \(count.formatted()) photos",
+                                             "Перевірено \(done.formatted()) з \(count.formatted()) фото")
+            }
+        }
+        let work = Task.detached(priority: .utility) {
+            try source.recognizePets(in: current, policy: settings, download: network, update: update)
+        }
+        petWorker = work
+        Task { [weak self] in
+            let result = await work.result
+            guard let self, self.petRun == run, self.stage == .preview else { return }
+            self.stopPetSearch()
+            switch result {
+            case .success(let catalog):
+                self.library = catalog
+                self.plan = self.policy.plan(catalog)
+            case .failure:
+                self.skipPetSearch()
+                self.message = previewText("The extra search stopped. Your named selections are ready.",
+                                           "Додатковий пошук зупинено. Вибрані фото з іменами готові.")
+            }
+        }
+    }
+
+    private func stopPetSearch() {
+        guard petRun != nil else { return }
+        petRun = nil
+        petWorker?.cancel()
+        petWorker = nil
+        scanningPets = false
+        petStatus = ""
+    }
+
+    func skipPetSearch() {
+        guard stage == .preview, !exporting, !comparing else { return }
+        stopPetSearch()
+        clearComparison()
+        repeatCheck = TakeoutRepeat()
+        policy.scanForPets = nil
+        history.policy = policy
+        do { try store?.save(history) }
+        catch { message = previewText("Could not save your choices. Go back and try again.",
+                                      "Не вдалося зберегти вибір. Поверніться й спробуйте ще раз.") }
     }
 
     func startExport() {

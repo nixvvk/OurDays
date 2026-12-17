@@ -1058,9 +1058,13 @@ class UploadStore:
      if prior and digest.hexdigest()!=prior['sha']:raise ValueError('Upload interrupted. Please send the file again.')
      incoming.replace(path)
      if not prior:installed=path
-    if prior:con.execute("UPDATE upload_files SET status='queued',payload='{}' WHERE id=?",(ident,))
+    # Persist the hold before the worker takes the file. An interrupted send
+    # must stay private even if the importer never reaches finish.
+    flagged=(hints or {}).get('petFound') or (prior and json.loads(prior['payload']).get('petFound'))
+    initial=json.dumps({'petFound':True} if flagged else {})
+    if prior:con.execute("UPDATE upload_files SET status='queued',payload=? WHERE id=?",(initial,ident))
     else:
-     con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued','{}'))
+     con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued',initial))
      if hints:con.execute('INSERT OR REPLACE INTO upload_hints VALUES(?,?,?,?,?,?)',(ident,*(hints.get(k) for k in ('asset','rev','taken','lat','lon'))))
   except Exception:
    if installed:installed.unlink(missing_ok=True)
@@ -1334,6 +1338,9 @@ class UploadStore:
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
     for size in ('full','preview','thumb'):
      with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+  if json.loads(row['payload']).get('petFound'):
+   data['petFound']=True
+   if status=='ready':status='similar'
   # Before replacing any waiting bytes, verify the newer staging file too.
   # A failed disk write can leave a readable but damaged image behind.
   verified=False
@@ -1406,7 +1413,7 @@ class UploadStore:
    if not r or r['status'] not in ('ready','document','similar'):raise ValueError('This photo is unchecked or an exact duplicate')
    d=json.loads(r['payload']);seen.add(r['id'])
    # Only the authenticated, single-item admin route can set this internal argument.
-   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and reviewed_private!=r['id']:
+   if (d.get('petFound') or ((self.screening or 'privacy' in d) and d.get('privacy')!='clear')) and reviewed_private!=r['id']:
     raise ValueError('This photo needs a private review by an administrator')
    # A copy checked before an admin deleted the same picture for good must not slip through.
    if con.execute('SELECT 1 FROM removed_photos WHERE sha=?',(r['sha'],)).fetchone() or (d.get('fingerprint') and self.removed_match(d['fingerprint'],con)):raise ValueError(REMOVED_REASON)
@@ -1772,10 +1779,10 @@ class UploadStore:
   compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
   if self.screening:
    with self.connect() as con:
-    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy')
+    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound')
      FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
-                 private=verdict!='clear',unavailable=verdict not in ('hold','clear')) for i,b,status,date,verdict in rows]
+                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet)) for i,b,status,date,verdict,pet in rows]
   def moment(value):
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
@@ -1786,8 +1793,11 @@ class UploadStore:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
      prints[key]=json.loads(r[0]) if r and r[0] else None
     return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date in rows:
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   for ident,batch,status,fp,similar,date,pet in rows:
+    if pet:
+     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=True))
+     continue
     fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
     for c in json.loads(similar) if fp and similar else []:
      key='upload-'+c['id'] if 'batch' in c else c['id']
@@ -1836,7 +1846,7 @@ class UploadStore:
    for ident,twin in pairs:
     r=con.execute("SELECT sha,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not r or twin not in home:skipped+=1;continue
-    if self.screening:raise ValueError('Review this upload individually')
+    if self.screening or json.loads(r['payload']).get('petFound'):raise ValueError('Review this upload individually')
     d=json.loads(r['payload']);e,t=home[twin];date=capture_date(d.get('date'))
     if not date:skipped+=1;continue
     if deleted_for_good(r['sha'],d.get('fingerprint')):
@@ -1928,9 +1938,9 @@ class UploadStore:
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload']);date=capture_date(d.get('date') or entered)
-  if self.screening and d.get('privacy')!='clear' and privacy_checked is not True:
+  if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
-  reviewed=ident if privacy_checked is True else None
+  reviewed=ident if privacy_checked is True or d.get('petFound') else None
   if not date and not entered:
    spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
    if 'import' in spec:
@@ -2006,7 +2016,7 @@ class UploadStore:
   for f in state['files']:
    for field in ('renditions','duplicateBatch','held','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]
-   if state['published'] or f['status'] in ('dismissed','removed','deleted','duplicate'):
+   if state['published'] or f.get('petFound') or f['status'] in ('dismissed','removed','deleted','duplicate'):
     for field in list(f):
      if field not in ('id','upload','status','reason') and not (field=='members' and 'import' in state):f.pop(field)
    else:
@@ -2199,17 +2209,30 @@ class UploadStore:
   for item in payload['photos']:
    if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',item['id']) or item['id'] in asked:raise ValueError('Invalid photo list')
    members=item.get('members',[]);pet=item.get('pet',False)
-   if type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
+   if type(item.get('petFound',False)) is not bool or type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
    if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
    if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
-   asked[item['id']]={'members':sorted(members),'pet':pet}
+   asked[item['id']]={'members':sorted(members),'pet':pet,'petFound':item.get('petFound',False)}
    if 'scans' in item:asked[item['id']]['scans']=self.scans(item['scans'])
   with self.lock:
    state=self.batch(ident)
    if 'import' not in state:raise LookupError('Batch not found')
    if any(f['status'] in ('queued','processing') for f in state['files']):raise ValueError('Wait until all files have been checked')
-   self.adopt(ident,[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate'])
+   # An interrupted import may have the original. Carry the incoming
+   # receipt's hold across adoption even when finish omits its marker.
+   duplicates=[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate']
+   for f in duplicates:
+    if f.get('petFound'):asked[f['upload']]['petFound']=True
+   self.adopt(ident,duplicates)
    files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   # Finish also covers a resumed batch or a file adopted from another
+   # unfinished batch. Never clear a hold if a retry omits the marker.
+   with self.connect() as con:
+    for u,f in files.items():
+     if asked[u]['petFound'] and not f.get('petFound') and f['status'] in ('ready','similar','document'):
+      f['petFound']=True
+      if f['status']=='ready':f['status']='similar'
+      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.petFound',json('true')),status=? WHERE id=?",(f['status'],f['id']))
    self.scan_dates(state['import'],asked,files)
    if self.screening:
     # Batches begun before activation cannot publish unchecked items, including adopted files.
@@ -2218,9 +2241,9 @@ class UploadStore:
       if f['status']=='ready' and f.get('privacy')!='clear':
        con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
        f['status']='similar'
-   ready=[(u,f) for u,f in files.items() if f['status']=='ready' or
+   ready=[(u,f) for u,f in files.items() if not f.get('petFound') and (f['status']=='ready' or
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
-           not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar'))]
+           not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar')))]
    if ready:
     photos=[];items=[];folders={};off=set();dated=self.date_events()
     for u,f in ready:
@@ -2387,15 +2410,15 @@ class UploadStore:
   # One policy for every size and for printable copies. A batch key can
   # only authorize its own unfinished files. It cannot undo a private hold.
   with self.connect() as con:
-   row=con.execute('''SELECT f.status,json_extract(f.payload,'$.privacy'),b.id,b.published,
+   row=con.execute('''SELECT f.status,json_extract(f.payload,'$.privacy'),json_extract(f.payload,'$.petFound'),b.id,b.published,
      json_extract(b.payload,'$.privateDraft'),json_extract(b.payload,'$.import')
      FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=?''',(ident,)).fetchone()
   if not row:raise LookupError('Photo not found')
-  state,privacy,owner,finished,private,app=row
+  state,privacy,pet,owner,finished,private,app=row
   waiting=state in ('document','similar','ready')
   allowed=state=='published' and visible
   if admin:allowed=waiting or (not held and state in ('published','dismissed'))
-  elif waiting and not finished and (private or app) and batch==owner:
+  elif waiting and not pet and not finished and (private or app) and batch==owner:
    allowed=(not self.screening and privacy is None) or privacy=='clear'
   if not allowed:raise LookupError('Photo not found')
   if size=='print':return self.original(ident) or self.media(ident,'full')

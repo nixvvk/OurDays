@@ -19,6 +19,7 @@ extension Transfer {
             let id: String
             let members: [String]
             let pet: Bool
+            let petFound: Bool?
         }
         let photos: [Photo]
     }
@@ -35,7 +36,13 @@ extension Transfer {
         try Task.checkCancellation()
         progress.phase = "Placing photos in events…"
         update(progress)
-        let finish = Finish(photos: accepted.map { .init(id: $0.id, members: $0.members, pet: $0.pet) })
+        if accepted.contains(where: { $0.petFound == true }) {
+            let current = try await client.info()
+            guard current.petScanReview == true, history.matches(current) else { throw TransferError.petReviewUnavailable }
+        }
+        let finish = Finish(photos: accepted.map {
+            .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound)
+        })
         let data = try await client.request("import/batches/\(batch.id)/finish", body: JSONEncoder().encode(finish))
         let totals = try client.decode(Summary.self, data)
         let counts = [totals.added, totals.alreadyInAlbum, totals.waiting, totals.failed]

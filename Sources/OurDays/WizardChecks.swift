@@ -50,6 +50,7 @@ struct WizardChecks {
         func scan() throws -> TakeoutLibrary { try TakeoutLibrary.read(.folder(input), history: history) }
         let both = try scan()
         precondition(both.totals.archived == 1 && both.copies == 1)
+        await checkPetPreview(SourceLibrary(package: input, takeout: both))
         let card = both.catalog.people[0].id
         wizard.source = SourceLibrary(package: input, takeout: both)
         wizard.library = both.catalog
@@ -78,6 +79,38 @@ struct WizardChecks {
         precondition(trashed.totals.trashed == 1 && trashed.totals.archived == 0)
         print("Wizard archive recovery, merged copies and Trash precedence passed")
         try await interruptedSend(base)
+    }
+
+    @MainActor static func checkPetPreview(_ source: SourceLibrary) async {
+        let w = Wizard()
+        w.source = source
+        let pip = Person(id: "pip", name: "Pip", pet: true)
+        var named = Shot(id: "named", cards: ["pip"])
+        named.petCards = ["pip"]
+        named.revision = Date()
+        var other = Shot(id: "unknown", cards: [])
+        other.revision = named.revision
+        w.library = Catalog(people: [pip], shots: [named,other])
+        w.policy.rules["pip"] = .include
+        w.needsNaming = false
+        w.stage = .rules
+        await w.preview()
+        precondition(w.stage == .preview && w.plan.ready == [named] && !w.scanningPets)
+        w.stage = .rules
+        w.policy.scanForPets = true
+        precondition(w.plan.petCandidates == 1)
+        await w.preview()
+        precondition(w.stage == .preview && !w.busy && w.scanningPets && w.plan.ready == [named])
+        w.skipPetSearch()
+        await Task.yield()
+        precondition(w.allowed && w.plan.ready == [named] && !w.scanningPets && !w.policy.scansPets)
+        precondition(w.policy == w.history.policy)
+        w.stage = .rules
+        w.policy.scanForPets = true
+        await w.preview()
+        w.stage = .rules
+        precondition(!w.scanningPets && w.plan.ready == [named])
+        print("Named pets skip Vision, optional search shows Preview immediately and can be cancelled")
     }
 
     @MainActor static func firstImport(_ base: URL) throws {

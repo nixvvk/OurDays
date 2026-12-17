@@ -6297,6 +6297,33 @@ class HeldInboxTests(AdminBase):
   hidden=self.request('/api/admin/held?category=sensitive')[1]['unsure'][0]
   self.assertNotIn('screenshot',hidden)
   self.assertTrue(hidden['private'])
+ def test_dog_or_cat_needed_for_selection_waits_for_an_admin(self):
+  from hosting.uploads import PrivacyGate
+  store=self.server.uploads
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  for seed,verdict in [(5,'clear'),(6,'hold')]:
+   store.screening.check=lambda path:verdict
+   data=held_scene(seed,date='')
+   b=store.create_import({'source':'folder','library':'Test'})['id']
+   i=store.receive(b,'id','example.jpg',io.BytesIO(data),len(data))['id'];checked(store,b)
+   # A named companion may still require an animal to reach the minimum.
+   item={'id':'id','members':['ben'],'petFound':True}
+   for _ in range(2):
+    result=self.server.admin.import_finish(b,{'photos':[item]})
+    self.assertEqual((result['added'],result['waiting']),(0,1))
+    item.pop('petFound',None)
+   with self.assertRaisesRegex(ValueError,'private review'):
+    store.publish(b,{'photos':[dict(item,id=i,notDocument=True,differentPhoto=True)]})
+  self.assertEqual(self.request('/api/admin/held')[0],401)
+  self.login()
+  cards=self.request('/api/admin/held')[1]['unsure']
+  self.assertEqual(len(cards),2)
+  for card in cards:
+   self.assertIs(card['petFound'],True)
+   self.assertEqual(card['suggested'],['ben'])
+   payload={'photo':card['id'],'members':['ben']}
+   self.assertEqual(self.request('/api/admin/held/add',payload)[0],400 if card['private'] else 200)
+  self.assertEqual(self.counts()['unsure'],1)
  def test_private_hold_is_admin_only_and_cannot_be_released_in_bulk(self):
   store=self.server.uploads
   from hosting.uploads import PrivacyGate

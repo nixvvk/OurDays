@@ -67,9 +67,6 @@ struct WizardView: View {
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
                         Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
-                    } else if model.scanningPets {
-                        ProgressView(model.petStatus).frame(maxWidth: .infinity)
-                        Button("Stop") { model.petWorker?.cancel() }
                     } else { ProgressView("Reading the local People index…").frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
@@ -228,11 +225,43 @@ struct WizardView: View {
 
     private var petOption: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Toggle(previewText("Include dogs and cats", "Додавати собак і котів"), isOn: $model.policy.includePets)
+            Toggle(previewText("My pets", "Мої тварини"), isOn: $model.policy.includePets)
             Text(previewText(
-                "A pet counts once toward the minimum, even if several dogs or cats appear. Keep out still applies.",
-                "Тварини разом рахуються як один учасник, навіть якщо собак чи котів кілька. Правило виключення діє й далі."))
+                "Choose Include on each pet’s card. Named pets count together as one participant. No image search is needed.",
+                "Виберіть «Додати» на картці кожної тварини. Усі вибрані тварини разом рахуються як один учасник. Пошук за зображенням не потрібен."))
                 .font(.callout).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            if model.stage == .rules || model.selectedCards.isEmpty {
+                Toggle(previewText("Also look for other dogs and cats", "Також шукати інших собак і котів"),
+                       isOn: Binding(get: { model.policy.scansPets },
+                                     set: { model.policy.scanForPets = $0 ? true : nil }))
+                if model.policy.scansPets {
+                    let n = model.plan.petCandidates.formatted()
+                    Text(previewText(
+                        "Preview will check \(n) photos on this Mac. Other people’s pets may appear. Only an administrator can add these extra matches to the album.",
+                        "Під час перегляду Mac перевірить \(n) фото. Серед них можуть бути чужі тварини. Лише адміністратор зможе додати ці збіги до альбому."))
+                        .font(.callout).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var petProgress: some View {
+        if model.scanningPets {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(model.petStatus)
+                Spacer()
+                Button(previewText("Skip search", "Пропустити пошук")) { model.skipPetSearch() }
+            }
+        } else if model.policy.scansPets {
+            if model.plan.petReviews > 0 {
+                total(previewText("Extra pet matches for admin review", "Додаткові збіги для перевірки адміністратором"), model.plan.petReviews)
+                Button(previewText("Leave out extra matches", "Пропустити додаткові збіги")) { model.skipPetSearch() }
+                    .disabled(model.comparing)
+            }
+            if model.plan.petCandidates > 0 {
+                total(previewText("Pet previews unavailable", "Недоступні мініатюри"), model.plan.petCandidates)
+            }
         }
     }
 
@@ -263,8 +292,8 @@ struct WizardView: View {
                                      "Фото з відсутніми, суперечливими або нечитабельними даними Google пропущено. Перевірте файли JSON та оновіть список."), warning: true)
                 }
                 if model.policy.includePets {
-                    note(previewText("Google labels can be people or pets. Choose Person to count a detected pet separately.",
-                                     "Позначки Google можуть належати людям або тваринам. Виберіть «Людина», щоб рахувати виявлену тварину окремо."))
+                    note(previewText("For a Google label, choose Pet and Include to add that pet by name.",
+                                     "Для позначки Google виберіть «Тварина» й «Додати», щоб вибрати тварину за іменем."))
                 }
                 if model.library.people.isEmpty {
                     note(previewText("No named labels found. Check that the JSON files are beside the photos.",
@@ -387,10 +416,11 @@ struct WizardView: View {
             Toggle(model.source?.takeout == nil ? "Skip screenshots" :
                    previewText("Skip screenshots by filename", "Пропускати знімки екрана за назвою файлу"),
                    isOn: .constant(true)).disabled(true)
-            petOption
+            if !model.demo { petOption }
             Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
             if !model.demo && model.source?.takeout == nil {
-                Toggle("Allow iCloud downloads for pet checks, local copies and sending", isOn: $model.download)
+                Toggle(previewText("Allow iCloud downloads for the optional search, local copies and sending",
+                                   "Дозволити завантаження з iCloud для додаткового пошуку, локальних копій і надсилання"), isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
             if !model.demo { Divider(); AlbumConnection(model: model) }
@@ -472,7 +502,7 @@ struct WizardView: View {
             title("\(model.plan.ready.count.formatted()) photos selected.",
                   "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
             VStack(spacing: 9) {
-                if !model.demo { ImportYears(plan: model.plan) }
+                if !model.demo { petProgress; ImportYears(plan: model.plan) }
                 total("Photos scanned", model.library.shots.count)
                 if let issue = model.source?.takeout?.transferIssue(for: model.policy) {
                     note(issue.localizedDescription, warning: true)
@@ -494,16 +524,13 @@ struct WizardView: View {
                                            "Додати фото з архіву Google Фото (\(archived))"),
                                isOn: Binding(get: { model.policy.includesArchived },
                                              set: { value in Task { await model.includeArchived(value) } }))
-                            .disabled(model.busy || model.exporting)
+                            .disabled(model.busy || model.exporting || model.scanningPets)
                     }
                     Text(previewText("Trash is excluded. Favorite marks are used for selection on this Mac.",
                                      "Фото з кошика виключено. Позначки улюблених діють для відбору на цьому Mac."))
                         .font(.callout).foregroundStyle(muted)
                 }
-                total("Selected through a dog or cat", model.plan.pets)
-                if !model.demo && model.policy.includePets {
-                    total("Pet previews unavailable", model.library.shots.filter(model.policy.needsPetCheck).count)
-                }
+                total(previewText("Selected by a named pet alone", "Вибрано лише за іменем тварини"), model.plan.pets)
                 total("Blocked by Keep out", model.plan[.blocked])
                 total("Too few included people", model.plan[.noMatch])
                 if model.plan[.onlyAlone] > 0 {

@@ -533,6 +533,7 @@ function renderHeld(){
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
+   ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small>Перевірте окремо, перш ніж показати іншим.</small>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}

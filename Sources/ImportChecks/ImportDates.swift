@@ -45,7 +45,7 @@ func checkImportDates() throws {
     earlier.cards = []
     unknown.cards = []
     first.cards = []
-    policy.includePets = true
+    policy.scanForPets = true
     precondition(!policy.needsPetCheck(earlier) && !policy.needsPetCheck(unknown) && policy.needsPetCheck(first))
     let pendingJSON = #"{"id":"pending","items":[],"received":[],"skipped":[],"unavailable":0}"#
     history.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(pendingJSON.utf8))

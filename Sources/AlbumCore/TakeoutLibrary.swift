@@ -54,7 +54,7 @@ public struct TakeoutLibrary: Sendable {
         if !skipped.isEmpty { return .skippedFolder }
         if unsafeCopy || (skippedArchive && !policy.includesArchived) { return .uncheckedCopy }
         if skippedCards.contains(where: { policy.effectiveRule($0) == .exclude }) { return .excludedCopy }
-        if policy.includePets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
+        if policy.scansPets && skippedCards.contains(where: { policy.takeoutKinds?[$0] == nil }) {
             return .skippedLabel
         }
         return nil

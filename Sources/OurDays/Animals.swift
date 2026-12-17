@@ -15,6 +15,7 @@ extension SourceLibrary {
             let match: Bool? = try autoreleasepool {
                 if let takeout {
                     guard let image = try takeout.thumbnail(item.id, size: 512, includingArchived: policy.includesArchived) else { return nil }
+                    try Task.checkCancellation()
                     return try Self.detectPet(image)
                 }
                 guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
@@ -32,6 +33,7 @@ extension SourceLibrary {
                     contentMode: .aspectFit, options: options) { image, _ in preview = image }
                 guard let image = preview?.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 else { return nil }
+                try Task.checkCancellation()
                 return try Self.detectPet(image)
             }
             result.shots[offset].animal = match

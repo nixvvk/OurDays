@@ -122,6 +122,10 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 {"photos": [{"id": "<X-Upload-Id>", "members": ["anna"], "pet": false}]}
 ```
 
+An album that supports private review of dog and cat detections advertises `petScanReview: true` in step 1. A selected named pet uses the existing member fields and needs no search. When an optional search is the reason a picture qualifies, send `X-Pet-Found: 1` with its file and `"petFound": true` on its finish entry. This includes an animal needed to meet the minimum alongside a named person. Use `"pet": true` on an animal-only file. Leave the extra matches out if the capability is absent.
+
+The hold starts on receipt and survives retries. These files count as waiting and appear in Admin with **Pet found by the app**. Ordinary privacy and document checks still apply. The marker supplies no animal identity.
+
 `members` are member ids from step 1: the family members in the photo. A photo needs at least one, unless `pet` is `true` (the photo is there for the family's dog or cat; a pet that is itself a member goes into `members`). An id the album does not know is refused with `400`: the member list changed, so the app should read step 1 again. The call is refused while files are still being checked.
 
 ```json
