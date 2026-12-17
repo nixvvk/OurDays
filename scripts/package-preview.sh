@@ -9,31 +9,48 @@ fi
 rev=$(git rev-parse --verify HEAD)
 if [[ "$1" == --rehearse ]]; then
     label="rehearsal"
-elif [[ "$1" =~ ^v0\.1\.0-preview\.([1-9][0-9]*)$ ]]; then
+elif [[ "$1" =~ ^v0\.1\.0-preview\.([1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]; then
     label="$1"
     if [[ $(git rev-parse --verify "refs/tags/$label^{commit}") != "$rev" ]] || [[ -n $(git status --porcelain) ]]; then
         echo "Check out the exact reviewed tag in a clean checkout." >&2
         exit 2
     fi
 else
-    echo "Expected v0.1.0-preview.N or --rehearse." >&2
+    echo "Expected v0.1.0-preview.N, v0.1.0-preview.N.M or --rehearse." >&2
     exit 2
 fi
 mkdir -p build
 work=$(mktemp -d "$PWD/build/$label.XXXXXXXX")
-mkdir "$work/source" "$work/assets" "$work/windows"
+mkdir "$work/source" "$work/assets" "$work/windows" "$work/tmp"
+# macOS may alias its temporary directory through a symlink. The importer
+# intentionally rejects symlinked parents. Test with a real, private path.
+export TMPDIR="$(cd "$work/tmp" && pwd -P)"
 git archive "$rev" | tar -xf - -C "$work/source"
 cd "$work/source"
 if [[ "$label" != rehearsal ]]; then
+    grep -Fxq "ALBUM_VERSION='${label#v}'" album/hosting/shared_edits.py
     grep -Fq "<Version>${label#v}</Version>" windows/Desktop/Desktop.csproj
-    [[ $(plutil -extract CFBundleVersion raw Resources/Info.plist) == "${label##*.}" ]]
+    [[ $(plutil -extract CFBundleVersion raw Resources/Info.plist) == "${label#v0.1.0-preview.}" ]]
     [[ $(plutil -extract CFBundleShortVersionString raw Resources/Info.plist) == 0.1.0 ]]
 fi
 swift run ImportChecks
 dotnet run --project windows/Checks
 bash scripts/build-app.sh
 app="build/Our Days.app"
-lipo -verify_arch arm64 "$app/Contents/MacOS/OurDays"
+binary="$app/Contents/MacOS/OurDays"
+lipo -verify_arch arm64 "$binary"
+# Strip Mach-O debug map entries before packaging. The map can include
+# absolute paths from the developer's machine even for release builds.
+xcrun strip -S "$binary"
+python3 - "$binary" <<'CHECK_PATHS'
+from pathlib import Path
+import sys
+content = Path(sys.argv[1]).read_bytes()
+if any(bytes(path) in content for path in (Path.home(), Path.cwd())):
+    raise SystemExit('Local user paths found in the Mac executable')
+CHECK_PATHS
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
 ditto -c -k --keepParent "$app" "$work/assets/OurDays-macOS-arm64.zip"
 ditto -x -k "$work/assets/OurDays-macOS-arm64.zip" "$work/unpacked"
 codesign --verify --strict "$work/unpacked/Our Days.app"
