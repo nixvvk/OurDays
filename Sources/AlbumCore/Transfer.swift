@@ -80,10 +80,17 @@ public struct PendingBatch: Codable, Equatable, Sendable {
     var unavailable = 0
 }
 
+func transferText(_ english: String, _ ukrainian: String) -> String {
+    Locale.preferredLanguages.first?.hasPrefix("uk") == true ? ukrainian : english
+}
+
 public struct TransferProgress: Sendable {
+    public var total = 0, batchSize = 0, batchDone = 0, retrySeconds = 0
+    public var checking = false
+    public var resolved: Int { added + already + waiting + failed + unavailable }
     public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
     public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
-    public var phase = "Checking the album…"
+    public var phase = transferText("Checking the album…", "Перевіряємо альбом…")
     public var issue: String?
     public init() {}
 }
@@ -143,6 +150,27 @@ public struct Transfer {
     let update: Update
     var history: History
     var progress = TransferProgress()
+    package var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    package var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    // Only for reads and operations with stable, replayable IDs. In particular,
+    // creating a batch lacks an idempotency key and must never be retried here.
+    func retrying<T>(_ operation: (Bool) async throws -> T) async throws -> T {
+        var delay = 1
+        defer { if delay > 1 { update(progress) } }
+        while true {
+            try Task.checkCancellation()
+            do { return try await operation(delay > 1) }
+            catch TransferError.connection {
+                guard delay <= 8 else { throw TransferError.connection }
+                var notice = progress
+                notice.retrySeconds = delay
+                update(notice)
+                try await pause(.seconds(delay))
+                delay *= 2
+            }
+        }
+    }
 
     public init(client: AlbumClient, store: HistoryFile, history: History,
                 read: @escaping Reader, update: @escaping Update) {
@@ -158,18 +186,20 @@ public struct Transfer {
             throw TransferError.changed
         }
         let shots = history.resumable(shots)
+        progress.total = shots.count
+        update(progress)
         if history.source == "google-takeout" && history.takeoutSelection == nil && !shots.isEmpty {
             // Keep this scope across individual batches, including network failures
             // before a batch exists. A changed rule may still remove an item.
             history.takeoutSelection = Set(shots.map(\.id))
             try store.save(history)
         }
-        let current = try await client.info()
+        let current = try await retrying { _ in try await client.info() }
         guard current.sameDestination(as: expected) else { throw TransferError.changed }
         if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
             throw TransferError.petReviewUnavailable
         }
-        let limits = try await client.limits()
+        let limits = try await retrying { _ in try await client.limits() }
         let settings = history.policy
         var work = [ImportItem]()
         var lookup = [String: Shot]()
@@ -196,7 +226,7 @@ public struct Transfer {
         progress.phase = Locale.preferredLanguages.first?.hasPrefix("uk") == true
             ? "Перевіряємо попередні імпорти з цієї медіатеки…" : "Checking previous imports from this library…"
         update(progress)
-        let known = try await client.known(history.library, source: history.source, work)
+        let known = try await retrying { _ in try await client.known(history.library, source: history.source, work) }
         for id in known {
             if let shot = lookup[id] { history.record(shot, as: .confirmed) }
         }
@@ -236,7 +266,7 @@ public struct Transfer {
         guard kept.count < batch.items.count else { return batch }
 
         // A cancelled request may have arrived after the last local checkpoint.
-        let remote = try await receivedIDs(batch.id)
+        let remote = try await retrying { _ in try await receivedIDs(batch.id) }
         try Task.checkCancellation()
         guard remote.isSubset(of: ids), batch.received.isSubset(of: remote),
               batch.skipped.isDisjoint(with: remote) else { throw TransferError.contract }
@@ -265,7 +295,9 @@ public struct Transfer {
 
     mutating func upload(_ batch: PendingBatch, _ lookup: [String: Shot], _ limits: UploadLimits) async throws {
         var current = batch
-        progress.phase = "Sending photos…"
+        progress.phase = transferText("Sending photos…", "Надсилаємо фото…")
+        progress.batchSize = batch.items.count
+        progress.batchDone = batch.received.count + batch.skipped.count
         progress.received += batch.received.count
         progress.unavailable += batch.unavailable
         progress.failed += batch.skipped.count - batch.unavailable
@@ -276,7 +308,17 @@ public struct Transfer {
             do {
                 let file = try autoreleasepool { try read(shot) }
                 try Task.checkCancellation()
-                try await client.send(file, shot: shot, item: item, batch: batch.id, limits: limits)
+                try await retrying { retry in
+                    // A lost response does not imply a lost upload.
+                    if retry {
+                        let remote = try await receivedIDs(batch.id)
+                        guard remote.isSubset(of: Set(batch.items.map(\.id))),
+                              current.received.isSubset(of: remote),
+                              current.skipped.isDisjoint(with: remote) else { throw TransferError.contract }
+                        if remote.contains(item.id) { return }
+                    }
+                    try await client.send(file, shot: shot, item: item, batch: batch.id, limits: limits)
+                }
                 current.received.insert(item.id)
                 progress.received += 1
             } catch ImportProblem.notLocal {
@@ -293,6 +335,7 @@ public struct Transfer {
                 current.skipped.insert(item.id)
                 history.record(shot, as: .failed)
             }
+            progress.batchDone = current.received.count + current.skipped.count
             history.pending = current
             // Retry is idempotent inside this batch. Avoid rewriting years of
             // receipts for every file while bounding replays after a crash.
@@ -305,6 +348,8 @@ public struct Transfer {
             try store.save(history)
             try await complete(current, lookup)
         }
+        progress.batchDone = 0
+        progress.batchSize = 0
         history.pending = nil
         try store.save(history)
     }

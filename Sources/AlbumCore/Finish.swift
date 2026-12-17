@@ -29,21 +29,20 @@ extension Transfer {
     }
 
     mutating func complete(_ batch: PendingBatch, _ lookup: [String: Shot]) async throws {
-        progress.phase = "Waiting for the album to check photos…"
-        update(progress)
         let accepted = batch.items.filter { batch.received.contains($0.id) }
         var states = try await poll(batch)
         try Task.checkCancellation()
-        progress.phase = "Placing photos in events…"
-        update(progress)
         if accepted.contains(where: { $0.petFound == true }) {
-            let current = try await client.info()
+            let current = try await retrying { _ in try await client.info() }
             guard current.petScanReview == true, history.matches(current) else { throw TransferError.petReviewUnavailable }
         }
         let finish = Finish(photos: accepted.map {
             .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound)
         })
-        let data = try await client.request("import/batches/\(batch.id)/finish", body: JSONEncoder().encode(finish))
+        let body = try JSONEncoder().encode(finish)
+        let data = try await retrying { _ in
+            try await client.request("import/batches/\(batch.id)/finish", body: body)
+        }
         let totals = try client.decode(Summary.self, data)
         let counts = [totals.added, totals.alreadyInAlbum, totals.waiting, totals.failed]
         guard counts.allSatisfy({ (0...accepted.count).contains($0) }), counts.reduce(0, +) == accepted.count
@@ -52,13 +51,13 @@ extension Transfer {
         // A tentative match may settle, and a duplicate from an unfinished
         // import may take its place in review, even with no change in count.
         if totals.waiting > 0 {
-            states = try await poll(batch)
+            states = try await poll(batch, afterFinish: true)
         }
 
         // A summary is aggregate. When any file failed, verify individual
         // receipts instead of guessing which pictures succeeded.
         let confirmed = totals.failed == 0 ? Set(accepted.map(\.sourceID)) :
-            try await client.known(history.library, source: history.source, accepted)
+            try await retrying { _ in try await client.known(history.library, source: history.source, accepted) }
         var unfamiliar = 0
         for item in accepted {
             guard let shot = lookup[item.sourceID], let status = states[item.id] else { throw TransferError.contract }
@@ -83,23 +82,54 @@ extension Transfer {
         update(progress)
     }
 
-    private func poll(_ batch: PendingBatch) async throws -> [String: String] {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(600))
-        while ContinuousClock.now < deadline {
+    private mutating func showChecks(_ count: Int) {
+        progress.phase = transferText("Checking photos on the album…", "Перевіряємо фото в альбомі…")
+        progress.checking = true
+        progress.batchSize = count
+        progress.batchDone = 0
+        update(progress)
+    }
+
+    private mutating func poll(_ batch: PendingBatch, afterFinish: Bool = false) async throws -> [String: String] {
+        // The extra receipt read after finish is usually already complete.
+        // Avoid flashing a new empty progress bar for the same batch.
+        if !afterFinish { showChecks(batch.received.count) }
+        var lastAdvance = now()
+        while true {
+            let data = try await retrying { _ in try await client.request("uploads/batches/\(batch.id)") }
             try Task.checkCancellation()
-            let data = try await client.request("uploads/batches/\(batch.id)")
             let files = try client.decode(BatchState.self, data).files
             var statuses = [String: String]()
             for file in files {
                 guard batch.received.contains(file.id), statuses[file.id] == nil else { throw TransferError.contract }
                 statuses[file.id] = file.status
             }
-            if statuses.count == batch.received.count &&
-                !statuses.values.contains(where: { $0 == "queued" || $0 == "processing" }) {
+            // Only a new high-water mark counts. Repeated replies, a worker
+            // restart or a file switching between queued and processing do not.
+            let checked = statuses.values.filter { $0 != "queued" && $0 != "processing" }.count
+            if !progress.checking {
+                if checked == batch.received.count { return statuses }
+                showChecks(batch.received.count)
+            }
+            if checked > progress.batchDone {
+                progress.batchDone = checked
+                lastAdvance = now()
+                update(progress)
+            }
+            if checked == batch.received.count {
+                progress.checking = false
+                progress.batchSize = 0
+                progress.batchDone = 0
+                progress.phase = transferText("Placing photos in events…", "Розподіляємо фото за подіями…")
+                update(progress)
                 return statuses
             }
-            try await Task.sleep(nanoseconds: 1_000_000_000)
+            if now() >= lastAdvance.advanced(by: .seconds(600)) {
+                throw TransferError.server(transferText(
+                    "No additional photos were checked for 10 minutes. Resume to check the saved batch again.",
+                    "За 10 хвилин альбом не перевірив жодного нового фото. Продовжте імпорт, щоб знову перевірити збережену партію."))
+            }
+            try await pause(.seconds(1))
         }
-        throw TransferError.server("The album is still processing this batch. Resume to check again.")
     }
 }

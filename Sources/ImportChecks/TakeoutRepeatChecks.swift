@@ -128,6 +128,7 @@ func checkTakeoutRepeat(_ data: Data) async throws {
             // No batch ID exists yet if the service goes away at discovery.
             let disconnected = try AlbumClient(address) { _ in throw TransferError.connection }
             var early = Transfer(client:disconnected,store:store,history:history,read:{ _ in preconditionFailure() },update:{ _ in })
+            early.pause = { _ in } // skip real backoff in the offline test
             do { _ = try await early.run(remaining,expected:info); preconditionFailure() } catch TransferError.connection {}
             let checkpoint = try store.load()
             precondition(checkpoint.pending == nil && checkpoint.unfinished)

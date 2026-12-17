@@ -103,19 +103,33 @@ struct AlbumResult: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.exporting ? progress.phase : model.sendStopped ? "Import stopped" : "Import complete")
+            Text(model.exporting ? progress.phase : model.sendStopped
+                 ? previewText("Import stopped", "Імпорт зупинено") : previewText("Import complete", "Імпорт завершено"))
                 .font(.system(size: 30, weight: .medium, design: .serif))
             Text(model.album?.album ?? "")
             if model.exporting {
-                ProgressView(value: Double(min(model.plan.ready.count, progress.received + progress.unavailable)),
-                             total: Double(max(1, model.plan.ready.count)))
-                Text("\(progress.received.formatted()) files received by the album")
+                if progress.total > 0 {
+                    meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
+                }
+                if progress.batchSize > 0 {
+                    let step = progress.checking
+                        ? previewText("Checked in this batch", "Перевірено в цій партії")
+                        : previewText("Sent or skipped in this batch", "Надіслано або пропущено в цій партії")
+                    meter(step, progress.batchDone, progress.batchSize)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                if progress.retrySeconds > 0 {
+                    Text(previewText("Connection interrupted. Retrying in \(progress.retrySeconds) s…",
+                                     "Зв’язок перервано. Повторимо через \(progress.retrySeconds) с…"))
+                }
             }
-            row("Added", progress.added)
+            row(previewText("Received by the album", "Отримано альбомом"), progress.received)
+            row(previewText("Added", "Додано"), progress.added)
             row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
-            row("Waiting for a parent’s look", progress.waiting)
-            row("Not on this Mac", progress.unavailable)
-            row("Failed", progress.failed)
+            row(previewText("Waiting for a parent’s look", "Очікують на перегляд батьками"), progress.waiting)
+            row(previewText("Not on this Mac", "Немає на цьому Mac"), progress.unavailable)
+            row(previewText("Failed", "Не вдалося"), progress.failed)
             if progress.leftOutOfBatch > 0 {
                 row(previewText("Left out of the old batch", "Пропущено в попередній партії"), progress.leftOutOfBatch)
                 if progress.alreadyReceivedOutsideSelection > 0 {
@@ -127,11 +141,30 @@ struct AlbumResult: View {
                 }
             }
             if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
-            if model.sendStopped { Text("Completed batches stay in the album. Resume rechecks your choices.") }
+            if model.sendStopped {
+                Text(previewText("Completed batches stay in the album. Resume rechecks your choices.",
+                                 "Завершені партії залишаються в альбомі. Перед продовженням перевіримо ваш вибір."))
+            }
             if !model.exporting, let destination = try? AlbumAddress(model.history.address) {
-                Button("Open album") { NSWorkspace.shared.open(destination.url) }
+                Button(previewText("Open album", "Відкрити альбом")) { NSWorkspace.shared.open(destination.url) }
             }
         }
+    }
+
+    private func meter(_ label: String, _ done: Int, _ total: Int) -> some View {
+        let count = "\(done.formatted()) / \(total.formatted())"
+        return VStack(spacing: 5) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(count).monospacedDigit().bold()
+            }
+            ProgressView(value: Double(min(done, total)), total: Double(max(1, total)))
+                .progressViewStyle(.linear)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(count))
     }
 
     private func row(_ label: String, _ count: Int) -> some View {
