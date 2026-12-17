@@ -43,8 +43,19 @@ jobs:
       - uses: actions/checkout@v7
         if: runner.os != 'Linux'
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: ${{ matrix.python }}
+      - name: Use the household Mac's Python in a fresh virtual environment
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          WANT: ${{ matrix.python }}
+        run: |
+          py="/Library/Frameworks/Python.framework/Versions/$WANT/bin/python$WANT"
+          [ -x "$py" ] || { echo "::error::Python $WANT from python.org is not installed on this runner. See docs/guides/home-mac-runner.md."; exit 1; }
+          "$py" -m venv "$RUNNER_TEMP/python-$WANT"
+          echo "$RUNNER_TEMP/python-$WANT/bin" >> "$GITHUB_PATH"
       - name: Install what SETUP.md installs
         run: python -m pip install -r hosting/requirements.txt
       - name: Install the text reader on Linux, so the album is tested with it and without it
@@ -93,8 +104,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
+      - name: Use the household Mac's Python in a fresh virtual environment
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          WANT: '3.12'
+        run: |
+          py="/Library/Frameworks/Python.framework/Versions/$WANT/bin/python$WANT"
+          [ -x "$py" ] || { echo "::error::Python $WANT from python.org is not installed on this runner. See docs/guides/home-mac-runner.md."; exit 1; }
+          "$py" -m venv "$RUNNER_TEMP/python-$WANT"
+          echo "$RUNNER_TEMP/python-$WANT/bin" >> "$GITHUB_PATH"
       - name: Install what recognition/README.md installs
         run: python -m pip install -r hosting/requirements.txt numpy opencv-python-headless
       - name: Show the versions that were installed
