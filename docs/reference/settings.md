@@ -48,7 +48,7 @@ Type names: text = a short line (1 to 200 characters, no control characters, no 
 | `site.uploadNote` | labels, each text up to 300 characters (may be empty) | no | `{}` | A line on the "Add photos" page next to the people tags. | yes |
 | `site.festive` | true or false | no | `false` | Older switch. With no design, true means Christmas and false means Light. | yes |
 | `site.design` | `light`, `dark` or `christmas` | no | from `festive` | Unknown values use Light. The explicit design takes precedence in the file. | yes |
-| `members` | list, at least one | yes | none | The family. | yes, except `born` |
+| `members` | list | yes | none | The family. Use an empty list to add the first members from an importer over HTTPS. | yes, except `born` |
 | `members[].id` | text of 1 to 32 characters: a small latin letter, then small letters, digits, `_` or `-` | yes | none | Permanent short id. Unique. Do not change it after photos exist. | yes |
 | `members[].name` | labels | yes | none | Display name per language. A language without its own name shows the source-language name. | yes |
 | `members[].aliases` | non-empty list of text | yes | none | Every name this person has in the photo libraries. Compared after Unicode normalisation (NFC), trimming and lower-casing. One alias can belong to one member only. | yes |

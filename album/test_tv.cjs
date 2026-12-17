@@ -191,3 +191,16 @@ test('TV counts report collapsed stacks clearly alongside shown slides and prese
  assert.strictEqual(statusCounts([shown[1]],'event'),'1 event · 2 photos');
  assert.strictEqual(statusCounts([],'trip'),'No matching trips. Try another year or choose Everyone.');
 });
+
+test('An album before its first member shows no sample names and keeps untagged pictures',()=>{
+ const settings={site:{sourceLanguage:'en'},members:[]};
+ const browser={AlbumSettings:settings};
+ require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('./dist/family-filter.js'),'utf8'),{window:browser});
+ for(const filter of [browser.FamilyFilter, FamilyFilter.fromSettings(settings)]){
+  assert.equal(filter.members.length,0);
+  assert.equal(filter.nonEmptyGroups().length,0);
+  const prefs=filter.defaultPrefs(), people=filter.selectedFromPrefs(prefs);
+  const events=[{id:'views',start:'2025-01-02',photos:[photo('bay')]}];
+  assert.equal(visibleEvents(events,{},{people,mode:'groups',prefs,filter}).length,1);
+ }
+});

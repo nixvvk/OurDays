@@ -18,7 +18,7 @@
  ];
  // Members changed on the admin page since the site was built arrive with /api/settings.js.
  const live=root.AlbumSettings&&root.AlbumSettings.members;
- if(live&&live.length){const source=root.AlbumSettings.site.sourceLanguage;members.splice(0,members.length,...live.map(m=>({id:m.id,label:m.name[source],aliases:m.aliases,kind:m.kind==='pet'?'pet':'person',group:normalizeGroup(m)})))}
+ if(Array.isArray(live)){const source=root.AlbumSettings.site.sourceLanguage;members.splice(0,members.length,...live.map(m=>({id:m.id,label:m.name[source],aliases:m.aliases,kind:m.kind==='pet'?'pet':'person',group:normalizeGroup(m)})))}
  for(const m of members){
   m.kind=m.kind==='pet'?'pet':'person';
   m.group=normalizeGroup(m);

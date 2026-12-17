@@ -81,7 +81,7 @@ class Config:
         self.design = design if design in ('light', 'dark', 'christmas') else 'light'
         self.festive = self.design == 'christmas'
 
-        members = data.get('members'); _need(isinstance(members, list) and members, 'members: at least one family member is needed')
+        members = data.get('members'); _need(isinstance(members, list), 'members: expected a list (use [] before the first import)')
         self.members, seen, aliases = [], set(), {}
         for i, m in enumerate(members):
             where = f'members[{i}]'

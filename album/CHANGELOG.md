@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — The album accepts new members from the import apps
+
+After one admin sign-in, the import apps can add the family's named people as album members, without setting them up in Admin first. Repeating it never adds anyone twice. Checked: the import and admin tests. No deployment.
+
+Requested by the maintainer after his first install test. Built by the coding agent, reviewed and merged by the reviewer.
 ## 2026-12-17 — Run the album behind your own web server
 
 The album can now sit behind your own nginx or Caddy, or use your own certificate, so the family can open it by a normal web address. An existing install moves over with one update command. Checked: the service, cookie and certificate tests. No deployment.

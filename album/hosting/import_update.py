@@ -173,7 +173,48 @@ class Checks:
         with closing(self.admin.store.connect()) as db:
             if not secure:
                 return scope(db)
-            return dict(scope(db), update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
+            return dict(scope(db), createMembers=True, update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
+
+    def add_members(self, body):
+        """Append once per library card, even if the importer missed the reply."""
+        require(set(body) == {'albumId', 'generation', 'members'})
+        requested = body['members']
+        require(isinstance(requested, list) and 1 <= len(requested) <= 40)
+        admin = self.admin
+        with admin.people.lock:
+            with closing(admin.store.connect()) as db:
+                check_scope(db, body)
+            live = admin.store.site_settings()
+            language = live['site']['sourceLanguage']
+            existing = {m['id']: m for m in live['members']}
+            added, ids = [], []
+            for item in requested:
+                require(isinstance(item, dict) and set(item) == {'sourceKey', 'name', 'kind', 'group'})
+                require(matches(item['sourceKey'], r'[a-f0-9]{64}'))
+                require(isinstance(item['name'], str) and isinstance(item['group'], str))
+                require(item['kind'] in ('person', 'pet'))
+                # An opaque, album-specific ID keeps raw library keys out of the database and log.
+                key = (body['albumId'] + ':' + item['sourceKey']).encode()
+                code = 'member-' + hashlib.sha256(key).hexdigest()[:24]
+                require(code not in ids)
+                ids.append(code)
+                prior = existing.get(code)
+                if prior:
+                    # Family can rename or regroup this member between attempts.
+                    if prior.get('kind', 'person') != item['kind']:
+                        raise FileExistsError()
+                else:
+                    added.append(dict(id=code, name={language: item['name']},
+                                      kind=item['kind'], group=item['group']))
+            if added:
+                # The normal Family transaction validates all names, aliases, kinds,
+                # groups and limits before writing anything. It also logs the additions.
+                saved = admin.save_members([*live['members'], *added])
+                existing = {m['id']: m for m in saved['members']}
+            def public(member):
+                return dict(id=member['id'], name=member['name'][language], group=member['group'],
+                            kind=member.get('kind', 'person'), aliases=member['aliases'])
+            return {'members': [public(existing[code]) for code in ids]}
 
     def preview(self, session, body):
         assigned = {}

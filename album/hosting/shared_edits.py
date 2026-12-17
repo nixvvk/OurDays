@@ -14,7 +14,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
@@ -902,7 +902,7 @@ class Backup:
   if not path.is_absolute():raise ValueError('The private settings path must be absolute')
   try:
    data=path.read_bytes();raw=json.loads(data.decode('utf-8-sig'))
-   if not isinstance(raw,dict) or not raw.get('members') or not raw.get('site') or not raw.get('server'):raise ValueError
+   if not isinstance(raw,dict) or not isinstance(raw.get('members'),list) or not raw.get('site') or not raw.get('server'):raise ValueError
   except (OSError,ValueError):raise ValueError('Cannot back up the private family settings. Check the configured file')
   return data
  def sources(self):
@@ -4001,7 +4001,8 @@ class Handler(BaseHTTPRequestHandler):
   try:
    name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
                        '/api/admin/import/update/undo','/api/admin/import/update/history')
-   if name_route:
+   member_route=path=='/api/admin/import/members'
+   if name_route or member_route:
     if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
@@ -4019,6 +4020,9 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='POST' and member_route and hasattr(self.server,'name_checks'):
+    try:return self.reply(200,self.server.name_checks.add_members(payload),robots)
+    except FileExistsError:return self.reply(409,{'refresh':True},robots)
    if method=='POST' and name_route and hasattr(self.server,'name_checks'):
     verb=path.rsplit('/',1)[1]
     try:

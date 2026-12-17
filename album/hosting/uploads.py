@@ -38,7 +38,7 @@ def load_family(webroot=None):
  path=next((p for p in places if p.is_file()),None)
  if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places))+'. The site build writes this file; deploy the site first.')
  data=json.loads(path.read_text(encoding='utf-8'));source=data['site']['sourceLanguage']
- if not data['members']:raise RuntimeError(f'{path}: no family members')
+ if not isinstance(data['members'],list):raise RuntimeError(f'{path}: no family members')
  set_members(data['members'],source);COAST_KM=float(data.get('grouping',{}).get('coastKm',25))
  HOMES=clean_homes(data.get('homes',[]));AWAY_KM=float(data.get('grouping',{}).get('awayKm',60))
  BRIDGE_KM=float(data.get('grouping',{}).get('bridgeKm',300));WEEKLY=data.get('grouping',{}).get('weeklyHomeGroups',True) is not False

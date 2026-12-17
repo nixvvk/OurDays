@@ -634,6 +634,52 @@ class NameUpdateTests(unittest.TestCase):
   self.info=self.call('/api/import/info')[1]
   self.scope={k:self.info[k] for k in ('albumId','generation')}
   self.page={**self.scope,'catalogRevision':self.info['catalogRevision'],'source':'apple-photos','library':'sample','photos':[self.photo]}
+ def test_first_members_require_admin_and_are_atomic_and_repeatable(self):
+  path='/api/admin/import/members'
+  self.assertTrue(self.info['createMembers'])
+  first=dict(sourceKey='a'*64,name='Juniper',kind='person',group='friends')
+  pet=dict(sourceKey='b'*64,name='Dewdrop',kind='pet',group='pets')
+  request=dict(self.scope,members=[first,pet])
+  cookie=self.cookie
+  self.cookie=''
+  self.assertEqual(self.call(path,request)[0],401)
+  self.cookie=cookie
+  self.assertEqual(self.call(path,request,origin='https://elsewhere.invalid')[0],403)
+  self.assertEqual(self.call(path,dict(request,generation=request['generation']+1))[0],409)
+  for bad in [dict(pet,group='family'),dict(pet,name='<invalid>'),dict(pet,id='other'),
+              dict(pet,sourceKey='invalid'),first,dict(pet,name=first['name']),
+              dict(pet,name=self.info['members'][0]['name'])]:
+   self.assertEqual(self.call(path,dict(request,members=[first,bad]))[0],400,bad)
+  self.assertEqual(self.call('/api/import/info')[1]['members'],self.info['members'])
+  code,answer=self.call(path,request)
+  self.assertEqual(code,200,answer)
+  self.assertEqual([x['group'] for x in answer['members']],['friends','pets'])
+  self.assertNotIn('sourceKey',str(answer))
+  with self.server.store.connect() as db:
+   before=db.execute("SELECT COUNT(*) FROM admin_log WHERE action='members'").fetchone()[0]
+  self.assertGreater(before,0)
+  self.assertEqual(self.call(path,request),(200,answer))
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_log WHERE action='members'").fetchone()[0],before)
+  self.assertEqual(self.call(path,dict(request,members=[dict(first,kind='pet',group='pets')]))[0],409)
+  self.assertEqual(self.call(path,dict(request,members=[dict(first,name='Changed')]))[1]['members'],answer['members'][:1])
+  after=self.call('/api/import/info')[1]['members']
+  self.assertEqual(after,self.info['members']+answer['members'])
+  family=self.call('/api/admin/members')[1]
+  self.assertEqual([m['id'] for m in family['members']],[m['id'] for m in after])
+  family['members'][-2]['name'][family['sourceLanguage']]='Tansy'
+  family['members'][-2]['group']='relatives'
+  self.assertEqual(self.call('/api/admin/members',dict(members=family['members']))[0],200)
+  code,retry=self.call(path,request)
+  self.assertEqual(code,200)
+  self.assertEqual(retry['members'],self.call('/api/import/info')[1]['members'][-2:])
+  self.assertEqual(retry['members'][0]['name'],'Tansy')
+  self.assertEqual(retry['members'][0]['group'],'relatives')
+  self.assertEqual(retry['members'][0]['id'],answer['members'][0]['id'])
+  self.assertEqual(self.call('/api/admin/logout',{})[0],200)
+  self.cookie=cookie
+  self.assertEqual(self.call(path,request)[0],401)
+
  def test_check_new_and_known_without_writing(self):
   # Finish unrelated background writes before comparing complete snapshots.
   workers=self.server.uploads
