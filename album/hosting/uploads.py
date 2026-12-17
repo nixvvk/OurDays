@@ -1929,7 +1929,7 @@ class UploadStore:
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
   return self.held_add_many([(ident,members,prefer)],'',privacy_checked=privacy_checked,date=date)[0]
- def held_add_many(self,rows,batch,*,privacy_checked=False,date=''):
+ def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset()):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,self.connect() as con:
@@ -1940,7 +1940,7 @@ class UploadStore:
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
-    result=self._place_held(con,current,ident,members,prefer,privacy_checked,date)
+    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,date)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))

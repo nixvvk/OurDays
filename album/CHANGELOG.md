@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Select individually checked private uploads together
+
+A private card used to show a disabled checkbox even after opening it. In Sort imports, each opened photo can be confirmed as safe and selected. The service checks a separate session-bound confirmation for each private file and rejects the whole selection if one is missing. Checked with fictional uploads, including swapped confirmations, sign-in changes and undo. No household data used. Requested by the owner. Implemented and reviewed by Astra. No deployment.
+
 ## 2026-12-17 — Send a whole selection and let the album finish
 
 The Mac used to wait for each batch before sending the next. Slow checks could leave the progress bar looking stuck. The Mac now shows separate upload and checking progress. With a compatible album it can close once the server confirms the whole upload. The album continues checking, including across a service restart. Check the last import on the Mac or see estimates and results in the admin activity log. Optional local notifications require the app to stay open.

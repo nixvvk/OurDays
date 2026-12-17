@@ -109,7 +109,7 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | Person buttons on a card, "Capture date" | Name who is in the photo; give a missing date. | n/a |
 | "Add to the album" | Adds one photo to the album with the chosen people. Needs at least one person and a date. Asks first and shows the photo. For a private photo the dialog asks you to confirm it is safe for everyone. | "Undo this step" |
 | "Set aside" | Sets one photo aside. Asks first only when several are selected. | "Undo this step" |
-| "Select all shown", "Clear selection", "In every selected photo" | Select cards and tag them together. Private photos cannot be bulk-selected. | n/a |
+| "Select all eligible", "Clear selection", "In every selected photo" | Select cards and tag them together. Open each private photo and choose “Safe to share · select” to include it. Select all eligible skips every unconfirmed private photo. Leaving the page clears these confirmations. | n/a |
 | "Add selected" | Adds the selected photos with the chosen people. Asks first and requires you to confirm you checked for documents and screenshots. | "Undo this step" |
 | "Set aside selected" | Sets the selected photos aside. Asks first. | "Undo this step" |
 | "Undo this step" | Takes back the last step only (copies set aside, frames added, photos added or set aside). Frames hidden since then stay hidden. | The undo itself has none |

@@ -304,6 +304,16 @@ for(const lang of ['en','uk']){
   delete inbox.people;
   assert(!plan().rows.some(t=>t.key==='discover'));
  });
+ test(lang+' a reveal alone cannot select a held private upload',()=>{
+  const {ctx}=adminPage(lang);
+  const a={id:'a',private:true},b={id:'b',private:true},c={id:'c'};
+  assert.equal(ctx.heldEligible(a),false);
+  assert.equal(ctx.heldEligible(c),true);
+  vm.runInContext("heldChecked.set('a','approved')",ctx);
+  assert.deepEqual([a,b,c].filter(ctx.heldEligible),[a,c]);
+  vm.runInContext('heldChecked.clear()',ctx);
+  assert.equal(ctx.heldEligible(a),false);
+ });
  test(lang+' Sort imports shows current names on bulk and individual buttons and suggestions',()=>{
   const {ctx}=adminPage(lang), nodes=new Map();
   ctx.document.querySelector=key=>{

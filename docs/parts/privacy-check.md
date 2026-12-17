@@ -72,7 +72,7 @@ A held photo has a status of `similar` or `document` and `privacy` other than `c
 
 - The upload page shows it as `private` and removes its preview, thumbnail, date and people from the answer (`UploadStore.sender_view`).
 - Its image files are served only through `GET /api/admin/held-media/{id}/{size}` to a signed-in administrator (`UploadStore.upload_media`).
-- Publishing is refused with "This photo needs a private review by an administrator". Only the single-item admin route `POST /api/admin/held/add` with `privacyChecked: true` can release one photo (`UploadStore._place_held`). Bulk add (`POST /api/admin/held/add-many`) refuses private photos.
+- A signed-in administrator can release a single photo using `POST /api/admin/held/add` with `privacyChecked: true`. For a selection, the administrator opens and confirms each private image separately through `POST /api/admin/held/confirm`. The server requires the matching session and photo confirmation for each private item in `POST /api/admin/held/add-many`. Any missing or stale confirmation stops the entire request.
 - An import app's finish call places only `ready` photos. With the gate on, any `ready` photo that is not `clear` is moved to held first (`UploadStore.import_finish`), and plain repeats are not settled automatically.
 - The administrator can also "set aside" a held photo (`dismissed`). The file stays on the server, and the step can be undone.
 

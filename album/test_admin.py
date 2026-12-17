@@ -6359,6 +6359,44 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request('/api/admin/held/add',{'photo':i,'members':['ben'],'privacyChecked':True})[0],200)
   self.assertEqual(self.request(public,raw=True)[0],200)
   self.assertEqual(self.request(media)[0],404)
+ def test_individual_private_confirmations_are_bound_to_viewer_and_photo(self):
+  from hosting.uploads import PrivacyGate
+  store=self.server.uploads
+  store.screening=PrivacyGate(store.db.parent/'missing')
+  store.screening.check=lambda path:'hold'
+  a,b=[self.send(held_scene(n))[1] for n in (1,7)]
+  path='/api/admin/held/'
+  def check(i,ok=True):return self.request(path+'confirm',{'photo':i,'privacyChecked':ok})
+  def view(i):self.assertEqual(self.request('/api/admin/held-media/'+i+'/thumb',raw=True)[0],200)
+  def add(x,y):
+   return self.request(path+'add-many',{'photos':[dict(photo=p,members=['ben'],differentPhoto=True,
+     notDocument=True,confirmation=proof) for p,proof in [(a,x),(b,y)]]})
+  self.assertEqual(check(a)[0],401)
+  self.login()
+  self.assertEqual(check(a)[0],400)
+  view(a)
+  for bad in (False,1,'true'):self.assertEqual(check(a,bad)[0],400)
+  first=check(a)[1]['confirmation']
+  view(b)
+  self.assertEqual(add(first,first)[0],400)
+  self.assertEqual(add(first,True)[0],400)
+  second=check(b)[1]['confirmation']
+  self.assertEqual(add(second,first)[0],400)
+  previous=self.cookie
+  self.login()
+  self.assertEqual(check(a)[0],400)
+  self.assertEqual(add(first,second)[0],400)
+  self.cookie=previous
+  self.assertEqual([self.state(i)[0] for i in (a,b)],['similar','similar'])
+  status,result=add(first,second)
+  self.assertEqual((status,result.get('added')),(200,2),result)
+  self.assertEqual(self.request(path+'undo',{'batch':result['batch']})[1]['taken'],2)
+  self.assertEqual(add(first,second)[0],400)
+  self.assertEqual([self.state(i)[1]['privacy'] for i in (a,b)],['hold','hold'])
+  view(a)
+  with patch('time.monotonic',return_value=time.monotonic()+3601):
+   with self.assertRaises(ValueError):
+    self.server.admin.held_confirm(previous.split('=',1)[1],dict(photo=a,privacyChecked=True))
  def test_import_app_stacks_once_and_preserves_a_changed_frame(self):
   from hosting import processing
   from hosting.uploads import PrivacyGate

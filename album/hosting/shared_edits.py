@@ -1990,6 +1990,7 @@ class Admin:
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
+  self.held_checks={};self.held_check_lock=threading.RLock()
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
  def hashes(self):
   path=self.password_file or ADMIN_PASSWORD_FILE
@@ -2969,30 +2970,62 @@ class Admin:
     ids=[i['id'] for i in unsure]
    else:ids=[i['id'] for i in items if i['group']=='copy']
    result['dismissed']=uploads.held_dismiss(ids,batch,strict=True);self.log('held-dismiss',str(result['dismissed']),'','copy' if action=='dismiss-copies' else 'unsure')
+   self.held_forget(set(ids))
    # Uploads set aside were never in the album, so the others stay sorted as they are.
    self.held_cache=None;return result
   self.held_cache=None;return result
- def held_add_many(self,payload):
+ def held_viewed(self,session,photo):
+  # Only an authenticated request for a held image establishes a preview.
+  # Keep neither the session cookie nor a durable list of private decisions.
+  with self.held_check_lock:
+   key=(hashlib.sha256(session.encode()).digest(),photo)
+   now=time.monotonic()
+   if len(self.held_checks)>=2048:
+    self.held_checks={k:v for k,v in self.held_checks.items() if v[0]>now}
+    if len(self.held_checks)>=2048:self.held_checks.pop(next(iter(self.held_checks)))
+   if self.held_checks.get(key,(0,))[0]<=now:self.held_checks[key]=(now+3600,None)
+ def held_confirm(self,session,payload):
+  photo=payload.get('photo')
+  if not isinstance(photo,str) or payload.get('privacyChecked') is not True:raise ValueError('Invalid request')
+  with self.held_check_lock:
+   key=(hashlib.sha256(session.encode()).digest(),photo)
+   expires,proof=self.held_checks.get(key,(0,None))
+   if expires<=time.monotonic():raise ValueError('Open this photo again and confirm it is safe to share')
+   proof=proof or secrets.token_hex(24)
+   self.held_checks[key]=(expires,proof)
+   return {'confirmation':proof}
+ def held_forget(self,photos):
+  with self.held_check_lock:
+   self.held_checks={k:v for k,v in self.held_checks.items() if k[1] not in photos}
+ def held_add_many(self,payload,session=''):
+  with self.held_check_lock:
+   return self._held_add_many(payload,hashlib.sha256(session.encode()).digest())
+ def _held_add_many(self,payload,session_key):
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   selected=payload.get('photos')
   if not isinstance(selected,list) or not 1<=len(selected)<=96:raise ValueError('Invalid photo list')
   items={i['id']:i for i in self.held_for_review(fresh=True) if i['group']=='unsure'}
-  index=self.album_index();rows=[];seen=set()
+  index=self.album_index();rows=[];seen=set();reviewed=set()
   for entry in selected:
    photo=entry.get('photo') if isinstance(entry,dict) else None
    if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo) or photo in seen:raise ValueError('Invalid photo list')
    seen.add(photo)
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
-   if item.get('private'):raise ValueError('This photo needs a private review by an administrator')
+   if item.get('private'):
+    expires,proof=self.held_checks.get((session_key,photo),(0,None))
+    if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
+     raise ValueError('Open this photo again and confirm it is safe to share')
+    reviewed.add(photo)
    if item['status']=='document' and entry.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
    if entry.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
    twin=index.get(item['twin']);prefer=''
    if twin and not twin[2] and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
    rows.append((photo,entry.get('members'),prefer))
   batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
-  results=uploads.held_add_many(rows,batch)
+  results=uploads.held_add_many(rows,batch,reviewed=reviewed)
+  self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')
   return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
  def held_add(self,photo,members,privacy_checked=False,date=''):
@@ -3006,6 +3039,7 @@ class Admin:
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
   done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
+  self.held_forget({photo})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure')
   return {'ok':True,'event':done['eventId'],'year':done['year'],'eventTitle':self.store.all().get(done['eventId'],{}).get('title') or event.get('title','')}
  def held_undo(self,batch):
@@ -4043,7 +4077,9 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
    held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    return self.send_upload(*held_media.groups(),admin=True,held=True)
+    self.send_upload(*held_media.groups(),admin=True,held=True)
+    admin.held_viewed(token,held_media[1])
+    return
    upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and upload and getattr(self.server,'uploads',None):
     return self.send_upload(*upload.groups(),admin=True)
@@ -4165,7 +4201,8 @@ class Handler(BaseHTTPRequestHandler):
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
     return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
-   if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload),robots)
+   if method=='POST' and path=='/api/admin/held/confirm':return self.reply(200,admin.held_confirm(token,payload),robots)
+   if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload,token),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)
    if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)

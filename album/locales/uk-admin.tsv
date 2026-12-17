@@ -867,7 +867,6 @@ This photo was held for privacy. Confirm you have checked it and it is safe for 
 Everyone will see this photo with the selected names. Check that it is safe to share.	Усі побачать це фото з вибраними іменами. Перевірте, чи можна ним ділитися.
 Shown:	Показано:
 . More will appear as you review these.	. Після перевірки з’являться інші.
-These uploads are private. Set aside keeps a photo out of the album. Only an administrator can release a photo held for privacy, one at a time.	Ці фото приватні. Відкладені фото не потраплять в альбом. Лише адміністратор може додавати фото після перевірки приватності, по одному.
 Show private photos on this page	Показати приватні фото на цій сторінці
 Documents and screenshots	Документи й знімки екрана
 Pet found by the app	Програма знайшла тварину
@@ -1021,3 +1020,10 @@ Already here	Уже в альбомі
 Awaiting review	На перегляді
 Photos checked	Перевірено фото
 Unfinished	Незавершено
+Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album.	Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом.
+Safe to share · select	Можна показати всім · вибрати
+Select all eligible	Вибрати всі доступні
+Open each private photo and confirm it is safe before selecting it. Still locked	Відкрийте кожне приватне фото й підтвердьте, що його можна показати всім. Ще заблоковано
+Checked by you. You can now select this photo.	Ви перевірили фото. Тепер його можна вибрати.
+Wait for the photo to load. If it fails, refresh this page.	Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.
+Private photos you confirmed for everyone	Приватних фото, які ви дозволили показати всім
