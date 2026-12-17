@@ -550,6 +550,18 @@ function renderReview(){
 async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
 let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
+// The page can predate an import or a rename. Read names and choices together.
+function heldLabels(){
+ const settings=window.AlbumSettings||{};
+ const source=held.sourceLanguage||settings.site?.sourceLanguage;
+ const labels=new Map();
+ for(const m of held.members??settings.members??[]){
+  const n=m.name;
+  const name=typeof n==='string'?n:[n?.[Locale.lang],n?.[source],n?.en,n?.uk].find(v=>typeof v==='string'&&v.trim());
+  if(m.id&&name?.trim()&&name.trim()!==m.id)labels.set(m.id,name.trim());
+ }
+ return labels;
+}
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
@@ -564,10 +576,12 @@ function renderHeld(){
 <div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
- const family=(window.AlbumSettings||{}).members||[];
+ const labels=heldLabels();
+ for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'Nothing in this category.':'';return}
- grid.innerHTML=heldToolbar()+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+ grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+  const suggested=(p.suggested||[]).filter(id=>labels.has(id));
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick"><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Select waiting photo"></label>
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
@@ -577,15 +591,15 @@ function renderHeld(){
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small>Review individually before sharing.</small>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
-   ${p.unmapped?'<strong class="paper-alert">Check the library names</strong>':''}
-   ${p.suggested?.length?`<small>Names from import · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
+   ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
+   ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
    <small>Who should be tagged if you add this?</small>
-   <div class="held-people" role="group" aria-label="Who is in the photo">${family.map(m=>
-    `<button type="button" class="held-person" data-person="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+   <div class="held-people" role="group" aria-label="Who is in the photo">${[...labels].map(([id,name])=>
+    `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
    <button type="button" class="admin-restore" data-held-add disabled>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`;
  }).join('')+'</div>';
 }
-function heldToolbar(){
+function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
  return `<div class="held-pages">
  <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Previous page</button>
@@ -597,7 +611,7 @@ function heldToolbar(){
  <button type="button" class="text-button" data-held-select>Select all shown</button>
  <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
  <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
- ${((window.AlbumSettings||{}).members||[]).map(m=>`<button type="button" class="held-person" data-held-tag="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+ ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  <div><button type="button" class="admin-restore" data-held-many disabled>Add selected</button>
  <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
  <small id="held-missing"></small></div></div></div>`;

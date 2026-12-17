@@ -304,6 +304,40 @@ for(const lang of ['en','uk']){
   delete inbox.people;
   assert(!plan().rows.some(t=>t.key==='discover'));
  });
+ test(lang+' Sort imports shows current names on bulk and individual buttons and suggestions',()=>{
+  const {ctx}=adminPage(lang), nodes=new Map();
+  ctx.document.querySelector=key=>{
+   if(!nodes.has(key))nodes.set(key,{});
+   return nodes.get(key);
+  };
+  const id='member-'+'a'.repeat(24),pet='member-'+'b'.repeat(24);
+  ctx.window.AlbumSettings={site:{sourceLanguage:'en'},members:[{id,name:{en:'Earlier'}}]};
+  const data={available:true,sourceLanguage:'en',members:[{id,name:{en:'June & May',uk:'Юна'}},{id:pet,name:{en:'Pip'}}],
+   counts:{copy:0,frame:0,unsure:1},totals:{document:0},filtered:1,offset:0,page:48,total:1,
+   unsure:[{id:'p1',suggested:[id,pet],date:'2020-05-01',thumb:'/thumb',full:'/full'}]};
+  ctx.page=data;
+  const show=()=>{
+   vm.runInContext('held=page;renderHeld()',ctx);
+   const html=nodes.get('#held-unsure').innerHTML;
+   assert.doesNotMatch(html.replace(/<[^>]*>/g,''),/member-/);
+   return html;
+  };
+  const html=show(),name=lang==='uk'?'Юна':'June &amp; May';
+  for(const attr of ['data-held-tag','data-person']){
+   assert.ok(html.includes(`${attr}="${id}" aria-pressed="false">${name}</button>`));
+   assert.ok(html.includes(`${attr}="${pet}" aria-pressed="false">Pip</button>`));
+  }
+  assert.ok(html.includes(`${name}, Pip</small>`));
+  assert.doesNotMatch(html,/Earlier/);
+  vm.runInContext("heldPeople.set('p1',new Set([page.members[0].id,page.members[1].id]))",ctx);
+  data.members=[{id,name:{en:'New name'}}];
+  assert.match(show(),/>New name<\/button>/);
+  assert.deepEqual(Array.from(vm.runInContext("heldPeople.get('p1')",ctx)),[id]);
+  delete data.members; // Older albums can still supply names in settings after the page opened.
+  assert.match(show(),/>Earlier<\/button>/);
+  ctx.window.AlbumSettings.members=[];
+  assert.doesNotMatch(show(),/data-held-tag=|data-person=/);
+ });
  test(lang+' admin shows import senders and hides an import with count preview and undo',async()=>{
   const {ctx,links,html}=adminPage(lang);
   assert.match(html,/id="admin-imports"/);

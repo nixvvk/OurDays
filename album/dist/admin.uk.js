@@ -550,6 +550,18 @@ function renderReview(){
 async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
 let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set();const heldPeople=new Map();  // held photo -> the family members ticked on its card
+// The page can predate an import or a rename. Read names and choices together.
+function heldLabels(){
+ const settings=window.AlbumSettings||{};
+ const source=held.sourceLanguage||settings.site?.sourceLanguage;
+ const labels=new Map();
+ for(const m of held.members??settings.members??[]){
+  const n=m.name;
+  const name=typeof n==='string'?n:[n?.[Locale.lang],n?.[source],n?.en,n?.uk].find(v=>typeof v==='string'&&v.trim());
+  if(m.id&&name?.trim()&&name.trim()!==m.id)labels.set(m.id,name.trim());
+ }
+ return labels;
+}
 function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
@@ -564,10 +576,12 @@ function renderHeld(){
 <div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Перш ніж додати фото</strong><small>Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.</small></p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`додано до альбому · ${last.added}`:last.added?`додано за їхніми фото: ${last.added}`:`відкладено: ${last.photos}`;$('#held-last').innerHTML=`Останній крок, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Скасувати цей крок</button>`}
- const family=(window.AlbumSettings||{}).members||[];
+ const labels=heldLabels();
+ for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'У цій категорії нічого немає.':'';return}
- grid.innerHTML=heldToolbar()+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+ grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+  const suggested=(p.suggested||[]).filter(id=>labels.has(id));
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick"><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Вибрати фото на перевірці"></label>
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
@@ -577,15 +591,15 @@ function renderHeld(){
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small>Перевірте окремо, перш ніж показати іншим.</small>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
-   ${p.unmapped?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
-   ${p.suggested?.length?`<small>Імена з імпорту · ${p.suggested.map(m=>esc(Locale.member(m))).join(', ')}</small>`:''}
+   ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
+   ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
    <small>Кого позначити під час додавання?</small>
-   <div class="held-people" role="group" aria-label="Хто на фото">${family.map(m=>
-    `<button type="button" class="held-person" data-person="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+   <div class="held-people" role="group" aria-label="Хто на фото">${[...labels].map(([id,name])=>
+    `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
    <button type="button" class="admin-restore" data-held-add disabled>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`;
  }).join('')+'</div>';
 }
-function heldToolbar(){
+function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
  return `<div class="held-pages">
  <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Попередня сторінка</button>
@@ -597,7 +611,7 @@ function heldToolbar(){
  <button type="button" class="text-button" data-held-select>Вибрати всі показані</button>
  <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
  <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
- ${((window.AlbumSettings||{}).members||[]).map(m=>`<button type="button" class="held-person" data-held-tag="${esc(m.id)}" aria-pressed="false">${esc(Locale.member(m.id))}</button>`).join('')}</div>
+ ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  <div><button type="button" class="admin-restore" data-held-many disabled>Додати вибрані</button>
  <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
  <small id="held-missing"></small></div></div></div>`;
