@@ -5787,6 +5787,50 @@ class HeldInboxTests(AdminBase):
    self.assertNotIn('.47',json.dumps(changed))
    self.assertNotIn('.52',json.dumps(changed))
 
+ def test_private_recheck_is_admin_only_read_only_and_respects_decisions(self):
+  from hosting import screening
+  from test_uploads import photo_at
+  store=self.server.uploads
+  worker=store.processing_handlers['nudity']
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  values=dict.fromkeys(screening.FIELDS,0.)
+  class Reader:
+   def check(self,path):return screening.admission(values.copy())
+   def close(self):pass
+  store.screening=Reader()
+  # Make four existing holds using the previous broad policy.
+  ids=[]
+  with patch.object(worker,'admit',return_value=('hold','clear')):
+   for i in range(4):
+    values.update(context=.93,FEMALE_BREAST_EXPOSED=.94 if i==1 else 0.)
+    ids.append(self.send(photo_at(37+i,'2020-05-04T11:00:00'))[1])
+  store.close()
+  worker.cache.erase('upload-'+ids[2])
+  with opened(store.db) as db:
+   worker.decide_waiting(db,'upload-'+ids[3],'hide')
+   db.commit()
+  prior=[self.state(i) for i in ids]
+  self.assertTrue(all(d['privacy']=='hold' for _,d in prior))
+  route='/api/admin/held?category='
+  self.assertEqual(self.request(route+'recheck')[0],401)
+  self.login()
+  with patch.object(worker,'extract',side_effect=AssertionError('unexpected image read')):
+   for category,expected in [('recheck',ids[:1]),('flagged',ids[1:2]),('unverified',ids[2:])]:
+    status,result=self.request(route+category)
+    self.assertEqual(status,200,result)
+    self.assertEqual(result['recheck'],dict(recheck=1,flagged=1,unverified=2))
+    self.assertEqual([p['id'] for p in result['unsure']],expected)
+    self.assertTrue(all(p['private'] for p in result['unsure']))
+    self.assertNotIn('0.93',json.dumps(result))
+  self.assertEqual([self.state(i) for i in ids],prior)
+  for i in ids:self.assertEqual(self.request('/api/upload-media/'+i+'/thumb',raw=True)[0],404)
+  self.assertNotIn('recheck',self.request(route+'all')[1])
+  with patch.object(worker.cache,'all',side_effect=sqlite3.OperationalError('busy')):
+   self.assertEqual(self.request(route+'unverified')[1]['recheck']['unverified'],4)
+  store.media(ids[0],'full').touch()
+  self.assertEqual(self.request(route+'recheck')[1]['filtered'],0)
+  self.assertEqual([self.state(i) for i in ids],prior)
+
  def test_context_review_holds_an_incoming_photo_without_auto_hiding_existing_items(self):
   from hosting import screening
   from test_uploads import photo_at

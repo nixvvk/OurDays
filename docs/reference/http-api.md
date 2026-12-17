@@ -611,6 +611,8 @@ Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "
 #### GET /api/admin/held
 Query `offset`, `limit` (24, 48 or 96), `category` (`all`, `match`, `document`, `unmatched`; with the privacy check on, `sensitive` instead of `match`). Response `{"available", "members", "sourceLanguage", "exact", "counts": {"copy", "frame", "unsure"}, "total", "offset", "page", "category", "totals", "compared", "filtered", "ticket", "unsure": [<cards>], "last"}`. Each card has `id`, `date`, `document`, `thumb`, `preview`, `full`, `category`, `suggested`, `unmapped`, and `twin` when a look-alike is in the album.
 
+An administrator can request `category=recheck`, `flagged` or `unverified` on a screened album. Each view returns `recheck` counts for the three groups and one page of still-private cards. The first view shows no direct exposure signal under the current region thresholds. The second shows a direct signal. Missing or outdated evidence, incomplete checks and prior manual holds stay in the third group. No scores are returned. No view changes a decision or grants publication rights.
+
 When available, `members` contains only `id` and the localized `name` map for each current person or pet. The list comes from the same settings snapshot as `suggested`. Use the page language first and `sourceLanguage` as fallback. Older servers can omit these fields.
 
 #### GET /api/admin/uploads/batches

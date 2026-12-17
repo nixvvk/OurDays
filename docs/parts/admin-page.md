@@ -101,6 +101,8 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 
 The group buttons, individual cards and import suggestions use the current names from Family. Reopen Sort imports or change pages to pick up additions and renames. Choosing a name still tags the same member after a rename. If a suggestion no longer has a matching name, check the library names before adding that photo.
 
+Use **Recheck private photos** to sort earlier holds by current exposure signals. The private previews stay closed until you choose to view them. Nothing is published or changed by the comparison. See [Privacy check](privacy-check.md#recheck-earlier-imports).
+
 Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
 
 | Control | What it does | Undo |

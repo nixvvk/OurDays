@@ -35,7 +35,7 @@ The current service starts a compatible worker in `--scores-v1` mode. It sends a
 
 One JSON line of at most 2,048 bytes must contain version 1, the matching request, both pinned model revisions and exactly nine finite scores from zero to one. The service rejects incomplete, late or mismatched replies. No scores go to a browser, log, album database or support report.
 
-- Three exposed zones start at 0.25. An explicit scene score of 0.80 or more alone requires a human decision on an incoming picture. General context, buttocks and the remaining region by themselves do not hold an upload.
+- The three direct signals cover exposed genitals and exposed female breasts. Their starting threshold is 0.25. The intake rule can also hold a photo for a scene or other region signal alone. A privacy warning does not prove that exposure was detected. The administrator can [compare these signals](#recheck-earlier-imports) without changing the intake rule.
 - Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
 An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
@@ -77,6 +77,16 @@ A held photo has a status of `similar` or `document` and `privacy` other than `c
 - The administrator can also "set aside" a held photo (`dismissed`). The file stays on the server, and the step can be undone.
 
 In "Sort imports" the held list has the categories "sensitive" (privacy flag), "document" and "unmatched".
+
+### Recheck earlier imports
+
+Select **Sort imports → Recheck private photos**. The album compares saved local region readings for pending automatic holds with the current thresholds. It checks the source file stamps and reader model. It does not open image contents or run the models again.
+
+- **No exposure flagged** means no direct detection reached the threshold. Look at these pictures yourself before sharing. A missed detection is possible.
+- **Exposure flagged** shows the pictures with a direct detection.
+- **Needs a manual check** includes missing or stale results, failed checks and previous administrator holds.
+
+No photo is released, dismissed, marked safe, or used to train the model by this comparison. All previews stay private. Document and screenshot checks still apply.
 
 ### Pictures already in the album
 
