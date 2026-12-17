@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Match the album and importers for Preview 3.2
+
+An unmatched name on Mac used to default to a new member. Creation now requires an explicit choice and administrator sign-in. Preview lists unresolved cards and lets the user mark the remaining names together. Tested with fictional cards in English and Ukrainian, including cancellation, saved choices and switching albums. A real Windows desktop and private photo libraries were outside these checks. Requested by the owner. Implemented and reviewed by Astra. No server deployment.
+
 ## 2026-12-17 — Prepare matching Preview 3.1 downloads
 
 The previous tag predates the fix for unavailable Apple Photos libraries. Keep that tag intact and give the album and both importers a new version. The packaging script checks the versions, removes Mac build paths and verifies the archives. The known limits explain which sources each app can read. Tested with a fictional library, an interrupted import, both packages and separate rollback copies from Preview 2 and Preview 3. A physical Windows desktop and a second Mac library remain unverified. Requested by the owner. Implemented and reviewed by Astra. No server deployment.
