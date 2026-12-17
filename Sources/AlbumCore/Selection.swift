@@ -132,8 +132,51 @@ public struct Policy: Codable, Sendable, Equatable {
         return result
     }
     public var startDate: Date?
-    public var rules = [String: Rule]()
-    public var aliases = [String: String]()
+    public var rules = [String: Rule]() { didSet { pruneMemberChoices() } }
+    public var aliases = [String: String]() { didSet { pruneMemberChoices() } }
+    // Local to the saved policy for this album. A missing field in older
+    // histories means undecided, never permission to create a member.
+    private var requestedGroups: [String: String]?
+
+    private mutating func pruneMemberChoices() {
+        guard let groups = requestedGroups else { return }
+        let kept = groups.filter { rules[$0.key]?.selected == true && aliases[$0.key] == nil }
+        requestedGroups = kept.isEmpty ? nil : kept
+    }
+
+    public mutating func forgetMemberChoice(_ id: String) {
+        requestedGroups?[id] = nil
+        if requestedGroups?.isEmpty == true { requestedGroups = nil }
+    }
+
+    func canPropose(_ card: Person) -> Bool {
+        !card.unnamed && rules[card.id]?.selected == true && aliases[card.id] == nil && (!card.pet || includePets)
+    }
+
+    public func requestedGroup(for card: Person) -> String? {
+        guard canPropose(card), let group = requestedGroups?[card.id],
+              card.pet ? group == "pets" : ["family", "relatives", "friends"].contains(group) else { return nil }
+        return group
+    }
+
+    public mutating func requestMember(_ card: Person, group: String? = nil) {
+        guard canPropose(card) else { return }
+        let target = group ?? (card.pet ? "pets" : "family")
+        guard card.pet ? target == "pets" : ["family", "relatives", "friends"].contains(target) else { return }
+        if requestedGroups == nil { requestedGroups = [:] }
+        requestedGroups?[card.id] = target
+    }
+
+    public mutating func requestAllUndecided(_ cards: [Person]) {
+        for card in cards where requestedGroup(for: card) == nil { requestMember(card) }
+    }
+
+    public func memberRequests(for cards: [Person], library: String) throws -> [NewMember] {
+        try cards.map { card in
+            guard let group = requestedGroup(for: card) else { throw TransferError.disabled }
+            return try NewMember(card: card, group: group, library: library)
+        }
+    }
     public var minimum = 1
     // Empty Include in a normal library still means nothing was selected.
     public var includeUnlabelled: Bool?

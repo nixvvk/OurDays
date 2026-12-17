@@ -36,7 +36,6 @@ final class Wizard: ObservableObject {
     @Published var album: AlbumInfo? { didSet { clearComparison(); repeatCheck = TakeoutRepeat() } }
     @Published var connecting = false
     @Published var checkingNames = false
-    @Published var memberGroups = [String:String]()
     @Published var skippedCards = [String:Rule]()
     @Published var memberLogin = false
     @Published var memberLoginCancelled = false
@@ -168,7 +167,6 @@ final class Wizard: ObservableObject {
         sending = nil
         sendStopped = false
         history = History()
-        memberGroups = [:]
         skippedCards = [:]
         memberLogin = false
         memberLoginCancelled = false
@@ -265,6 +263,7 @@ final class Wizard: ObservableObject {
         var kinds = selection.takeoutKinds ?? [:]
         kinds[card] = pet
         selection.takeoutKinds = kinds
+        selection.forgetMemberChoice(card)
         selection.aliases[card] = nil
         if pet == true && selection.rules[card] == .withOthers { selection.rules[card] = nil }
         library = history.applying(to: selection.typed(export.catalog))

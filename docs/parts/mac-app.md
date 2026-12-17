@@ -43,7 +43,11 @@ A run goes through these steps. The sidebar names them: Library, People, Privacy
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
 5. Preview opens with counts for the named selection and offers **Skip search** if an optional pet search is running. Finish or skip it before sending or preparing local copies.
 
-In Rules, check the outcome on each included card. **Linked to** uses an existing member. **New member** proposes the library name and lets you pick a group. **Not included** removes this card’s rule. Use **Keep out** in People if the whole photo must stay out. On a compatible HTTPS album, **Send to album** asks for one administrator sign-in to add all proposed names before transferring. Cancel keeps the proposals for later. If the server uses HTTP, connect with its HTTPS or proxy address or link existing members. **Check this album** can compare source IDs and dates before names are linked.
+In **Rules**, match each included card to an existing member or choose **Not included** to remove its rule. **Keep out** in People excludes the whole photo. For an unmatched named card, **Create new member** starts unchecked. Check it to propose the library name and choose a group. Pets use the Pets group. Unnamed groups must be linked or skipped.
+
+Preview lists undecided cards. Choose **Go to Rules** to resolve them individually or **Create all as new members** to mark the remaining named cards together. That action saves the selections locally. It leaves existing links, exclusions and chosen groups alone. **Check this album** can compare source IDs and dates before names are linked.
+
+Review the names before **Send to album**. Creating members requires a compatible HTTPS address and one administrator sign-in. Cancel keeps your proposals without sending. The importer remembers completed links for the next import. Older history without an explicit choice never opts someone in.
 
 **Check for changes** in Preview is a separate choice for mapped members on a compatible HTTPS album. Sign in as an administrator. A check sends library and photo IDs, revisions and chosen member IDs after rechecking the local rules. On a replacement Mac you can also compare exact file hashes. The app reads available copies locally and leaves unavailable originals in iCloud. No pictures are sent. The server may be unable to verify earlier exports.
 
@@ -90,9 +94,7 @@ A skipped image may be a copy of any selected photo. The importer checks that im
 
 ### Import a Takeout export again on a different computer
 
-An ordinary preview checks what the album knows from this particular library. An empty local history says nothing about files uploaded from a different computer. If you have imported before, use In Rules, check the outcome on each included card. **Linked to** uses an existing member. **New member** proposes the library name and lets you pick a group. **Not included** removes this card’s rule. Use **Keep out** in People if the whole photo must stay out. On a compatible HTTPS album, **Send to album** asks for one administrator sign-in to add all proposed names before transferring. Cancel keeps the proposals for later. If the server uses HTTP, connect with its HTTPS or proxy address or link existing members. **Check this album** can compare source IDs and dates before names are linked.
-
-**Check for changes** in Preview with a compatible HTTPS album and an administrator sign-in. Choose **Compare exact file hashes**. If the option is unavailable, the number of cross-computer repeats is unknown.
+An ordinary preview checks what the album knows from this particular library. An empty local history says nothing about files uploaded from a different computer. If you have imported before, use **Check for changes** in Preview with a compatible HTTPS album and an administrator sign-in. Choose **Compare exact file hashes**. If the option is unavailable, the number of cross-computer repeats is unknown.
 
 1. Complete every page of the exact comparison. It reads local files and sends hashes for comparison. No image bytes are uploaded during the check.
 2. Review links and names separately. Even if you decline a proposed link, a matching file stays out of this send. Disputed files stay aside. **Still to check** counts unfinished comparisons.

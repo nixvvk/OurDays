@@ -11,7 +11,31 @@ extension Wizard {
             && (!$0.pet || policy.includePets) }
     }
     var unlinked: [Person] { selectedCards.filter { policy.aliases[$0.id] == nil } }
-    func group(for card: Person) -> String { card.pet ? "pets" : memberGroups[card.id] ?? "family" }
+    var undecided: [Person] { unlinked.filter { !$0.unnamed && policy.requestedGroup(for: $0) == nil } }
+    var requested: [Person] { unlinked.filter { policy.requestedGroup(for: $0) != nil } }
+    func group(for card: Person) -> String { policy.requestedGroup(for: card) ?? "" }
+
+    // Preview only changes the local choices. Reuse the ordinary Send and
+    // administrator approval flow, including its on-disk consistency checks.
+    func requestAllMembers() {
+        guard stage == .preview, !busy, !exporting, !comparing, !memberLogin, !history.unfinished,
+              !undecided.isEmpty, !unlinked.contains(where: \.unnamed) else { return }
+        do {
+            guard let album, history.matches(album), history.address == address,
+                  history.policy == policy, let store else { throw TransferError.changed }
+            var saved = try store.load()
+            guard saved.library == history.library, saved.matches(album), saved.address == address,
+                  saved.policy == policy, !saved.unfinished else { throw TransferError.changed }
+            saved.policy.requestAllUndecided(undecided)
+            try store.save(saved)
+            history = saved
+            policy = saved.policy
+            memberLoginCancelled = false
+        } catch {
+            message = previewText("Could not save your choices. Reconnect in Rules before trying again.",
+                                  "Не вдалося зберегти вибір. Під’єднайтеся ще раз у Rules.")
+        }
+    }
 
     // Only included cards get choices. In particular a Keep out rule cannot be
     // removed by changing the destination of an unrelated card.
@@ -22,9 +46,10 @@ extension Wizard {
             role(card).wrappedValue = .neutral
             skippedCards[card.id] = rule
         } else {
-            guard choice == "#new" || album.choices(for: card).contains(where: { $0.id == choice }) else { return }
+            guard choice == "#choose" || album.choices(for: card).contains(where: { $0.id == choice }) else { return }
             if let rule = skippedCards[card.id] { role(card).wrappedValue = rule }
-            policy.aliases[card.id] = choice == "#new" ? nil : choice
+            policy.forgetMemberChoice(card.id)
+            policy.aliases[card.id] = choice == "#choose" ? nil : choice
         }
         memberLoginCancelled = false
     }
@@ -56,6 +81,10 @@ extension Wizard {
         if history.unfinished {
             return previewText("Finish or set aside the previous import before adding ", "Завершіть або відкладіть попередній імпорт, перш ніж додати ") + names
         }
+        if !undecided.isEmpty {
+            return previewText("Choose what to do with these cards — ", "Виберіть дію для цих карток — ") +
+                undecided.map(cardLabel).joined(separator: ", ")
+        }
         if !address.lowercased().hasPrefix("https://") {
             return previewText("Connect using the album’s HTTPS or HTTPS proxy address to sign in securely and add ",
                                "Під’єднайтеся через HTTPS або HTTPS-проксі альбому, щоб безпечно увійти й додати ") + names
@@ -82,7 +111,7 @@ extension Wizard {
         guard !busy, !exporting, !comparing, allowed, stage == .preview, !toSend.isEmpty,
               memberProblem == nil, album != nil, needsNaming == false else { return }
         if mapped { send(allowUnchecked: unchecked); return }
-        guard !unlinked.isEmpty else { return }
+        guard !requested.isEmpty, requested == unlinked else { return }
         approvedUnchecked = unchecked
         memberLogin = true
     }
@@ -94,7 +123,7 @@ extension Wizard {
     }
 
     func applyMembers(_ created: [Member], cards: [Person], previous: AlbumInfo, latest: AlbumInfo) throws {
-        guard let store, previous == album, cards == unlinked, created.count == cards.count,
+        guard let store, previous == album, !cards.isEmpty, cards == requested, cards == unlinked, created.count == cards.count,
               history.matches(latest), history.address == address, history.policy == policy,
               !history.unfinished else { throw TransferError.changed }
         var updated = try store.load()
@@ -126,7 +155,7 @@ struct MemberChoice: View {
     var body: some View {
         let skip = model.skippedCards[card.id] != nil
         let alias = model.policy.aliases[card.id]
-        let choice = Binding(get: { skip ? "#skip" : alias ?? "#new" },
+        let choice = Binding(get: { skip ? "#skip" : alias ?? "#choose" },
                              set: { model.chooseMember($0, for: card) })
         VStack(alignment: .leading) {
             HStack {
@@ -137,8 +166,7 @@ struct MemberChoice: View {
                 Text(cardLabel(card)).lineLimit(2)
                 Spacer()
                 Picker(cardLabel(card), selection: choice) {
-                    Text(card.unnamed ? previewText("Choose a member", "Виберіть учасника")
-                         : previewText("New member", "Новий учасник")).tag("#new")
+                    Text(previewText("Choose a member", "Виберіть учасника")).tag("#choose")
                     ForEach(["family","relatives","friends","pets"], id: \.self) { group in
                         let choices = album.choices(for: card).filter { $0.displayGroup == group }
                         if !choices.isEmpty {
@@ -151,13 +179,26 @@ struct MemberChoice: View {
                     }
                     Text(previewText("Not included", "Не додавати")).tag("#skip")
                 }.labelsHidden().frame(maxWidth: 250)
-                if !skip && alias == nil && !card.unnamed {
-                    if card.pet { Text(groupName("pets")) }
-                    else {
-                        Picker(previewText("Group", "Група"), selection: Binding(
-                            get: { model.group(for: card) }, set: { model.memberGroups[card.id] = $0 })) {
-                            ForEach(["family","relatives","friends"], id: \.self) { Text(groupName($0)).tag($0) }
-                        }.labelsHidden().frame(maxWidth: 135)
+            }
+            if !skip && alias == nil && !card.unnamed {
+                HStack {
+                    Toggle(previewText("Create new member", "Створити нового учасника"), isOn: Binding(
+                        get: { model.policy.requestedGroup(for: card) != nil },
+                        set: { enabled in
+                            if enabled { model.policy.requestMember(card) }
+                            else { model.policy.forgetMemberChoice(card.id) }
+                            model.memberLoginCancelled = false
+                        })).toggleStyle(.checkbox)
+                    if model.policy.requestedGroup(for: card) != nil {
+                        Spacer()
+                        if card.pet { Text(groupName("pets")) }
+                        else {
+                            Picker(previewText("Group", "Група"), selection: Binding(
+                                get: { model.group(for: card) },
+                                set: { model.policy.requestMember(card, group: $0) })) {
+                                ForEach(["family","relatives","friends"], id: \.self) { Text(groupName($0)).tag($0) }
+                            }.frame(maxWidth: 215)
+                        }
                     }
                 }
             }
@@ -176,13 +217,22 @@ struct MemberSummary: View {
     var body: some View {
         if let problem = model.memberProblem {
             Text(problem).foregroundStyle(.orange)
-            Button(previewText("Review members in Rules", "Перевірити учасників у правилах")) { model.stage = .rules }
+            if !model.undecided.isEmpty && !model.history.unfinished &&
+                !model.unlinked.contains(where: \.unnamed) {
+                Button(previewText("Create all as new members", "Створити всіх як нових учасників")) {
+                    model.requestAllMembers()
+                }.disabled(model.comparing || model.busy || model.exporting)
+                Text(previewText("Selects the undecided cards. You still review and sign in before sending.",
+                                 "Позначає картки без рішення. Перед надсиланням перевірте вибір і ввійдіть."))
+                    .font(.caption)
+            }
+            Button(previewText("Go to Rules", "Перейти до Rules")) { model.stage = .rules }
         } else if model.toSend.isEmpty {
             Text(previewText("No photos left to send with this selection.", "За цим вибором немає фото для надсилання."))
             Button(previewText("Review selection", "Перевірити вибір")) { model.stage = .rules }
         } else if !model.unlinked.isEmpty {
             Text(previewText("Sign in once to add these members before sending — ", "Увійдіть один раз, щоб додати учасників перед надсиланням — ") +
-                 model.unlinked.map { $0.name + " · " + groupName(model.group(for: $0)) }.joined(separator: ", "))
+                 model.requested.map { $0.name + " · " + groupName(model.group(for: $0)) }.joined(separator: ", "))
             if model.memberLoginCancelled {
                 Button(previewText("Sign in and send…", "Увійти й надіслати…")) { model.confirmSend() }
             }
@@ -206,7 +256,7 @@ struct MemberApproval: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(previewText("Add members and send", "Додати учасників і надіслати")).font(.title2.bold())
             Text(model.address)
-            Text(model.unlinked.map(\.name).joined(separator: ", ")).lineLimit(5)
+            Text(model.requested.map(\.name).joined(separator: ", ")).lineLimit(5)
             Text(previewText("Use the album administrator account. This sign-in ends before the photos are sent.",
                              "Увійдіть як адміністратор альбому. Сеанс закінчиться до надсилання фото."))
             TextField(previewText("Administrator", "Адміністратор"), text: $form.name)
@@ -230,16 +280,17 @@ struct MemberApproval: View {
         do {
             guard let album = model.album, model.memberProblem == nil, let store = model.store, let source = model.source,
                   model.allowed, !model.comparing, model.policy == model.history.policy else { throw TransferError.changed }
-            let cards = model.unlinked, saved = try store.load()
+            let cards = model.requested, saved = try store.load()
             let selection = model.plan.ready, people = model.library.people
-            guard saved.matches(album), saved.library == model.history.library, !saved.unfinished,
+            guard !cards.isEmpty, cards == model.unlinked, saved.matches(album), saved.library == model.history.library, !saved.unfinished,
                   saved.address == model.address, saved.policy == model.policy else { throw TransferError.changed }
-            let proposed = try cards.map { try NewMember(card: $0, group: model.group(for: $0), library: saved.library) }
+            let proposed = try saved.policy.memberRequests(for: cards, library: saved.library)
             let session = try NameReview(address: model.address, album: album)
             _ = try await Task.detached {
                 try source.verify(selection: selection, people: people, policy: saved.policy, history: saved)
             }.value
-            guard model.memberLogin, model.album == album, model.unlinked == cards else { throw TransferError.changed }
+            guard model.memberLogin, model.album == album, model.policy == saved.policy,
+                  model.unlinked == cards, model.requested == cards else { throw TransferError.changed }
             let latest: AlbumInfo, created: [Member]
             do {
                 try await session.login(name: form.name, password: form.password)

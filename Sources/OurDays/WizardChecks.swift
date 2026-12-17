@@ -163,11 +163,14 @@ struct WizardChecks {
         precondition(w.memberProblem == nil)
         w.library = named
         w.address = "http://127.0.0.1"
-        precondition(w.memberProblem?.contains("HTTPS") == true && w.mappingCards == [card])
+        precondition(w.undecided == [card] && w.requested.isEmpty && w.mappingCards == [card])
+        precondition(w.memberProblem?.contains(card.name) == true)
+        w.policy.requestMember(card)
+        precondition(w.memberProblem?.contains("HTTPS") == true)
         w.chooseMember("#skip",for:card)
         precondition(w.unlinked.isEmpty && w.policy.rules["v"] == .exclude)
-        w.chooseMember("#new",for:card)
-        precondition(w.policy.rules["s"] == .withOthers)
+        w.chooseMember("#choose",for:card)
+        precondition(w.policy.rules["s"] == .withOthers && w.requested.isEmpty)
         w.address = "https://album.invalid"
         w.policy.rules["s"] = .include
         w.needsNaming = false
@@ -178,7 +181,28 @@ struct WizardChecks {
         try store.save(saved)
         w.history = saved
         w.stage = .preview
-        precondition(!w.mapped && w.unlinked == [card] && w.memberProblem == nil)
+        let uk = Locale.preferredLanguages.first?.hasPrefix("uk") == true
+        let expected = uk ? "Виберіть дію для цих карток — Sky" : "Choose what to do with these cards — Sky"
+        precondition(w.memberProblem == expected && w.undecided == [card])
+        w.beginApprovedSend(unchecked:false)
+        precondition(!w.memberLogin && !w.exporting && w.requested.isEmpty)
+        // Neither the response handler nor a stale preview can write a link.
+        do {
+            try w.applyMembers(after.members,cards:[card],previous:before,latest:after)
+            preconditionFailure("An unchecked card cannot be created")
+        } catch TransferError.changed {}
+        w.requestAllMembers()
+        let proposed = try store.load()
+        precondition(proposed.policy.requestedGroup(for: card) == "family" && proposed.policy.aliases.isEmpty)
+        var switched = proposed
+        let separate = try JSONDecoder().decode(AlbumInfo.self,from:Data(empty.replacingOccurrences(of:"one",with:"two").utf8))
+        try switched.connect("https://other.invalid",album:separate)
+        switched.policy.rules[card.id] = .include
+        precondition(switched.policy.requestedGroup(for:card) == nil)
+        try switched.connect(w.address,album:before)
+        precondition(switched.policy.requestedGroup(for:card) == "family")
+        precondition(!w.mapped && w.requested == [card] && w.undecided.isEmpty && w.memberProblem == nil)
+        precondition(!w.memberLogin && !w.exporting && w.policy.blocked == ["v"])
         w.beginApprovedSend(unchecked:false)
         precondition(w.memberLogin)
         w.cancelMemberLogin()
@@ -186,6 +210,15 @@ struct WizardChecks {
         try w.applyMembers(after.members,cards:[card],previous:before,latest:after)
         let check = try store.load()
         precondition(check.policy.aliases["s"] == "member" && w.mapped && w.toSend == [shot])
+        precondition(check.policy.requestedGroup(for: card) == nil && w.requested.isEmpty && w.undecided.isEmpty)
+        precondition(after.match(card, previous:check.policy.aliases["s"]) == "member")
+        w.chooseMember("#choose",for:card)
+        precondition(w.undecided == [card])
+        w.policy.requestMember(card,group:"friends")
+        w.chooseMember("member",for:card)
+        w.chooseMember("#choose",for:card)
+        precondition(w.requested.isEmpty && w.undecided == [card])
+        print("First import explicit choices, local approval, cancel and repeat passed", uk ? "uk" : "en")
     }
 
     @MainActor static func interruptedSend(_ base: URL) async throws {
