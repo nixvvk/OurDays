@@ -680,8 +680,11 @@ Request `{"action": "dismiss-copies" | "add-frames" | "dismiss" | "dismiss-unsur
 #### POST /api/admin/held/add
 Request `{"photo": "<file id>", "members": [...], "privacyChecked"?: true, "date"?}`. Adds one held photo, choosing the event by its day and place. Response `{"ok", "event", "year", "eventTitle"}`.
 
+#### POST /api/admin/held/confirm
+A signed-in administrator who opened this held image sends `{"photo": "<file id>", "privacyChecked": true}` after checking it. Returns a temporary `confirmation` scoped to this session and photo. It expires one hour after the preview or when the photo is acted on. This request never publishes a photo. Keep the confirmation in page memory only.
+
 #### POST /api/admin/held/add-many
-Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true}]}`, 1 to 96. All or none. Response `{"ok", "batch", "added", "events"}`.
+Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true, "confirmation"?}]}`, 1 to 96. All or none. Each private photo requires its own live confirmation. A blanket privacy flag cannot authorize a batch. Response `{"ok", "batch", "added", "events"}`.
 
 #### POST /api/admin/held/undo
 Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`.
