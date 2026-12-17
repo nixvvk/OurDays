@@ -3,39 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Our Days — Родинні фото за всі роки в одному альбомі</title>
-  <meta name="description" content="Зберіть родинні фото з різних медіатек і старих папок. Виберіть, кого хочете бачити на знімках. Our Days згрупує їх за подіями й подорожами для спільного перегляду на телевізорі.">
+  <title>Our Days — Два телефони. Двадцять років. Один родинний альбом.</title>
+  <meta name="description" content="Зберіть родинні фото з телефонів і старих дисків в одному домашньому альбомі. Переглядайте події й мандрівки за роками на телевізорі.">
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/uk.html">
   <meta property="og:locale" content="uk_UA">
   <meta property="og:locale:alternate" content="en_GB">
-  <meta property="og:title" content="Our Days — Двадцять років у кадрі. Одна родинна хроніка.">
-  <meta property="og:description" content="Виберіть рідних за іменами, а Our Days збере фото в альбом за подіями й подорожами. Переглядайте його разом на телевізорі. Спробуйте на прикладі однієї родини.">
+  <meta property="og:title" content="Our Days — Два телефони. Двадцять років. Один родинний альбом.">
+  <meta property="og:description" content="Зберіть родинні фото з телефонів і старих дисків в одному домашньому альбомі. Переглядайте події й мандрівки за роками на телевізорі.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Мама, тато й донька сміються на березі моря">
   <link rel="alternate" type="text/plain" title="Налаштування для ШІ-помічників" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=looks1">
+  <link rel="stylesheet" href="style.css?v=family3">
   <link rel="canonical" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/">
   <script src="language.js?v=1"></script>
-  <script src="tv-demo.js?v=3" defer></script>
-  <script src="trip.js?v=5" defer></script>
+  <script src="tv-demo.js?v=4" defer></script>
+  <script src="trip.js?v=6" defer></script>
+  <script src="story.js?v=1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Перейти до змісту</a>
   <header class="wrap">
     <a class="brand" href="uk.html"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Головне меню">
+      <a class="secondary-nav" href="#timeline">Альбом</a>
       <a class="on-tv" href="#tv">На ТБ</a>
-      <a class="secondary-nav" href="#how">Як це працює</a>
-      <a class="secondary-nav" href="#timeline">Хроніка</a>
-      <a href="#downloads">Як почати</a>
-      <a class="secondary-nav" href="#questions">Запитання</a>
+      <a href="features-uk.html">Можливості</a>
+      <a href="#downloads">Почати</a>
       <a class="git" href="https://github.com/nixvvk/OurDays" aria-label="Our Days на GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
       </a>
@@ -46,40 +46,35 @@
     </div>
   </header>
   <main id="main">
-    <section class="hero wrap" aria-labelledby="headline">
+    <section class="intro wrap" aria-labelledby="headline">
       <div>
-        <p class="kicker">Родинний альбом з відкритим кодом</p>
-        <h1 id="headline">Уся родина<br><em>в одному альбомі.</em></h1>
-        <p class="lead">Ви сфотографували тата з донькою, а він вас із нею. Кожен вибирає у своїй медіатеці, чим поділитися. Our Days групує фото за днями й подорожами, щоб дивитися їх разом на телевізорі.</p>
+        <p class="kicker">Відкритий код · У вас удома</p>
+        <h1 id="headline">Два телефони.<br>Двадцять років.<br><em>Один родинний альбом.</em></h1>
+        <p class="lead">Зберіть докупи фото з телефонів, ноутбуків і старих дисків. Кожен вибирає, чим поділитися. Our Days об’єднує знімки в події та мандрівки для перегляду на телевізорі.</p>
         <div class="actions">
-          <a class="primary" href="#how">Спробувати <span aria-hidden="true">↓</span></a>
-          <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>На телевізорі</a>
+          <a class="primary" href="#timeline">Переглянути приклад <span aria-hidden="true">↓</span></a>
+          <a class="textlink" href="#downloads">Налаштувати вдома <span aria-hidden="true">→</span></a>
         </div>
         <a class="assistant-jump" href="#assistant">Налаштувати з ШІ-помічником <span aria-hidden="true">↓</span></a>
       </div>
-      <div class="prints">
-        <a class="poster" id="watch" href="cascais.mp4" aria-label="Переглянути відео «Фото, яке ми ледь не проґавили», 43 секунди">
-          <img src="trip/family.jpg" alt="На фото Маї Лія сміється з мамою й татом на пляжі" width="1250" height="833" fetchpriority="high">
-          <span class="watch"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 2Q4 0 6 1L19 9Q20 10 19 11L6 19Q4 20 4 18Z"/></svg>Дивитися відео <small>0:43</small></span>
-          <span class="caption">Кашкайш &nbsp;·&nbsp; 14 червня</span>
-        </a>
-        <svg class="heart" viewBox="0 0 90 84" fill="none" aria-hidden="true">
-          <path d="M38 73C32 51 3 35 6 16 9 -3 34 9 43 32 51 14 74 5 80 20 89 41 45 64 37 78" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <svg class="rays" viewBox="0 0 68 67" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true">
-          <path d="M7 32 4 9m18 27L35 4M34 48l25-13"/>
-        </svg>
-      </div>
+      <figure class="print">
+        <div class="sofa">
+          <img class="room-photo" src="trip/living-room.webp" alt="Родина дивиться свій альбом на дивані" width="1536" height="1024" fetchpriority="high">
+          <img id="memory" src="trip/family.jpg" alt="Родина сміється біля моря" width="1250" height="833" fetchpriority="high">
+        </div>
+        <figcaption>
+          <span id="memory-caption" aria-live="polite">Кашкайш, 2026</span>
+          <a id="watch" href="cascais.mp4"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4v16l13-8z"/></svg>Дивитися відео <small>0:43</small></a>
+        </figcaption>
+        <svg class="shine" viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4" aria-hidden="true"><path d="M7 33Q10 19 9 10 M21 36L40 10 M32 48Q40 44 55 42"/></svg>
+        <div id="memory-years" role="group" aria-label="Змініть рік на екрані телевізора" hidden>
+          <button type="button" aria-pressed="false">2004</button>
+          <button type="button" aria-pressed="false">2013</button>
+          <button type="button" aria-pressed="false">2020</button>
+          <button type="button" aria-pressed="true">2026</button>
+        </div>
+      </figure>
     </section>
-    <a class="wrap era" href="#timeline">
-      <span class="prints-row" aria-hidden="true">
-        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-      </span>
-      <span class="era-copy"><strong>А якщо фото збиралися 20 років?</strong>Дві медіатеки й старий диск стають однією родинною хронікою.</span>
-      <span class="textlink">До і після <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l15 15M6 20h13V7"/></svg></span>
-    </a>
     <dialog aria-labelledby="film-title" id="film">
       <div class="player-top"><h2 id="film-title">Фото, яке ми ледь не проґавили</h2>
       <form method="dialog"><button class="dismiss" aria-label="Закрити відео" autofocus>×</button></form></div>
@@ -90,80 +85,16 @@
       </video>
       <div class="player-bottom"><a href="cascais.mp4" download>Зберегти відео (MP4)</a><a href="#how" id="try-next">Спробувати демо →</a></div>
     </dialog>
-    <section class="living" id="tv" aria-labelledby="tv-heading">
-      <div class="wrap tv-layout">
-        <div class="tv-story">
-          <p class="kicker">Our Days на телевізорі</p>
-          <h2 id="tv-heading">Дайте дітям<br> <em>пульт.</em></h2>
-          <p>Пам’ятаєте той пляж, але забули, якого це було року? Відкрийте <strong>«Подорожі»</strong>, виберіть, кого хочете бачити на фото, і натисніть <strong>OK</strong>. Влаштовуйтеся на дивані всією родиною!</p>
-        </div>
-        <div class="tv-preview" aria-label="Приклад слайд-шоу з родинної поїздки до Кашкайша" role="group">
-          <div class="tv-room">
-            <img class="room-photo" src="trip/living-room.webp" alt="Родина на дивані разом переглядає фото з відпочинку на морі" width="1536" height="1024" loading="lazy" decoding="async">
-            <div class="tv-slides" id="tv-slides">
-              <img src="trip/spin.jpg" alt="Мама й Лія танцюють біля моря" width="688" height="456" loading="lazy" decoding="async">
-            </div>
-          </div>
-          <div class="remote" id="remote" hidden>
-            <button type="button" class="rewind" aria-label="Попереднє фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <button type="button" class="play">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>
-              <span>Дивитися</span>
-            </button>
-            <button type="button" class="forward" aria-label="Наступне фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-            <span class="position" aria-hidden="true"></span>
-            <button type="button" class="expand" aria-label="Розгорнути слайд-шоу" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
-            <span class="sr" id="tv-status" role="status"></span>
-          </div>
-        </div>
-        <div class="tv-actions">
-          <fieldset id="tv-filters" hidden>
-            <legend>Виберіть, кого показати</legend>
-            <label><input type="radio" name="person" value="everyone" checked><span>Усі фото</span></label>
-            <label><input type="radio" name="person" value="mum"><span>З мамою</span></label>
-            <label><input type="radio" name="person" value="dad"><span>З татом</span></label>
-          </fieldset>
-          <a href="#tv-setup" class="textlink">Як дивитися на телевізорі <span aria-hidden="true">↓</span></a>
-        </div>
-      </div>
-    </section>
-    <dialog id="enlarged" aria-label="Слайд-шоу з поїздки до Кашкайша">
-      <form method="dialog"><button class="dismiss" aria-label="Закрити слайд-шоу" autofocus>×</button></form>
-    </dialog>
-    <section class="example" aria-label="Спробуйте зібрати фото з подорожі" id="how">
-      <div class="wrap">
-        <div class="demo" id="demo" hidden>
-          <div class="lesson">
-            <p class="kicker">Спробуйте самі <span id="counter"></span></p>
-            <div aria-live="polite" aria-atomic="true">
-              <h2 id="step-title" tabindex="-1"></h2>
-              <p id="step-copy"></p>
-            </div>
-          </div>
-          <div id="board" class="board"></div>
-          <div class="demo-controls">
-            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Назад</button></div>
-            <p class="hint" id="hint" role="status"></p>
-            <a class="textlink" href="#tv" id="watch-picks" hidden>Переглянути ці фото в режимі ТБ <span aria-hidden="true">↑</span></a>
-          </div>
-        </div>
-        <noscript><h2>Вихідні в Кашкайші</h2><p>Щоб спробувати демо, увімкніть JavaScript. Або <a href="cascais.mp4">перегляньте відео</a>.</p></noscript>
-        <details class="transcript"><summary>Прочитати історію з відео</summary>
-          <p>Бабуся просить фото з пляжу. Мама сфотографувала, як тато катає Лію на спині. Тато зняв, як Лія танцює з мамою. Вдома мама й тато вибирають Лію кожен у своїй медіатеці, переглядають знайдені фото й додають чотири знімки. Our Days об’єднує їх в одну подорож до Кашкайша.</p>
-          <p>У родинний чат подруга Мая надсилає саме той кадр, якого бракувало. На ньому всі троє сміються. Батьки зберігають фото, додають його до подорожі й завантажують усі п’ять знімків в одному ZIP-архіві. Надсилають його у звичному чаті. Бабуся з дідусем разом відкривають архів. «Ось ви й усі!»</p>
-        </details>
-      </div>
-    </section>
     <section class="benefits wrap" id="timeline" aria-labelledby="beyond">
       <div class="archive-intro">
         <div>
-          <p class="kicker">Від одних вихідних до цілої історії</p>
-          <h2 id="beyond">Двадцять років у кадрі.<br> <em>Одна родинна хроніка.</em></h2>
+          <p class="kicker">Спробуйте на прикладі вигаданої родини</p>
+          <h2 id="beyond">Ваша родинна історія<br> <em>вже у вас.</em></h2>
         </div>
-        <p>Не треба спершу розкладати все по папках. Виберіть, кого додати за позначками в медіатеці. Our Days згрупує фото за датами й місцями знімання, якщо вони відомі. Порівняйте, як виглядає добірка до й після імпорту.</p>
+        <p>У мами залишилися дні народження, у тата — фото з пляжу. Знімки з походу досі на старому диску. Залиште папки як є. Our Days впорядкує події за датами й місцями знімання, якщо вони відомі.</p>
       </div>
       <div class="archive-bar">
-        <span>Приклад родинного альбому</span>
+        <span>Три колекції · 48 000 фото</span>
         <fieldset id="archive-switch" hidden>
           <legend class="sr">Порівняйте фото до й після імпорту</legend>
           <label><input name="arrange" type="radio" value="sources" aria-controls="sources"><span>До</span></label>
@@ -173,17 +104,18 @@
       <div id="sources" class="archive-sources" hidden>
         <figure>
           <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Тато катає Лію на спині"><img loading="lazy" decoding="async" width="688" height="456" src="trip/coffee.jpg" alt="Дві чашки кави в кав’ярні"><img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Перший день народження Лії"></div>
-          <figcaption>Мамина медіатека <small>Apple Photos</small></figcaption>
+          <figcaption>Мамина медіатека <small>Apple Photos · 24 000</small></figcaption>
         </figure>
         <figure>
           <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/spin.jpg" alt="Танці на пляжі"><img loading="lazy" decoding="async" width="688" height="456" src="trip/tiles.jpg" alt="Блакитна кахля з візерунком"><img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Мама й тато біля каналу"></div>
-          <figcaption>Татова медіатека <small>Експорт із Google Фото</small></figcaption>
+          <figcaption>Татова медіатека <small>Експорт із Google Фото · 18 000</small></figcaption>
         </figure>
         <figure>
           <div><img loading="lazy" decoding="async" width="760" height="504" src="trip/canoe.webp" alt="Каное на заході сонця"><img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Бабуся й дідусь у поході"></div>
-          <figcaption>Диск бабусі й дідуся <small>Старі папки з фотоапарата</small></figcaption>
+          <figcaption>Диск бабусі й дідуся <small>Старі папки з фотоапарата · 6 000</small></figcaption>
         </figure>
       </div>
+      <button type="button" class="primary" id="combine" hidden>Об’єднати в альбом <span aria-hidden="true">→</span></button>
       <div class="album-sample">
         <fieldset>
           <legend>Спробуйте оформлення</legend>
@@ -213,26 +145,139 @@
         </ol>
       </div>
       <p class="archive-note" id="archive-note" role="status">Додайте бабусині знімки сьогодні, і похід в Альпи з’явиться в хроніці за 22 роки до вихідних на морі.</p>
-      <div class="columns">
-        <article><h3>Почніть із наявних позначок</h3>
-        <p>Скористайтеся позначками людей з Apple Photos або Google Takeout. У старих папках без позначок застосунок для Windows дає змогу вказати людей одразу для кількох фото. Перегляньте добірку перед надсиланням.</p></article>
-        <article><h3>Одна обкладинка на всю серію</h3>
-        <p>Десять знімків тієї самої усмішки? Об’єднайте схожі кадри в серію та виберіть обкладинку. Відкрийте серію, щоб переглянути решту й змінити свій вибір.</p></article>
-        <article><h3>Тільки ви вдвох</h3>
-        <p>На телевізорі виберіть два імені й увімкніть <strong>«Тільки разом»</strong>. Побачите спільні фото, де не позначено інших членів родини. Або натисніть <strong>«Здивуй мене»</strong>, і альбом сам вибере спогад.</p></article>
+    </section>
+    <section class="sort" id="sorting" aria-labelledby="sort-title">
+      <div class="wrap">
+        <p class="kicker">Після імпорту</p>
+        <h2 id="sort-title">Менше сортування. <em>Більше спогадів.</em></h2>
+        <div class="together">
+          <div class="burst" id="burst" hidden>
+            <div class="burst-grid" role="group" aria-label="Виберіть фото для обкладинки"></div>
+            <div class="stack-controls">
+              <button type="button" class="primary" id="stack" aria-expanded="true">Зібрати 12 фото в стос</button>
+              <p id="cover-note" role="status"></p>
+            </div>
+          </div>
+          <div class="chores">
+            <details open>
+              <summary>Дванадцять спроб сфотографувати пса</summary>
+              <p>Схожі знімки мають спільну обкладинку. У прикладі виберіть улюблений кадр і зберіть серію в стос. Розгорніть його знову — усі дванадцять на місці.</p>
+            </details>
+            <details>
+              <summary>Два імені однієї людини</summary>
+              <p>В одному телефоні «Мама», в іншому «Оля». Зіставте обидва імені з однією людиною. Під час першого імпорту на Mac виберіть <strong>Новий учасник</strong>, якщо когось бракує.</p>
+            </details>
+            <details>
+              <summary>Цілий диск фото без імен</summary>
+              <p>З Preview 3.1 на Mac і на комп’ютері з альбомом можна додати фото без імен із папок чи Takeout. Альбом шукає знайомі обличчя. Нерозпізнані фото чекають на приватний перегляд.</p>
+            </details>
+            <details>
+              <summary>Те саме фото на новому комп’ютері</summary>
+              <p>На новому Mac адміністратор може звірити файли з альбомом через HTTPS і пропустити підтверджені копії. Обрізаний чи відредагований кадр може вважатися новим.</p>
+            </details>
+            <details>
+              <summary>Чеки та приватні знімки</summary>
+              <p>Альбом може виявити документи, знімки екрана та приватні фото. Він може щось пропустити або помилково позначити звичайний знімок. Перегляньте добірку перед надсиланням.</p>
+            </details>
+            <details>
+              <summary>Ще одне фото з минулого літа</summary>
+              <p>Додайте його сьогодні. За датою знімання воно потрапить до літніх фото. Перевірте подію та виберіть для обкладинки кадр, який усім запам’ятався.</p>
+            </details>
+          </div>
+        </div>
+        <div class="learn">
+          <h3>Альбом, який вчиться у вашої родини</h3>
+          <p>Підтвердьте кілька знайомих облич разом або виправте ім’я. Ваші відповіді допоможуть із наступними підказками. У Фото Apple вже є ім’я собаки? Виберіть улюбленця на Mac без додаткового пошуку тварин.</p>
+          <a class="textlink" href="features-uk.html">Усі можливості <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="living" id="tv" aria-labelledby="tv-heading">
+      <div class="wrap tv-layout">
+        <div class="tv-story">
+          <p class="kicker">Our Days на телевізорі</p>
+          <h2 id="tv-heading"><em>Пам’ятаєш,</em> як ми…</h2>
+          <p>Дайте дітям пульт. Нехай побачать, якими ви були до їхнього народження. Виберіть рік, мандрівку чи людину. На телевізорі видно один кадр зі стосу. Решту можна переглянути у вебальбомі.</p>
+        </div>
+        <div class="tv-preview" aria-label="Приклад родинного слайд-шоу" role="group">
+          <div class="tv-room">
+            <div class="tv-slides" id="tv-slides">
+              <img src="trip/spin.jpg" alt="Мама й Лія танцюють біля моря" width="688" height="456" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <div class="remote" id="remote" hidden>
+            <button type="button" class="rewind" aria-label="Попереднє фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button type="button" class="play">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>
+              <span>Пуск</span>
+            </button>
+            <button type="button" class="forward" aria-label="Наступне фото"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <span class="position" aria-hidden="true"></span>
+            <button type="button" class="expand" aria-label="Розгорнути слайд-шоу" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+            <span class="sr" id="tv-status" role="status"></span>
+          </div>
+        </div>
+        <div class="tv-actions">
+          <fieldset id="tv-filters" hidden>
+            <legend>Спробуйте тут</legend>
+            <label><input type="radio" name="person" value="everyone" checked><span>На морі</span></label>
+            <label><input type="radio" name="person" value="mum"><span>Лія з мамою</span></label>
+            <label><input type="radio" name="person" value="before"><span>До народження Лії</span></label>
+            <label><input type="radio" name="person" value="dog"><span>Перший пес</span></label>
+            <button type="button" id="surprise">Здивуй мене</button>
+          </fieldset>
+          <a href="#tv-setup" class="textlink">Як дивитися на телевізорі <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+    <dialog id="enlarged" aria-label="Родинне слайд-шоу">
+      <form method="dialog"><button class="dismiss" aria-label="Закрити слайд-шоу" autofocus>×</button></form>
+    </dialog>
+    <section class="example" aria-label="Спробуйте зібрати фото з подорожі" id="how">
+      <div class="wrap">
+        <p class="kicker">Вихідні, два телефони й фото від подруги</p>
+        <div class="demo" id="demo" hidden>
+          <div class="lesson">
+            <p class="kicker">Спробуйте самі <span id="counter"></span></p>
+            <div aria-live="polite" aria-atomic="true">
+              <h2 id="step-title" tabindex="-1"></h2>
+              <p id="step-copy"></p>
+            </div>
+          </div>
+          <div id="board" class="board"></div>
+          <div class="demo-controls">
+            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Назад</button></div>
+            <p class="hint" id="hint" role="status"></p>
+            <a class="textlink" href="#tv" id="watch-picks" hidden>Переглянути ці фото в режимі ТБ <span aria-hidden="true">↑</span></a>
+          </div>
+        </div>
+        <noscript><h2>Вихідні в Кашкайші</h2><p>Щоб спробувати демо, увімкніть JavaScript. Або <a href="cascais.mp4">перегляньте відео</a>.</p></noscript>
+        <details class="transcript"><summary>Прочитати історію з відео</summary>
+          <p>Бабуся просить фото з пляжу. Мама сфотографувала, як тато катає Лію на спині. Тато зняв, як Лія танцює з мамою. Вдома мама й тато вибирають Лію кожен у своїй медіатеці, переглядають знайдені фото й додають чотири знімки. Our Days об’єднує їх в одну подорож до Кашкайша.</p>
+          <p>У родинний чат подруга Мая надсилає саме той кадр, якого бракувало. На ньому всі троє сміються. Батьки зберігають фото, додають його до подорожі й завантажують усі п’ять знімків в одному ZIP-архіві. Надсилають його у звичному чаті. Бабуся з дідусем разом відкривають архів. «Ось ви й усі!»</p>
+        </details>
+      </div>
+    </section>
+    <section id="privacy" class="wrap trust" aria-labelledby="trust-title">
+      <div>
+        <p class="kicker">Ваша домашня мережа · Без телеметрії</p>
+        <h2 id="trust-title">Один альбом. <em>Окремі медіатеки.</em></h2>
+      </div>
+      <div>
+        <p>Ви вирішуєте, що надсилати з пристрою. Альбом зберігає копії на вашому комп’ютері разом із датами, місцями та іменами. Оригінали залишаються у вас.</p>
+        <p><strong>Спільні фото бачить кожен, хто має доступ до альбому.</strong> Залишайте його в надійній домашній мережі. Робіть окремі резервні копії альбому й оригіналів.</p>
       </div>
     </section>
     <section class="start" id="downloads" aria-labelledby="start">
       <div class="wrap setup-heading">
         <p class="kicker">Перші кроки</p>
-        <h2 id="start">Почніть з одного дня.</h2>
-        <p>Спершу спробуйте демо з вигаданою родиною. Для власного альбому потрібен один домашній комп’ютер, надійна мережа й окремий диск для резервної копії.</p>
+        <h2 id="start">З чого починаєте?</h2>
+        <p>Хтось один налаштовує альбом. Решті потрібна лише його адреса в домашній мережі.</p>
       </div>
       <div class="wrap halves">
-        <div class="setup-step">
-          <span class="step-index">01</span>
-          <h3>Налаштуйте альбом</h3>
-          <p>Альбом працює на Mac, Windows або Linux із Git та Python 3.12 чи новішим. Поки комп’ютер увімкнено, усі, хто має доступ до альбому в мережі, можуть бачити спільні фото.</p>
+        <div class="setup-step" id="new-album">
+          <h3>Я створюю родинний альбом</h3>
+          <p>Виберіть Mac або комп’ютер з Windows чи Linux. Потрібні Git і Python 3.12 або новіший. Тримайте комп’ютер увімкненим, коли користуєтеся альбомом. Підготуйте окремий диск для резервних копій.</p>
           <div class="assistant" id="assistant">
             <h4>Маєте ШІ-помічника?</h4>
             <p>Скопіюйте запит у чат. Помічник із доступом до термінала може запустити демо без доступу до ваших фото. У звичайному чаті ви отримаєте покрокові вказівки.</p>
@@ -245,20 +290,19 @@
               <blockquote id="setup-prompt">Допоможи мені налаштувати Our Days удома. Прочитай https://ourdays.dev/llms.txt та інструкцію на GitHub за посиланням. Спочатку перевір, чи вже є альбом. Якщо немає, покажи демонстрацію з вигаданими даними. Став запитання по одному. Паролі, підпис і вибір фото залиш мені. Збережи альбом приватним. Перевір резервну копію, перезапуск, невеликий імпорт за моєю згодою та доступ із ТБ. Скажи, що вдалося перевірити, що не перевірено і що потребує моєї участі.</blockquote>
             </details>
           </div>
-          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Налаштувати самостійно ↗</a>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/album/SETUP.md">Налаштувати самостійно ↗</a>
         </div>
-        <div class="setup-step">
-          <span class="step-index">02</span>
-          <h3>Спробуйте з двох пристроїв</h3>
-          <p>Відкрийте <strong>«Додати фото»</strong> у браузері на двох пристроях. Виберіть кілька знімків за один день. Перевірте добірку перед надсиланням, адже знімки можуть одразу з’явитися в альбомі. Разом перегляньте подію на телевізорі й перевірте резервну копію.</p>
-          <p class="setup-platform">Застосунки для імпорту · Preview 2</p>
-          <p>На Mac імпортуйте з Apple Photos. У Windows виберіть розпакований архів Google Takeout або теку з фото. Обидва застосунки підключаються до вже налаштованого альбому.</p>
+        <div class="setup-step" id="join-album">
+          <h3>У моєї родини вже є альбом</h3>
+          <p>У домашній мережі Wi-Fi відкрийте адресу, яку вам дали рідні. У браузері виберіть <strong>Додати фото</strong>. Спробуйте кілька знімків за один день із двох пристроїв. Перевірте їх перед надсиланням, адже вони можуть одразу з’явитися в альбомі.</p>
+          <p class="setup-platform">Застосунки для імпорту · Preview 3.1</p>
+          <p>Обидва застосунки читають Google Takeout і звичайні папки. На Mac можна також імпортувати з Фото Apple й надсилати фото без імен на приватний перегляд. На комп’ютері з альбомом використовуйте ту саму версію. Коли застосунок на Mac повідомить, що його можна закрити, альбом завершить обробку самостійно.</p>
           <div class="downloads">
-          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-macOS-arm64.zip">
+          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
             Завантажити для Mac
           </a>
-          <a class="download win" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-Windows-x64.zip">
+          <a class="download win" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/OurDays-Windows-x64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 1h10.2v10.2H1zm11.8 0H23v10.2H12.8zM1 12.8h10.2V23H1zm11.8 0H23V23H12.8z"/></svg>
             Завантажити для Windows
           </a>
@@ -267,7 +311,8 @@
         </div>
 
           <p class="preview">Система може заблокувати запуск попередньої версії. <a href="#install">Встановлення й контрольні суми</a></p>
-          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">Що перевірено та які є обмеження ↗</a></p>
+          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/album/dist/known-limits.txt">Що перевірено та які є обмеження ↗</a></p>
+          <p class="new-code">На Mac введіть адресу альбому в розділі <strong>Rules</strong>. У Windows після вибору папки натисніть <strong>Підключити</strong>. Перед надсиланням перевірте назву альбому й вибрані фото. <a href="features-uk.html#versions">Порівняти варіанти імпорту →</a></p>
           <p class="setup-sofa">Хочете дивитися на ТБ? Додайте <code>/tv.html</code> до адреси альбому й відкрийте її у браузері телевізора.</p>
         </div>
       </div>
@@ -292,22 +337,22 @@
         </details>
         <details>
           <summary>Як працює перевірка фото?</summary>
-          <p>Перегляньте добірку самі. Для виявлення документів потрібен засіб розпізнавання тексту. Підказки про обличчя та перевірка приватних фото потребують окремого налаштування й можуть помилятися. Імена підтверджує адміністратор.</p>
+          <p>Під час стандартного встановлення програма завантажує та перевіряє моделі для розпізнавання облич, документів, знімків екрана й приватних фото. Далі вони працюють на комп’ютері з альбомом без інтернету. Щоб читати текст документів, окремо встановіть Tesseract. Можливі пропуски й хибні спрацювання. Перегляньте добірку перед надсиланням.</p>
         </details>
         <details>
           <summary>Хто може бачити наші фото?</summary>
           <p>Спільні фото бачить кожен, хто має доступ до альбому в домашній мережі. Кожен сам вибирає, чим поділитися. Застосунок надсилає копії знімків і супровідні дані, зокрема дату й місце знімання та підтверджені імена. Оригінали залишаються у вас.</p>
-          <p>За початкових налаштувань альбом використовує HTTP без шифрування. Користуйтеся надійною домашньою мережею й не відкривайте доступ до альбому з інтернету. На цьому сайті лише вигадані приклади. Він не має доступу до вашої медіатеки.</p>
+          <p>Базове налаштування використовує HTTP без шифрування. Для захищеного з’єднання виберіть вбудований HTTPS (<code>--https</code>), власний сертифікат або зворотний проксі на тому самому комп’ютері. Залишайте альбом у надійній домашній мережі. На сайті лише вигадані приклади. Він не має доступу до вашої медіатеки.</p>
         </details>
         <details>
           <summary>А якщо на моїх фото нікого не позначено?</summary>
-          <p>Our Days використовує наявні позначки. На Mac перевірте розділ «Люди» в Apple Photos. У Windows розпакуйте всі частини архіву Google Takeout і залиште файли JSON поруч зі знімками. Якщо позначок немає, вкажіть людей самі в застосунку для Windows або під час додавання фото в браузері.</p>
+          <p>Укажіть імена вручну в браузері чи під час імпорту папки у Windows. У Preview 3.1 для Mac і сервера можна надіслати фото без імен на приватний перегляд. Вони можуть потрапити до альбому після підтвердження або надійного збігу, якщо ввімкнено автоматичне розпізнавання.</p>
           <p>Позначки бувають неповними або помилковими. Перевірте їх, перш ніж покладатися на правило «Виключити». У прикладі вище ми показали вибір обох батьків на одному екрані. У вашій родині кожен вибирає фото на своєму пристрої.</p>
         </details>
         <details id="install">
           <summary>Як установити попередню версію?</summary>
-          <p>Завантажте відповідний ZIP-архів вище, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/SHA256SUMS.txt">перевірте контрольну суму</a> й розпакуйте архів. На Mac відкрийте Our Days, у Windows — OurDays.exe. Версія для Mac має локальний підпис (ad hoc) і не пройшла нотаризацію Apple. Версія для Windows не підписана. Обидві системи можуть заблокувати запуск.</p>
-          <p>Не вимикайте системний захист. Ви також можете <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.2">зібрати застосунок із вихідного коду</a>. Що вже перевірено і які є обмеження, читайте в <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.2">описі попередньої версії</a>.</p>
+          <p>Завантажте відповідний ZIP-архів вище, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/SHA256SUMS.txt">перевірте контрольну суму</a> й розпакуйте архів. На Mac відкрийте Our Days, у Windows — OurDays.exe. Версія для Mac має локальний підпис (ad hoc) і не пройшла нотаризацію Apple. Версія для Windows не підписана. Обидві системи можуть заблокувати запуск.</p>
+          <p>Не вимикайте системний захист. Ви також можете <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.3.1">зібрати застосунок із вихідного коду</a>. Що вже перевірено і які є обмеження, читайте в <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.3.1">описі попередньої версії</a>.</p>
         </details>
 
         <details>
@@ -320,6 +365,8 @@
   <footer class="wrap">
     <a class="brand" href="uk.html"><img width="42" height="42" src="icon.png" alt="">Our Days</a>
     <span>Родина вигадана · Зображення створено за допомогою ШІ</span>
+    <a href="features-uk.html">Можливості</a>
+    <a href="#questions">Запитання</a>
     <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">Ліцензія MIT</a>
     <a href="https://github.com/nixvvk/OurDays">GitHub</a>
   </footer>

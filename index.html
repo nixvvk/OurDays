@@ -3,39 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Our Days — Years of family photos in one timeline</title>
-  <meta name="description" content="Turn years of family photos from separate libraries and old folders into a timeline of trips and days at home. Choose who to include and watch together on TV.">
+  <title>Our Days — Two phones. Twenty years. One family album.</title>
+  <meta name="description" content="Bring family photos from phones and old drives into one album at home. See your years together as events and trips, then watch on TV.">
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="uk_UA">
-  <meta property="og:title" content="Our Days — Twenty years of photos. One family timeline.">
-  <meta property="og:description" content="Choose whose photos to include. Our Days groups them into trips and days at home, ready to watch together on TV. Explore a sample family album.">
+  <meta property="og:title" content="Our Days — Two phones. Twenty years. One family album.">
+  <meta property="og:description" content="Bring family photos from phones and old drives into one album at home. See your years together as events and trips, then watch on TV.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=looks1">
+  <link rel="stylesheet" href="style.css?v=family3">
   <link rel="canonical" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
   <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/">
   <script src="language.js?v=1"></script>
-  <script src="tv-demo.js?v=3" defer></script>
-  <script src="trip.js?v=5" defer></script>
+  <script src="tv-demo.js?v=4" defer></script>
+  <script src="trip.js?v=6" defer></script>
+  <script src="story.js?v=1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="wrap">
     <a class="brand" href="./"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
     <nav aria-label="Main">
+      <a class="secondary-nav" href="#timeline">The album</a>
       <a class="on-tv" href="#tv">On TV</a>
-      <a class="secondary-nav" href="#how">How it works</a>
-      <a class="secondary-nav" href="#timeline">Timeline</a>
-      <a href="#downloads">Set up &amp; download</a>
-      <a class="secondary-nav" href="#questions">FAQ</a>
+      <a href="features.html">Features</a>
+      <a href="#downloads">Get started</a>
       <a class="git" href="https://github.com/nixvvk/OurDays" aria-label="Our Days on GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
       </a>
@@ -46,40 +46,35 @@
     </div>
   </header>
   <main id="main">
-    <section class="hero wrap" aria-labelledby="headline">
+    <section class="intro wrap" aria-labelledby="headline">
       <div>
-        <p class="kicker">Open-source family photo album</p>
-        <h1 id="headline">Your family,<br><em>in one album.</em></h1>
-        <p class="lead">You took the photo of Dad and your daughter. He took the one of you two. Each of you chooses what to share from your own library. Our Days groups the photos into days and trips you can watch together on TV.</p>
+        <p class="kicker">Open source · Hosted at home</p>
+        <h1 id="headline">Two phones.<br>Twenty years.<br><em>One family album.</em></h1>
+        <p class="lead">Gather photos from phones, laptops and old drives. Each of you chooses what to share. Our Days groups them into events and trips you can watch together on TV.</p>
         <div class="actions">
-          <a class="primary" href="#how">Try a sample day <span aria-hidden="true">↓</span></a>
-          <a class="textlink" href="#tv"><svg class="tv-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8"/></svg>See it on TV</a>
+          <a class="primary" href="#timeline">Explore a sample album <span aria-hidden="true">↓</span></a>
+          <a class="textlink" href="#downloads">Set up at home <span aria-hidden="true">→</span></a>
         </div>
         <a class="assistant-jump" href="#assistant">Set up with your AI assistant <span aria-hidden="true">↓</span></a>
       </div>
-      <div class="prints">
-        <a class="poster" id="watch" href="cascais.mp4" aria-label="Watch The photo we almost missed, 43 seconds">
-          <img src="trip/family.jpg" alt="Maya’s photo of Lia laughing with both her parents on the beach" width="1250" height="833" fetchpriority="high">
-          <span class="watch"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 2Q4 0 6 1L19 9Q20 10 19 11L6 19Q4 20 4 18Z"/></svg>Watch the story <small>0:43</small></span>
-          <span class="caption">Cascais &nbsp;·&nbsp; 14 June</span>
-        </a>
-        <svg class="heart" viewBox="0 0 90 84" fill="none" aria-hidden="true">
-          <path d="M38 73C32 51 3 35 6 16 9 -3 34 9 43 32 51 14 74 5 80 20 89 41 45 64 37 78" stroke="currentColor" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <svg class="rays" viewBox="0 0 68 67" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true">
-          <path d="M7 32 4 9m18 27L35 4M34 48l25-13"/>
-        </svg>
-      </div>
+      <figure class="print">
+        <div class="sofa">
+          <img class="room-photo" src="trip/living-room.webp" alt="A family watching their album from the sofa" width="1536" height="1024" fetchpriority="high">
+          <img id="memory" src="trip/family.jpg" alt="A family laughing by the sea" width="1250" height="833" fetchpriority="high">
+        </div>
+        <figcaption>
+          <span id="memory-caption" aria-live="polite">Cascais, 2026</span>
+          <a id="watch" href="cascais.mp4"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4v16l13-8z"/></svg>Watch film <small>0:43</small></a>
+        </figcaption>
+        <svg class="shine" viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4" aria-hidden="true"><path d="M7 33Q10 19 9 10 M21 36L40 10 M32 48Q40 44 55 42"/></svg>
+        <div id="memory-years" role="group" aria-label="Change the year on the TV" hidden>
+          <button type="button" aria-pressed="false">2004</button>
+          <button type="button" aria-pressed="false">2013</button>
+          <button type="button" aria-pressed="false">2020</button>
+          <button type="button" aria-pressed="true">2026</button>
+        </div>
+      </figure>
     </section>
-    <a class="wrap era" href="#timeline">
-      <span class="prints-row" aria-hidden="true">
-        <img src="trip/lake.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-        <img src="trip/canal.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-        <img src="trip/birthday.webp" width="96" height="68" alt="" loading="lazy" decoding="async">
-      </span>
-      <span class="era-copy"><strong>What about the last 20 years?</strong>Two libraries and an old hard drive become one family timeline.</span>
-      <span class="textlink">See before &amp; after <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l15 15M6 20h13V7"/></svg></span>
-    </a>
     <dialog aria-labelledby="film-title" id="film">
       <div class="player-top"><h2 id="film-title">The photo we almost missed</h2>
       <form method="dialog"><button class="dismiss" aria-label="Close film" autofocus>×</button></form></div>
@@ -90,80 +85,16 @@
       </video>
       <div class="player-bottom"><a href="cascais.mp4" download>Save film (MP4)</a><a href="#how" id="try-next">Try the sample trip →</a></div>
     </dialog>
-    <section class="living" id="tv" aria-labelledby="tv-heading">
-      <div class="wrap tv-layout">
-        <div class="tv-story">
-          <p class="kicker">Our Days on TV</p>
-          <h2 id="tv-heading">Hand the kids<br> <em>the remote.</em></h2>
-          <p>Remember the beach but forget the year? Open <strong>Trips</strong>, pick who’s in the pictures and press <strong>OK</strong>. The whole family can watch together from the sofa.</p>
-        </div>
-        <div class="tv-preview" aria-label="Sample slideshow of a family trip to Cascais" role="group">
-          <div class="tv-room">
-            <img class="room-photo" src="trip/living-room.webp" alt="A family on the sofa watching their beach trip together" width="1536" height="1024" loading="lazy" decoding="async">
-            <div class="tv-slides" id="tv-slides">
-              <img src="trip/spin.jpg" alt="Mum and Lia dancing by the sea" width="688" height="456" loading="lazy" decoding="async">
-            </div>
-          </div>
-          <div class="remote" id="remote" hidden>
-            <button type="button" class="rewind" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <button type="button" class="play">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>
-              <span>Play trip</span>
-            </button>
-            <button type="button" class="forward" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
-            <span class="position" aria-hidden="true"></span>
-            <button type="button" class="expand" aria-label="Enlarge slideshow" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
-            <span class="sr" id="tv-status" role="status"></span>
-          </div>
-        </div>
-        <div class="tv-actions">
-          <fieldset id="tv-filters" hidden>
-            <legend>Try the sample trip</legend>
-            <label><input type="radio" name="person" value="everyone" checked><span>Everyone</span></label>
-            <label><input type="radio" name="person" value="mum"><span>With Mum</span></label>
-            <label><input type="radio" name="person" value="dad"><span>With Dad</span></label>
-          </fieldset>
-          <a href="#tv-setup" class="textlink">How to watch on your TV <span aria-hidden="true">↓</span></a>
-        </div>
-      </div>
-    </section>
-    <dialog id="enlarged" aria-label="Cascais sample slideshow">
-      <form method="dialog"><button class="dismiss" aria-label="Close slideshow" autofocus>×</button></form>
-    </dialog>
-    <section class="example" aria-label="Try a sample trip" id="how">
-      <div class="wrap">
-        <div class="demo" id="demo" hidden>
-          <div class="lesson">
-            <p class="kicker">Interactive example <span id="counter"></span></p>
-            <div aria-live="polite" aria-atomic="true">
-              <h2 id="step-title" tabindex="-1"></h2>
-              <p id="step-copy"></p>
-            </div>
-          </div>
-          <div id="board" class="board"></div>
-          <div class="demo-controls">
-            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Back</button></div>
-            <p class="hint" id="hint" role="status"></p>
-            <a class="textlink" href="#tv" id="watch-picks" hidden>See these photos in the TV demo <span aria-hidden="true">↑</span></a>
-          </div>
-        </div>
-        <noscript><h2>Try a weekend in Cascais</h2><p>Enable JavaScript for the interactive example, or <a href="cascais.mp4">watch the film</a>.</p></noscript>
-        <details class="transcript"><summary>Read the film story</summary>
-          <p>Grandma asks for pictures of the beach. Mum photographed Dad giving Lia a piggyback ride. Dad caught Lia dancing with Mum. Back home, they each choose Lia in their own library, check the results and add four photos. Our Days groups them into one trip to Cascais.</p>
-          <p>Their friend Maya sends the missing picture in the family chat. All three of them are laughing together. They save it, add it to the trip and download the five photos as a ZIP. They send the file in their usual chat. Grandma and Grandpa open it together. “There you all are!”</p>
-        </details>
-      </div>
-    </section>
     <section class="benefits wrap" id="timeline" aria-labelledby="beyond">
       <div class="archive-intro">
         <div>
-          <p class="kicker">Beyond one weekend</p>
-          <h2 id="beyond">Twenty years of photos.<br> <em>One family timeline.</em></h2>
+          <p class="kicker">Try a fictional family’s album</p>
+          <h2 id="beyond">Your family history<br> <em>is already there.</em></h2>
         </div>
-        <p>Leave the folders as they are. Choose people by the names already in your libraries. Our Days uses dates and available locations to group their photos. Switch between Before and After to see how three collections fit together.</p>
+        <p>Mum kept the birthdays. Dad took the beach photos. The camping trip is still on an old drive. Leave the folders as they are. Our Days uses dates and available locations to put each day in its place.</p>
       </div>
       <div class="archive-bar">
-        <span>Sample family album</span>
+        <span>Three collections · 48,000 photos</span>
         <fieldset id="archive-switch" hidden>
           <legend class="sr">Compare the sample photos before and after import</legend>
           <label><input name="arrange" type="radio" value="sources" aria-controls="sources"><span>Before</span></label>
@@ -173,17 +104,18 @@
       <div id="sources" class="archive-sources" hidden>
         <figure>
           <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/ride.jpg" alt="Lia riding on Dad’s back"><img loading="lazy" decoding="async" width="688" height="456" src="trip/coffee.jpg" alt="Coffees at a café"><img loading="lazy" decoding="async" width="760" height="504" src="trip/birthday.webp" alt="Lia’s first birthday"></div>
-          <figcaption>Mum’s library <small>Apple Photos</small></figcaption>
+          <figcaption>Mum’s library <small>Apple Photos · 24,000</small></figcaption>
         </figure>
         <figure>
           <div><img loading="lazy" decoding="async" width="688" height="456" src="trip/spin.jpg" alt="Dancing on the beach"><img loading="lazy" decoding="async" width="688" height="456" src="trip/tiles.jpg" alt="Blue patterned tiles"><img loading="lazy" decoding="async" width="760" height="504" src="trip/canal.webp" alt="Mum and Dad by a canal"></div>
-          <figcaption>Dad’s library <small>Google Photos export</small></figcaption>
+          <figcaption>Dad’s library <small>Google Photos export · 18,000</small></figcaption>
         </figure>
         <figure>
           <div><img loading="lazy" decoding="async" width="760" height="504" src="trip/canoe.webp" alt="A canoe at sunset"><img loading="lazy" decoding="async" width="760" height="504" src="trip/lake.webp" alt="Grandparents on a camping trip"></div>
-          <figcaption>Grandparents’ drive <small>Old camera folders</small></figcaption>
+          <figcaption>Grandparents’ drive <small>Old camera folders · 6,000</small></figcaption>
         </figure>
       </div>
+      <button type="button" class="primary" id="combine" hidden>Bring them together <span aria-hidden="true">→</span></button>
       <div class="album-sample">
         <fieldset>
           <legend>Try an album design</legend>
@@ -213,26 +145,139 @@
         </ol>
       </div>
       <p class="archive-note" id="archive-note" role="status">Add Grandma’s folder today and the camping trip falls into place 22 years before the beach weekend.</p>
-      <div class="columns">
-        <article><h3>Start with the names you have</h3>
-        <p>Use people already tagged in Apple Photos or Google Takeout. For old folders without names, label a group of photos at once in the Windows app. Review the matches before sending.</p></article>
-        <article><h3>One cover, every take</h3>
-        <p>Ten takes of the same laugh? Group similar shots behind a favourite. Open the stack to see every take or change the cover.</p></article>
-        <article><h3>Just the two of you</h3>
-        <p>Pick two names and choose <strong>Only together</strong> on TV. You’ll see photos of the pair with no other tagged family members. Or choose <strong>Surprise me</strong> to let the album pick a memory.</p></article>
+    </section>
+    <section class="sort" id="sorting" aria-labelledby="sort-title">
+      <div class="wrap">
+        <p class="kicker">After import</p>
+        <h2 id="sort-title">Less sorting. <em>More remembering.</em></h2>
+        <div class="together">
+          <div class="burst" id="burst" hidden>
+            <div class="burst-grid" role="group" aria-label="Choose a photo for the cover"></div>
+            <div class="stack-controls">
+              <button type="button" class="primary" id="stack" aria-expanded="true">Stack 12 photos</button>
+              <p id="cover-note" role="status"></p>
+            </div>
+          </div>
+          <div class="chores">
+            <details open>
+              <summary>Twelve tries at one dog portrait</summary>
+              <p>Similar shots share a cover. Pick your favourite in the example, then stack the burst. Open it again and all 12 photos are still there.</p>
+            </details>
+            <details>
+              <summary>Two names for the same person</summary>
+              <p>One phone says “Mum”, the other says “Jo”. Link both names to the same person. On your first Mac import, choose <strong>New member</strong> for anyone missing from the album.</p>
+            </details>
+            <details>
+              <summary>A drive full of unlabelled photos</summary>
+              <p>With Preview 3.1 on Mac and the album computer, bring in folders or Takeout photos without names. The album looks for familiar faces. Unresolved pictures wait for private review.</p>
+            </details>
+            <details>
+              <summary>The same photo on a new computer</summary>
+              <p>On a new Mac, an administrator can compare files with the album over HTTPS and skip verified copies. A crop or edit can still count as a new photo.</p>
+            </details>
+            <details>
+              <summary>Receipts and private pictures</summary>
+              <p>The album can flag documents, screenshots and private photos. It can miss a picture or flag a harmless one. Check your selection before sending.</p>
+            </details>
+            <details>
+              <summary>One more photo from last summer</summary>
+              <p>Add it today. Its capture date puts it back with that summer’s photos. Check the event and choose the picture everyone remembers as its cover.</p>
+            </details>
+          </div>
+        </div>
+        <div class="learn">
+          <h3>An album that learns from your family</h3>
+          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
+          <a class="textlink" href="features.html">All features <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+    <section class="living" id="tv" aria-labelledby="tv-heading">
+      <div class="wrap tv-layout">
+        <div class="tv-story">
+          <p class="kicker">Our Days on TV</p>
+          <h2 id="tv-heading">Remember <em>when?</em></h2>
+          <p>Hand the kids the remote. Let them discover what you looked like before they were born. Browse by year, trip or person. The TV shows one photo per stack. Open the stack in the web album to see every take.</p>
+        </div>
+        <div class="tv-preview" aria-label="Sample family slideshow" role="group">
+          <div class="tv-room">
+            <div class="tv-slides" id="tv-slides">
+              <img src="trip/spin.jpg" alt="Mum and Lia dancing by the sea" width="688" height="456" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <div class="remote" id="remote" hidden>
+            <button type="button" class="rewind" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <button type="button" class="play">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>
+              <span>Play</span>
+            </button>
+            <button type="button" class="forward" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            <span class="position" aria-hidden="true"></span>
+            <button type="button" class="expand" aria-label="Enlarge slideshow" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+            <span class="sr" id="tv-status" role="status"></span>
+          </div>
+        </div>
+        <div class="tv-actions">
+          <fieldset id="tv-filters" hidden>
+            <legend>Try it here</legend>
+            <label><input type="radio" name="person" value="everyone" checked><span>Beach trip</span></label>
+            <label><input type="radio" name="person" value="mum"><span>Lia &amp; Mum</span></label>
+            <label><input type="radio" name="person" value="before"><span>Before Lia</span></label>
+            <label><input type="radio" name="person" value="dog"><span>First dog</span></label>
+            <button type="button" id="surprise">Surprise me</button>
+          </fieldset>
+          <a href="#tv-setup" class="textlink">How to watch on your TV <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </section>
+    <dialog id="enlarged" aria-label="Family slideshow">
+      <form method="dialog"><button class="dismiss" aria-label="Close slideshow" autofocus>×</button></form>
+    </dialog>
+    <section class="example" aria-label="Try a sample trip" id="how">
+      <div class="wrap">
+        <p class="kicker">One weekend, two phones and a friend</p>
+        <div class="demo" id="demo" hidden>
+          <div class="lesson">
+            <p class="kicker">Interactive example <span id="counter"></span></p>
+            <div aria-live="polite" aria-atomic="true">
+              <h2 id="step-title" tabindex="-1"></h2>
+              <p id="step-copy"></p>
+            </div>
+          </div>
+          <div id="board" class="board"></div>
+          <div class="demo-controls">
+            <div class="actions"><button type="button" class="primary" id="next"></button><button type="button" class="quiet" id="back" hidden>Back</button></div>
+            <p class="hint" id="hint" role="status"></p>
+            <a class="textlink" href="#tv" id="watch-picks" hidden>See these photos in the TV demo <span aria-hidden="true">↑</span></a>
+          </div>
+        </div>
+        <noscript><h2>Try a weekend in Cascais</h2><p>Enable JavaScript for the interactive example, or <a href="cascais.mp4">watch the film</a>.</p></noscript>
+        <details class="transcript"><summary>Read the film story</summary>
+          <p>Grandma asks for pictures of the beach. Mum photographed Dad giving Lia a piggyback ride. Dad caught Lia dancing with Mum. Back home, they each choose Lia in their own library, check the results and add four photos. Our Days groups them into one trip to Cascais.</p>
+          <p>Their friend Maya sends the missing picture in the family chat. All three of them are laughing together. They save it, add it to the trip and download the five photos as a ZIP. They send the file in their usual chat. Grandma and Grandpa open it together. “There you all are!”</p>
+        </details>
+      </div>
+    </section>
+    <section id="privacy" class="wrap trust" aria-labelledby="trust-title">
+      <div>
+        <p class="kicker">Your home network · No telemetry</p>
+        <h2 id="trust-title">One album. <em>Separate libraries.</em></h2>
+      </div>
+      <div>
+        <p>You choose what leaves your device. The album stores copies on a computer you control, along with details such as dates, locations and names. Your originals stay where they are.</p>
+        <p><strong>Anyone who can reach the album can see shared photos.</strong> Keep it on a trusted home network. Back up the album and your originals separately.</p>
       </div>
     </section>
     <section class="start" id="downloads" aria-labelledby="start">
       <div class="wrap setup-heading">
         <p class="kicker">Getting started</p>
-        <h2 id="start">Start with one day at home.</h2>
-        <p>Try the fictional family first. For your own album, you’ll need one home computer, a trusted network and a separate drive for backups.</p>
+        <h2 id="start">Where are you starting?</h2>
+        <p>One person sets up the album. Everyone else just needs its address on the home network.</p>
       </div>
       <div class="wrap halves">
-        <div class="setup-step">
-          <span class="step-index">01</span>
-          <h3>Set up the album</h3>
-          <p>Use a Mac, Windows PC or Linux computer with Git and Python 3.12 or later. Keep it on while you browse. Anyone who can reach the album on your network can see the shared photos.</p>
+        <div class="setup-step" id="new-album">
+          <h3>I’m starting a family album</h3>
+          <p>Use a Mac, Windows PC or Linux computer with Git and Python 3.12 or later. Keep it on while using the album. Have a separate drive ready for backups.</p>
           <div class="assistant" id="assistant">
             <h4>Have an AI assistant?</h4>
             <p>Paste this into your assistant’s chat. With terminal access it can run the demo without seeing your photos. A chat-only assistant can walk you through it.</p>
@@ -245,20 +290,19 @@
               <blockquote id="setup-prompt">Help me set up Our Days at home. Read https://ourdays.dev/llms.txt and the linked GitHub setup guide. Check for an existing album first. If I’m new, show me the fictional demo. Ask one question at a time. Leave passwords, signing and photo selection to me. Keep my album private. Verify backup, restart, a small import I approve and TV access. Tell me what you verified, what is untested and what still needs me.</blockquote>
             </details>
           </div>
-          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md">Set it up yourself ↗</a>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/album/SETUP.md">Set it up yourself ↗</a>
         </div>
-        <div class="setup-step">
-          <span class="step-index">02</span>
-          <h3>Bring two cameras together</h3>
-          <p>Open <strong>Add photos</strong> in a browser on each device. Pick a few shots from the same day. Check before sending, as they can appear in the album immediately. Watch the day together and check your backup before adding more.</p>
-          <p class="setup-platform">Optional importers · Preview 2</p>
-          <p>Use the Mac importer for Apple Photos. On Windows choose an extracted Google Takeout archive or a photo folder. Both connect to an album you’ve already set up.</p>
+        <div class="setup-step" id="join-album">
+          <h3>My family already has an album</h3>
+          <p>On your home Wi-Fi, open the address your family gave you. Choose <strong>Add photos</strong> in your browser. Try a few photos from the same day on two devices. Check before sending because photos can appear immediately.</p>
+          <p class="setup-platform">Optional importers · Preview 3.1</p>
+          <p>Both apps read Google Takeout and ordinary folders. Mac also reads Apple Photos and can send photos without names for private review. Use the same version on the album computer. Once the Mac app says you can close it, the album finishes sorting on its own.</p>
           <div class="downloads">
-          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-macOS-arm64.zip">
+          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
             Download for Mac
           </a>
-          <a class="download win" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/OurDays-Windows-x64.zip">
+          <a class="download win" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/OurDays-Windows-x64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 1h10.2v10.2H1zm11.8 0H23v10.2H12.8zM1 12.8h10.2V23H1zm11.8 0H23V23H12.8z"/></svg>
             Download for Windows
           </a>
@@ -267,7 +311,8 @@
         </div>
 
           <p class="preview">Preview builds may be blocked by your system. <a href="#install">Installation &amp; checksums</a></p>
-          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">What’s been tested and known limits ↗</a></p>
+          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/album/dist/known-limits.txt">What’s been tested and known limits ↗</a></p>
+          <p class="new-code">On Mac, enter the album address in <strong>Rules</strong>. On Windows, use <strong>Connect</strong> after choosing a folder. Check the album name and your selection before sending. <a href="features.html#versions">Compare import options →</a></p>
           <p class="setup-sofa">Ready to watch? Open your album address followed by <code>/tv.html</code> in the TV browser.</p>
         </div>
       </div>
@@ -292,22 +337,22 @@
         </details>
         <details>
           <summary>What does the album check?</summary>
-          <p>Review your selection yourself before sending. Document checks need a text reader. Face suggestions and private photo screening are experimental options with separate setup. They can miss pictures or flag harmless ones. An administrator confirms names.</p>
+          <p>Standard setup installs and tests the tools for recognising faces, documents, screenshots and private photos. After setup they work offline on the album computer. Reading text in documents requires Tesseract separately. The checks can miss photos or flag harmless ones. Review your selection before sending.</p>
         </details>
         <details>
           <summary>Who can see our photos?</summary>
           <p>Anyone who can reach the album on your home network can browse the shared pictures. Each person chooses what to contribute. The importer sends copies and related details such as capture dates, location and approved names. Your originals stay in place.</p>
-          <p>The starter setup uses unencrypted HTTP. Use a trusted home network and keep the album off the public internet. This site uses fictional sample photos and never accesses your library.</p>
+          <p>The basic setup uses unencrypted HTTP. For an encrypted connection, use built-in HTTPS (<code>--https</code>), your own certificate or a reverse proxy on the same computer. Keep the album on a trusted home network. These examples use fictional photos. This site never accesses your library.</p>
         </details>
         <details>
           <summary>What if my pictures don’t have names?</summary>
-          <p>Our Days uses existing labels. On Mac, check People in Apple Photos. On Windows, extract all parts of Google Takeout and keep the JSON files next to your photos. For folders or missing labels, tag people yourself on Windows or when adding photos in the browser.</p>
+          <p>Add names in the browser or in the Windows folder importer. With Preview 3.1 on Mac and the server, you can send unlabelled photos for private review. They can enter the album after confirmation or a verified match if automatic matching is enabled.</p>
           <p>Labels can be wrong or missing. Check them before relying on “Keep out”. The sample above illustrates both parents’ choices together. With your own photos, each person works on their own device.</p>
         </details>
         <details id="install">
           <summary>How do I install the preview?</summary>
-          <p>Choose your ZIP above, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.2/SHA256SUMS.txt">verify its checksum</a> and extract it. Open Our Days on Mac or OurDays.exe on Windows. The Mac build has an ad hoc signature and lacks notarization. The Windows build is unsigned. Your system may block either preview.</p>
-          <p>Keep system protections enabled. You can also <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.2">build from source</a>. See the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.2">preview notes</a> for test coverage and limitations.</p>
+          <p>Choose your ZIP above, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.3.1/SHA256SUMS.txt">verify its checksum</a> and extract it. Open Our Days on Mac or OurDays.exe on Windows. The Mac build has an ad hoc signature and lacks notarization. The Windows build is unsigned. Your system may block either preview.</p>
+          <p>Keep system protections enabled. You can also <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.3.1">build from source</a>. See the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.3.1">preview notes</a> for test coverage and limitations.</p>
         </details>
 
         <details>
@@ -320,6 +365,8 @@
   <footer class="wrap">
     <a class="brand" href="./"><img width="42" height="42" src="icon.png" alt="">Our Days</a>
     <span>Fictional family · AI-generated photos</span>
+    <a href="features.html">Features</a>
+    <a href="#questions">Questions</a>
     <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/nixvvk/OurDays">GitHub</a>
   </footer>

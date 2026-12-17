@@ -25,7 +25,9 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGES = ("index.html", "uk.html")
+HOME = ("index.html", "uk.html")
+FEATURES = ("features.html", "features-uk.html")
+PAGES = HOME + FEATURES
 ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev"}
 MAX_IMAGE_BYTES = 200 * 1024
 VOID_TAGS = {
@@ -227,7 +229,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
         # Check landmarks, h1, skip link, buttons, sections, links, images, video
         html_elems = [e for e in p.elements if e["tag"] == "html"]
-        expected_lang = "en" if page_name == "index.html" else "uk"
+        expected_lang = "en" if page_name in (HOME[0], FEATURES[0]) else "uk"
         if not html_elems or html_elems[0]["attrs"].get("lang") != expected_lang:
             errors.append(f"{page_name}: <html lang> must be {expected_lang!r}")
 
@@ -330,12 +332,24 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         for pat in TRACKING_PATTERNS:
             if pat in low:
                 errors.append(f"{page_name}: disallowed third-party/tracking reference {pat!r}")
-        for m in re.finditer(r"v\d+\.\d+\.\d+-preview\.(\d+)", raw_html):
-            if int(m.group(1)) > 2:
-                errors.append(f"{page_name}: references unmerged/nonexistent version {m.group(0)!r}")
+        release = "v0.1.0-preview.3.1"
+        for version in re.findall(r"v[0-9.]+-preview[.][0-9.]+", raw_html):
+            if version != release:
+                errors.append(f"{page_name}: unexpected preview version {version}")
+        for term in ("Tesseract", "--https"):
+            if term not in raw_html:
+                errors.append(f"{page_name}: missing setup detail {term}")
+        if page_name in HOME:
+            notes = f"https://github.com/nixvvk/OurDays/releases/tag/{release}"
+            if not any(el["attrs"].get("href") == notes for el in p.elements):
+                errors.append(f"{page_name}: missing release notes for {release}")
+            for asset in ("OurDays-macOS-arm64.zip", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
+                url = f"https://github.com/nixvvk/OurDays/releases/download/{release}/{asset}"
+                if not any(el["attrs"].get("href") == url for el in p.elements):
+                    errors.append(f"{page_name}: missing {asset} for {release}")
 
     # JS checks (local assets, lazy loading, no third-party/tracking)
-    for js_name in ("trip.js", "tv-demo.js", "assistant.js", "language.js"):
+    for js_name in ("trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js"):
         js_path = ROOT / js_name
         if not js_path.is_file():
             errors.append(f"Missing script: {js_name}")
@@ -353,6 +367,15 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 referenced_images.add(p_img.resolve())
         if js_name in ("trip.js", "tv-demo.js") and "lazy" not in js:
             errors.append(f"{js_name}: dynamically created images should use loading='lazy'")
+
+    burst = ROOT / "trip/burst.webp"
+    if not burst.is_file():
+        errors.append("Missing trip/burst.webp")
+    else:
+        referenced_images.add(burst)
+        w, h = image_dimensions(burst)
+        if w % 4 or h % 3 or w // 4 != h // 3:
+            errors.append("The example needs four by three square frames")
 
     # Image file size budget
     for img_path in sorted(referenced_images):
@@ -391,8 +414,10 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 errors.append(f"style.css: contrast {label} ({fg} on {bg}) is {r:.2f}:1 (< 4.5:1)")
 
     # EN / UK parity checks
-    if "index.html" in parsed and "uk.html" in parsed:
-        en, uk = parsed["index.html"], parsed["uk.html"]
+    for english, ukrainian in (HOME, FEATURES):
+        if english not in parsed or ukrainian not in parsed:
+            continue
+        en, uk = parsed[english], parsed[ukrainian]
         if set(en.ids) != set(uk.ids):
             errors.append(
                 f"EN/UK id mismatch: only in en={sorted(set(en.ids) - set(uk.ids))}, "
@@ -407,19 +432,31 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             uk_texts = set(uk.text_by_tag.get(tag, []))
             overlap = {t for t in (en_texts & uk_texts) if len(t) > 4}
             if overlap:
-                errors.append(f"uk.html: untranslated <{tag}> matching index.html: {sorted(overlap)}")
+                errors.append(f"{ukrainian}: untranslated <{tag}> matching {english}: {sorted(overlap)}")
         uk_llms_links = [
             e for e in uk.elements
             if e["tag"] == "link" and e["attrs"].get("href") == "/llms.txt"
         ]
         if not uk_llms_links or not re.search(r"[А-Яа-яІіЇїЄєҐґ]", uk_llms_links[0]["attrs"].get("title", "")):
-            errors.append("uk.html: <link rel='alternate' href='/llms.txt'> title should be in Ukrainian")
+            errors.append(f"{ukrainian}: <link rel='alternate' href='/llms.txt'> title should be in Ukrainian")
+        if english != HOME[0]:
+            continue
         if not re.search(r"[А-Яа-яІіЇїЄєҐґ]", uk.text_by_id.get("setup-prompt", "")):
             errors.append("uk.html: #setup-prompt should be in Ukrainian")
-        for page_name in PAGES:
+        for page_name in HOME:
             prompt = parsed[page_name].text_by_id.get("setup-prompt", "")
             if "https://ourdays.dev/llms.txt" not in prompt:
                 errors.append(f"{page_name}: #setup-prompt missing https://ourdays.dev/llms.txt")
+
+    for name, page in parsed.items():
+        for element in page.elements:
+            href = element["attrs"].get("href", "")
+            link = urllib.parse.urlsplit(href)
+            if link.netloc or not link.path or not link.fragment:
+                continue
+            target = "index.html" if link.path == "./" else link.path
+            if target in parsed and link.fragment not in parsed[target].ids:
+                errors.append(f"{name}: broken link {href!r}")
 
     # WebVTT caption parity
     vtt_counts = {}
@@ -494,8 +531,8 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
     # Verify every local page and referenced file answers HTTP 200 over loopback
     local_paths = {
-        "", "index.html", "uk.html", "llms.txt", "style.css",
-        "trip.js", "tv-demo.js", "assistant.js", "language.js",
+        "", *PAGES, "llms.txt", "style.css",
+        "trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js",
         "cascais.vtt", "cascais.uk.vtt", "icon.png", "cascais.mp4",
     }
     for img_path in referenced_images:
