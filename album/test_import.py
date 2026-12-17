@@ -48,6 +48,54 @@ class ImportTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
  def counts(self,answer):return tuple(answer[k] for k in COUNTS)
 
+ def test_unlabelled_requires_explicit_opt_in_and_pending_cannot_be_bypassed(self):
+  store=self.store
+  b=self.open()
+  self.send(b,'new',base.photo_at(11,'2018-06-01T10:00:00',self.HOME))
+  blank=dict(id='new',members=[],pet=False)
+  for bad in [blank,dict(blank,recognize=1),dict(blank,recognize=True,members=self.ids[:1]),
+              dict(blank,recognize=True,pet=True),dict(blank,recognize=True,petFound=True)]:
+   with self.assertRaises(ValueError):store.import_finish(b,dict(photos=[bad]))
+  req=dict(photos=[dict(blank,recognize=True)])
+  for _ in range(2):
+   self.assertEqual(self.counts(store.import_finish(b,req)),(0,0,1,0))
+  self.assertEqual(self.counts(self.finish(b,{'new':self.ids[:1]})),(0,0,1,0))
+  self.assertEqual(len(store.held({})),1)
+  other=self.open('another-computer')
+  self.send(other,'copy',base.photo_at(11,'2018-06-01T10:00:00',self.HOME))
+  self.assertEqual(self.counts(store.import_finish(other,dict(photos=[dict(blank,id='copy',recognize=True)]))),(0,1,0,0))
+  self.assertEqual(len(store.held({})),1)
+
+ def test_unlabelled_mixed_batch_interrupted_after_publication(self):
+  from unittest.mock import patch
+  store=self.store
+  batch=self.open()
+  for i in (0,1):self.send(batch,str(i),base.photo_at(15+21*i,'2018-06-01T10:00:00',self.HOME))
+  body=dict(photos=[dict(id='0',members=self.ids[:1]),dict(id='1',members=[],recognize=True)])
+  publish=store.publish
+  def interrupted(*args,**kwargs):
+   publish(*args,**kwargs)
+   raise InterruptedError()
+  with patch.object(store,'publish',interrupted),self.assertRaises(InterruptedError):
+   store.import_finish(batch,body)
+  self.assertEqual(self.counts(self.finish(batch,{'0':self.ids[:1],'1':self.ids[:1]})),(1,0,1,0))
+  self.assertEqual(len(store.held({})),1)
+
+ def test_unlabelled_in_background_never_published_by_handoff(self):
+  store=self.store
+  batch=self.open()
+  for i in (0,1):self.send(batch,str(i),base.photo_at(15+21*i,'2018-06-01T10:00:00',self.HOME))
+  body=dict(run='c'*32,photos=[dict(id='0',members=self.ids[:1]),dict(id='1',members=[],recognize=True)])
+  q=store.dispatch
+  self.assertEqual(q.enqueue(store,batch,body),{'accepted':2})
+  q.status(store,dict(run=body['run'],seal=2))
+  self.assertTrue(q.step(store,store.import_finish))
+  result=q.status(store,dict(run=body['run']))
+  self.assertEqual((result['state'],result['added'],result['waiting']),('complete',1,1))
+  self.assertEqual(q.enqueue(store,batch,body),{'accepted':2})
+  self.assertFalse(q.step(store,store.import_finish))
+  self.assertEqual(len(store.held({})),1)
+
  def test_handoff_estimate_recovery_and_stale_reply(self):
   from unittest.mock import patch
   from contextlib import closing

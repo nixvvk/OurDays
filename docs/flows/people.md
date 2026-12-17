@@ -24,6 +24,8 @@ An administrator who wants the family filter ("Anna", "Leo") to find more photos
 
 ## Private input for the second reader
 
+An explicit import without labels also lets the local reader consider private waiting photos after screening. They are marked in **Confirm people**. Confirming a name can add the photo to the album. Skip the question to leave the photo in **Sort imports**. Without a local reader, identify it there by hand.
+
 The service prepares a separate snapshot of visible photos and saved decisions. A confirmation, dismissal or refusal is tied to a saved face position on a particular revision of a photo. When that position cannot be placed, the photo is withheld from planning. Replacing the file invalidates its old positions until they can be placed again. Later and Reopen leave a face eligible. A refusal still applies after reopening. A later confirmation of that same person supersedes the refusal until undone. Conflicting confirmations, or a dismissal and a confirmation on the same position, withhold the photo and count separately from missing positions. Favourites alone do not change the snapshot.
 
 Birth dates limit eligibility without sending dates of birth to the reader. A shared alias, an unknown label or a pet label cannot turn a group photo into a single-person example. Building the snapshot leaves the working index, names and manual decisions untouched.

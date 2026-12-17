@@ -69,7 +69,34 @@ def answers(db, photos, members, files):
     return [s for s in positions.values() if s['photo'] not in withheld], blocked, conflicts
 
 
-def snapshot(admin, rule=None):
+def awaiting(admin):
+    """Private candidates for the local reader only. Never extend album_index."""
+    store = admin.store
+    uploads = getattr(store, 'uploads', None)
+    if not uploads or not uploads.screening or getattr(store, 'recognition_block', None):
+        return {}
+    result = {}
+    with store.connect() as db:
+        rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date')
+               FROM upload_files f JOIN upload_batches b ON b.id=f.batch
+               WHERE f.status='similar' AND b.published=1 AND json_type(b.payload,'$.import')='object'
+                 AND json_type(f.payload,'$.awaitPeople')='true'
+                 AND json_extract(f.payload,'$.privacy')='clear'
+                 AND json_extract(f.payload,'$.privacyReview') IS NULL
+                 AND json_extract(f.payload,'$.document.suspected')=0
+                 AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
+                 AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
+                 AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)""")
+        for ident, date in rows:
+            key = 'upload-' + ident
+            # Group one source day for independent evidence, including undated scans.
+            event = dict(id='pending-'+(date or '')[:10],title='')
+            photo = dict(id=key,date=date or '',src='/api/upload-media/'+ident+'/full',awaitPeople=True)
+            result[key] = (event,photo)
+    return result
+
+
+def snapshot(admin, rule=None, *, include_pending=False):
     if __package__:
         from .shared_edits import before_birth, person_key
     else:
@@ -91,7 +118,11 @@ def snapshot(admin, rule=None):
         for photo, member in admin.store.visible_approved_names(db):
             if member in members:
                 added.setdefault(photo,set()).add(member)
-    for key, (event, photo, hidden) in sorted(admin.album_index().items()):
+    pictures = dict(admin.album_index())
+    if include_pending:
+        for key, (event,photo) in awaiting(admin).items():
+            pictures.setdefault(key,(event,photo,False))
+    for key, (event, photo, hidden) in sorted(pictures.items()):
         if hidden:
             continue
         try:

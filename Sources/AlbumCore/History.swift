@@ -10,7 +10,9 @@ public struct History: Codable, Sendable {
 
     public private(set) var library = UUID().uuidString
     fileprivate(set) var takeoutKey: Data?
-    public var source: String { takeoutKey == nil ? "apple-photos" : "google-takeout" }
+    fileprivate var photoFolder: Bool?
+    public var isPhotoFolder: Bool { photoFolder == true }
+    public var source: String { isPhotoFolder ? "photo-folder" : takeoutKey == nil ? "apple-photos" : "google-takeout" }
     public private(set) var takeoutZone: String?
     public mutating func selectTakeoutZone(_ zone: TimeZone) throws {
         guard takeoutKey != nil, !unfinished || takeoutZone == zone.identifier else {
@@ -161,8 +163,8 @@ public struct History: Codable, Sendable {
 public struct HistoryFile: Sendable {
     private let file: URL
     private let takeout: Bool
-    public init(package: URL, root: URL? = nil, takeout: Bool = false) throws {
-        self.takeout = takeout
+    public init(package: URL, root: URL? = nil, takeout: Bool = false, photoFolder: Bool = false) throws {
+        self.takeout = takeout || photoFolder
         let path = package.resolvingSymlinksInPath()
         let fm = FileManager.default
         let attrs = try fm.attributesOfItem(atPath: path.path)
@@ -176,7 +178,7 @@ public struct HistoryFile: Sendable {
         let folder = base.appendingPathComponent("OurDays", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-        file = folder.appendingPathComponent((takeout ? "takeout-" : "") + digest + ".json")
+        file = folder.appendingPathComponent((photoFolder ? "folder-" : takeout ? "takeout-" : "") + digest + ".json")
     }
 
     // A pointer to a private checkpoint, never the address or continuation key.
@@ -197,20 +199,21 @@ public struct HistoryFile: Sendable {
         guard let base = root ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let folder = base.appendingPathComponent("OurDays", isDirectory: true)
         guard let name = try? String(contentsOf: folder.appendingPathComponent(".last-delivery"), encoding: .utf8),
-              name.range(of: #"^(takeout-)?[a-f0-9]{64}\.json$"#, options: .regularExpression) != nil else { return nil }
+              name.range(of: #"^(takeout-|folder-)?[a-f0-9]{64}\.json$"#, options: .regularExpression) != nil else { return nil }
         let path = folder.appendingPathComponent(name)
         guard (try? path.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
-        let store = HistoryFile(checkpoint: path, takeout: name.hasPrefix("takeout-"))
+        let store = HistoryFile(checkpoint: path, takeout: name.hasPrefix("takeout-") || name.hasPrefix("folder-"))
         return (try? store.load().processingOnAlbum) == true ? store : nil
     }
 
     public func load() throws -> History {
         do {
             let result = try JSONDecoder().decode(History.self, from: Data(contentsOf: file))
-            guard takeout == (result.takeoutKey != nil) else { throw ImportProblem.changed }
+            guard result.isPhotoFolder == file.lastPathComponent.hasPrefix("folder-"), takeout == (result.takeoutKey != nil) else { throw ImportProblem.changed }
             return result
         } catch CocoaError.fileReadNoSuchFile {
             var result = History()
+            if file.lastPathComponent.hasPrefix("folder-") { result.photoFolder = true }
             if takeout { result.takeoutKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
             return result
         }
@@ -252,7 +255,7 @@ public struct HistoryFile: Sendable {
     }
 
     public func save(_ history: History) throws {
-        guard takeout == (history.takeoutKey != nil) else { throw ImportProblem.changed }
+        guard history.isPhotoFolder == file.lastPathComponent.hasPrefix("folder-"), takeout == (history.takeoutKey != nil) else { throw ImportProblem.changed }
         try JSONEncoder().encode(history).write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }

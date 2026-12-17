@@ -4,6 +4,12 @@ import ImageIO
 
 public enum TakeoutSource: Sendable {
     case folder(URL)
+    case photos(URL)
+
+    public var isPhotoFolder: Bool {
+        if case .photos = self { return true }
+        return false
+    }
     case archives([URL])
 
     struct Entry: Sendable {
@@ -24,6 +30,8 @@ public enum TakeoutSource: Sendable {
     func entries(skipping: inout Set<String>) throws -> [Entry] {
         switch self {
         case .archives(let parts): return try TakeoutZip.entries(parts)
+        case .photos(let url):
+            return try TakeoutFolder.entries(url, skipping: &skipping, plain: true)
         case .folder(let url):
             return try TakeoutFolder.entries(url, skipping: &skipping)
         }
@@ -107,7 +115,7 @@ public struct TakeoutLibrary: Sendable {
 
     public static func read(_ source: TakeoutSource, history: History, zone: TimeZone = .current,
                             progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> Self {
-        guard let secret = history.takeoutKey else { throw ImportProblem.changed }
+        guard let secret = history.takeoutKey, source.isPhotoFolder == history.isPhotoFolder else { throw ImportProblem.changed }
         guard !history.unfinished || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
         let before = try archiveStamps(source)
@@ -136,7 +144,7 @@ public struct TakeoutLibrary: Sendable {
             guard entries.contains(where: {
                 TakeoutFolder.inPhotos($0.path, archive: true) || index.match($0.path).match != "missing"
             }) else { throw TakeoutIssue.layout }
-        } else if !photosFolder {
+        } else if !photosFolder && !source.isPhotoFolder {
             // In a renamed album only open images from directories with a
             // plausible sidecar. A settings.json file is not a photo label.
             var matched = Set<String>()
@@ -174,6 +182,10 @@ public struct TakeoutLibrary: Sendable {
             try autoreleasepool {
                 let data = try entry.load()
                 let meta = index.match(entry.path)
+                if source.isPhotoFolder {
+                    guard !data.isEmpty, let image = CGImageSourceCreateWithData(data as CFData, nil),
+                          CGImageSourceGetCount(image) > 0 else { skipped += 1; return }
+                }
                 guard !data.isEmpty else {
                     skipped += 1
                     if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
@@ -207,10 +219,11 @@ public struct TakeoutLibrary: Sendable {
                 }
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)
-                if meta.match != "matched" { unreliable.insert(id) }
+                if !source.isPhotoFolder && meta.match != "matched" { unreliable.insert(id) }
                 item.needsReview = conflicts.contains(id) || unreliable.contains(id)
                 item.screenshot = item.screenshot || screenshot(entry.path)
-                item.googleLabels = true
+                item.googleLabels = !source.isPhotoFolder
+                item.fileSource = true
                 item.hidden = item.hidden || meta.trashed == true
                 item.favorite = item.favorite || meta.favorite == true
                 if meta.archived == true { item.archived = true; archived.insert(id) }
@@ -228,7 +241,10 @@ public struct TakeoutLibrary: Sendable {
         }
         progress(entries.count, entries.count)
         guard try archiveStamps(source) == before else { throw ImportProblem.changed }
-        guard !shots.isEmpty else { throw TakeoutIssue.layout }
+        guard !shots.isEmpty else {
+            if source.isPhotoFolder { throw TransferError.emptyFolder }
+            throw TakeoutIssue.layout
+        }
         let sorted = shots.values.sorted {
             if $0.date == $1.date { return $0.id < $1.id }
             return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)

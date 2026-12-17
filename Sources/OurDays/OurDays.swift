@@ -49,7 +49,7 @@ struct WizardView: View {
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
-                        Label(model.demo ? "Demo · fictional library" : model.source?.takeout == nil ? "Apple Photos · this Mac" : "Google Photos Takeout",
+                        Label(model.demo ? "Demo · fictional library" : model.source?.takeout == nil ? "Apple Photos · this Mac" : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
                               systemImage: model.demo ? "sparkles" : "photo.on.rectangle")
                             .foregroundStyle(muted)
                     }
@@ -84,7 +84,9 @@ struct WizardView: View {
                     switch model.stage {
                     case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
                     case .people:
-                        if model.issues.isEmpty { people }
+                        if model.issues.isEmpty && (model.plainFolder || (model.source?.takeout != nil && model.library.people.isEmpty)) {
+                            ScrollView { VStack(alignment: .leading, spacing: 16) { folderSelection } }
+                        } else if model.issues.isEmpty { people }
                         else { CardRepairView(model: model) }
                     case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
                     case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
@@ -198,13 +200,19 @@ struct WizardView: View {
     private var start: some View {
         Group {
             title("Choose which photos to share.",
-                  previewText("Pick people in Apple Photos or a Google export. Check matches before sending.",
-                              "Виберіть людей у Фото Apple або в експорті Google. Перевірте збіги перед надсиланням."))
+                  previewText("Start with a folder, Apple Photos or Google Takeout. Preview before sending.",
+                              "Виберіть папку, Фото Apple або Google Takeout. Перегляньте фото перед надсиланням."))
             if let recent = HistoryFile.recent() {
                 Button(previewText("Check last import", "Перевірити останній імпорт")) {
                     model.checkLastImport(recent)
                 }.buttonStyle(.borderedProminent)
             }
+            Button { Task { await model.chooseTakeout(photoFolder: true) } } label: {
+                Label(previewText("Choose photo folder…", "Вибрати папку з фото…"), systemImage: "folder")
+            }.controlSize(.large)
+            Text(previewText("Photos on this Mac or a connected drive, including subfolders. No names or export files needed.",
+                             "Фото на цьому Mac чи під’єднаному диску, включно з вкладеними папками. Імена та файли експорту не потрібні."))
+                .font(.callout).foregroundStyle(muted)
             LibraryChoiceView(model: model)
             DisclosureGroup("Google Photos Takeout") {
                 VStack(alignment: .leading) {
@@ -286,6 +294,32 @@ struct WizardView: View {
         }.frame(width: 92).disabled(model.history.unfinished)
     }
 
+    @ViewBuilder private var recognitionOption: some View {
+        Toggle(previewText("Include photos without names", "Додати фото без імен"), isOn: Binding(
+            get: { model.policy.includeUnlabelled == true },
+            set: { model.policy.includeUnlabelled = $0; if $0 { model.policy.minimum = 1 } }
+        ))
+        Text(previewText("The album checks these photos privately. A confirmed name or a verified automatic match can add them to the family album. The rest wait in Sort imports.",
+                         "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений автоматичний збіг дозволить додати їх до родинного альбому. Решта чекатимуть у розділі сортування."))
+            .foregroundStyle(muted)
+    }
+
+    @ViewBuilder private var folderSelection: some View {
+        title(previewText("Photos without names", "Фото без імен"),
+              previewText("You can continue without picking anyone.", "Можна продовжити без вибору людей."))
+        if let export = model.source?.takeout {
+            total(previewText("Photos found", "Знайдено фото"), model.library.shots.count)
+            total(previewText("Exact copies combined", "Об’єднано точних копій"), export.copies)
+            total(previewText("Unreadable or oversized images", "Нечитабельні або завеликі зображення"), export.totals.skippedFiles)
+            if let issue = export.transferIssue(for: model.policy) { note(issue.localizedDescription, warning: true) }
+            if !model.plainFolder && export.totals.unreadable + export.conflicts > 0 {
+                note(previewText("Pictures with uncertain Google data stay out. For ordinary photos without JSON, start over and choose a photo folder.",
+                                 "Фото з непевними даними Google буде пропущено. Для звичайних фото без JSON почніть спочатку й виберіть папку з фото."), warning: true)
+            }
+        }
+        recognitionOption
+    }
+
     private var people: some View {
         Group {
             title("Who should be in the album?",
@@ -304,10 +338,7 @@ struct WizardView: View {
                     note(previewText("For a Google label, choose Pet and Include to add that pet by name.",
                                      "Для позначки Google виберіть «Тварина» й «Додати», щоб вибрати тварину за іменем."))
                 }
-                if model.library.people.isEmpty {
-                    note(previewText("No named labels found. Check that the JSON files are beside the photos.",
-                                     "Не знайдено імен. Перевірте, чи файли JSON розташовані поруч із фото."), warning: true)
-                }
+                if export.totals.unlabelled > 0 { recognitionOption }
             }
             if !model.demo { petOption }
             HStack {
@@ -380,6 +411,13 @@ struct WizardView: View {
 
     private var privacy: some View {
         Group {
+            if model.plainFolder {
+                title(previewText("Check the folder before sending", "Перевірте папку перед надсиланням"),
+                      previewText("All subfolders are included. People exclusions from other libraries do not apply. Move anything you want to keep out to a different folder before continuing.",
+                                  "Вкладені папки також включено. Виключення людей з інших медіатек не діють. Заздалегідь відкладіть приватні файли в іншу папку."))
+                Toggle(previewText("I checked this folder and its subfolders", "Я перевірив папку й вкладені папки"),
+                       isOn: Binding(get: { model.needsNaming == false }, set: { model.needsNaming = $0 ? false : nil }))
+            } else {
             title("Anyone else to keep out?",
                   model.source?.takeout == nil ? "Is someone you want to exclude still unnamed in Photos?" :
                   previewText("Does this export miss anyone you want to exclude?", "В експорті немає когось, кого слід виключити?"))
@@ -400,6 +438,7 @@ struct WizardView: View {
                              "Якщо мітка відсутня або неправильна, людина може потрапити в альбом. Перевірте картки."), warning: true)
             Text("These rules apply only to this library. A second contributor may have a separate copy.")
                 .foregroundStyle(muted)
+            }
         }
     }
 
@@ -410,10 +449,12 @@ struct WizardView: View {
                 note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
                               "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
             }
+            if model.policy.includeUnlabelled != true {
             Picker("Included people per photo", selection: $model.policy.minimum) {
                 Text(cardText("At least one", "Принаймні одна")).tag(1)
                 Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2)
             }.fixedSize()
+            }
             if !model.demo {
                 ImportDates(model: model)
             }
@@ -425,14 +466,18 @@ struct WizardView: View {
             Toggle(model.source?.takeout == nil ? "Skip screenshots" :
                    previewText("Skip screenshots by filename", "Пропускати знімки екрана за назвою файлу"),
                    isOn: .constant(true)).disabled(true)
-            if !model.demo { petOption }
-            Toggle("Only include favorites", isOn: $model.policy.favoritesOnly)
+            if !model.demo && !model.plainFolder { petOption }
+            if !model.plainFolder { Toggle("Only include favorites", isOn: $model.policy.favoritesOnly) }
             if !model.demo && model.source?.takeout == nil {
                 Toggle(previewText("Allow iCloud downloads for the optional search, local copies and sending",
                                    "Дозволити завантаження з iCloud для додаткового пошуку, локальних копій і надсилання"), isOn: $model.download)
                 Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
             }
             if !model.demo { Divider(); AlbumConnection(model: model) }
+            if model.acceptsUnlabelled, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
+                note(previewText("Automatic face checks are unavailable. Photos without names will wait for you in Sort imports.",
+                                 "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі сортування."), warning: true)
+            }
             note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
                  "This Mac does not screen documents or sensitive content. Review your selection before sharing.", warning: !model.demo)
         }
@@ -509,6 +554,7 @@ struct WizardView: View {
     private var preview: some View {
         Group {
             title("\(model.plan.ready.count.formatted()) photos selected.",
+                  model.acceptsUnlabelled ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
                   "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
             VStack(spacing: 9) {
                 if !model.demo { petProgress; ImportYears(plan: model.plan) }
@@ -519,9 +565,10 @@ struct WizardView: View {
                 if let t = model.source?.takeout?.totals {
                     total(previewText("In Trash · excluded", "У кошику · пропущено"), t.trashed)
                     total(previewText("Without names", "Без імен"), t.unlabelled)
-                    total(previewText("Unclear Google data", "Неоднозначні дані Google"), t.unreadable)
+                    if !model.plainFolder { total(previewText("Unclear Google data", "Неоднозначні дані Google"), t.unreadable) }
+                    total(previewText("Selected without a date", "Вибрано без дати"), model.plan.ready.filter { $0.date == nil }.count)
                     total(previewText("Screenshots", "Знімки екрана"), model.library.shots.filter { !$0.hidden && $0.screenshot }.count)
-                    total(previewText("Invalid JSON files", "Пошкоджені файли JSON"), t.invalidJSON)
+                    if !model.plainFolder { total(previewText("Invalid JSON files", "Пошкоджені файли JSON"), t.invalidJSON) }
                     total(previewText("Unreadable or oversized images", "Нечитабельні або завеликі зображення"), t.skippedFiles)
                     if t.skippedFolders > 0 {
                         total(previewText("Folders skipped · check access and scan again",

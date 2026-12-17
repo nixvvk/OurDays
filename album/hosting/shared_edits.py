@@ -1466,8 +1466,9 @@ class PeopleReview:
  def version(self):
   with self.store.connect() as db:
    revision=self.db_stamp(db)
+   pending=revision[-1] if self.path!=self.original else None
   st=self.path.stat()
-  return (self.admin.fingerprint(),st.st_ino,st.st_size,st.st_mtime_ns,
+  return (self.admin.fingerprint(),st.st_ino,st.st_size,st.st_mtime_ns,pending,
           json.dumps(self.store.site_settings()['members'],sort_keys=True),revision[0]),revision
 
  def refresh(self,key):
@@ -1477,6 +1478,11 @@ class PeopleReview:
   source=settings['site']['sourceLanguage']
   aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
   visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden}
+  # Only the authenticated People view may see these private imports.
+  if self.path!=self.original:
+   try:from . import people_input
+   except ImportError:import people_input
+   visible.update(people_input.awaiting(self.admin))
   self.visible=visible
   birthdays=dict(key[-1])
   self.ineligible={k:before_birth(p,birthdays) for k,(_,p) in visible.items()}
@@ -1843,7 +1849,7 @@ class PeopleReview:
      pid=self.frames[i][0]
      event,photo=self.visible[pid]
      tiles.append({'id':str(i),'date':photo.get('date',''),'event':event.get('title',''),
-                   'assigned':sorted(self.confirmed.get(pid,()))})
+                   'assigned':sorted(self.confirmed.get(pid,())),**({'awaitPeople':True} if photo.get('awaitPeople') else {})})
     result['card']={'member':suggestion,'learned':learned,'faces':tiles}
    return result
 
@@ -2962,7 +2968,7 @@ class Admin:
   with self.store.uploads.connect() as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
-   source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
+   source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if i.get('petFound'):card['petFound']=True
@@ -2970,6 +2976,7 @@ class Admin:
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    raw=source[i['id']]
+   if raw and raw[2]:card['awaitPeople']=True
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
    imported=json.loads(raw[0]) if raw and raw[0] else []
    card['suggested']=[m for m in imported if m in names]
@@ -4008,7 +4015,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

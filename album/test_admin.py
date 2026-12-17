@@ -5482,6 +5482,127 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def pending_import(self):
+  from test_uploads import photo_at
+  from hosting import screening
+  store=self.server.uploads
+  class Reader:
+   def check(self,path):return screening.admission(self.values)
+   def close(self):pass
+  store.screening=reader=Reader()
+  batch=store.create_import({'source':'photo-folder','library':'TestBox'})['id']
+  ids=[]
+  for n,scores in enumerate(({},dict(paper=.94),dict(FEMALE_BREAST_EXPOSED=.8))):
+   reader.values={**dict.fromkeys(screening.FIELDS,0.),**scores}
+   data=photo_at(13+9*n,'2018-06-01T10:00:00')
+   ids.append(store.receive(batch,str(n),'sample.jpg',io.BytesIO(data),len(data))['id'])
+   checked(store,batch)
+  self.assertEqual(store.import_finish(batch,dict(photos=[dict(id=str(n),members=[],recognize=True)
+                                            for n in range(3)]))['waiting'],3)
+  store.close()
+  return ids
+
+ def test_unlabelled_is_only_visible_to_admin_after_filters(self):
+  from hosting import people_input
+  self.assertTrue(self.request('/api/import/info')[1]['unlabelledImport'])
+  admin=self.server.admin
+  a,b,c=self.pending_import()
+  key='upload-'+a
+  self.assertNotIn(key,admin.album_index())
+  self.assertNotIn(key,people_input.snapshot(admin).files)
+  self.assertEqual(set(people_input.awaiting(admin)),{key})
+  self.assertIn(key,people_input.snapshot(admin,include_pending=True).files)
+  for item in (a,b,c):
+   self.assertEqual(self.request('/api/upload-media/'+item+'/full',raw=True)[0],404)
+  self.login()
+  items=self.request('/api/admin/held')[1]['unsure']
+  self.assertEqual({i['id'] for i in items if i.get('awaitPeople')},{a,b,c})
+  self.assertEqual(self.request('/api/admin/held/add',dict(photo=a,members=['ben']))[0],200)
+  self.assertNotIn(key,people_input.awaiting(admin))
+  self.assertIn(key,admin.album_index())
+
+ def recognition_fixture(self,automatic=False):
+  import struct
+  from hosting import people_input,people_live,people_generation as gen
+  from hosting.people_worker import Reader,VERSION
+  admin=self.server.admin
+  a,b,c=self.pending_import()
+  self.login()
+  key='upload-'+a
+  reader=Reader(admin.store.db,self.root/'python',self.root/'models')
+  live=people_live.Live(admin,reader)
+  if automatic:
+   with opened(admin.store.db) as db:db.execute("INSERT INTO person_birthday VALUES('ben','1980')")
+  source=people_input.snapshot(admin,include_pending=True)
+  face=dict(x=.5,y=.5,width=.28,height=.32,size=45,usable=True,strong=True,vector=struct.pack('<128f',1,*([0]*127)).hex())
+  reader.save([(p,stamp,VERSION,json.dumps([face] if p==key else []),300,200) for p,(_,stamp) in source.files.items()])
+  result=dict(names=[],placements=[],people={},cards=[dict(faces=[[key,0]],person='ben')],unknown=[],
+              faces=[dict(photo=key,index=0,usable=True,saved=None,suggestion=dict(person='ben',strength='sure'))])
+  def install(current=None):
+   with opened(admin.store.db) as db:
+    generation=gen.prepare(admin.store.db,reader.path,current or source,result,gen.revision(db))
+    generation(db)
+   gen.activate(admin.people)
+   return generation
+  if automatic:
+   result['people']={'ben':{}}
+   result['faces'][0]['eligible']='ben'
+  return live,key,b,c,source,result,install
+
+ def test_unlabelled_auto_release_needs_strict_individual_audit(self):
+  from hosting import people_input
+  live,key,b,c,source,result,install=self.recognition_fixture(automatic=True)
+  generation=install()
+  with opened(generation.path) as index:
+   face=index.execute("SELECT id FROM face WHERE eligible='ben'").fetchone()[0]
+   rule=json.loads(index.execute('SELECT data FROM summary').fetchone()[0])['ben']['auditKey']
+  admin=self.server.admin
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO person_audit VALUES('ben',?,0,1000,100,'passed',1)",(rule,))
+   db.executemany("INSERT INTO person_sample VALUES('ben',?,?,?,?,'yes')",
+                   [(rule,face if i==0 else i,key if i==0 else 'fixture-'+str(i),i) for i in range(100)])
+   db.execute("INSERT INTO person_system VALUES(?,?,'ben',?,0,0)",(face,key,rule))
+   db.commit()
+   self.assertFalse(live.place_imports(db,generation.revision,generation.token))
+   self.assertNotIn(key,admin.album_index())
+   db.execute("UPDATE person_audit SET total=100,enabled=0")
+   db.commit()
+   live.checked_imports=None
+   self.assertFalse(live.place_imports(db,generation.revision,generation.token))
+   db.execute("UPDATE person_audit SET enabled=1")
+   db.commit()
+   live.checked_imports=None
+   self.assertTrue(live.place_imports(db,generation.revision,generation.token))
+  self.assertIn(key,admin.album_index())
+  self.assertFalse(people_input.awaiting(admin))
+
+ def test_unlabelled_recognition_needs_an_actual_decision_and_current_image(self):
+  from hosting import people_input
+  admin=self.server.admin
+  live,key,b,c,source,result,install=self.recognition_fixture()
+  first=install()
+  with opened(admin.store.db) as db:
+   self.assertFalse(live.place_imports(db,first.revision,first.token))
+   self.assertNotIn(key,admin.album_index())
+  state=admin.people.state()
+  self.assertTrue(state['card']['faces'][0]['awaitPeople'])
+  item=state['card']['faces'][0]['id']
+  post={k:state[k] for k in ('revision','view','person','offset')}
+  post.update(action='confirm',member='ben',faces=[item],batch=state['undo'])
+  self.assertEqual(self.request('/api/admin/people/decide',post)[0],200)
+  source=people_input.snapshot(admin,include_pending=True)
+  self.assertEqual(source.data['saved'][0]['is'],'ben')
+  result.update(cards=[],faces=[dict(photo=key,index=0,usable=True,saved=source.data['saved'][0]['id'])])
+  second=install(source)
+  with opened(admin.store.db) as db:
+   self.assertFalse(live.place_imports(db,first.revision,first.token))
+   with patch.object(people_input,'stamp',return_value='stale'):
+    self.assertFalse(live.place_imports(db,second.revision,second.token))
+   self.assertTrue(live.place_imports(db,second.revision,second.token))
+  self.assertIn(key,admin.album_index())
+  self.assertFalse(people_input.awaiting(admin))
+  self.assertEqual([self.state(i)[0] for i in [b,c]],['document','similar'])
+
  def test_face_work_resumes_after_three_concurrent_publications(self):
   from hosting import people_live,processing
   from hosting.people_worker import Reader

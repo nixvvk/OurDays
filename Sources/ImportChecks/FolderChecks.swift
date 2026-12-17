@@ -1,0 +1,115 @@
+import Foundation
+import AlbumCore
+
+private actor FolderAlbum {
+    private var id = ""
+    private var finished = false
+    private var count = 0
+
+    func exchange(_ request: URLRequest) throws -> (Data,Int) {
+        let path = request.url!.path
+        if path == "/api/import/info" {
+            return (Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true,"faceReader":false}"#.utf8),200)
+        }
+        if path == "/api/uploads/status" {
+            return (Data(#"{"enabled":true,"indexReady":true,"keepsOriginals":true,"maxFileBytes":40000000,"maxBatch":100,"formats":["jpeg"],"error":""}"#.utf8),200)
+        }
+        if path.hasSuffix("/files") {
+            count += 1
+            id = request.value(forHTTPHeaderField:"X-Upload-Id")!
+            precondition(!id.contains("example"))
+            return (Data("{}".utf8),202)
+        }
+        var result: Dict = [:]
+        let bytes = request.httpBody ?? Data()
+        let body = bytes.isEmpty ? [:] : try JSONSerialization.jsonObject(with:bytes) as! Dict
+        switch path {
+        case "/api/import/known":
+            precondition(body["source"] as? String == "photo-folder")
+            result = ["known":finished ? [id] : []]
+        case "/api/import/batches":
+            precondition(body["source"] as? String == "photo-folder")
+            return (Data(#"{"id":"0123456789abcdef0123456789abcdef"}"#.utf8),201)
+        case let path where path.hasSuffix("/finish"):
+            let rows = body["photos"] as! [Dict]
+            precondition(rows.count == 1 && rows[0]["id"] as? String == id)
+            precondition((rows[0]["members"] as? [String]) == [] && rows[0]["pet"] as? Bool == false)
+            precondition(rows[0]["recognize"] as? Bool == true)
+            finished = true
+            result = ["added":0,"waiting":1,"alreadyInAlbum":0,"failed":0]
+        default:
+            precondition(request.httpMethod == "GET" && !id.isEmpty)
+            result = ["files":[["id":id,"status":finished ? "similar" : "ready"]]]
+        }
+        return try (JSONSerialization.data(withJSONObject:result),200)
+    }
+
+    func verify() { precondition(count == 1 && finished) }
+}
+
+func checkFolders(_ bytes: Data) async throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let root = base.appendingPathComponent("Pictures")
+    let nested = root.appendingPathComponent("Subfolder")
+    try fm.createDirectory(at:nested,withIntermediateDirectories:true)
+    defer { try? fm.removeItem(at:base) }
+    try bytes.write(to:root.appendingPathComponent("example.jpg"))
+    try bytes.write(to:nested.appendingPathComponent("duplicate.jpg"))
+    try Data("broken".utf8).write(to:nested.appendingPathComponent("bad.jpeg"))
+    try (bytes + Data([1])).write(to:root.appendingPathComponent(".hidden.jpg"))
+    try (bytes + Data([2])).write(to:base.appendingPathComponent("outside.jpg"))
+    try fm.createSymbolicLink(at:root.appendingPathComponent("linked.jpg"),withDestinationURL:base.appendingPathComponent("outside.jpg"))
+    let file = try HistoryFile(package:root,root:base,photoFolder:true)
+    var history = try file.load()
+    let google = try HistoryFile(package:root,root:base,takeout:true).load()
+    precondition(history.source == "photo-folder" && history.library != google.library)
+    try history.selectTakeoutZone(.current)
+    let source = try TakeoutLibrary.read(.photos(root),history:history)
+    precondition(source.copies == 1 && source.totals.skippedFiles == 1 && source.catalog.shots.count == 1)
+    precondition(history.policy.plan(source.catalog).ready.isEmpty)
+    history.policy.includeUnlabelled = true
+    let plan = history.policy.plan(source.catalog)
+    precondition(plan.ready.count == 1 && plan.pets == 0)
+    precondition(history.policy.evaluate(Shot(id:"ordinary",cards:[])) == .noMatch)
+    let dst = "https://example.invalid"
+    let old = Data(#"{"contract":2,"members":[],"album":"Example"}"#.utf8)
+    let previous = try JSONDecoder().decode(AlbumInfo.self,from:old)
+    try history.connect(dst,album:previous)
+    try file.save(history)
+    let oldClient = try AlbumClient(dst) { request in
+        precondition(request.url!.path == "/api/import/info")
+        return (old,200)
+    }
+    var blocked = Transfer(client:oldClient,store:file,history:history,read:{ _ in preconditionFailure() },update:{ _ in })
+    do {
+        _ = try await blocked.run(plan.ready,expected:previous)
+        preconditionFailure()
+    } catch TransferError.recognitionUnavailable {}
+    let album = FolderAlbum()
+    let client = try AlbumClient(dst) { try await album.exchange($0) }
+    let peer = try await client.info()
+    for _ in 0..<2 {
+        let current = try file.load()
+        var sender = Transfer(client:client,store:file,history:current,read:{ try source.image($0) },update:{ _ in })
+        let report = try await sender.run(plan.ready,expected:peer)
+        precondition(report.waiting + report.already == 1 && report.added == 0)
+    }
+    await album.verify()
+    try (bytes + Data([3])).write(to:root.appendingPathComponent("other.jpg"))
+    do { _ = try source.checkedCatalog(history:history); preconditionFailure() } catch ImportProblem.changed {}
+    let export = base.appendingPathComponent("Google Photos")
+    try fm.createDirectory(at:export,withIntermediateDirectories:false)
+    for (i,json) in [#"{"title":"0.jpg"}"#,#"{"trashed":true}"#,#"{"archived":true}"#,"damaged",#"{"people":[{"name":"Sky"}]}"#].enumerated() {
+        try (bytes + Data([UInt8(i)])).write(to:export.appendingPathComponent("\(i).jpg"))
+        try Data(json.utf8).write(to:export.appendingPathComponent("\(i).jpg.json"))
+    }
+    let takeout = try TakeoutLibrary.read(.folder(export),history:google)
+    var policy = google.policy
+    precondition(policy.plan(takeout.catalog).ready.isEmpty)
+    policy.includeUnlabelled = true
+    policy.rules[takeout.catalog.people[0].id] = .exclude
+    let result = policy.plan(takeout.catalog)
+    precondition(result.ready.count == 1 && result[.blocked] == 1 && result[.hidden] == 1)
+    print("Local photos and unlabelled Takeout, verified source scope, held receipt, repeat and old-server refusal passed")
+}

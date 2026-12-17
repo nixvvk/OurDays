@@ -99,6 +99,8 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 
 #### Sort imports (`#admin-held`)
 
+Photos sent without people labels can wait here for identification. A suggestion alone leaves them private. Choosing a name and adding the photo here, or confirming a match in **Confirm people**, can share it. A document or privacy hold still needs its own review.
+
 The group buttons, individual cards and import suggestions use the current names from Family. Reopen Sort imports or change pages to pick up additions and renames. Choosing a name still tags the same member after a rename. If a suggestion no longer has a matching name, check the library names before adding that photo.
 
 Use **Recheck private photos** to sort earlier holds by current exposure signals. The private previews stay closed until you choose to view them. Nothing is published or changed by the comparison. See [Privacy check](privacy-check.md#recheck-earlier-imports).

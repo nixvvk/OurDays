@@ -31,6 +31,9 @@ extension Wizard {
 
     var memberProblem: String? {
         guard let album else { return nil }
+        if album.unlabelledImport != true && plan.ready.contains(where: policy.recognizeOnAlbum) {
+            return TransferError.recognitionUnavailable.localizedDescription
+        }
         if plan.petReviews > 0 && album.petScanReview != true {
             return TransferError.petReviewUnavailable.localizedDescription
         }

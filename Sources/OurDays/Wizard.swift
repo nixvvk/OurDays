@@ -122,6 +122,10 @@ final class Wizard: ObservableObject {
     var shown: [Person] {
         library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
+    var plainFolder: Bool { source?.takeout?.source.isPhotoFolder == true }
+    var acceptsUnlabelled: Bool {
+        source?.takeout != nil && policy.includeUnlabelled == true && policy.minimum == 1
+    }
     var participantCount: Int {
         let people = library.people.filter { !$0.pet && policy.rules[$0.id]?.selected == true }
         let pet = policy.scansPets || (policy.includePets && library.people.contains {
@@ -142,14 +146,14 @@ final class Wizard: ObservableObject {
 
     var allowed: Bool {
         !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
-            && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && participantCount >= policy.minimum
+            && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && (participantCount >= policy.minimum || acceptsUnlabelled)
     }
 
     // After repairing an inclusion, let the owner reach Rules to adjust a
     // two-person minimum. Keep the saved threshold in force until then.
     var canAdvance: Bool {
         if stage == .people || stage == .privacy {
-            return issues.isEmpty && !plan.paused && participantCount > 0
+            return issues.isEmpty && !plan.paused && (participantCount > 0 || acceptsUnlabelled)
         }
         return allowed
     }
@@ -270,7 +274,7 @@ final class Wizard: ObservableObject {
         album = nil
     }
 
-    func chooseTakeout(archives: Bool = false) async {
+    func chooseTakeout(archives: Bool = false, photoFolder: Bool = false) async {
         guard !busy, !exporting else { return }
         let picker = NSOpenPanel()
         picker.canChooseFiles = archives
@@ -280,6 +284,9 @@ final class Wizard: ObservableObject {
             picker.allowedContentTypes = [.zip]
             picker.message = previewText("Choose every ZIP from one Takeout export. Check the last part is included.",
                                          "Виберіть усі ZIP-файли одного експорту Takeout. Перевірте, чи є остання частина.")
+        } else if photoFolder {
+            picker.message = previewText("Choose a local folder of photos. Subfolders are included. Nothing is sent yet.",
+                                         "Виберіть локальну папку з фото. Вкладені папки теж буде додано. Поки нічого не надсилається.")
         } else {
             picker.message = previewText("Choose one extracted Takeout folder containing photos and their JSON files.",
                                          "Виберіть одну розпаковану папку Takeout із фотографіями та файлами JSON.")
@@ -298,21 +305,27 @@ final class Wizard: ObservableObject {
         }
         reset()
         do {
-            let storage = try HistoryFile(package: url, takeout: true)
+            let storage = try HistoryFile(package: url, takeout: true, photoFolder: photoFolder)
             history = try storage.load()
             store = storage
             address = history.address
             policy = history.policy
             if !history.unfinished { policy.scanForPets = nil }
             expected = history.includedCards ?? [:]
-            await readExport(archives ? .archives(picker.urls) : .folder(url), at: url)
+            if photoFolder {
+                policy.includeUnlabelled = true
+                takeoutZone = history.takeoutZone ?? TimeZone.current.identifier
+            } else if !history.unfinished {
+                policy.includeUnlabelled = nil
+            }
+            await readExport(photoFolder ? .photos(url) : archives ? .archives(picker.urls) : .folder(url), at: url)
         } catch { message = error.localizedDescription }
     }
 
     private func readExport(_ input: TakeoutSource, at url: URL) async {
         guard let zone = TimeZone(identifier: takeoutZone) else { return }
         busy = true
-        readingExport = previewText("Reading Takeout…", "Читаємо Takeout…")
+        readingExport = input.isPhotoFolder ? previewText("Reading photos…", "Читаємо фото…") : previewText("Reading Takeout…", "Читаємо Takeout…")
         defer { busy = false; readingExport = ""; exportTask = nil }
         do {
             try history.selectTakeoutZone(zone)
@@ -337,10 +350,18 @@ final class Wizard: ObservableObject {
                 takeoutZone = prior
                 message = previewText("This unfinished import uses \(prior). Choose the folder again to resume with that time zone.",
                                       "Часовий пояс незавершеного імпорту — \(prior). Для продовження з цим поясом виберіть папку ще раз.")
+            } else if input.isPhotoFolder, case .layout = problem {
+                message = TransferError.emptyFolder.localizedDescription
             } else { message = problem.localizedDescription }
         } catch {
             policy.indexAvailable = false
             if !(error is CancellationError) {
+                if input.isPhotoFolder {
+                    message = (error as? TransferError)?.localizedDescription ?? previewText(
+                        "Could not read the folder. Check access and choose it again.",
+                        "Не вдалося прочитати папку. Перевірте доступ і виберіть її знову.")
+                    return
+                }
                 if case .archives = input {
                     message = ((error as? TakeoutArchiveIssue) ?? .unavailable).errorDescription
                     return

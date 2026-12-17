@@ -30,6 +30,8 @@ The worker is off by default. A fresh album has no index, and the People tools s
 
 ## What it reads, stores and never sends out
 
+The live reader also accepts finished, explicitly unlabelled imports once document and privacy checks clear. The public album index excludes pending files. A saved confirmation can admit the current image. An automatic assignment also needs the current eligible face and rule, an enabled audit for that person, at least 100 checks, zero errors and an upper error bound of 1% or less. This stricter requirement applies to releasing a waiting import. Other suggestions stay private.
+
 | Item | Detail |
 |---|---|
 | Reads | The "full" image file of each visible photo (`Admin.file_of(photo, "full")`), the family member list and aliases, the photo tags (`people`, `selections`), event numbers and years. Hidden photos and photos in removed events are skipped. |

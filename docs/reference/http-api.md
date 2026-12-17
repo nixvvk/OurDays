@@ -413,13 +413,15 @@ When `processingProgress` is advertised, add `includeProcessing: true` to receiv
 
 ### POST /api/import/batches/<batch>/finish
 
+Check `unlabelledImport: true` in the album info before sending an unnamed picture. With this capability use `{"id":"scan","members":[],"pet":false,"recognize":true}` per file. Named members and pet flags are mutually exclusive with this option. New files wait in private review until accepted. `faceReader: true` indicates local recognition is configured. A disabled or missing reader leaves manual review available. The same choices apply to background work.
+
 Each photo may carry its own `scans` object replacing the batch choice, for example `{"id":"print","members":["ren"],"scans":{"year":null,"folder":"Loose prints"}}`. Omitting both options leaves the usual metadata handling in place.
 
 - Who: anyone. The id is 32 hex digits.
-- Request: `{"photos": [{"id": "<X-Upload-Id>", "members": ["<member id>", ...], "pet": false}]}`, at most 300. Each photo needs a member or `pet: true`. An unknown member id is refused: "The list of family members has changed. Connect to the album again".
+- Request: `{"photos": [{"id": "<X-Upload-Id>", "members": ["<member id>", ...], "pet": false}]}`, at most 300. Each photo needs a member, `pet: true` or the explicit unlabelled option described above. An unknown member id is refused: "The list of family members has changed. Connect to the album again".
 - Response: `{"added", "alreadyInAlbum", "waiting", "failed", "events": [{"id", "title", "new", "photos"}]}`. The four counts add up to the number of photos named in the request. Asking again changes nothing.
 - Codes: `400` includes "Wait until all files have been checked"; `404` unknown batch or a batch not opened by an import app.
-- The album places every `ready` photo into an event, takes over copies of files from import batches nobody finished, and, without the privacy check, sets aside plain copies and puts other frames behind the photo they repeat. This is logged without a name.
+- For ordinary named and pet imports the album places every `ready` photo into an event, takes over copies of files from import batches nobody finished, and, without the privacy check, sets aside plain copies and puts other frames behind the photo they repeat. This is logged without a name.
 
 ## Administrator
 

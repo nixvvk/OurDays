@@ -660,6 +660,7 @@ function renderHeld(){
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
+   ${p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>Перевірте окремо, перш ніж показати іншим.</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
@@ -1176,7 +1177,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Не з родини'):name?'Це '+name+'?':'Хто це?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
+  const label=f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">Відкрити ціле фото</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;

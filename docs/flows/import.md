@@ -27,6 +27,8 @@ A family member picks, on their own computer, the people whose photos should go 
 
 ## Steps
 
+On Mac, use **Choose photo folder…** for [ordinary photos without labels](../parts/mac-app.md#import-a-folder-without-people-labels). For a Google export, use **Google Photos Takeout** and enable **Include photos without names**. New unnamed photos wait privately until confirmed or reliably identified by an enabled rule. See **Sort imports** for unresolved pictures.
+
 The numbers follow the Mac app. "Album" means the album service.
 
 1. In Our Days, check the suggested System Photo Library. Use **Browse…** or drag the library from Finder to change it. Choose **Use this library** and allow full Photos access.

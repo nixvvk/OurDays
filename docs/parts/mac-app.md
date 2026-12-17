@@ -1,6 +1,6 @@
 ---
 title: Mac import app
-summary: What the Mac app "Our Days" reads from Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
+summary: What the Mac app "Our Days" reads from a local folder, Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
 sources: [Package.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
@@ -9,7 +9,7 @@ verified: a408428
 
 # Mac import app
 
-The Mac app is a window with five steps. It reads People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose whose photos to share, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+The Mac app is a window with five steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose whose photos to share, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
 
 ## What it does
 
@@ -23,8 +23,7 @@ The Mac app is a window with five steps. It reads People cards from the System P
 
 ## What it does not do
 
-- For ordinary folders without Takeout metadata use the [Windows app](windows-app.md), the [browser upload page or the upload helper](../flows/import.md#the-other-two-ways-in).
-- It does not read hidden photos, and it never sends screenshots. It reads only still images. Videos are not listed.
+- It skips hidden Apple Photos items and detected screenshots. Ordinary files can lack those markers. It reads only still images. Videos are not listed.
 - It uses existing People labels from Apple or Google. It does not recognise faces on the Mac.
 - It does not send names, card IDs, rules, exclusions, face positions or library paths.
 - It does not screen documents or sensitive content. The album does that after it receives a file. The app says so on the Rules step.
@@ -52,7 +51,15 @@ Review one page at a time. Select the proposals you want and approve the display
 
 The app checks the album, creates batches and uploads one file per request. With background import it hands each batch to the server and immediately sends the next. With older servers it waits and calls finish itself. The [import flow](../flows/import.md) describes what the album does with the files.
 
+### Import a folder without people labels
+
+1. Choose **Choose photo folder…** and select a folder with JPEG, HEIC, HEIF, PNG or WebP photos. Subfolders are included. Keep excluded pictures outside that folder. This mode ignores JSON, including Trash and archive markers. Use the Takeout option below for Google exports.
+2. **Include photos without names** starts on in this mode. Review the counts and confirm that you checked the folder and its subfolders. Connect to the album, review the preview and send. This path needs no Apple Photos access and no member mapping.
+3. New photos wait privately for screening and identification on the server. An administrator can use **Sort imports** or confirm a suggestion in **Confirm people**. The app warns if automatic face processing is unavailable. Update an older album before sending unlabelled pictures. Reopening the same folder uses its own import history.
+
 ### Import a Google Photos Takeout folder
+
+For photos with valid metadata but no names, switch on **Include photos without names**. This option works even when no person has been selected. Named photos still follow your rules. Missing or conflicting metadata cannot override an exclusion. For a plain collection with no Google metadata use the folder option above.
 
 You can also read ZIPs directly. In **Library**, expand **Google Photos Takeout**, choose the capture time zone, then **Choose ZIP parts…**. Select every part from the same export at once. Confirm the selected count and last number against the download list before scanning. The app can spot a gap between numbered parts, but it cannot know whether another part follows the last file selected.
 

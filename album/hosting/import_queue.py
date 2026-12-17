@@ -32,7 +32,7 @@ def enqueue(store, batch, body):
     """The saved manifest is the sender's approval for exactly this batch."""
     token = key(body)
     if (set(body) != {'run', 'photos'} or not isinstance(body['photos'], list) or not body['photos']
-            or any(not isinstance(item, dict) or set(item) - {'id','members','pet','petFound','scans'}
+            or any(not isinstance(item, dict) or set(item) - {'id','members','pet','petFound','scans','recognize'}
                    for item in body['photos'])):
         raise ValueError('Invalid photo list')
     manifest = json.dumps({'photos': body['photos']}, sort_keys=True, separators=(',', ':'))
