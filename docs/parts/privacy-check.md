@@ -35,7 +35,8 @@ The current service starts a compatible worker in `--scores-v1` mode. It sends a
 
 One JSON line of at most 2,048 bytes must contain version 1, the matching request, both pinned model revisions and exactly nine finite scores from zero to one. The service rejects incomplete, late or mismatched replies. No scores go to a browser, log, album database or support report.
 
-- The three direct signals cover exposed genitals and exposed female breasts. Their starting threshold is 0.25. The intake rule can also hold a photo for a scene or other region signal alone. A privacy warning does not prove that exposure was detected. The administrator can [compare these signals](#recheck-earlier-imports) without changing the intake rule.
+- The default privacy hold requires a direct detection of exposed genitals or exposed female breasts with a score of **0.60 or higher**. Poses, scene scores and other region labels alone never trigger it. This score cannot establish the extent of exposure or predict accuracy. The narrower check may miss private pictures. Review before sharing.
+- The old 0.25 starting point moves to 0.60. Training can change each threshold. A lower safety limit learned from a Hide decision still applies. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
 - Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
 An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
@@ -112,14 +113,14 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 
 | Function | Where | What it does |
 |---|---|---|
-| Classify a picture | `privacy_worker.py`, `Detector.classify` | Returns one verdict. |
+| Classify a picture | `hosting/screening.py`, `admission` | Uses the validated scores for separate privacy and document decisions. |
 | `--verify`, `--self-test` | `privacy_worker.py main` | Checks files and a synthetic run. |
 | Check an upload | `PrivacyGate.check` | Sends one JPEG, waits at most 30 s, never raises. |
 | Hold and place | `UploadStore.process_one`, `_place_held` | Sets status and `privacy`. |
 | "Sort imports" list | `GET /api/admin/held`, `Admin.held_list` | Shows held photos by category. |
 | Release one photo | `POST /api/admin/held/add` | Needs `privacyChecked: true` and an administrator. |
 | Set aside, undo | `POST /api/admin/held/decide`, `POST /api/admin/held/undo` | Dismiss without deleting. |
-| Add several reviewed photos | `POST /api/admin/held/add-many` | Refuses private photos. |
+| Add several reviewed photos | `POST /api/admin/held/add-many` | Requires individual safety confirmation for each private photo first. |
 | "Privacy check" list | `GET /api/admin/review`, `POST /api/admin/review/decide`, `review-add` | Proposals for photos already in the album. |
 | Gate state | `GET /api/uploads/status` field `privacyGate` | Enforcement only. |
 

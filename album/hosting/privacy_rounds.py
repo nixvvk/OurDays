@@ -14,7 +14,7 @@ LABELS = dict(zip(('female', 'male', 'breast'), screening.ZONES))
 
 
 def review_limits(examples, prior):
-    """Move a single soft boundary by at most five hundredths.
+    """Maintain legacy hint metadata for rollback only. It has no effect on a hold.
 
     A recalled Hide vetoes relaxation of every soft signal that would have
     caught it. A Keep needs a single cause and four other nearby Keep votes.
@@ -42,14 +42,13 @@ def fit(examples, prior=None):
     prior = prior or {}
     examples = list(examples)
     ceiling = {k: floor(prior.get('ceilings', {}).get(k, .70)*20) for k in screening.ZONES}
-    threshold = {k: floor(prior.get('thresholds', {}).get(k, .25)*20) for k in screening.ZONES}
+    threshold = {k: floor(v*20) for k, v in screening.limits(prior).items()}
     misses = 0
     for scores, answer, reason in examples:
         zone = LABELS.get(reason)
         if not zone:
             signals = [k for k in screening.ZONES if scores[k] >= .20]
-            if (len(signals) != 1 or scores['erotic'] >= .80
-                    or (answer == 'keep' and screening.questions(scores))):
+            if len(signals) != 1:
                 continue
             zone = signals[0]
         step = floor(scores[zone]*20)
@@ -69,8 +68,9 @@ def fit(examples, prior=None):
 def summary(rule):
     def level(value):
         return 'high' if value <= .25 else 'medium' if value <= .45 else 'low'
+    limits = screening.limits(rule)
     return dict(modelMisses=rule.get('misses', 0),
-                sensitivity={label: level(rule.get('thresholds', {}).get(zone, .25))
+                sensitivity={label: level(limits[zone])
                              for label, zone in LABELS.items()})
 
 
@@ -168,7 +168,7 @@ class Privacy(document_rounds.Documents):
         rule = self.read_rule(saved[1]) if saved else None
         if rule is None:
             return 'unavailable'
-        return screening.admission(features, rule.get('thresholds'), rule.get('reviewOffsets'))
+        return screening.admission(features, screening.limits(rule))
 
     def learn(self, db, prior):
         rows = list(db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),
@@ -189,27 +189,28 @@ class Privacy(document_rounds.Documents):
         return dict(fit(examples, protected), model=self.model)
 
     def auto_kind(self, values, rule):
-        if self.uploads.screening and screening.classify(values, rule.get('thresholds'), rule.get('reviewOffsets')) == 'hold':
+        if self.uploads.screening and screening.classify(values, screening.limits(rule)) == 'hold':
             return 'sensitive'
         return None
 
     def rating(self, values, rule):
-        thresholds = rule.get('thresholds', {})
-        decision = screening.classify(values, thresholds, rule.get('reviewOffsets'))
-        distances = [values[k]-thresholds.get(k, .25) for k in screening.ZONES]
-        if decision == 'question' or max(distances) >= -.05 and max(distances) < .10:
+        thresholds = screening.limits(rule)
+        decision = screening.classify(values, thresholds)
+        distances = [values[k]-thresholds[k] for k in screening.ZONES]
+        if -.05 <= max(distances) < .10:
             kind = 'border'
         elif decision == 'hold':
             kind = 'sure-yes'
         else:
-            kind = 'border' if values['context'] >= .40 else 'sure-no'
+            kind = 'sure-no'
         # Only the categorical prediction is persisted with the question.
         return kind, int(decision == 'hold')
 
     def group(self, values, rule):
-        if not any(values[k] for k in (*screening.ZONES, 'context', 'erotic')):
+        if not any(values[k] for k in screening.ZONES):
             return ''
-        return max(screening.ZONES, key=lambda k: values[k]-rule.get('thresholds', {}).get(k, .25))
+        limits = screening.limits(rule)
+        return max(screening.ZONES, key=lambda k: values[k]-limits[k])
 
     def ask_waiting(self, kind):
         return True

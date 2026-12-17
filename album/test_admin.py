@@ -5584,7 +5584,7 @@ class HeldInboxTests(AdminBase):
   from test_uploads import photo_at
   store=self.server.uploads
   values=dict.fromkeys(screening.FIELDS,0.)
-  values.update(paper=.9,erotic=.85)
+  values.update(paper=.9,erotic=.85,FEMALE_BREAST_EXPOSED=.85)
   class Reader:
    def check(self,path):return screening.admission(values)
    def close(self):pass
@@ -5762,7 +5762,7 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(active()['ceilings'][zone],.50)
    learn('photo-c',.60,'keep')
    self.assertEqual(active()['thresholds'][zone],.50)
-   self.assertEqual(active()['thresholds'][other],.25)
+   self.assertEqual(active()['thresholds'][other],.60)
    with patch.object(privacy_rounds.Privacy,'model','other-reader'):
     j.recalculate(admin,db,'nudity',1,view=private)
     self.assertFalse(active())
@@ -5782,10 +5782,29 @@ class HeldInboxTests(AdminBase):
     training.answer(db,'nudity',0,1,'Sky',dict(answer=ans,reason=reason,question=q,retry=str(q)))
    private.evidence={'photo-b':{**old,b:.52}}
    changed=private.learn(db,prior)
-   self.assertEqual(changed['thresholds'][b],.55)
+   self.assertEqual(changed['thresholds'][b],.60)
    self.assertEqual(changed['ceilings'][a],.45)
    self.assertNotIn('.47',json.dumps(changed))
    self.assertNotIn('.52',json.dumps(changed))
+
+ def test_privacy_audit_does_not_transfer_from_previous_default(self):
+  from hosting import filter_audit as audit,screening,training_journal
+  import hashlib
+  store=self.server.uploads
+  worker=store.processing_handlers['nudity']
+  sig=worker.model
+  with opened(store.db) as db:
+   old=hashlib.sha256(json.dumps([sig,{}],separators=(',',':')).encode()).hexdigest()
+   current=audit.policy(db,'nudity',sig)
+   self.assertTrue(current)
+   self.assertNotEqual(current,old)
+   version=training_journal.rule(db,'nudity')[0]
+   prior=dict(thresholds=dict.fromkeys(screening.ZONES,.25),ceilings=dict.fromkeys(screening.ZONES,.70))
+   db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=?",(json.dumps(prior),version))
+   self.assertEqual(audit.policy(db,'nudity',sig),current)
+   prior['ceilings'][screening.ZONES[0]]=.45
+   db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=?",(json.dumps(prior),version))
+   self.assertNotEqual(audit.policy(db,'nudity',sig),current)
 
  def test_private_recheck_is_admin_only_read_only_and_respects_decisions(self):
   from hosting import screening
@@ -5802,7 +5821,7 @@ class HeldInboxTests(AdminBase):
   ids=[]
   with patch.object(worker,'admit',return_value=('hold','clear')):
    for i in range(4):
-    values.update(context=.93,FEMALE_BREAST_EXPOSED=.94 if i==1 else 0.)
+    values.update(context=.93,erotic=.99,FEMALE_BREAST_EXPOSED=.60 if i==1 else .599)
     ids.append(self.send(photo_at(37+i,'2020-05-04T11:00:00'))[1])
   store.close()
   worker.cache.erase('upload-'+ids[2])
@@ -5831,11 +5850,11 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(route+'recheck')[1]['filtered'],0)
   self.assertEqual([self.state(i) for i in ids],prior)
 
- def test_context_review_holds_an_incoming_photo_without_auto_hiding_existing_items(self):
+ def test_context_and_pose_neither_block_intake_nor_hide_existing_items(self):
   from hosting import screening
   from test_uploads import photo_at
   values=dict.fromkeys(screening.FIELDS,0.)
-  values.update(context=.44)
+  values.update(context=.99,erotic=1.,FEMALE_BREAST_EXPOSED=.25)
   class Reader:
    def check(self,path):return screening.admission(values)
    def close(self):pass
@@ -5843,13 +5862,13 @@ class HeldInboxTests(AdminBase):
   store.screening=Reader()
   batch,key=self.send(photo_at(17,'2020-05-04T11:00:00'))
   status,data=self.state(key)
-  self.assertEqual((status,data['privacy']),('similar','hold'))
+  self.assertEqual((status,data['privacy']),('ready','clear'))
   worker=store.processing_handlers['nudity']
-  self.assertEqual(worker.rating(values,{}),('border',0))
+  self.assertEqual(worker.rating(values,{}),('sure-no',0))
   self.assertIsNone(worker.auto_kind(values,{}))
   self.assertNotIn('context',json.dumps(data))
   with store.connect() as db:
-   self.assertIn('upload-'+key,worker.waiting(db))
+   self.assertNotIn('upload-'+key,worker.waiting(db))
    self.assertFalse(db.execute("SELECT count(*) FROM photo_hold WHERE reason='nudity'").fetchone()[0])
 
  def test_private_round_hides_one_and_releases_only_its_own_reason(self):
@@ -5939,7 +5958,7 @@ class HeldInboxTests(AdminBase):
   admin=self.server.admin
   store=self.server.uploads
   values=dict.fromkeys(screening.FIELDS,0.)
-  values.update(paper=.9,erotic=.85)
+  values.update(paper=.9,erotic=.85,FEMALE_BREAST_EXPOSED=.85)
   class Reader:
    calls=0
    def check(self,path):
@@ -5971,7 +5990,7 @@ class HeldInboxTests(AdminBase):
    modules=self.request('/api/admin/training')[1]['modules']
    row=next(i for i in modules if i['module']=='nudity')
    self.assertTrue(row['enabled'])
-   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='high'))
+   self.assertEqual(row['sensitivity'],dict(female='low',male='low',breast='low'))
    self.assertNotIn('thresholds',row)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at

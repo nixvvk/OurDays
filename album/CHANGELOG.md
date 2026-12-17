@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Use only direct detections for scored privacy holds
+
+Set the starting threshold to 0.60 for exposed genitals and exposed female breasts. Scene, pose and other region signals alone no longer delay scored imports. This can miss private images. Keep learned Hide limits, earlier decisions, failed checks and the legacy reader safeguards. Pending holds require manual action even after a recheck. Verify with synthetic scores at the boundary, mixed imports, training and prior audit checks. Requested by the owner. Implemented and reviewed by Astra. No deployment.
+
 ## 2026-12-17 — Compare old privacy holds without publishing
 
 Sort imports can compare pending automatic holds with direct exposure signals from current local readings. Missing evidence and previous decisions remain separate. The intake filter and publication checks are unchanged. Tested synthetic scores, unavailable and stale readings, sign-in, both languages and private access. No real photos were used. Requested by the owner. Implemented and reviewed by Astra. No deployment.

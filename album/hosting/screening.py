@@ -6,6 +6,9 @@ import math
 LIMIT = 2048
 MODELS = ['c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f',
           '6b7c523703ae26e39be4b03774966f8571c7f523']
+# Only a direct region detection can hold a scored upload. The model
+# supplies peak label scores, not calibrated probabilities of exposure.
+DEFAULT_EXPOSURE = .60
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
 FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
 
@@ -40,8 +43,8 @@ def decode(raw, request):
     return scores
 
 
-# Additional review signals are deliberately separate from hard zones. They
-# can interrupt intake, but never authorize hiding an existing album photo.
+# Retain the old hint fields for reading and round-tripping saved rules.
+# Neither intake nor rechecks use scene scores or hint offsets.
 QUESTIONS = {'context': 44, 'BUTTOCKS_EXPOSED': 45, 'ANUS_EXPOSED': 30}
 
 
@@ -50,12 +53,16 @@ def questions(scores, offsets=None):
             if scores[k] >= (start + (offsets or {}).get(k, 0)) / 100]
 
 
-def classify(scores, thresholds=None, offsets=None):
-    if any(scores[k] >= (thresholds or {}).get(k, .25) for k in ZONES):
-        return 'hold'
-    if scores['erotic'] >= .80 or questions(scores, offsets):
-        return 'question'
-    return 'clear'
+def limits(rule):
+    """Upgrade the old starting point without undoing a learned Hide ceiling."""
+    old = rule.get('thresholds', {})
+    ceilings = rule.get('ceilings', {})
+    return {k: min(ceilings.get(k, .70), max(DEFAULT_EXPOSURE, old.get(k, 0))) for k in ZONES}
+
+
+def classify(scores, thresholds=None):
+    levels = thresholds or {}
+    return 'hold' if any(scores[k] >= levels.get(k, DEFAULT_EXPOSURE) for k in ZONES) else 'clear'
 
 
 class Admission(tuple):
@@ -66,8 +73,8 @@ class Admission(tuple):
         return value
 
 
-def admission(scores, thresholds=None, offsets=None):
-    privacy = 'clear' if classify(scores, thresholds, offsets) == 'clear' else 'hold'
+def admission(scores, thresholds=None):
+    privacy = classify(scores, thresholds)
     document = 'clear'
     if scores['screen'] >= max(.80, scores['paper']):
         document = 'screenshot'
