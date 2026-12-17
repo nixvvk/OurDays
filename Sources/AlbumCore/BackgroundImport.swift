@@ -7,6 +7,7 @@ struct Delivery: Codable, Equatable, Sendable {
     var batches = [String]()
     var sent = [String: Date]()
     var sealed = false
+    var earlierReceived: Int?
     var added = 0, already = 0, waiting = 0, unavailable = 0, failed = 0
     init() { run = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
 }
@@ -75,6 +76,7 @@ extension Transfer {
               client.address.url.absoluteString == history.address else { throw TransferError.changed }
         let count = delivery.sent.count
         if delivery.sealed {
+            progress.finishedBeforeQueue = delivery.earlierReceived ?? 0
             progress.added = delivery.added
             progress.waiting = delivery.waiting
             progress.already = delivery.already
@@ -82,7 +84,7 @@ extension Transfer {
             progress.failed = delivery.failed
         }
         let initial = progress
-        progress.received = count
+        progress.received = count + initial.finishedBeforeQueue
         progress.total = max(initial.total, count + initial.resolved)
         var seal = !delivery.sealed
         struct Query: Encodable { let run: String; let seal: Int? }
@@ -93,6 +95,7 @@ extension Transfer {
             try report.validate(count)
             if seal {
                 history.delivery?.sealed = true
+                history.delivery?.earlierReceived = initial.finishedBeforeQueue
                 history.delivery?.added = initial.added
                 history.delivery?.waiting = initial.waiting
                 history.delivery?.unavailable = initial.unavailable

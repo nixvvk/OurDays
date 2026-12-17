@@ -90,6 +90,10 @@ public struct TransferProgress: Sendable {
     public var handedOff = false
     public var secondsRemaining: Int?
     public var sendingAhead = false
+    // A resumed legacy batch may already count as both received and resolved
+    // when the rest of the selection switches to the background protocol.
+    var finishedBeforeQueue = 0
+    public var uploadDone: Int { handedOff ? total : received - finishedBeforeQueue + resolved }
     public var resolved: Int { added + already + waiting + failed + unavailable }
     public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
     public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
@@ -242,6 +246,7 @@ public struct Transfer {
                     progress.sendingAhead = false
                 }
                 try await upload(safe, lookup, limits)
+                if useQueue && !progress.sendingAhead { progress.finishedBeforeQueue = progress.received }
                 progress.sendingAhead = useQueue
             }
         }

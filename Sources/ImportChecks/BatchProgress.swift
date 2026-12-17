@@ -34,6 +34,9 @@ private actor BatchServer {
     }
     func exchange(_ request: URLRequest) throws -> (Data, Int) {
         switch request.url!.path {
+        case "/api/import/info" where polls >= 4 && !stalled:
+            // The server was upgraded while this Mac was paused on a full batch.
+            return (Data(("{\"backgroundImport\":true," + String(decoding: info.dropFirst(), as: UTF8.self)).utf8), 200)
         case "/api/import/info": return (info, 200)
         case "/api/uploads/status": return (limits, 200)
         case "/api/import/known": return (Data(#"{"known":[]}"#.utf8), 200)
@@ -119,6 +122,10 @@ func checkBatchProgress(root: URL, file: CurrentFile, info: Data, limits: Data) 
         }
         await wire.verify()
         let log = clock.updates
+        if stalled {
+            precondition(final.sendingAhead && final.uploadDone == shots.count)
+            precondition(log.allSatisfy { !$0.sendingAhead || $0.uploadDone <= $0.total })
+        }
         precondition(log.filter { $0.retrySeconds == 1 }.count == 3)
         precondition(log.contains { $0.retrySeconds == 1 && $0.checking })
         precondition(log.contains { $0.checking && $0.batchDone == 1 && $0.batchSize == 2 && $0.resolved == 0 })

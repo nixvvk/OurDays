@@ -207,7 +207,7 @@ struct AlbumResult: View {
                     }
                 } else if progress.sendingAhead {
                     meter(previewText("Upload progress", "Перебіг надсилання"),
-                          progress.received + progress.resolved, progress.total)
+                          progress.uploadDone, progress.total)
                     Text(previewText("Keep Our Days open until the album confirms receipt.",
                                      "Залиште Our Days відкритою, доки альбом не підтвердить отримання."))
                 } else if progress.total > 0 {

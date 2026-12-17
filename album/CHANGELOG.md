@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Send a whole selection and let the album finish
+
+The Mac used to wait for each batch before sending the next. Slow checks could leave the progress bar looking stuck. The Mac now shows separate upload and checking progress. With a compatible album it can close once the server confirms the whole upload. The album continues checking, including across a service restart. Check the last import on the Mac or see estimates and results in the admin activity log. Optional local notifications require the app to stay open.
+
+Older servers keep their existing protocol. The Mac offers Resume after ten minutes without progress in checks. Reopening an accepted batch preserves its receipt.
+
+Checked with fictional files, including interruption and retry, a server restart, private holds and older servers. Native notification delivery and real libraries were not tested. No deployment.
+
+Requested by the maintainer. Built and reviewed by the coding agent with the maintainer’s approval.
+
 ## 2026-12-17 — Named pets need no extra scan
 
 Pets you named in Apple Photos or Google are now imported like named people, without the long "Checking for dogs and cats" step. Looking for other dogs and cats is a separate option, off by default. Photos it finds wait for your decision in Admin. Checked: the import, admin and import app tests. No deployment.
