@@ -22,7 +22,9 @@ extension Wizard {
         guard notifyOnFinish else { return }
         // Never put names, counts, destinations or private links on the lock screen.
         let content = UNMutableNotificationContent()
-        content.title = previewText("Import complete", "Імпорт завершено")
+        content.title = result.trackingProcessing
+            ? previewText("Photo processing complete", "Обробку фото завершено")
+            : previewText("Import complete", "Імпорт завершено")
         content.body = previewText("Open Our Days to see the results.", "Відкрийте Our Days, щоб переглянути результат.")
         let request = UNNotificationRequest(identifier: sendID.uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }
@@ -49,7 +51,7 @@ extension Wizard {
             guard current.backgroundImport == true, saved.matches(current) else { throw TransferError.changed }
             var watcher = Transfer(client: client, store: file, history: saved,
                                    read: { _ in throw TransferError.changed }, update: update)
-            return try await watcher.follow()
+            return try await watcher.follow(includeProcessing: current.processingProgress == true)
         }
         observe(work, store: file, reviewed: saved)
     }
@@ -178,6 +180,8 @@ struct AlbumResult: View {
                  ? (model.history.processingOnAlbum
                     ? previewText("Album status unavailable", "Стан альбому недоступний")
                     : previewText("Import stopped", "Імпорт зупинено"))
+                 : progress.trackingProcessing
+                 ? previewText("Photo processing complete", "Обробку фото завершено")
                  : previewText("Import complete", "Імпорт завершено"))
                 .font(.system(size: 30, weight: .medium, design: .serif))
             Text(model.album?.album ?? "")
@@ -185,8 +189,8 @@ struct AlbumResult: View {
                 if progress.handedOff {
                     Label(previewText("Upload complete. You can close Our Days.", "Надсилання завершено. Можна закрити Our Days."),
                           systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.teal)
-                    Text(previewText("Check the result here or in Admin → Activity log → Imports.",
-                                     "Результат можна переглянути тут або в журналі дій адміністратора в розділі імпортів."))
+                    Text(previewText("Follow this import here or see the whole album in Admin → Overview.",
+                                     "Стежте за цим імпортом тут або за всім альбомом в огляді адміністратора."))
                     if model.notifyOnFinish {
                         Text(previewText("Leave Our Days running in the background for a notification.",
                                          "Залиште Our Days працювати у фоновому режимі, щоб отримати сповіщення."))
@@ -196,7 +200,15 @@ struct AlbumResult: View {
                             model.requestFinishAlert()
                         }
                     }
-                    if let seconds = progress.secondsRemaining, seconds > 0 {
+                    if progress.trackingProcessing {
+                        processingRows
+                        if let seconds = progress.secondsRemaining {
+                            let minutes = max(1, Int(ceil(Double(seconds) / 60)))
+                            Text(previewText("About \(minutes) min of processing left", "Обробка триватиме ще близько \(minutes) хв"))
+                        } else {
+                            Text(previewText("Estimating from completed work…", "Оцінюємо час за виконаною роботою…"))
+                        }
+                    } else if let seconds = progress.secondsRemaining, seconds > 0 {
                         let minutes = max(1, Int(ceil(Double(seconds) / 60)))
                         Text(previewText("Estimated time for remaining checks: about \(minutes) min",
                                          "Орієнтовний час до завершення перевірок: близько \(minutes) хв"))
@@ -213,7 +225,9 @@ struct AlbumResult: View {
                 } else if progress.total > 0 {
                     meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
                 }
-                if progress.batchSize > 0 {
+                if progress.trackingProcessing {
+                    EmptyView()
+                } else if progress.batchSize > 0 {
                     let step = progress.handedOff
                         ? previewText("Checked by the album", "Перевірено альбомом")
                         : progress.checking
@@ -254,6 +268,34 @@ struct AlbumResult: View {
             }
             if !model.exporting, let destination = try? AlbumAddress(model.history.address) {
                 Button(previewText("Open album", "Відкрити альбом")) { NSWorkspace.shared.open(destination.url) }
+            }
+        }
+    }
+
+    private func stageName(_ key: String) -> String {
+        switch key {
+        case "documents": return previewText("Documents and screenshots", "Документи й знімки екрана")
+        case "nudity": return previewText("Privacy", "Приватність")
+        case "faces": return previewText("Face recognition", "Розпізнавання облич")
+        case "series": return previewText("Similar photos", "Схожі фото")
+        default: return previewText("Event covers", "Обкладинки подій")
+        }
+    }
+
+    private var processingRows: some View {
+        VStack(spacing: 10) {
+            ForEach(progress.processingStages, id: \.module) { stage in
+                HStack(spacing: 10) {
+                    let done = stage.done == stage.total && !stage.failed
+                    Image(systemName: stage.failed ? "exclamationmark.triangle" :
+                           done ? "checkmark.circle.fill" : stage.active ? "clock" : "circle")
+                        .foregroundStyle(stage.failed ? Color.orange : done ? Color.teal : Color.secondary)
+                    Text(stageName(stage.module))
+                    Spacer()
+                    Text("\(stage.done.formatted()) / \(stage.total.formatted())").monospacedDigit()
+                }
+                ProgressView(value: Double(stage.done), total: Double(stage.total))
+                    .accessibilityLabel(Text(stageName(stage.module)))
             }
         }
     }

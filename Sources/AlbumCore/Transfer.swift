@@ -88,6 +88,8 @@ public struct TransferProgress: Sendable {
     public var total = 0, batchSize = 0, batchDone = 0, retrySeconds = 0
     public var checking = false
     public var handedOff = false
+    public var processingStages = [ProcessingStage]()
+    public var trackingProcessing = false
     public var secondsRemaining: Int?
     public var sendingAhead = false
     // A resumed legacy batch may already count as both received and resolved
@@ -273,7 +275,7 @@ public struct Transfer {
             work.removeFirst(items.count)
         }
         if let delivery = history.delivery, !delivery.sent.isEmpty {
-            return try await follow()
+            return try await follow(includeProcessing: current.processingProgress == true)
         }
         if history.delivery != nil {
             history.delivery = nil

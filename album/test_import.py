@@ -320,6 +320,45 @@ class ImportTests(unittest.TestCase):
   for bad in ({'bridgeKm':'far'},{'weeklyHomeGroups':'yes'}):
    with self.assertRaises(ValueError):u.save_homes(self.db,{**self.SETTINGS,'grouping':{'awayKm':60,**bad}})
 
+class ProcessingProgressTests(unittest.TestCase):
+ def test_only_my_work_counts_and_no_guesses_on_restart_or_failure(self):
+  import sqlite3
+  from types import SimpleNamespace
+  from hosting import import_queue as queue
+  db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+  queue.initialize(db)
+  db.executescript("""
+   CREATE TABLE upload_files(id,batch,status);
+   CREATE TABLE processing_item(job,position,photo);
+   CREATE TABLE processing_job(id,module,state,cursor,total,resume_after,kind);
+   INSERT INTO import_dispatch(batch,run,digest,amount,result) VALUES ('first','a','-',2,'{}'),('other','b','-',1,'{}');
+   INSERT INTO upload_files VALUES ('one','first','ready'),('two','first','ready'),('three','other','ready');
+   INSERT INTO processing_item VALUES (7,0,'upload-one'),(7,1,'upload-three'),(7,2,'upload-two'),(8,0,'upload-three');
+   INSERT INTO processing_job VALUES (7,'faces','working',1,3,0,'index-new'),(8,'series','queued',0,1,0,'index-new');
+  """)
+  store=SimpleNamespace(processing_rates=queue.Throughput())
+  def state(run=None):return queue.processing_status(db,store,run)
+  self.assertEqual(state('a')['state'],'processing')
+  self.assertIsNone(state('a')['secondsRemaining'])
+  store.processing_rates.record('faces',2,14)
+  self.assertEqual(state('a')['secondsRemaining'],7)
+  self.assertIsNone(state()['secondsRemaining'])
+  store.processing_rates.record('series',1,4)
+  self.assertEqual(state()['secondsRemaining'],18)
+  db.execute("UPDATE processing_job SET state='queued',resume_after=? WHERE id=7",(time.time()+30,))
+  self.assertIsNone(state('a')['secondsRemaining'])
+  db.execute("UPDATE processing_job SET state='done',cursor=total WHERE id=7")
+  db.execute("UPDATE processing_job SET state='failed' WHERE id=8")
+  self.assertEqual(state('a')['state'],'complete')
+  self.assertEqual(state()['state'],'attention')
+  self.assertEqual(state('b')['state'],'attention')
+  db.execute("UPDATE processing_job SET state='stale' WHERE id=8")
+  self.assertEqual(state()['state'],'complete')
+  db.execute("INSERT INTO import_runs VALUES('c','lib','source',123,0)")
+  self.assertTrue(state()['receiving'])
+  self.assertEqual(state()['state'],'processing')
+
+
 class ImportHTTPTests(unittest.TestCase):
  """The same album behind its web service, as an import app reaches it."""
  HOME=ImportTests.HOME;AWAY=ImportTests.AWAY;SETTINGS=ImportTests.SETTINGS
@@ -395,6 +434,16 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual((result['total'],result['checked'],result['added'],result['waiting']),(2,2,1,1))
   self.assertEqual(self.get(route,{'run':token,'photos':photos}),(202,{'accepted':1}))
   self.assertEqual(self.get(status,{'run':token})[1],result)
+  self.assertTrue(info['processingProgress'])
+  self.assertNotIn('processing',result)
+  self.assertEqual(self.get(status,{'run':token,'includeProcessing':1})[0],400)
+  extended=self.get(status,{'run':token,'includeProcessing':True})[1]
+  progress=extended.pop('processing')
+  self.assertEqual(extended,result)
+  self.assertEqual(set(progress),{'state','stages','secondsRemaining'})
+  self.assertEqual({s['module'] for s in progress['stages']},{'documents','nudity','faces','series','covers'})
+  for stage in progress['stages']:
+   self.assertEqual(set(stage),{'module','done','total','failed','active'})
   with self.store.connect() as db:
    self.assertEqual(db.execute('SELECT count(*) FROM import_dispatch WHERE manifest IS NULL').fetchone()[0],2)
   db.close()

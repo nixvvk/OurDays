@@ -12,12 +12,35 @@ struct Delivery: Codable, Equatable, Sendable {
     init() { run = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
 }
 
+public struct ProcessingStage: Decodable, Equatable, Sendable {
+    public let module: String
+    public let done, total: Int
+    public let active, failed: Bool
+}
+
+private struct ProcessingReport: Decodable {
+    let state: String
+    let stages: [ProcessingStage]
+    let secondsRemaining: Int?
+
+    func validate() throws {
+        let known = ["documents", "nudity", "faces", "series", "covers"]
+        guard ["processing", "complete", "attention"].contains(state),
+              Set(stages.map(\.module)).count == stages.count,
+              stages.allSatisfy({ known.contains($0.module) && $0.total > 0 && (0...$0.total).contains($0.done) }),
+              state != "complete" || stages.allSatisfy({ !$0.active && !$0.failed && $0.done == $0.total }),
+              secondsRemaining.map({ $0 > 0 && $0 < 1_000_000_000 }) ?? true
+        else { throw TransferError.contract }
+    }
+}
+
 extension Transfer {
     private struct Receipt: Decodable { let accepted: Int }
     private struct Report: Decodable {
         let state: String
         let total, checked, added, alreadyInAlbum, waiting, failed, blocked: Int
         let secondsRemaining: Int?
+        let processing: ProcessingReport?
 
         func validate(_ count: Int) throws {
             let counts = [added, alreadyInAlbum, waiting, failed]
@@ -71,7 +94,7 @@ extension Transfer {
 
     // No photo access is needed from this point. Only signal safe departure
     // after receiving a durable count for the entire transfer.
-    public mutating func follow() async throws -> TransferProgress {
+    public mutating func follow(includeProcessing: Bool = false) async throws -> TransferProgress {
         guard let delivery = history.delivery, !delivery.sent.isEmpty, history.pending == nil,
               client.address.url.absoluteString == history.address else { throw TransferError.changed }
         let count = delivery.sent.count
@@ -87,12 +110,17 @@ extension Transfer {
         progress.received = count + initial.finishedBeforeQueue
         progress.total = max(initial.total, count + initial.resolved)
         var seal = !delivery.sealed
-        struct Query: Encodable { let run: String; let seal: Int? }
+        struct Query: Encodable { let run: String; let seal: Int?; let includeProcessing: Bool? }
         while true {
-            let body = try JSONEncoder().encode(Query(run: delivery.run, seal: seal ? count : nil))
+            let body = try JSONEncoder().encode(Query(run: delivery.run, seal: seal ? count : nil,
+                                                           includeProcessing: includeProcessing ? true : nil))
             let data = try await retrying { _ in try await client.request("import/runs/status", body: body) }
             let report = try client.decode(Report.self, data)
             try report.validate(count)
+            try report.processing?.validate()
+            if includeProcessing && report.state == "complete" && report.processing == nil {
+                throw TransferError.contract
+            }
             if seal {
                 history.delivery?.sealed = true
                 history.delivery?.earlierReceived = initial.finishedBeforeQueue
@@ -111,18 +139,23 @@ extension Transfer {
             progress.checking = true
             progress.batchSize = count
             progress.batchDone = report.checked
-            progress.secondsRemaining = report.secondsRemaining
+            progress.trackingProcessing = report.processing != nil
+            progress.processingStages = report.processing?.stages ?? []
+            progress.secondsRemaining = report.processing?.secondsRemaining ?? report.secondsRemaining
+            if progress.trackingProcessing {
+                progress.phase = transferText("Organizing your photos", "Упорядковуємо ваші фото")
+            }
             progress.added = initial.added + report.added
             progress.already = initial.already + report.alreadyInAlbum
             progress.waiting = initial.waiting + report.waiting
             progress.failed = initial.failed + report.failed
             update(progress)
-            if report.state == "attention" {
+            if report.state == "attention" || report.processing?.state == "attention" {
                 throw TransferError.server(transferText(
                     "The album needs attention. Check Imports in the admin activity log before sending again.",
                     "Потрібна увага адміністратора. Перевірте імпорти в журналі дій перед повторним надсиланням."))
             }
-            if report.state == "complete" { break }
+            if report.state == "complete" && (!includeProcessing || report.processing?.state == "complete") { break }
             try await pause(.seconds(5))
         }
         try await collectReceipts(delivery)

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import time
+import threading
 
 
 def initialize(db):
@@ -119,6 +120,83 @@ def snapshot(db, token):
                 started=started, finished=finished, blocked=blocked, **totals)
 
 
+class Throughput:
+    """Recent seconds per unit for the single processing worker. No image identifiers."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.samples = {}
+
+    def record(self, module, count, elapsed):
+        if count < 1 or elapsed <= 0:
+            return
+        with self.lock:
+            self.samples[module] = (self.samples.get(module, []) + [(count, elapsed)])[-32:]
+
+    def estimate(self, stages):
+        with self.lock:
+            rates = self.samples.copy()
+        remaining = {s['module']: s['total'] - s['done'] for s in stages if s['total'] > s['done']}
+        if not remaining:
+            return None
+        # A document check is a poor predictor of face recognition. Wait for
+        # observations of each remaining stage rather than inventing a speed.
+        seconds = 0
+        for module, count in remaining.items():
+            samples = rates.get(module)
+            if not samples:
+                return None
+            seconds += count * sum(t for _, t in samples) / sum(n for n, _ in samples)
+        return max(1, round(seconds))
+
+
+def processing_status(db, store, run=None):
+    """Use the same read snapshot as the transfer receipt. A sender sees only its own run."""
+    try:
+        from .processing import STAGES
+    except ImportError:
+        from processing import STAGES
+    if run is None:
+        rows = db.execute("""SELECT module,state,sum(cursor),sum(total),max(resume_after)
+            FROM processing_job WHERE state!='stale' GROUP BY module,state""")
+    else:
+        # Restrict both the denominator and the cursor to files in this run.
+        # A concurrent import may be queued in the same album.
+        rows = db.execute("""SELECT j.module,j.state,sum(i.position<j.cursor),count(*),max(j.resume_after)
+            FROM import_dispatch d JOIN upload_files f ON f.batch=d.batch
+            JOIN processing_item i ON i.photo='upload-'||f.id JOIN processing_job j ON j.id=i.job
+            WHERE d.run=? AND j.kind='index-new' AND j.state!='stale'
+            GROUP BY j.module,j.state""", (run,))
+    stages = {key: dict(module=key, total=0, done=0, active=False, failed=False) for key in STAGES}
+    busy = failure = paused = False
+    for module, state, done, total, resume in rows:
+        stage = stages[module]
+        stage['total'] += total
+        stage['done'] += done
+        stage['failed'] |= state == 'failed'
+        stage['active'] |= state == 'working'
+        busy |= state in ('queued', 'working')
+        failure |= stage['failed']
+        paused |= state == 'queued' and resume > time.time()
+    result = {}
+    if run is None:
+        files = dict(db.execute('SELECT status,count(*) FROM upload_files GROUP BY status'))
+        pending = sum(files.get(k, 0) for k in ('queued', 'processing'))
+        placing, stuck = db.execute("""SELECT count(*),coalesce(sum(attempts>=5),0)
+            FROM import_dispatch WHERE result IS NULL""").fetchone()
+        receiving = bool(db.execute("""SELECT 1 FROM import_runs WHERE sealed=0 LIMIT 1""").fetchone())
+        result.update(received=sum(files.values()), checking=pending, placing=placing,
+                      receiving=receiving, fileErrors=files.get('error', 0))
+        busy |= bool(pending or placing or receiving)
+        paused |= bool(pending or placing or receiving)
+        failure |= bool(stuck)
+    if getattr(store, 'processing_error', False) and busy:
+        paused = True
+    listed = [s for s in stages.values() if s['total']]
+    eta = store.processing_rates.estimate(listed) if busy and not paused and not failure else None
+    return dict(result, state='attention' if failure else 'processing' if busy else 'complete',
+                stages=listed, secondsRemaining=eta)
+
+
 def status(store, body):
     token = key(body)
     if set(body) == {'run', 'batch'}:
@@ -128,7 +206,7 @@ def status(store, body):
         with closing(store.connect()) as db:
             row = db.execute('SELECT amount FROM import_dispatch WHERE batch=? AND run=?', (batch, token)).fetchone()
         return {'accepted': row[0] if row else 0}
-    if set(body) - {'run', 'seal'}:
+    if set(body) - {'run', 'seal', 'includeProcessing'} or type(body.get('includeProcessing', False)) is not bool:
         raise ValueError('Invalid request')
     with closing(store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE' if 'seal' in body else 'BEGIN')
@@ -138,7 +216,10 @@ def status(store, body):
                     'SELECT sum(amount) FROM import_dispatch WHERE run=?', (token,)).fetchone()[0]:
                 raise ValueError('Invalid photo list')
             db.execute('UPDATE import_runs SET sealed=1 WHERE token=? AND sealed=0', (token,))
-        return snapshot(db, token)
+        result = snapshot(db, token)
+        if body.get('includeProcessing') and result['state'] == 'complete':
+            result['processing'] = processing_status(db, store, token)
+        return result
 
 
 def recent(db):

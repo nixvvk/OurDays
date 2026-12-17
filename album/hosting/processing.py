@@ -522,7 +522,7 @@ def scope_events(db, part, handler):
     return replace(part, scope=scope, inputs=(part.inputs, event_inputs(db, scope)))
 
 
-def work(db, handlers, guard=None, *, admission=True, model_slot=None):
+def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=None):
     """Handlers compute outside the lock and return a small database callback.
 
     Series and cover handlers must return a no-op until the final portion.
@@ -536,6 +536,7 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None):
     if not part:
         return False
     try:
+        started = time.monotonic()
         handler = registered[part.kind, part.module]
         heavy = part.module in ('documents', 'nudity', 'faces') and getattr(handler, 'uses_model', True)
         slot = model_slot if heavy else None
@@ -554,7 +555,10 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None):
             if slot is not None:
                 slot.release()
         with guard:
-            return finish(db, part, apply)
+            advanced = finish(db, part, apply)
+        if advanced and rates is not None:
+            rates.record(part.module, len(part.photos), time.monotonic()-started)
+        return advanced
     except FaceRevisionChanged:
         # A concurrent publication invalidated the work. Discard its result
         # and return only this attempt, without advancing or forgiving real errors.

@@ -1,3 +1,22 @@
+Processing needs attention	Обробка потребує уваги
+Album processing complete	Обробку альбому завершено
+Receiving photos	Отримуємо фото
+Checking and placing photos	Перевіряємо й додаємо фото
+Organizing the album	Упорядковуємо альбом
+Check failed jobs in Training or open Import history.	Перевірте невдалі завдання в розділі навчання або відкрийте історію імпорту.
+Photos waiting for a decision stay private. You can review them now.	Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.
+Waiting for the sender to finish. Resume any interrupted import.	Чекаємо на завершення надсилання. Відновіть перерваний імпорт.
+Files to check	Файлів для перевірки
+ · Batches to place	 · Пакетів для додавання
+Estimated time left (min)	Орієнтовно залишилося (хв)
+Estimating time as each stage runs…	Оцінюємо час під час роботи кожного етапу…
+ · Files with errors	 · Файлів з помилками
+ · Check failed	 · Перевірка не вдалася
+Notifications blocked in this browser	Сповіщення в цьому браузері заблоковано
+Cancel notification	Скасувати сповіщення
+Notify me when done · keep this tab open	Сповістити про завершення · залиште вкладку відкритою
+Notifications unavailable. Check this tab for progress.	Сповіщення недоступні. Стежте за обробкою в цій вкладці.
+Progress unavailable. Checking again…	Перебіг обробки невідомий. Перевіряємо знову…
  frames	
  · Event cover	 · Обкладинка події
  · Hidden now	 · Зараз приховано
@@ -1013,7 +1032,7 @@ Built-in starting parameters are fine-tuned by your family’s answers.	Вбуд
 Starts from built-in starting parameters. Your answers fine-tune it for your family.	Починає з вбудованих стартових параметрів. Ваші відповіді доналаштують його для вашої родини.
 Receiving an import	Отримуємо фото
 Checking imported photos	Перевіряємо імпортовані фото
-Import finished	Імпорт завершено
+File checks complete	Перевірку файлів завершено
 Import needs attention	Імпорт потребує уваги
 Estimated checks remaining (min)	Орієнтовно залишилося хвилин
 Added	Додано
