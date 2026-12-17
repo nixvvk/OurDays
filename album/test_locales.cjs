@@ -391,6 +391,14 @@ for(const lang of ['en','uk']){
   assert.deepEqual(calls.find(c=>c.url==='/api/admin/imports/undo').body,{batch:'b1',undo:'undo-1'});
   assert.doesNotMatch(node('#admin-imports-list').innerHTML,/data-import-undo/);
   assert.match(node('#admin-imports-list').innerHTML,/data-import-hide="b1"/);
+  const run={state:'processing',total:33,checked:11,secondsRemaining:130,started:10};
+  ctx.renderRunProgress([run]);
+  assert.match(node('#import-progress').innerHTML,/11 \/ 33/);
+  assert.match(node('#import-progress').innerHTML,lang==='uk'?/Перевірено фото/:/Photos checked/);
+  ctx.renderRunProgress([{...run,state:'complete',finished:Date.now()/1000,added:31,waiting:2,alreadyInAlbum:0,failed:0}]);
+  assert.match(node('#import-progress').innerHTML,lang==='uk'?/На перегляді 2/:/Awaiting review 2/);
+  ctx.renderRunProgress([]);
+  assert.ok(node('#import-progress').hidden);
   // Older server returning 404 hides the imports block cleanly.
   status404=true;
   await ctx.loadImports();

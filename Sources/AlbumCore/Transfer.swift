@@ -87,6 +87,13 @@ func transferText(_ english: String, _ ukrainian: String) -> String {
 public struct TransferProgress: Sendable {
     public var total = 0, batchSize = 0, batchDone = 0, retrySeconds = 0
     public var checking = false
+    public var handedOff = false
+    public var secondsRemaining: Int?
+    public var sendingAhead = false
+    // A resumed legacy batch may already count as both received and resolved
+    // when the rest of the selection switches to the background protocol.
+    var finishedBeforeQueue = 0
+    public var uploadDone: Int { handedOff ? total : received - finishedBeforeQueue + resolved }
     public var resolved: Int { added + already + waiting + failed + unavailable }
     public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
     public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
@@ -150,6 +157,7 @@ public struct Transfer {
     let update: Update
     var history: History
     var progress = TransferProgress()
+    public var allowBackground = false
     package var now: @Sendable () -> ContinuousClock.Instant = { .now }
     package var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
@@ -185,6 +193,7 @@ public struct Transfer {
         guard history.address == client.address.url.absoluteString, history.matches(expected) else {
             throw TransferError.changed
         }
+        guard !history.processingOnAlbum else { throw TransferError.changed }
         let shots = history.resumable(shots)
         progress.total = shots.count
         update(progress)
@@ -199,6 +208,8 @@ public struct Transfer {
         if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
             throw TransferError.petReviewUnavailable
         }
+        progress.sendingAhead = allowBackground && current.backgroundImport == true
+        guard history.delivery == nil || progress.sendingAhead else { throw TransferError.changed }
         let limits = try await retrying { _ in try await client.limits() }
         let settings = history.policy
         var work = [ImportItem]()
@@ -214,11 +225,29 @@ public struct Transfer {
             lookup[shot.id] = shot
         }
         try Task.checkCancellation()
+        if let pending = history.pending, history.delivery != nil {
+            _ = try await recoverHandoff(pending)
+        }
+        if let delivery = history.delivery {
+            progress.received = delivery.sent.count
+            let previous = work.count
+            work.removeAll { delivery.sent[$0.sourceID] == $0.revision }
+            progress.total += delivery.sent.count - (previous - work.count)
+            guard !work.contains(where: { delivery.sent[$0.sourceID] != nil }) else { throw TransferError.changed }
+        }
         if let pending = history.pending {
             if let safe = try await reconcile(pending, work, limits) {
                 let ids = Set(safe.items.map(\.sourceID))
                 work.removeAll { ids.contains($0.sourceID) }
+                // An older app may already have issued finish and lost the
+                // reply. Replay it through the same protocol before switching.
+                let useQueue = progress.sendingAhead
+                if history.delivery == nil && safe.received.count + safe.skipped.count == safe.items.count {
+                    progress.sendingAhead = false
+                }
                 try await upload(safe, lookup, limits)
+                if useQueue && !progress.sendingAhead { progress.finishedBeforeQueue = progress.received }
+                progress.sendingAhead = useQueue
             }
         }
         // Resume an interrupted batch first. It passed preflight when it was
@@ -242,6 +271,13 @@ public struct Transfer {
             try store.save(history)
             try await upload(pending, lookup, limits)
             work.removeFirst(items.count)
+        }
+        if let delivery = history.delivery, !delivery.sent.isEmpty {
+            return try await follow()
+        }
+        if history.delivery != nil {
+            history.delivery = nil
+            try store.save(history)
         }
         if history.takeoutSelection != nil {
             history.takeoutSelection = nil
@@ -346,7 +382,11 @@ public struct Transfer {
         try Task.checkCancellation()
         if !current.received.isEmpty {
             try store.save(history)
-            try await complete(current, lookup)
+            if progress.sendingAhead {
+                try await handOff(current)
+            } else {
+                try await complete(current, lookup)
+            }
         }
         progress.batchDone = 0
         progress.batchSize = 0

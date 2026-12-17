@@ -1,7 +1,7 @@
 import Foundation
 
 extension Transfer {
-    private struct BatchState: Decodable {
+    struct BatchState: Decodable {
         struct File: Decodable { let id, status: String }
         let files: [File]
     }
@@ -14,7 +14,7 @@ extension Transfer {
         return ids
     }
 
-    private struct Finish: Encodable {
+    struct Finish: Encodable {
         struct Photo: Encodable {
             let id: String
             let members: [String]
@@ -22,6 +22,11 @@ extension Transfer {
             let petFound: Bool?
         }
         let photos: [Photo]
+        let run: String?
+        init(_ items: [ImportItem], run: String? = nil) {
+            self.run = run
+            photos = items.map { .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound) }
+        }
     }
 
     private struct Summary: Decodable {
@@ -36,9 +41,7 @@ extension Transfer {
             let current = try await retrying { _ in try await client.info() }
             guard current.petScanReview == true, history.matches(current) else { throw TransferError.petReviewUnavailable }
         }
-        let finish = Finish(photos: accepted.map {
-            .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound)
-        })
+        let finish = Finish(accepted)
         let body = try JSONEncoder().encode(finish)
         let data = try await retrying { _ in
             try await client.request("import/batches/\(batch.id)/finish", body: body)

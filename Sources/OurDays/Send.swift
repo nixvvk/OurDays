@@ -1,22 +1,76 @@
 import AlbumCore
 import SwiftUI
+import UserNotifications
 
 extension Wizard {
+    func requestFinishAlert() {
+        let run = sendID
+        Task {
+            let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])) == true
+            guard sendID == run, exporting else { return }
+            notifyOnFinish = allowed
+            if !allowed {
+                message = previewText("Allow notifications for Our Days in System Settings or check the result here.",
+                                      "Дозвольте сповіщення для Our Days у системних параметрах або перевірте результат тут.")
+            }
+        }
+    }
+
+    private func finishedAlert(_ result: TransferProgress) {
+        guard result.handedOff, !NSApp.isActive else { return }
+        NSApp.requestUserAttention(.informationalRequest)
+        guard notifyOnFinish else { return }
+        // Never put names, counts, destinations or private links on the lock screen.
+        let content = UNMutableNotificationContent()
+        content.title = previewText("Import complete", "Імпорт завершено")
+        content.body = previewText("Open Our Days to see the results.", "Відкрийте Our Days, щоб переглянути результат.")
+        let request = UNNotificationRequest(identifier: sendID.uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { _ in }
+    }
+
+    func checkLastImport(_ file: HistoryFile) {
+        guard !busy, !exporting, !comparing, !connecting, let saved = try? file.load(), saved.processingOnAlbum else { return }
+        store = file
+        history = saved
+        let run = UUID()
+        sendID = run
+        notifyOnFinish = false
+        stage = .result
+        exporting = true
+        sendStopped = false
+        var waiting = TransferProgress()
+        waiting.handedOff = true
+        waiting.phase = previewText("Checking import progress…", "Перевіряємо стан імпорту…")
+        sending = waiting
+        let update = progressUpdate(run)
+        let work = Task.detached(priority: .utility) {
+            let client = try AlbumClient(saved.address)
+            let current = try await client.info()
+            guard current.backgroundImport == true, saved.matches(current) else { throw TransferError.changed }
+            var watcher = Transfer(client: client, store: file, history: saved,
+                                   read: { _ in throw TransferError.changed }, update: update)
+            return try await watcher.follow()
+        }
+        observe(work, store: file, reviewed: saved)
+    }
+
     func confirmSetAside() {
         guard !exporting, !comparing, !connecting, !busy, history.unfinished, let store else { return }
         let expected = history
         let question = NSAlert()
         question.messageText = previewText("Set aside this unfinished import?", "Відкласти незавершений імпорт?")
         question.informativeText = previewText(
-            "This Mac will forget the unfinished batch and keep earlier import history. Files already received stay on the album server. Nothing will be sent or deleted. You can review your selection and start again.",
-            "Цей Mac забуде незавершену партію та збереже історію імпорту. Уже отримані файли залишаться на сервері альбому. Нічого не надсилатиметься й не видалятиметься. Ви зможете переглянути вибір і почати знову.")
+            "This Mac will forget the unfinished batch and keep earlier import history. Batches already handed to the server will still finish. This action sends and deletes no photos. You can review your selection and start again.",
+            "Цей Mac забуде незавершену партію та збереже історію імпорту. Сервер завершить обробку вже переданих партій. Ця дія не надсилає й не видаляє фото. Ви зможете переглянути вибір і почати знову.")
         question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
         question.addButton(withTitle: previewText("Set aside", "Відкласти"))
         guard question.runModal() == .alertSecondButtonReturn else { return }
         do {
             history = try store.setAside(expected)
             clearComparison()
-            if stage == .result {
+            if stage == .result && source == nil {
+                reset()
+            } else if stage == .result {
                 sending = nil
                 sendStopped = false
                 needsNaming = nil
@@ -55,43 +109,60 @@ extension Wizard {
         let reviewed = history
         let run = UUID()
         sendID = run
+        notifyOnFinish = false
         sending = TransferProgress()
         stage = .result
         exporting = true
         sendStopped = false
-        let update: Transfer.Update = { [weak self] value in
-            Task { @MainActor in
-                guard let self, self.sendID == run, self.exporting else { return }
-                self.sending = value
-            }
-        }
+        let update = progressUpdate(run)
         let work = Task.detached(priority: .utility) {
             let client = try AlbumClient(reviewed.address)
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),
                   saved.takeoutZone == reviewed.takeoutZone,
-                  saved.policy == settings, saved.pending == reviewed.pending,
-                  saved.takeoutSelection == reviewed.takeoutSelection else { throw TransferError.changed }
+                  saved.policy == settings, saved.sameTransfer(as: reviewed) else { throw TransferError.changed }
             try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
             try Task.checkCancellation()
             var session = Transfer(client: client, store: store, history: saved, read: { shot in
                 try source.image(shot, network: network, includingArchived: settings.includesArchived)
             }, update: update)
+            session.allowBackground = true
             return try await session.run(transferSelection, expected: album)
         }
+        observe(work, store: store, reviewed: reviewed)
+    }
+
+    private func progressUpdate(_ run: UUID) -> Transfer.Update {
+        { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.sendID == run, self.exporting else { return }
+                self.sending = value
+            }
+        }
+    }
+
+    private func observe(_ work: Task<TransferProgress, Error>, store: HistoryFile, reviewed: History) {
         sender = work
         Task {
             defer {
                 exporting = false
                 sender = nil
-                if let latest = try? store.load(), latest.library == reviewed.library,
-                   latest.address == reviewed.address, latest.matches(album) { history = latest }
+                if stage == .result, let latest = try? store.load(), latest.library == reviewed.library,
+                   latest.address == reviewed.address, latest.albumId == reviewed.albumId,
+                   latest.generation == reviewed.generation { history = latest }
             }
-            do { sending = try await work.value }
+            do {
+                let result = try await work.value
+                sending = result
+                finishedAlert(result)
+            }
             catch {
                 sendStopped = true
-                if !(error is CancellationError) { message = error.localizedDescription }
+                if error is CancellationError, sending?.handedOff == true {
+                    exporting = false
+                    reset()
+                } else if !(error is CancellationError) { message = error.localizedDescription }
             }
         }
     }
@@ -104,15 +175,48 @@ struct AlbumResult: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(model.exporting ? progress.phase : model.sendStopped
-                 ? previewText("Import stopped", "Імпорт зупинено") : previewText("Import complete", "Імпорт завершено"))
+                 ? (model.history.processingOnAlbum
+                    ? previewText("Album status unavailable", "Стан альбому недоступний")
+                    : previewText("Import stopped", "Імпорт зупинено"))
+                 : previewText("Import complete", "Імпорт завершено"))
                 .font(.system(size: 30, weight: .medium, design: .serif))
             Text(model.album?.album ?? "")
             if model.exporting {
-                if progress.total > 0 {
+                if progress.handedOff {
+                    Label(previewText("Upload complete. You can close Our Days.", "Надсилання завершено. Можна закрити Our Days."),
+                          systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.teal)
+                    Text(previewText("Check the result here or in Admin → Activity log → Imports.",
+                                     "Результат можна переглянути тут або в журналі дій адміністратора в розділі імпортів."))
+                    if model.notifyOnFinish {
+                        Text(previewText("Leave Our Days running in the background for a notification.",
+                                         "Залиште Our Days працювати у фоновому режимі, щоб отримати сповіщення."))
+                    } else {
+                        Button(previewText("Notify me when done while the app is open",
+                                           "Сповістити про завершення, поки програму відкрито")) {
+                            model.requestFinishAlert()
+                        }
+                    }
+                    if let seconds = progress.secondsRemaining, seconds > 0 {
+                        let minutes = max(1, Int(ceil(Double(seconds) / 60)))
+                        Text(previewText("Estimated time for remaining checks: about \(minutes) min",
+                                         "Орієнтовний час до завершення перевірок: близько \(minutes) хв"))
+                    } else if progress.batchDone < progress.batchSize {
+                        Text(previewText("Estimating time from completed checks…", "Оцінюємо час за завершеними перевірками…"))
+                    } else {
+                        Text(previewText("Finishing up in the album…", "Завершуємо імпорт в альбомі…"))
+                    }
+                } else if progress.sendingAhead {
+                    meter(previewText("Upload progress", "Перебіг надсилання"),
+                          progress.uploadDone, progress.total)
+                    Text(previewText("Keep Our Days open until the album confirms receipt.",
+                                     "Залиште Our Days відкритою, доки альбом не підтвердить отримання."))
+                } else if progress.total > 0 {
                     meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
                 }
                 if progress.batchSize > 0 {
-                    let step = progress.checking
+                    let step = progress.handedOff
+                        ? previewText("Checked by the album", "Перевірено альбомом")
+                        : progress.checking
                         ? previewText("Checked in this batch", "Перевірено в цій партії")
                         : previewText("Sent or skipped in this batch", "Надіслано або пропущено в цій партії")
                     meter(step, progress.batchDone, progress.batchSize)
@@ -141,7 +245,10 @@ struct AlbumResult: View {
                 }
             }
             if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
-            if model.sendStopped {
+            if model.sendStopped && model.history.processingOnAlbum {
+                Text(previewText("Files have been handed to the album. Check progress again without sending more files.",
+                                 "Файли передано альбому. Перевірте стан ще раз без повторного надсилання."))
+            } else if model.sendStopped {
                 Text(previewText("Completed batches stay in the album. Resume rechecks your choices.",
                                  "Завершені партії залишаються в альбомі. Перед продовженням перевіримо ваш вибір."))
             }

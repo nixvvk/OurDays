@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: a408428
 ---
 
@@ -50,7 +50,7 @@ In Rules, check the outcome on each included card. **Linked to** uses an existin
 
 Review one page at a time. Select the proposals you want and approve the displayed names and links together. History lists the album’s recent approvals, including those by other administrators. Match the approval code before confirming Undo. The photos stay in place. After an interrupted reply, retry the same approval or check History before trying again. Closing the sheet ends the private session. Use Send separately for new photos.
 
-Then it sends. For each batch the app checks the album, creates a batch, uploads one file per request, waits for the album's checks, and calls finish. The [import flow](../flows/import.md) describes what the album does with the files.
+The app checks the album, creates batches and uploads one file per request. With background import it hands each batch to the server and immediately sends the next. With older servers it waits and calls finish itself. The [import flow](../flows/import.md) describes what the album does with the files.
 
 ### Import a Google Photos Takeout folder
 
@@ -150,8 +150,10 @@ Only to the album address the person entered, and only when the person presses "
 | `POST /api/import/known` | Source, random library ID and up to 2,000 source IDs and revisions. Takeout uses a keyed digest of the image bytes and a fixed epoch revision. Apple uses a PhotoKit local ID and edit time |
 | `POST /api/import/batches` | `source: apple-photos` or `source: google-takeout`, library ID and optional sender |
 | `POST /api/uploads/batches/<batch>/files` | Image bytes, `X-Upload-Id`, generated `X-File-Name`, `X-Source-Id`, `X-Source-Rev`, optional `X-Pet-Found` and, when available, `X-Taken-At` and `X-Location` |
-| `GET /api/uploads/batches/<batch>` | Polls the status once a second |
-| `POST /api/import/batches/<batch>/finish` | For each received file: `id`, album member IDs, `pet`, optional `petFound` |
+| `GET /api/uploads/batches/<batch>` | Polls older servers once a second. Retrieves individual receipts after background processing on newer servers |
+| `POST /api/import/batches/<batch>/queue` | The finish choices and a private run key. The server acknowledges how many files it accepted |
+| `POST /api/import/runs/status` | The private key with an optional batch to recover its receipt or a final count to seal the upload |
+| `POST /api/import/batches/<batch>/finish` | Older servers only. For each received file: `id`, album member IDs, `pet`, optional `petFound` |
 
 The file is the current full-size version. It keeps its embedded metadata. The album reads time and place from the file first and uses the headers only where the file has none. The app warns when the address starts with `http:`: files and locations then travel unencrypted.
 
@@ -185,6 +187,14 @@ The optional `includedCards` field remembers local display labels of included ca
 
 The app also saves, only when the person presses "Save numbers…", a JSON file `OurDays-Check.json` with counts from the Library check.
 
+### Send now and check later
+
+A server advertising `backgroundImport` accepts one selection in several batches. Leave the app open while it sends files. Once the server acknowledges the whole transfer, the app says **Upload complete. You can close Our Days.** The server finishes the checks and places eligible photos even if the Mac is asleep. Check the separate skipped and failed counts. Photos unavailable on the Mac were never transferred.
+
+The estimate is for remaining image checks. It appears after enough results and changes with the observed speed. Placing photos may take longer. **Stop watching** only closes the progress view. It cannot recall approved batches. Leave the app running for the final counts and a Dock alert if it is in the background. Choose **Notify me when done while the app is open** for an optional local macOS notification. The notification omits counts, names and the address. It requires permission and a running app. After quitting, use **Check last import** on the start screen on the same Mac, or look in **Admin → Activity log → Imports** on the album. No external notification service is used.
+
+The private history holds the run key, submitted revisions and batch handles until the Mac reconciles receipts. A private `.last-delivery` file points to the most recent checkpoint. Checking status uses the saved destination and verifies album identity before sending the key. It opens no photo files. Choosing **Set aside** forgets the local checkpoint, not the work the server already accepted.
+
 ### Pause and resume
 
 - "Stop" on the result screen cancels the work. The checkpoint is already on disk. The app shows "Import stopped" and the button "Resume". The same applies if a connection problem persists after retries: the message appears and "Resume" is offered.
@@ -193,8 +203,8 @@ The app also saves, only when the person presses "Save numbers…", a JSON file 
 - If the selection changed, the app checks server receipts, including any lost acknowledgements. If the server already received a dropped item, the app reports the count and leaves that entire batch unfinished. It checks the current selection again in a fresh batch. An eligible file may be transferred again. A new exclusion cannot recall files already sent.
 - “Set aside this import…” is available even when no photo qualifies. Confirm to clear only the unfinished checkpoint on this Mac. The library key, earlier receipts, address and settings stay. No files are sent or removed. Ask the administrator to check any earlier server copies.
 - Completed batches stay in the album and may be visible to the family at once. Stop cannot undo them.
-- The first bar counts photos with a final result for this run, including skips. The second shows sending, then how many received files the album has checked in this batch. A received file may still be under review.
-- Checks can take longer than 10 minutes. The app offers Resume if the count of checked photos has not advanced for 10 minutes. Reconnecting and switching between queued and processing do not restart the timer.
+- With an older server, the first bar counts photos with a final result for this run, including skips. The second shows sending, then how many received files the album has checked in this batch. A received file may still be under review.
+- On that earlier protocol, checks can take longer than 10 minutes. The app offers Resume if the count of checked photos has not advanced for 10 minutes. Reconnecting and switching between queued and processing do not restart the timer.
 
 ### Local copies
 

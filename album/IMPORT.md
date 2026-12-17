@@ -146,6 +146,17 @@ An app import without a capture day keeps its original and passes the same priva
 
 `events` lists the events that received photos; `new` marks events this batch created. Calling finish again changes nothing and gives the same answer; each photo is placed once.
 
+## Optional background handoff
+
+When `GET /api/import/info` advertises `backgroundImport: true`, one press of Send can transfer many batches without waiting between them. The original finish route remains available for clients that do not opt in. Never change protocols midway through a submitted run.
+
+1. Generate a fresh private `run` value (32 lowercase hex digits from a random UUID). Keep it in the local checkpoint alongside the approved revisions. Never place it in a URL, logs or public pages. Reuse it only for the same source, library and album.
+2. Upload each batch as before. After the last file of that batch, post `{"run":"…","photos":[…]}` to `/api/import/batches/<batch>/queue`. Use the same choices as finish for exactly the files received, excluding local skips. A 202 reply gives `accepted`, the count for the batch. It authorizes the server to finish that batch independently, even before later batches arrive. The batch cannot accept additional bytes or a separate interactive finish. Retrying the identical request is safe. Continue sending the next batch immediately.
+3. All status calls are JSON POSTs to `/api/import/runs/status`. After a lost acknowledgement ask with `{"run":"…","batch":"…"}`. The response gives the accepted count or zero. After sending all batches, use `{"run":"…","seal":601}` with the actual number of submitted files. The server checks the count and closes the run to further batches. Repeating the same seal is safe. Only now tell the sender they can close the app. No run is needed when nothing was transferred.
+4. Ask with `{"run":"…"}` for `state` (`receiving`, `processing`, `complete` or `attention`), `total`, `checked`, `added`, `alreadyInAlbum`, `waiting`, `failed`, `blocked`, `started`, `finished` and `secondsRemaining`. Times are Unix seconds. The estimate can be null and covers checks only. The final four outcome counts add up to `total` on completion. Fetch individual receipts from the usual batch route if needed.
+
+The server continues across restarts without a connected sender. It checks every file using the same rules as interactive finish, including private holds and document checks. An interrupted finish can be replayed. Repeated placement failures produce `attention`, never false success. Check the server configuration and family mappings, then restart the service to retry blocked placement. A sender who stops before sealing may already have approved earlier batches. Resume with the same selection to close the run.
+
 ## What the album does at finish
 
 **Places every `ready` photo into an event** (`UploadStore.auto_groups`), by the rules the family's regrouping follows:

@@ -348,7 +348,7 @@ Moves a whole event (from the archive or from uploads) into an `uploaded-event-w
 
 [album/IMPORT.md](../../album/IMPORT.md) is the contract (version 2, plus the optional HTTPS administrator update routes below). The summary below says what the code does.
 
-An import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`, `POST /api/import/known`, `POST /api/import/batches`, then `POST /api/uploads/batches/<batch>/files` for each file, `GET /api/uploads/batches/<batch>` until nothing is `queued` or `processing`, and `POST /api/import/batches/<batch>/finish`.
+On the original synchronous path an import app calls, in order: `GET /api/import/info`, `GET /api/uploads/status`, `POST /api/import/known`, `POST /api/import/batches`, then `POST /api/uploads/batches/<batch>/files` for each file, `GET /api/uploads/batches/<batch>` until nothing is `queued` or `processing`, and `POST /api/import/batches/<batch>/finish`.
 
 ### GET /api/import/info
 
@@ -400,6 +400,14 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 - When `recordsSenders` is true on discovery, an app can add `"sender":"anna"` to the request. Only current people are recorded. An unknown ID, pet, invalid value or omission leaves the import unattributed. Administrators can resolve the stored ID to the current name or a removed-member indicator. The label grants no access.
 - If `scans` is true on discovery, include `"scans":{"year":1975,"folder":"Rainy days"}` to ignore scanner dates. The year is an integer from 1000 to 9999 or null for unknown. Optional folder titles default to Old photos. Use 1–160 printable characters without slashes, backslashes or colons.
 - These batches do not appear in `GET /api/uploads/batches`.
+
+### POST /api/import/batches/<batch>/queue
+
+Optional when `backgroundImport` is true. Send the finish photo list with the private `run` key. The server persists one immutable instruction per batch, returns 202 and the `accepted` count, and performs the usual finish itself. Only an identical retry is allowed. See [the import contract](../../album/IMPORT.md).
+
+### POST /api/import/runs/status
+
+Pass the private key in the JSON body. Include `seal` with the total number received to close the run. With just `run`, read counts, state and estimated seconds. Use `run` plus `batch` to resolve a lost receipt. No tokens in query strings.
 
 ### POST /api/import/batches/<batch>/finish
 
@@ -640,6 +648,10 @@ Repeat the preview body with its `ticket`. Example response `{"before":18,"after
 
 #### POST /api/admin/homes/undo
 Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest regroup has Undo. If a changed event has been edited since, the server refuses with 409 and keeps the later work.
+
+#### GET /api/admin/imports/progress
+
+Administrator only. Returns up to ten recent transfers under `background`, with times, counts and states but no continuation keys. The activity log includes these summaries alongside its existing batch actions.
 
 #### GET /api/admin/imports
 Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.
