@@ -3869,11 +3869,19 @@ class Handler(BaseHTTPRequestHandler):
   if body is not None:self.wfile.write(body)
  def send_jpeg(self,path,cache):
   body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body)
+ def secure_request(self):
+  # home_handler verifies the peer and forwarded client before any route can reach this.
+  return isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None))
  def allowed(self):
-  host=urlsplit('http://'+self.headers.get('Host','')).hostname
+  if len(self.headers.get_all('Host',[]))!=1 or len(self.headers.get_all('Origin',[]))>1:
+   self.reply(403,{'error':'Invalid site address'});return False
+  raw_host=self.headers.get('Host','')
+  if not re.fullmatch(r'[A-Za-z0-9.-]+(?::[0-9]{1,5})?',raw_host):
+   self.reply(403,{'error':'Invalid site address'});return False
+  host=raw_host.split(':')[0].lower()
   if host not in self.server.hosts:self.reply(403,{'error':'Invalid site address'});return False
   origin=self.headers.get('Origin')
-  if origin and getattr(self.server,'home_tls',None) and urlsplit(origin).scheme!='https':self.reply(403,{'error':'Invalid request origin'});return False
+  if origin is not None and self.secure_request() and origin!='https://'+self.headers.get('Host'):self.reply(403,{'error':'Invalid request origin'});return False
   if origin and (urlsplit(origin).scheme not in ('http','https') or urlsplit(origin).netloc!=self.headers.get('Host')):self.reply(403,{'error':'Invalid request origin'});return False
   return True
  def do_GET(self):
@@ -3881,6 +3889,8 @@ class Handler(BaseHTTPRequestHandler):
   path=urlsplit(self.path).path
   if path.startswith('/api/admin/'):return self.admin_request('GET',path)
   if path=='/api/tls/ca':
+   if getattr(self.server,'proxy_url',None) or getattr(self.server,'own_certificate',False):
+    return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
    body=getattr(self.server,'public_ca',None)
    if body is None:
     if not PUBLIC_CA.is_file():return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
@@ -3918,7 +3928,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/import/info':
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     extra=self.server.name_checks.info(secure=isinstance(self.connection,ssl.SSLSocket))
+     extra=self.server.name_checks.info(secure=self.secure_request())
      return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'scans':True,'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
@@ -3992,7 +4002,7 @@ class Handler(BaseHTTPRequestHandler):
    name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
                        '/api/admin/import/update/undo','/api/admin/import/update/history')
    if name_route:
-    if not isinstance(self.connection,ssl.SSLSocket) or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
+    if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
    payload={}
@@ -4003,7 +4013,7 @@ class Handler(BaseHTTPRequestHandler):
     payload=json.loads(self.rfile.read(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path=='/api/admin/login':
-    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if getattr(self.server,'home_tls',None) or self.headers.get('X-Forwarded-Proto')=='https' else ''
+    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
    if method=='POST' and path=='/api/admin/logout':
     if signed_in:admin.logout(token)
@@ -4073,7 +4083,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
    if method=='GET' and path=='/api/admin/ready':
-    secure='done' if getattr(self.server,'home_tls',None) else 'unknown' if self.headers.get('X-Forwarded-Proto')=='https' else 'needs'
+    secure='done' if self.secure_request() else 'needs'
     return self.reply(200,admin.readiness(secure),robots)
    if method=='POST' and path=='/api/admin/processing/retry':
     try:from . import processing

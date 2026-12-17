@@ -44,8 +44,10 @@ Starts the lasting family album on this computer: the service and the pages, kep
 | `--folder DIR` | The album folder. Default `OurDaysAlbum` in the home folder. A folder that holds other files and no album is refused. |
 | `--port N` | Listening port. Default 8770. |
 | `--this-computer-only` | Bind 127.0.0.1 only. |
-| `--address URL` | The address the family types, such as `http://album.local:8770`. No path. For HTTPS it must be the full `https://` address with the listening port. |
-| `--https` | Serve HTTPS only with an album-made certificate. Prints the fingerprint of `https/ca.crt`. |
+| `--address URL` | The address the family types, such as `http://album.local:8770`. No path. HTTPS defaults to 443. An explicit listener port must agree with the URL. |
+| `--https` | Serve HTTPS directly. Without your own files it generates a home certificate and prints the public CA fingerprint. |
+| `--cert-file FILE --key-file FILE` | Use a full PEM chain and a private key with `--https --address`. Restart after renewal. |
+| `--proxy-url URL` | Set the HTTPS family origin and bind the HTTP backend only on loopback. Use a proxy on this computer. |
 | `--renew-https` | With `--https` only: replace the certificate and authority. The old folder is kept as `https-previous-<random>`. |
 | `--catalog PATH` | The recorded `/assets/` catalog path of a restored album in files mode. |
 | `add-admin NAME` | Add an administrator or set a new password. Uses `--folder`. The album need not be running. |
@@ -307,7 +309,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `library-check.sh` | Build the Mac app and open it with `--library-check` (see [LibraryCheck](../LibraryCheck.md)). | none | Writes `build/`; the app reads Photos metadata | none | 1 for a failed build |
 | `measure-speed.py` | Measure home-album speed on made-up libraries of 1,000, 10,000 and 50,000 photos (see [speed measurements](speed.md)). Needs the setup Python environment. | `--sizes N ...`, `--no-ocr`, `--json` | Temporary data | none | 0 pass; assertion error on failure |
 | `package-preview.sh TAG\|--rehearse` | Build the Mac and Windows packages from the committed HEAD, run both importer checks, make zip files and `SHA256SUMS.txt` in `build/<label>.<random>/assets`. Never tags, pushes or publishes. Needs an Apple Silicon Mac and .NET. | `v0.1.0-preview.N` tag or `--rehearse` | Writes `build/` | `--rehearse` uses no tag | 2 for wrong platform, argument or a checkout that is not the clean tag |
-| `album-service.py` | Manage a [new standalone album](../Home-service.md) from a reviewed checkout. | `install`, `start`, `stop`, `status`, `update`, `remove` | User startup job and private service directory. Removal keeps the album. | First install prompts for an administrator. | 0 on success, otherwise inspect the recovery guide |
+| `album-service.py` | Manage a [new standalone album](../Home-service.md) from a reviewed checkout. | `install`, `start`, `stop`, `status`, `update`, `remove` | User startup job and private service directory. Removal keeps the album. | First install prompts for an administrator. [Family address options](../parts/album-service.md#choosing-the-family-address) include local proxy and direct HTTPS. For an existing loopback HTTP service behind a proxy, run `update --proxy-url https://pictures.example.org` with the actual origin. This keeps the folder, port and registration. A failed activation restores the prior listener. | 0 on success, otherwise inspect the recovery guide |
 | `check-readers.py` | Verify a provisioned environment on loopback with generated inputs. | none | A temporary fictional album | Requires setup and Tesseract | 0 pass |
 | `test-album-service.py` | Check the service supervisor and rollback with a fictional album. | none | Temporary folders, no native jobs | none | 0 pass |
 | `rehearse-install.py` | Follow the starter commands in an empty directory with the example family: demo, check, empty home album, administrator, restart, sign-in. Needs the setup environment. | none | Temporary data | none | 0 pass; non-zero on failure |

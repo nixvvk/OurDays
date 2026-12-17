@@ -243,6 +243,73 @@ class HomeAlbumTests(unittest.TestCase):
   master.write_text('{"years":[]}',encoding='utf-8')
   with self.assertRaisesRegex(rc.DrillFailure,'Catalog'):rc.check_catalog(web,archive,False,False)
 
+ def test_proxy_address_applies_to_pages_import_admin_and_tv(self):
+  from hosting import shared_edits
+  name='pictures.example.org'
+  url='https://'+name
+  family=json.loads(FAMILY.read_text(encoding='utf-8'))
+  family['server']['otherHosts']=['second.example.org']
+  source=self.folder.parent/'input.json'
+  source.write_text(json.dumps(family),encoding='utf-8')
+  server,facts=self.start(source,proxy_url=url+':443',this_computer_only=False)
+  self.assertEqual(server.server_address[0],'127.0.0.1')
+  self.assertEqual([facts[k] for k in ('address','numbers','here')],[url]*3)
+  settings=json.loads((self.folder/'family.json').read_text(encoding='utf-8'))
+  self.assertEqual(settings['server'],{'url':url,'host':name,'otherHosts':['second.example.org']})
+  self.assertIn(url+'/tv.html',(self.folder/'web/https-guide.txt').read_text(encoding='utf-8'))
+  forwarded={'Host':name,'X-Forwarded-Proto':'https','X-Forwarded-For':'192.168.10.8'}
+  def call(path,headers=forwarded,payload=None):
+   conn=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=10)
+   try:
+    conn.request('POST' if payload else 'GET',path,payload,headers)
+    response=conn.getresponse()
+    return response.status,response.read(),response.getheader('Set-Cookie','')
+   finally:conn.close()
+  for path in ('/','/admin.html','/upload.html','/tv.html','/api/health','/api/import/info'):
+   self.assertEqual(call(path)[0],200,path)
+   for invalid in ({},{'Host':name},forwarded|{'Host':'album.local'},forwarded|{'Host':name+':8765'},
+                   forwarded|{'Origin':'http://'+name},forwarded|{'Origin':'https://elsewhere.invalid'},
+                   forwarded|{'X-Forwarded-For':'203.0.113.1'},forwarded|{'X-Forwarded-For':'127.0.0.1, 10.1.1.1'},
+                   forwarded|{'X-Forwarded-Proto':'http'},forwarded|{'X-Real-IP':'192.168.10.7'},
+                   forwarded|{'X-Forwarded-Host':'other.example.org'},forwarded|{'x-forwarded-for':'10.0.0.1'}):
+    self.assertEqual(call(path,invalid)[0],403,(path,invalid))
+  self.assertEqual(call('/',forwarded|{'Host':'second.example.org'})[0],200)
+  self.assertEqual(call('/api/tls/ca')[0],404)
+  self.assertIn('update',json.loads(call('/api/import/info')[1]))
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('tester','Tester',shared_edits.hash_password('made-up password 1'),shared_edits.now(),shared_edits.now()))
+  headers=forwarded|{'Origin':url,'Content-Type':'application/json'}
+  status,_,cookie=call('/api/admin/login',headers,json.dumps({'name':'Tester','password':'made-up password 1'}))
+  self.assertEqual(status,200)
+  self.assertIn('; Secure',cookie)
+  self.assertEqual(call('/api/admin/import/update/preview',headers,'{}')[0],401)
+  self.assertFalse(home_album.proxy_request('192.168.10.9',None,url,[]))
+  with self.assertRaisesRegex(SystemExit,'HTTPS'):
+   home_album.build(self.folder,source,port=0,this_computer_only=True)
+
+ def test_standalone_privileged_port_explains_the_alternatives(self):
+  import sys
+  from unittest.mock import patch
+  with patch.object(sys,'argv',['home_album.py','--https','--address','https://pictures.local']), \
+       patch('readers.activate'),patch.object(home_album,'build',side_effect=PermissionError(13,'Denied')):
+   with self.assertRaisesRegex(SystemExit,'--proxy-url.*:8770'):home_album.main()
+
+ def test_proxy_is_explicit_and_https_port_is_unambiguous(self):
+  self.assertEqual(home_album.listener_port(None,'https://album.local',True),443)
+  self.assertEqual(home_album.listener_port(None,'https://pictures.example.org:8772',True),8772)
+  with self.assertRaises(ValueError):home_album.listener_port(8888,'https://album.local',True)
+  for url in ('http://album.local','https://127.0.0.1','https://203.0.113.1','https://album.local:0',
+              'https://x@example.org','https://a.example.org/path','https://a..org','https://example.org:90000'):
+   with self.assertRaises(ValueError,msg=url):home_album.proxy_origin(url)
+  for extra in ({'https':True},{'address':'http://album.local'},{'key_file':'unused'}):
+   with self.assertRaises(SystemExit):self.start(proxy_url='https://pictures.example.org',**extra)
+  server,_=self.start()
+  con=http.client.HTTPConnection('127.0.0.1',server.server_port,timeout=6)
+  try:
+   con.request('GET','/api/import/info',headers={'X-Forwarded-Proto':'https','X-Forwarded-For':'10.0.0.1'})
+   with con.getresponse() as response:self.assertEqual(response.status,403)
+  finally:con.close()
+
  def test_callers_from_outside_the_home_network_get_nothing(self):
   server,_=self.start(client_check=lambda address:False)
   for path in ('/','/api/library','/api/import/info','/tv.html'):

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Run the album behind your own web server
+
+The album can now sit behind your own nginx or Caddy, or use your own certificate, so the family can open it by a normal web address. An existing install moves over with one update command. Checked: the service, cookie and certificate tests. No deployment.
+
+Requested by the maintainer after his first install test. Built by the coding agent, reviewed and merged by the reviewer.
 ## 2026-12-17 — One more test no longer races with background grouping
 
 A test of copy stacks could fail on Windows while the album grouped photos in the background. Only the test changed. No deployment.

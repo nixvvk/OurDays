@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 import shutil
 import sqlite3
+from urllib.parse import urlsplit
 import ssl
 import subprocess
 import sys
@@ -130,13 +131,26 @@ def snapshot(folder, target):
 def probe(config, release):
     folder = Path(config["folder"])
     args = ("127.0.0.1", config["port"])
-    if config["https"]:
+    headers = {}
+    if config.get("proxy_url"):
+        headers = {"Host": urlsplit(config["proxy_url"]).netloc, "X-Forwarded-For": "127.0.0.1",
+                   "X-Forwarded-Proto": "https"}
+    if config.get("cert_file"):
+        url = urlsplit(config["address"])
+        headers["Host"] = url.netloc
+        tls = ssl.create_default_context(cafile=config["cert_file"])
+        tls.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    elif config["https"]:
         tls = ssl.create_default_context(cafile=str(folder / "https/ca.crt"))
+
     def get(path):
-        conn = (http.client.HTTPSConnection(*args, context=tls, timeout=6)
-                if config["https"] else http.client.HTTPConnection(*args, timeout=6))
+        conn = http.client.HTTPConnection(*args, timeout=6)
         with closing(conn):
-            conn.request("GET", path)
+            if config["https"]:
+                # Always dial loopback, even for an external name. Validate the real TLS name.
+                conn.connect()
+                conn.sock = tls.wrap_socket(conn.sock, server_hostname=url.hostname if config.get("cert_file") else args[0])
+            conn.request("GET", path, headers=headers)
             with conn.getresponse() as result:
                 if result.status != 200 or result.getheader("X-OurDays-Release") != release:
                     raise RuntimeError("Unexpected service or HTTP status")
@@ -229,8 +243,11 @@ class Manager:
             raise
         (self.root / "resume.json").unlink()
 
-    def update(self, candidate):
+    def update(self, candidate, *, proxy_url=None):
         prior = self.active()
+        original = self.config
+        if proxy_url is not None and (original["https"] or not original["this_computer_only"]):
+            raise ValueError("A local HTTP backend is required")
         if prior == candidate:
             raise ValueError("A separate release is required")
         expected = probe(self.config, prior)
@@ -246,12 +263,18 @@ class Manager:
                 shutil.rmtree(scratch)
             raise
         try:
+            if proxy_url is not None:
+                self.config = dict(original, proxy_url=proxy_url, address=None)
+                write(self.root / "config.json", self.config)
             self.activate(candidate, expected)
         except BaseException as error:
             # Never overwrite edits made after activation, even on Ctrl+C.
             if read(self.job)["mode"] == "active":
                 raise
             self.pause()
+            if proxy_url is not None:
+                write(self.root / "config.json", original)
+                self.config = original
             self.folder.rename(scratch / "failed")
             (scratch / "before").rename(self.folder)
             self.activate(prior)

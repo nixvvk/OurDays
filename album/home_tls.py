@@ -12,23 +12,54 @@ import tempfile
 from urllib.parse import urlsplit
 
 
-def host_for(address, port, local):
+def origin(address, local, *, public_name=False):
+    """Parse an HTTPS origin without resolving its name or contacting a network."""
+    if not isinstance(address, str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/?', address):
+        raise ValueError('Use an HTTPS address without a path, user name, query or fragment')
     url = urlsplit(address)
-    if (url.scheme != 'https' or (url.port if url.port is not None else 443) != port
-            or url.username is not None or url.path or url.query or url.fragment):
-        raise ValueError('Use the full HTTPS address with the listening port and no path')
-    host = url.hostname or ''
+    if url.port == 0:
+        raise ValueError('Choose a non-zero HTTPS port')
+    host = url.hostname
     try:
         ip = ipaddress.IPv4Address(host)
     except ValueError:
-        if not (host == 'localhost' or (host.endswith(('.local', '.home.arpa')) and len(host) <= 253
-                and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
-                        for label in host.split('.')))):
-            raise ValueError('Use a private IPv4 address, localhost or a local name ending in .local or .home.arpa')
+        if (len(host) > 253 or not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                                      for label in host.split('.')) or host.split('.')[-1].isdigit()
+                or (host != 'localhost' and ('.' not in host or
+                    not (public_name or host.endswith(('.local', '.home.arpa')))))):
+            raise ValueError('Use a valid local name, or a DNS name with a proxy or your own certificate')
     else:
         if not local(str(ip)):
             raise ValueError('Choose a home-network address')
+    return host, url.port or 443
+
+
+def host_for(address, port, local, *, public_name=False):
+    host, expected = origin(address, local, public_name=public_name)
+    if port != expected:
+        raise ValueError('Use the listening port in the HTTPS address (default 443)')
     return host
+
+
+def own_context(cert_file, key_file, host, folder):
+    """Use the supplied leaf as the local probe anchor. Devices still verify the chain themselves."""
+    cert, key = Path(cert_file), Path(key_file)
+    for path in (cert, key):
+        if not path.is_file() or path.resolve().is_relative_to(Path(folder).resolve()):
+            raise ValueError('Keep both PEM files outside the album in a readable private location')
+    if os.name == 'posix' and key.stat().st_mode & 0o077:
+        raise ValueError('The private key must be accessible only to its owner')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    try:
+        pem = cert.read_text(encoding='ascii')
+        if 'PRIVATE KEY' in pem:
+            raise ValueError('Keep the private key in a separate file')
+        context.load_cert_chain(cert, key, password=b'')
+        expires = verify(context, pem, host, own=True)
+    except ssl.SSLError as exc:
+        raise ValueError('Check the certificate date, hostname, full chain and matching unencrypted key') from exc
+    return context, None, {'expires': expires}
 
 
 def generate(directory, host):
@@ -78,9 +109,11 @@ subjectAltName=""" + ','.join(names) + '\n'
     (directory / 'server.csr').unlink()
 
 
-def verify(context, public, host):
+def verify(context, public, host, *, own=False):
     # Handshake in memory before binding. Reject a changed address, expired certificate or wrong issuer.
     client = ssl.create_default_context(cadata=public)
+    if own:
+        client.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     left, right = ssl.MemoryBIO(), ssl.MemoryBIO()
     a = client.wrap_bio(left, right, server_hostname=host)
     b = context.wrap_bio(right, left, server_side=True)

@@ -60,7 +60,9 @@ def run():
                 name = input("Choose an administrator name: ").strip()
                 if not name or not home_album.add_admin(folder / "album.sqlite3", name):
                     raise SystemExit("No administrator created. See the service recovery guide.")
-            if facts.get("tls"):
+            if config.get("cert_file"):
+                print("Certificate expires:", facts["tls"]["expires"])
+            elif facts.get("tls"):
                 print("Check this public certificate before trusting it:", facts["tls"])
             return
         if not facts["admins"] or (not config["this_computer_only"] and not facts["homeNetwork"]):
