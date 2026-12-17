@@ -30,6 +30,14 @@ def observe(db):
     tables = {t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if 'people_generation' not in tables:
         return
+    if 'upload_files' in tables:
+        # Keep the existing revision guard around reads of pending imports.
+        # Ordinary uploads do not invalidate a face pass.
+        for op, aliases in [('INSERT',['NEW']), ('UPDATE',['OLD','NEW']), ('DELETE',['OLD'])]:
+            changed = ' OR '.join(f"({a}.status='similar' AND json_type({a}.payload,'$.awaitPeople')='true')"
+                                  for a in aliases)
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS plan_pending_{op} AFTER {op} ON upload_files
+                        WHEN {changed} BEGIN UPDATE people_generation SET revision=revision+1; END""")
     for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
                   'person_face','person_face_link','edits','upload_events','upload_folders',
                   'photo_dates','import_hidden','import_operations','settings','admin_log','person_rejected'):

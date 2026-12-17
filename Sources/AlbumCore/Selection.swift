@@ -30,6 +30,7 @@ public struct Shot: Equatable, Sendable {
     public var petCards = Set<String>()
     public var animal: Bool?
     var googleLabels = false
+    var fileSource = false
     var takeoutTimestamp: String?
     public var location: Coordinates?
     public var width = 0
@@ -134,6 +135,12 @@ public struct Policy: Codable, Sendable, Equatable {
     public var rules = [String: Rule]()
     public var aliases = [String: String]()
     public var minimum = 1
+    // Empty Include in a normal library still means nothing was selected.
+    public var includeUnlabelled: Bool?
+    public func recognizeOnAlbum(_ shot: Shot) -> Bool {
+        includeUnlabelled == true && minimum == 1 && shot.fileSource && shot.cards.isEmpty
+            && shot.petCards.isEmpty && !hasPet(shot)
+    }
     public var indexAvailable = true
     public var favoritesOnly = false
     // A missing value is also how older histories stored the original default.
@@ -210,7 +217,7 @@ public struct Policy: Codable, Sendable, Equatable {
         }
         let count = matches.count + (hasPet(shot) ? 1 : 0)
         let alone = restricted && count == 1
-        guard alone || count >= max(1, minimum) else { return .noMatch }
+        guard alone || count >= max(1, minimum) || recognizeOnAlbum(shot) else { return .noMatch }
         if !includesDate(shot.date) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot || !permitsSource(shot)
             || (favoritesOnly && !shot.favorite) { return .skip }

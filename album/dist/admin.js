@@ -660,6 +660,7 @@ function renderHeld(){
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
+   ${p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>Review individually before sharing.</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
@@ -1176,7 +1177,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
+  const label=f.awaitPeople?'Private import · confirming a name adds this photo to the album':fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">View full photo</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;

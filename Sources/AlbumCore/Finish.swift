@@ -20,12 +20,13 @@ extension Transfer {
             let members: [String]
             let pet: Bool
             let petFound: Bool?
+            let recognize: Bool?
         }
         let photos: [Photo]
         let run: String?
         init(_ items: [ImportItem], run: String? = nil) {
             self.run = run
-            photos = items.map { .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound) }
+            photos = items.map { .init(id: $0.id, members: $0.members, pet: $0.pet, petFound: $0.petFound, recognize: $0.recognize) }
         }
     }
 

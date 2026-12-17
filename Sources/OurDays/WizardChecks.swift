@@ -12,6 +12,7 @@ struct WizardChecks {
         try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
         try firstImport(base)
+        try checkUnlabelled(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
         let wizard = Wizard()
@@ -79,6 +80,32 @@ struct WizardChecks {
         precondition(trashed.totals.trashed == 1 && trashed.totals.archived == 0)
         print("Wizard archive recovery, merged copies and Trash precedence passed")
         try await interruptedSend(base)
+    }
+
+    @MainActor static func checkUnlabelled(_ base: URL) throws {
+        let folder = base.appendingPathComponent("Loose/Google Photos")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        try png.write(to: folder.appendingPathComponent("sample.png"))
+        try Data(#"{"title":"sample.png"}"#.utf8).write(to: folder.appendingPathComponent("sample.png.json"))
+        for plain in [true, false] {
+            let wizard = Wizard()
+            let file = try HistoryFile(package: folder, root: base, takeout: true, photoFolder: plain)
+            wizard.history = try file.load()
+            let export = try TakeoutLibrary.read(plain ? .photos(folder) : .folder(folder), history: wizard.history)
+            wizard.source = SourceLibrary(package: folder, takeout: export)
+            wizard.library = export.catalog
+            wizard.stage = .people
+            precondition(wizard.plainFolder == plain && wizard.library.people.isEmpty && !wizard.canAdvance)
+            wizard.policy.includeUnlabelled = true
+            precondition(wizard.canAdvance && wizard.plan.ready.count == 1)
+            wizard.stage = .privacy
+            precondition(wizard.canAdvance)
+            wizard.stage = .preview
+            precondition(wizard.allowed && wizard.selectedCards.isEmpty)
+            wizard.policy.minimum = 2
+            precondition(!wizard.allowed)
+        }
     }
 
     @MainActor static func checkPetPreview(_ source: SourceLibrary) async {

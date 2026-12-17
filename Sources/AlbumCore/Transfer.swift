@@ -57,6 +57,7 @@ public struct ImportItem: Codable, Equatable, Sendable, SourceRevision {
     let members: [String]
     let pet: Bool
     let petFound: Bool?
+    let recognize: Bool?
 
     init(_ shot: Shot, policy: Policy) throws {
         let photo = try SelectedRevision(shot, policy: policy)
@@ -67,7 +68,8 @@ public struct ImportItem: Codable, Equatable, Sendable, SourceRevision {
         petFound = policy.needsPetReview(shot) ? true : nil
         let cards = policy.selectedCards(in: shot)
         let mapped = cards.compactMap { policy.aliases[$0] }
-        guard cards.count == mapped.count, pet || !mapped.isEmpty else { throw TransferError.changed }
+        recognize = policy.recognizeOnAlbum(shot) ? true : nil
+        guard cards.count == mapped.count, pet || !mapped.isEmpty || recognize == true else { throw TransferError.changed }
         members = Set(mapped).sorted()
     }
 }
@@ -199,7 +201,7 @@ public struct Transfer {
         let shots = history.resumable(shots)
         progress.total = shots.count
         update(progress)
-        if history.source == "google-takeout" && history.takeoutSelection == nil && !shots.isEmpty {
+        if history.takeoutKey != nil && history.takeoutSelection == nil && !shots.isEmpty {
             // Keep this scope across individual batches, including network failures
             // before a batch exists. A changed rule may still remove an item.
             history.takeoutSelection = Set(shots.map(\.id))
@@ -207,6 +209,10 @@ public struct Transfer {
         }
         let current = try await retrying { _ in try await client.info() }
         guard current.sameDestination(as: expected) else { throw TransferError.changed }
+        if shots.contains(where: history.policy.recognizeOnAlbum) &&
+            (current.unlabelledImport != true || expected.unlabelledImport != true) {
+            throw TransferError.recognitionUnavailable
+        }
         if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
             throw TransferError.petReviewUnavailable
         }

@@ -1,5 +1,7 @@
 """Connect the optional, separately provisioned face reader to the album queue."""
 from contextlib import closing, contextmanager
+from itertools import chain
+import json
 import os
 from pathlib import Path
 import re
@@ -80,7 +82,7 @@ class Live:
 
     def __init__(self, admin, reader):
         self.admin, self.people, self.reader = admin, admin.people, reader
-        self.seen = self.batch = self.input = None
+        self.seen = self.batch = self.input = self.checked_imports = None
         if reader:
             reader.sweep()
             with admin.import_review_lock, closing(admin.store.connect()) as db, db:
@@ -96,12 +98,105 @@ class Live:
                 raise FileExistsError
             yield
 
+    def place_imports(self, db, revision, active):
+        """Apply only live decisions, never a proposal or a similarity score."""
+        uploads = getattr(self.admin.store, 'uploads', None)
+        if not active or not uploads or not uploads.screening:
+            return False
+        mark = (revision,active,db.execute("SELECT max(id) FROM admin_log").fetchone()[0])
+        if mark == self.checked_imports:
+            return False
+        if not re.fullmatch('[a-f0-9]{32}',active):
+            return False
+        path = generations.filename(self.admin.store.db,active)
+        if not path.is_file() or path.is_symlink():
+            return False
+        pending = people_input.awaiting(self.admin)
+        if not pending:
+            self.checked_imports = mark
+            return False
+        if __package__:
+            from . import face_audit, auto_name
+            from .shared_edits import before_birth
+        else:
+            import face_audit, auto_name
+            from shared_edits import before_birth
+        members = {m['id'] for m in self.admin.store.site_settings()['members'] if m.get('kind') != 'pet'}
+        birthdays = self.admin.store.birthdays()
+        with closing(auto_name.read_index(path)) as index:
+            # Work outside the write transaction. Confirmations are tied to the
+            # exact image version and saved box. Machine names also require
+            # the current eligible face, rule and administrator-enabled audit.
+            rules = {m:v.get('auditKey') for m,v in
+                     json.loads(index.execute('SELECT data FROM summary').fetchone()[0]).items()}
+            manual = db.execute("""SELECT c.photo,c.member,c.face,NULL FROM person_choice c
+                     JOIN person_face_link l ON l.photo=c.photo AND l.face=c.face
+                     WHERE c.action='confirm' AND l.saved IS NOT NULL""")
+            automatic = db.execute("""SELECT s.photo,s.member,s.face,s.rule FROM person_system s
+                     JOIN person_audit a USING(member,rule)
+                     JOIN person_sample t USING(member,rule,face,photo)
+                     WHERE a.enabled=1 AND a.state='passed' AND (t.answer IS NULL OR t.answer='yes')
+                     AND NOT EXISTS(SELECT 1 FROM person_choice WHERE photo=s.photo)
+                     AND NOT EXISTS(SELECT 1 FROM person_exclusion WHERE photo=s.photo)
+                     AND NOT EXISTS(SELECT 1 FROM person_rejected WHERE photo=s.photo)""")
+            choices, audited = {}, {}
+            for photo,member,face,rule in chain(manual,automatic):
+                if photo not in pending or member not in members:
+                    continue
+                if rule is not None:
+                    # Releasing an unseen upload needs stronger evidence than
+                    # suggesting a name on an already shared photo.
+                    if (member,rule) not in audited:
+                        stats = face_audit.status(db,member,rule)
+                        audited[member,rule] = (stats['checked'] >= 100 and stats['errors'] == 0
+                            and stats['bound'] is not None and stats['bound'] <= .01)
+                    if not audited[member,rule]:
+                        continue
+                item = pending[photo][1]
+                if member in before_birth(item,birthdays):
+                    continue
+                row = index.execute("""SELECT stamp,strong,eligible FROM face JOIN image USING(photo)
+                               WHERE id=? AND photo=?""",(face,photo)).fetchone()
+                if not row or rule is not None and (not row[1] or row[2]!=member or rules.get(member)!=rule):
+                    continue
+                choices[photo] = row[0]
+                if len(choices)>=12:
+                    break
+        if not choices:
+            self.checked_imports = mark
+            return False
+        with self.admin.import_review_lock, self.people.lock, uploads.lock, closing(uploads.connect()) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            current = con.execute('SELECT revision,ready,active FROM people_generation').fetchone()
+            if (tuple(current)!=(revision,revision,active) or getattr(self.admin.store,'recognition_block',None)
+                    or con.execute('SELECT max(id) FROM admin_log').fetchone()[0]!=mark[2]):
+                return False
+            events = {e['id']:e for e in uploads.events()}
+            count = 0
+            for key,expected in choices.items():
+                try:
+                    if people_input.stamp(self.admin.file_of(pending[key][1],'full')) != expected:
+                        continue
+                except (OSError,LookupError):
+                    continue
+                ident = key[7:]
+                # Keep the name as a reversible overlay. Do not copy it to
+                # library tags where rejecting or forgetting it would fail.
+                uploads._place_held(con,events,ident,[],'',False,'',recognized=ident)
+                count += 1
+        if count:
+            self.admin.held_cache = None
+        return bool(count)
+
     def poll(self, db):
         """Detect label-only changes even without an import. Do no work in a request."""
         if not self.reader or getattr(self.admin.store,'recognition_block',None) or not processing.epoch(db):
             return
         sql = 'SELECT revision,active,previous FROM people_generation'
         revision, active, previous = observed = db.execute(sql).fetchone()
+        if (active and db.execute('SELECT ready FROM people_generation').fetchone()[0] == revision
+                and self.place_imports(db,revision,active)):
+            return
         if self.seen == (revision,active) and (not active or self.people.path.is_file()):
             return
         busy = "SELECT 1 FROM processing_job WHERE module='faces' AND state IN ('working','queued') LIMIT 1"
@@ -117,7 +212,7 @@ class Live:
                         path.unlink()
                     except PermissionError:
                         pass  # A Windows reader is still finishing.
-        source = people_input.snapshot(self.admin)
+        source = people_input.snapshot(self.admin,include_pending=True)
         missing = self.reader.dirty(source)
         current = False
         if not missing and isinstance(active,str) and re.fullmatch('[a-f0-9]{32}',active):
@@ -151,7 +246,7 @@ class Live:
         with closing(self.admin.store.connect()) as db:
             revision = generations.revision(db)
         if self.batch != (part.job,revision) or part.last:
-            self.input = people_input.snapshot(self.admin)
+            self.input = people_input.snapshot(self.admin,include_pending=True)
             self.batch = part.job,revision
         source = self.input
         self.reader.update(source,part.photos,self.guard)

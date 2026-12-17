@@ -1,7 +1,7 @@
 import Foundation
 
 public enum TransferError: LocalizedError, Sendable {
-    case petReviewUnavailable
+    case petReviewUnavailable, recognitionUnavailable, emptyFolder
     case address, connection, certificate, contract, server(String), rejected(String), disabled, changed
     public var errorDescription: String? {
         switch self {
@@ -11,6 +11,14 @@ public enum TransferError: LocalizedError, Sendable {
         case .contract: return "The album returned an unexpected response. Check that it supports import version 2."
         case let .server(text), let .rejected(text): return text
         case .disabled: return "This album is not accepting uploads yet. Check the admin page and try again."
+        case .emptyFolder:
+            return Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "У папці немає доступних фото. Виберіть папку з локальними фотографіями."
+                : "No readable photos in this folder. Choose a folder with photos stored on this Mac."
+        case .recognitionUnavailable:
+            return Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "Спочатку оновіть сервер альбому для імпорту без імен. Фото не надіслано."
+                : "Update the album server to import photos without names. No photos sent."
         case .petReviewUnavailable:
             return Locale.preferredLanguages.first?.hasPrefix("uk") == true
                 ? "Оновіть альбом або вимкніть додатковий пошук собак і котів у правилах. Вибрані тварини з іменами залишаться."
@@ -35,6 +43,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let recordsSenders: Bool?
     public let createMembers: Bool?
     public let petScanReview: Bool?
+    public let unlabelledImport, faceReader: Bool?
     public let backgroundImport: Bool?
     public let processingProgress: Bool?
     public let update, catalogRevision, pageSize: Int?

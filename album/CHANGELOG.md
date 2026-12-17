@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Import unlabelled photos into private review
+
+The Mac app accepts plain folders and unnamed Takeout photos. New unlabelled imports wait privately for screening and a saved name or a verified, enabled match. Older clients keep their existing contract. Tested with fictional files and face readings. Requested by the owner. Implemented and reviewed by Astra. No deployment.
+
 ## 2026-12-17 — Use only direct detections for scored privacy holds
 
 Set the starting threshold to 0.60 for exposed genitals and exposed female breasts. Scene, pose and other region signals alone no longer delay scored imports. This can miss private images. Keep learned Hide limits, earlier decisions, failed checks and the legacy reader safeguards. Pending holds require manual action even after a recheck. Verify with synthetic scores at the boundary, mixed imports, training and prior audit checks. Requested by the owner. Implemented and reviewed by Astra. No deployment.

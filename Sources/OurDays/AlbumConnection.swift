@@ -35,6 +35,7 @@ extension Wizard {
             }
             let switched = !history.address.isEmpty && (!history.matches(info)
                 || (info.albumId == nil && history.address != next.address))
+            if plainFolder { next.policy.includeUnlabelled = true }
             for person in library.people where next.policy.rules[person.id]?.selected == true {
                 next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])
             }

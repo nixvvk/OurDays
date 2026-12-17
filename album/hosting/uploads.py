@@ -1394,7 +1394,16 @@ class UploadStore:
    for old in prior:
     with suppress(OSError):(self.root/'raw'/old).unlink(missing_ok=True)
   return True
- def publish(self,ident,payload,*,browser=False):
+ @staticmethod
+ def _await_people(con,ident,ids):
+  # Commit a mixed batch and its private holds together. A restart
+  # between publication and the receipt must not lose the holds.
+  if ids:
+   con.executemany("""UPDATE upload_files SET payload=json_set(payload,'$.awaitPeople',json('true')),
+      status=CASE WHEN status='ready' THEN 'similar' ELSE status END
+      WHERE batch=? AND id=? AND status IN ('ready','similar','document')""",
+      [(ident,key) for key in ids])
+ def publish(self,ident,payload,*,browser=False,awaiting=()):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list):raise ValueError('No photos selected')
   with self.lock,self.connect() as con:
@@ -1404,8 +1413,10 @@ class UploadStore:
     if not batch or not json.loads(batch[1]).get('privateDraft') or json.loads(batch[1]).get('discarded'):
      raise LookupError('Batch not found')
     if batch[0]:return {'ok':True,'alreadyPublished':True,**json.loads(batch[1]).get('publication',{})}
-   return self._publish(con,ident,payload)
- def _publish(self,con,ident,payload,events=None,*,reviewed_private=None):
+   result=self._publish(con,ident,payload)
+   self._await_people(con,ident,awaiting)
+   return result
+ def _publish(self,con,ident,payload,events=None,*,reviewed_private=None,recognized=None):
   # All callers hold the upload lock and an IMMEDIATE transaction.
   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
   if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
@@ -1435,7 +1446,7 @@ class UploadStore:
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
    people=item.get('members',[])
    # A photo of the family's dog or cat may show no person: the sender says so with pet.
-   if not isinstance(people,list) or (not people and item.get('pet') is not True) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
    supplied=item.get('date') or d.get('date')
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
@@ -1806,10 +1817,10 @@ class UploadStore:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
      prints[key]=json.loads(r[0]) if r and r[0] else None
     return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date,pet in rows:
-    if pet:
-     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=True))
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   for ident,batch,status,fp,similar,date,pet,awaiting in rows:
+    if pet or awaiting:
+     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet)))
      continue
     fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
     for c in json.loads(similar) if fp and similar else []:
@@ -1859,7 +1870,7 @@ class UploadStore:
    for ident,twin in pairs:
     r=con.execute("SELECT sha,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not r or twin not in home:skipped+=1;continue
-    if self.screening or json.loads(r['payload']).get('petFound'):raise ValueError('Review this upload individually')
+    if self.screening or json.loads(r['payload']).get('petFound') or json.loads(r['payload']).get('awaitPeople'):raise ValueError('Review this upload individually')
     d=json.loads(r['payload']);e,t=home[twin];date=capture_date(d.get('date'))
     if not date:skipped+=1;continue
     if deleted_for_good(r['sha'],d.get('fingerprint')):
@@ -1947,12 +1958,16 @@ class UploadStore:
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
     results.append(result)
   return results
- def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered):
+ def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None):
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload']);date=capture_date(d.get('date') or entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
+  if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or
+       r['status']!='similar' or d.get('privacy')!='clear' or d.get('privacyReview') is not None or
+       d.get('document',{}).get('suspected',True) or d.get('petFound')):
+   raise ValueError('Review this upload individually')
   reviewed=ident if privacy_checked is True or d.get('petFound') else None
   if not date and not entered:
    spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
@@ -1960,7 +1975,7 @@ class UploadStore:
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     groups={}
     self.folder_group(spec['import'],dict(d,id=ident),item,groups,current,self.date_events(con))
-    return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed)
+    return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   dated=self.date_events(con)
   day=date[:10];events=[e for e in current.values() if not e.get('deleted') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
@@ -1970,9 +1985,9 @@ class UploadStore:
   own={'target':'','title':(place if place!=PLACE_UNSET else 'Family day')+' · '+f"{int(day[8:])} {MONTHS[int(day[5:7])-1]} {day[:4]}",'place':place,'kind':'day','notes':'','photoIds':[ident]}
   item={'id':ident,'members':members,'date':date,'notDocument':True,'differentPhoto':True}
   if target:
-   try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current,reviewed_private=reviewed)
+   try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current,reviewed_private=reviewed,recognized=recognized)
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
-  return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current,reviewed_private=reviewed)
+  return self._publish(con,r['batch'],{'photos':[item],'groups':[own]},current,reviewed_private=reviewed,recognized=recognized)
  # --- An import app (contract 2 in IMPORT.md): batches it opens, what it already sent, and finishing a batch. --------
  @staticmethod
  def import_sender(spec,members):
@@ -2217,8 +2232,10 @@ class UploadStore:
    members=item.get('members',[]);pet=item.get('pet',False)
    if type(item.get('petFound',False)) is not bool or type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
    if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
-   if not members and not pet:raise ValueError('Each photo needs a family member, or a pet')
-   asked[item['id']]={'members':sorted(members),'pet':pet,'petFound':item.get('petFound',False)}
+   recognize=item.get('recognize',False)
+   if type(recognize) is not bool or recognize and (members or pet or item.get('petFound')):raise ValueError('Invalid photo list')
+   if not members and not pet and not recognize:raise ValueError('Each photo needs a family member, or a pet')
+   asked[item['id']]={'members':sorted(members),'pet':pet,'petFound':item.get('petFound',False),'recognize':recognize}
    if 'scans' in item:asked[item['id']]['scans']=self.scans(item['scans'])
   return asked
  def import_finish(self,ident,payload,settle=None,*,dispatched=False):
@@ -2260,7 +2277,11 @@ class UploadStore:
       if f['status']=='ready' and f.get('privacy')!='clear':
        con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
        f['status']='similar'
-   ready=[(u,f) for u,f in files.items() if not f.get('petFound') and (f['status']=='ready' or
+   # An explicit request for server recognition carries no publication
+   # authority. Keep it private across retries, even for an undated file.
+   pending={u for u,f in files.items() if asked[u]['recognize'] or f.get('awaitPeople')}
+   awaiting=[files[u]['id'] for u in pending] if not state['published'] else []
+   ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and (f['status']=='ready' or
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
            not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar')))]
    if ready:
@@ -2274,7 +2295,7 @@ class UploadStore:
       photos.append({'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}})
     for attempt in range(6):
      groups=(self.auto_groups(photos,ident,off) if photos else [])+list(folders.values())
-     try:self.publish(ident,{'photos':items,'groups':groups});break
+     try:self.publish(ident,{'photos':items,'groups':groups},awaiting=awaiting);break
      except TripDoubt as e:
       if attempt==5:raise
       off|={'upload-'+i for i in e.photos}
@@ -2282,10 +2303,12 @@ class UploadStore:
    held=[f for f in files.values() if f['id'] not in admitted and f['status'] in ('similar','document') and 'members' not in f]
    with self.connect() as con:
     con.execute('BEGIN IMMEDIATE')
+    if not ready:self._await_people(con,ident,awaiting)
     for u,f in files.items():
-     if f in held:con.execute("UPDATE upload_files SET payload=json_set(payload,'$.members',json(?),'$.pet',json(?)) WHERE id=?",(json.dumps(asked[u]['members']),json.dumps(asked[u]['pet']),f['id']))
+     if u not in pending and f in held:con.execute("UPDATE upload_files SET payload=json_set(payload,'$.members',json(?),'$.pet',json(?)) WHERE id=?",(json.dumps(asked[u]['members']),json.dumps(asked[u]['pet']),f['id']))
     con.execute('UPDATE upload_batches SET published=1 WHERE id=?',(ident,))
-   if settle and held and not self.screening:settle([f['id'] for f in held])
+   ordinary=[f['id'] for f in held if f['upload'] not in pending]
+   if settle and ordinary and not self.screening:settle(ordinary)
    new={e['id'] for e in self.events()}-before
    if new:
     with self.connect() as con:
