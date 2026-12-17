@@ -428,6 +428,7 @@ let statusPayload = Data("""
 {"enabled":true,"indexReady":true,"keepsOriginals":true,"maxBatch":2,
  "maxFileBytes":41943040,"formats":["JPEG","PNG"],"error":""}
 """.utf8)
+try await checkBatchProgress(root: work, file: received, info: infoPayload, limits: statusPayload)
 try await checkPetTransfer(store: storage, file: received, limits: statusPayload)
 actor InterruptedConnection {
     var polls = 0

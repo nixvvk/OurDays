@@ -187,13 +187,14 @@ The app also saves, only when the person presses "Save numbers…", a JSON file 
 
 ### Pause and resume
 
-- "Stop" on the result screen cancels the work. The checkpoint is already on disk. The app shows "Import stopped" and the button "Resume". The same applies after a connection error: the message appears and "Resume" is offered.
+- "Stop" on the result screen cancels the work. The checkpoint is already on disk. The app shows "Import stopped" and the button "Resume". The same applies if a connection problem persists after retries: the message appears and "Resume" is offered.
 - Quitting the app mid-send has the same effect. The next run shows "Resume import" instead of "Send to album" on the Preview step when a pending batch exists.
 - Resume checks the destination, limits, People index and current Preview. If Photos changes after Preview, refresh and review the selection again. Unchanged items use the saved upload IDs even if the order changes. Removed, edited or newly excluded items stay out of the old batch. A selected edit goes through the normal check in a new batch.
 - If the selection changed, the app checks server receipts, including any lost acknowledgements. If the server already received a dropped item, the app reports the count and leaves that entire batch unfinished. It checks the current selection again in a fresh batch. An eligible file may be transferred again. A new exclusion cannot recall files already sent.
 - “Set aside this import…” is available even when no photo qualifies. Confirm to clear only the unfinished checkpoint on this Mac. The library key, earlier receipts, address and settings stay. No files are sent or removed. Ask the administrator to check any earlier server copies.
 - Completed batches stay in the album and may be visible to the family at once. Stop cannot undo them.
-- A batch whose checks run longer than 10 minutes ends with "The album is still processing this batch. Resume to check again."
+- The first bar counts photos with a final result for this run, including skips. The second shows sending, then how many received files the album has checked in this batch. A received file may still be under review.
+- Checks can take longer than 10 minutes. The app offers Resume if the count of checked photos has not advanced for 10 minutes. Reconnecting and switching between queued and processing do not restart the timer.
 
 ### Local copies
 
@@ -269,7 +270,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - The index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
 - 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
 - Known check: 2,000 photos per request.
-- Network request timeout 60 seconds. Poll deadline 10 minutes per check.
+- Network request timeout 60 seconds. After a lost connection, the app retries reads, file transfers and finishing a batch after 1, 2, 4 and 8 seconds. A temporary gateway error (408, 502, 503 or 504) during upload, polling or finish uses the same retry schedule. Before repeating a file transfer the app asks which files the album received. Creating a batch is never retried automatically. Stop cancels the wait.
 - The optional search recognises a species. Someone else’s dog can match. Review extra matches privately in Admin under **Pet found by the app**. An older service without this hold cannot receive scan-only selections.
 - The size of a library for the demo is 18,632 fictional photos.
 - Sending a file again cannot by itself change names on existing photos. Exact matches can receive approved name updates through **Check for changes**. See [Import again](../flows/import-again.md).

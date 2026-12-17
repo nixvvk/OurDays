@@ -149,6 +149,13 @@ public struct AlbumClient: Sendable {
         }
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         let (data, code) = try await exchange(request)
+        // A proxy can lose the response even when the album received a file.
+        // Transfer reconciles that file before retrying. Never replay a login,
+        // member change or creation of a new batch on a gateway error.
+        if [408, 502, 503, 504].contains(code),
+           path.hasPrefix("uploads/batches/") || (path.hasPrefix("import/batches/") && path.hasSuffix("/finish")) {
+            throw TransferError.connection
+        }
         guard code == expected else {
             struct Problem: Decodable { let error: String }
             if [400, 403, 404].contains(code), let text = try? JSONDecoder().decode(Problem.self, from: data).error {
