@@ -7,11 +7,17 @@ a second computer before importing a large library. Keep your originals.
 
 • Album and TV. Browse events, places, people and stacks in a browser.
   English and Ukrainian cover the web album, uploads, admin and the
-  Windows app. The TV page and Mac app currently use English. The Samsung
+  Windows app. The TV page uses English. Parts of the Mac app also
+  support Ukrainian. TV slideshows show one matching picture per stack.
+  Open the stack in the web album to see the other shots. The Samsung
   launcher was tried on one Tizen 10 TV. Other remotes, models and brands
   remain unverified. That TV rejected the home CA. A publicly trusted
   certificate worked. A separate home HTTP address worked too, with
   unencrypted traffic.
+
+• Connection. The basic start uses unencrypted HTTP. For HTTPS use
+  --https with a home certificate, supply your own certificate and key,
+  or run behind a reverse proxy on the same computer with --proxy-url.
 
 • Built-in HTTPS. Check trust on each device. Renew the certificate before
   its 365-day expiry. Each renewal creates a new home CA. Verify its
@@ -34,10 +40,12 @@ a second computer before importing a large library. Keep your originals.
   real Takeout exports are still pending. Keep sidecar
   JSON files with the images. Review people and dates before sending.
 
-• Checks. Sending can publish directly. OCR needs a separate text reader.
-  Sensitive-image screening and face suggestions are experimental local
-  options requiring separate setup. They can miss photos or flag safe ones.
-  Only an administrator confirms a face. New photos need a new face index.
+• Checks. Sending can publish directly. Standard setup downloads and
+  tests local readers for faces, sensitive images, documents and
+  screenshots. They work offline after setup. Reading text needs a
+  separate Tesseract installation.
+  Checks can miss photos or flag harmless ones. Review before sending.
+  Automatic naming requires a separate decision for each person.
 
 • Recovery. A database copy alone omits pictures. Keep settings, originals,
   archive files, the database and optional worker data together on a second
@@ -53,11 +61,18 @@ Our Days · Обмеження попередньої версії
 
 • Альбом і телевізор. Вебальбом, завантаження, адміністрування та
   застосунок для Windows доступні англійською та українською. Сторінка
-  для ТБ і застосунок для Mac поки що англійською. Застосунок Samsung
+  для ТБ англійською. Частина екранів на Mac також є українською.
+  На ТБ видно один кадр зі стосу, який відповідає фільтру. Решту
+  можна переглянути в стосі у вебальбомі. Застосунок Samsung
   перевірено на одному ТБ із Tizen 10. Інші моделі, марки та пульти ще
   потребують перевірки. Цей телевізор відхилив сертифікат домашнього
   центру сертифікації. Сертифікат від публічного центру спрацював.
   Окрема домашня адреса HTTP також працювала, але без шифрування.
+
+• З’єднання. Базовий запуск використовує HTTP без шифрування. Для
+  HTTPS виберіть --https із домашнім сертифікатом, надайте власний
+  сертифікат і ключ або скористайтеся зворотним проксі на тому самому
+  комп’ютері з параметром --proxy-url.
 
 • Вбудований HTTPS. Перевірте довіру на кожному пристрої. Поновіть
   сертифікат до завершення строку дії у 365 днів. Після поновлення
@@ -83,11 +98,13 @@ Our Days · Обмеження попередньої версії
   експорту Takeout ще потребують перевірки. Зберігайте
   файли JSON поруч із фото. Перевірте імена й дати перед надсиланням.
 
-• Перевірки. Надіслані фото можуть одразу з’явитися в альбомі. Для
-  читання тексту потрібна окрема програма. Перевірка приватних знімків
-  та підказки щодо облич експериментальні. Їх налаштовують окремо.
-  Можливі помилки й пропуски. Імена підтверджує адміністратор. Для нових
-  знімків потрібно оновити індекс облич.
+• Перевірки. Надіслані фото можуть одразу з’явитися в альбомі.
+  Під час стандартного встановлення програма завантажує та перевіряє
+  моделі для розпізнавання облич, документів, знімків екрана й
+  приватних фото. Далі вони працюють без інтернету. Для читання
+  тексту окремо встановіть Tesseract. Можливі
+  пропуски й хибні спрацювання. Переглядайте фото перед надсиланням.
+  Автоматичне додавання імен вмикають окремо для кожної людини.
 
 • Відновлення. Окрема копія бази даних не містить знімків. Збережіть
   на іншому приватному диску налаштування, оригінали, архів, базу даних
