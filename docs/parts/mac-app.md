@@ -42,7 +42,7 @@ A run goes through these steps. The sidebar names them: Library, People, Privacy
 2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches and answer the privacy question again.
 3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
-5. Preview. The app runs the optional pet check, shows counts, and offers "Send to album" or "Local copies…".
+5. Preview opens with counts for the named selection and offers **Skip search** if an optional pet search is running. Finish or skip it before sending or preparing local copies.
 
 In Rules, check the outcome on each included card. **Linked to** uses an existing member. **New member** proposes the library name and lets you pick a group. **Not included** removes this card’s rule. Use **Keep out** in People if the whole photo must stay out. On a compatible HTTPS album, **Send to album** asks for one administrator sign-in to add all proposed names before transferring. Cancel keeps the proposals for later. If the server uses HTTP, connect with its HTTPS or proxy address or link existing members. **Check this album** can compare source IDs and dates before names are linked.
 
@@ -79,7 +79,7 @@ For an extracted folder, follow these steps.
 
 These counts overlap. A byte-for-byte copy contributes its labels to the same picture. An exclusion on any copy wins. The app skips packages and symbolic links. An inaccessible export root stops the scan.
 
-A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. In People, a name found only on a skipped file is marked **Skipped files only**. When pets are on, choose Person or Pet for every label on a skipped photo. With pets off, an untyped Include or No rule label alone does not block the rest. Keep out, including a linked name, still stops sending. A Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata also stops it. Check access and the JSON files. For empty or oversized files, use a complete replacement export and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
+A skipped image may be a copy of any selected photo. The importer checks that image’s JSON even when its bytes are unavailable. In People, a name found only on a skipped file is marked **Skipped files only**. When the extra search is on, choose Person or Pet for every label on a skipped photo. With the search off, an untyped Include or No rule label alone does not block the rest. Keep out, including a linked name, still stops sending. A Trash or screenshot exclusion, or missing, unreadable or ambiguous metadata also stops it. Check access and the JSON files. For empty or oversized files, use a complete replacement export and scan again. The same check applies when resuming. Local copy manifests use the original capture instant when the export supplies it.
 
 ### Import a Takeout export again on a different computer
 
@@ -111,7 +111,7 @@ Details:
 
 - "Included people per photo" is "At least one" or "At least two". "At least two" needs two distinct selected members, including at most one permitted pet. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
-- "Include dogs and cats" starts off. A pet card and a Vision detection together count once. Vision checks only photos whose selection could change. Unknown results add nothing. A permitted pet alone qualifies only at minimum one.
+- **My pets** starts on. Only selected pet cards count. Vision runs only with a separate opt-in for pictures without pet cards whose selection could change. Unknown results add nothing. A permitted pet alone qualifies only at minimum one.
 - "Only together" needs another selected member or an allowed pet. If a label is missing, check up to 12 random skipped examples locally, correct the labels in Photos and refresh. Skipped examples stay on this computer.
 - A different album gets its own choices. Check the rules again when switching destinations. Keep out remains in force. A restored generation requires fresh permission.
 - **Everything** applies the people and privacy rules across all dates. **Since a date** includes the selected day from local midnight and skips earlier and undated photos. The Mac still reads catalog metadata for People and exclusions. People, replacements and album mapping use the largest face in range, falling back to an older or undated example if needed. These crops stay on this Mac with network access off. The date still limits Preview matches, pet checks, export, receipt checks and sending. The separate optional library availability check still covers all visible stills.
@@ -149,19 +149,19 @@ Only to the album address the person entered, and only when the person presses "
 | `GET /api/uploads/status` | Nothing |
 | `POST /api/import/known` | Source, random library ID and up to 2,000 source IDs and revisions. Takeout uses a keyed digest of the image bytes and a fixed epoch revision. Apple uses a PhotoKit local ID and edit time |
 | `POST /api/import/batches` | `source: apple-photos` or `source: google-takeout`, library ID and optional sender |
-| `POST /api/uploads/batches/<batch>/files` | Image bytes, `X-Upload-Id`, generated `X-File-Name`, `X-Source-Id`, `X-Source-Rev` and, when available, `X-Taken-At` and `X-Location` |
+| `POST /api/uploads/batches/<batch>/files` | Image bytes, `X-Upload-Id`, generated `X-File-Name`, `X-Source-Id`, `X-Source-Rev`, optional `X-Pet-Found` and, when available, `X-Taken-At` and `X-Location` |
 | `GET /api/uploads/batches/<batch>` | Polls the status once a second |
-| `POST /api/import/batches/<batch>/finish` | For each received file: `id`, album member IDs, `pet` |
+| `POST /api/import/batches/<batch>/finish` | For each received file: `id`, album member IDs, `pet`, optional `petFound` |
 
 The file is the current full-size version. It keeps its embedded metadata. The album reads time and place from the file first and uses the headers only where the file has none. The app warns when the address starts with `http:`: files and locations then travel unencrypted.
 
-The app never sends:
+The ordinary file transfer omits the following data.
 
-- person or pet names and Photos card IDs;
-- include and exclude rules, minimum, dates or other settings;
-- face positions or face crops;
-- the library path or any file path;
-- thumbnails or pet check results (only the `pet` flag of a selected photo).
+- raw Photos card IDs or unselected names. Creating members sends the proposed names after an administrator signs in.
+- inclusion rules, exclusions, minimum and date filters.
+- face crops. The separate optional verification flow can send named positions.
+- library and file paths.
+- animal confidence scores and search previews.
 
 A photo that the app does not select is never sent. The pet check reads a small preview only when a pet could change the result, and the optional iCloud check reads each visible still without keeping it.
 
@@ -205,7 +205,7 @@ Exact labels are in quotes.
 
 | Function | Where | What it does |
 |---|---|---|
-| **Include archived Google Photos** | Takeout preview | Rechecks selection, including any pet checks. Photos in Trash remain excluded even if archived |
+| **Include archived Google Photos** | Takeout preview | Rechecks selection and switches off the extra pet search until you choose it again. Photos in Trash remain excluded even if archived |
 | "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
 | "Use this library" | Library step | Requests full Photos access, then loads the selected library’s history and People index |
 | "Browse…" or drop one library | Library step | Changes the suggested location. Reading starts when you choose to use or check the library |
@@ -221,12 +221,13 @@ Exact labels are in quotes.
 | "Everything", "Since a date", "Taken on or after" | Rules (outside the demo) | Choose all dates or an inclusive start day |
 | "Selected by year" | Preview | Counts the current local selection by year, with undated photos grouped separately. Sending and album checks can reduce the number added |
 | "Skip screenshots" | Rules | Always on |
-| "Include dogs and cats" | People and Rules | Match any dog or cat even without a selected person. Off by default |
+| **My pets** | People and Rules | Use selected named pets directly. On by default |
+| **Also look for other dogs and cats** | Rules | Show the number of eligible previews and search on the Mac during Preview. Off by default |
 | "Only include favorites" | Rules | Favorites only |
-| "Allow iCloud downloads for pet checks, local copies and sending" | Rules (not in the demo) | Allows network access for those reads. Off by default. If off, photos not on the Mac are skipped and counted |
+| "Allow iCloud downloads for the optional search, local copies and sending" | Rules (not in the demo) | Allows network access for those reads. Off by default. If off, photos not on the Mac are skipped and counted |
 | "Home album address", "Connect" / "Refresh", "Album member" picker | Rules, "Family album · optional" | Connects, then matches cards to members |
-| "Preview" | Rules footer | Saves the settings, runs the pet check when pets are on ("Stop" cancels), then shows the preview |
-| Preview counts | Preview | "Photos scanned", "Selected through a dog or cat", "Pet previews unavailable", "Blocked by Keep out", "Too few included people", "Other filters" |
+| **Preview** | Rules footer | Saves choices and shows the named selection immediately. **Skip search** cancels the optional check |
+| Preview counts | Preview | "Photos scanned", "Selected by a named pet alone", "Extra pet matches for admin review", "Pet previews unavailable", "Blocked by Keep out", "Too few included people", "Other filters" |
 | "Check this album" / "Stop checking" | Preview | Sends only the library ID and, per photo, ID and edit time to `/api/import/known`. Shows how many selected photos the album already knows from this library. Sends no pictures |
 | Sample thumbnails | Preview | The first seven selected photos, on screen only |
 | "Send to album" / "Resume import" | Preview | Starts or resumes the transfer. Disabled while the album check runs, when the rules select nothing, or while an included card has no member. The send itself also refuses unless the Privacy answer is "No" |
@@ -269,7 +270,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
 - Known check: 2,000 photos per request.
 - Network request timeout 60 seconds. Poll deadline 10 minutes per check.
-- When enabled, pet matching counts any dog or cat the Vision framework finds, not only the family's pets. With pets on, the app allows continuing with nobody included. The preview line "Selected through a dog or cat" shows the number.
+- The optional search recognises a species. Someone else’s dog can match. Review extra matches privately in Admin under **Pet found by the app**. An older service without this hold cannot receive scan-only selections.
 - The size of a library for the demo is 18,632 fictional photos.
 - Sending a file again cannot by itself change names on existing photos. Exact matches can receive approved name updates through **Check for changes**. See [Import again](../flows/import-again.md).
 

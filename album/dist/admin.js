@@ -533,6 +533,7 @@ function renderHeld(){
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
+   ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small>Review individually before sharing.</small>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped?'<strong class="paper-alert">Check the library names</strong>':''}

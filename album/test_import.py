@@ -253,6 +253,19 @@ class ImportTests(unittest.TestCase):
   self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'x/L0/001','rev':'2021-05-05T10:00:00Z' } ]})['known'],['x/L0/001'])
   self.assertEqual(self.store.known({'source':'apple-photos','library':'LIB-1','photos':[{'id':'again/L0/001','rev':'2021-05-05T10:00:00Z'}]})['known'],['again/L0/001'])
 
+ def test_an_extra_pet_holds_an_adopted_original_without_the_finish_marker(self):
+  earlier=self.open('First');current=self.open('Next')
+  data=base.photo_at(41,'2024-06-11T08:30:00')
+  self.send(earlier,'old',data)
+  self.store.receive(current,'new','extra.jpg',io.BytesIO(data),len(data),{'petFound':True})
+  self.store.process_one();base.checked(self.store,current)
+  for _ in range(2):
+   result=self.finish(current,{'new':[self.ids[0]]})
+   self.assertEqual((result['added'],result['waiting']),(0,1))
+  card,=self.store.held({})
+  self.assertTrue(card['petFound'])
+  self.assertEqual((card['group'],card['batch']),('unsure',current))
+
  def test_a_pet_photo_needs_no_person_and_everything_else_is_checked(self):
   b=self.open();self.send(b,'cat',base.photo_at(11,'2018-06-01T10:00:00',self.HOME));who=self.ids[0]
   for bad in ([{'id':'cat','members':[],'pet':False}],[{'id':'cat','members':['nobody'],'pet':False}],[{'id':'cat','members':[who,who],'pet':False}],[{'id':'cat/','members':[who],'pet':False}],[{'id':'cat','members':[who],'pet':'yes'}],[{'id':'cat','members':[who],'pet':False}]*2,'cat'):
@@ -307,6 +320,30 @@ class ImportHTTPTests(unittest.TestCase):
  def put(self,batch,upload,content,**headers):
   sent={'Content-Type':'application/octet-stream','X-Upload-Id':upload,'X-File-Name':upload.replace('-','%2D')+'%2Ejpg','X-Source-Id':upload+'/L0/001','X-Source-Rev':'2021-05-05T10:00:00Z',**headers}
   status,body=self.req(f'/api/uploads/batches/{batch}/files',body=content,headers=sent);self.checked(batch);return status,json.loads(body)
+
+ def test_optional_pet_detection_holds_even_before_finish_and_on_retry(self):
+  info=self.get('/api/import/info')[1];self.assertIs(info['petScanReview'],True)
+  member=info['members'][0]['id'];path='/api/import/batches'
+  b=self.get(path,{'source':'apple-photos','library':'TestBox'})[1]['id']
+  self.store.ocr_function=NOT_A_DOCUMENT
+  for key,seed in [('found',41),('named',13)]:
+   headers={'X-Pet-Found':'1'} if key=='found' else {}
+   self.assertEqual(self.put(b,key,base.photo_at(seed,'2024-06-11T08:30:00'),**headers)[0],202)
+  waiting=next(f for f in self.checked(b) if f['id']=='found')
+  self.assertEqual(waiting['status'],'similar')
+  self.assertNotIn('thumb',waiting)
+  media='/api/upload-media/'+waiting['file']+'/thumb?batch='+b
+  self.assertEqual(self.req(media)[0],404)
+  finish=path+'/'+b+'/finish'
+  items=[{'id':'found','members':[],'pet':True,'petFound':1},{'id':'named','members':[member],'pet':True}]
+  self.assertEqual(self.get(finish,{'photos':items})[0],400)
+  items[0]['petFound']=True
+  for _ in range(2):
+   status,result=self.get(finish,{'photos':items})
+   self.assertEqual((status,result.get('added'),result.get('waiting')),(200,1,1),result)
+   items[0].pop('petFound',None)
+  self.assertEqual(self.req(media)[0],404)
+  self.assertTrue(self.store.held({})[0]['petFound'])
 
  def test_scan_choices_override_scanner_dates_and_survive_review(self):
   from unittest.mock import Mock

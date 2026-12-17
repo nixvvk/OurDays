@@ -1,6 +1,7 @@
 import Foundation
 
 public enum TransferError: LocalizedError, Sendable {
+    case petReviewUnavailable
     case address, connection, certificate, contract, server(String), rejected(String), disabled, changed
     public var errorDescription: String? {
         switch self {
@@ -10,6 +11,10 @@ public enum TransferError: LocalizedError, Sendable {
         case .contract: return "The album returned an unexpected response. Check that it supports import version 2."
         case let .server(text), let .rejected(text): return text
         case .disabled: return "This album is not accepting uploads yet. Check the admin page and try again."
+        case .petReviewUnavailable:
+            return Locale.preferredLanguages.first?.hasPrefix("uk") == true
+                ? "Оновіть альбом або вимкніть додатковий пошук собак і котів у правилах. Вибрані тварини з іменами залишаться."
+                : "Update the album or turn off the extra dog and cat search in Rules. Your selected named pets will stay."
         case .changed: return "The album, member list or pending selection changed. Reconnect and review your choices."
         }
     }
@@ -29,6 +34,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
 
     public let recordsSenders: Bool?
     public let createMembers: Bool?
+    public let petScanReview: Bool?
     public let update, catalogRevision, pageSize: Int?
     public let updateModes: [String]?
     public let albumId: String?

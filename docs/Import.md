@@ -7,10 +7,20 @@ A contributor chooses what to share from their own library. They should never ha
 1. The native app can run entirely on synthetic records. Only a deliberate connection asks for [Photos access](https://developer.apple.com/documentation/photos/phphotolibrary).
 2. The user selects a Photos library package. A read-only SQLite connection inspects the People index using one of two recognized combinations of face keys. The reader fails on unknown layouts instead of guessing. It does not open paths to originals from the database.
 3. The app intersects indexed asset UUIDs with visible still-image records returned by PhotoKit. The identifier prefix is an implementation assumption. Any two libraries with partial overlap deserve particular scrutiny. Use only the active System Photo Library.
-4. Selection has three states. A neutral card contributes no vote. A blocked card vetoes the picture. Otherwise the minimum count of included people must be satisfied. Unknown faces are allowed. The core can represent aliases. The current UI treats separate People cards as distinct.
+4. Choose Include, Only together, No rule or Keep out for each card. Only together needs another participant. Each mapped member counts once. Keep out blocks the entire photo, even when another included card matches.
 5. Before preparation, read the index again and compare the selected metadata and names against the approved snapshot. Request the current full-size representation from PhotoKit. Keep the returned bytes and file type. A private manifest also records asset IDs, edit and capture dates, dimensions, coordinates and included names. Embedded metadata may contain additional private details.
 
 Apple provides [PhotoKit asset access](https://developer.apple.com/documentation/photos/phasset). The People mapping depends on a nonpublic database layout. The [OSXPhotos project](https://github.com/RhetTbull/osxphotos) documents a broader adapter and provides a useful [schema reference](https://github.com/RhetTbull/osxphotos/blob/main/osxphotos/_constants.py). Our Days does not bundle it.
+
+## Choosing pets
+
+**My pets** starts on for a new library. In People choose **Include** on each pet you want. For a Google Photos label, choose **Pet** first. A named pet works immediately, just like a selected person. Several pets count as one participant. **No rule** contributes nothing and **Keep out** always skips the whole picture.
+
+**Also look for other dogs and cats** starts off. You can leave it off even if your pets appear in thousands of photos. An older saved pet setting never turns this search on. If you turn it on, Rules shows how many previews the Mac would check. Vision can find someone else’s dog or cat too. iCloud downloads require your separate permission.
+
+Preview shows the named selection right away. Choose **Skip search** while the search runs or **Leave out extra matches** after it finishes to continue with the named selection. No files go to the album until you choose Send.
+
+If the search alone made a photo qualify, the album holds it for an administrator under **Pet found by the app**. This includes a dog that provides the second participant for **Only together**. A photo that already qualified through people or named pets follows the usual checks. If an older album cannot hold these matches, leave them out or update the album. On Windows only labels are used.
 
 ## Named face positions · local preparation only
 

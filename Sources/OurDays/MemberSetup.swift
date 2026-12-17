@@ -31,6 +31,9 @@ extension Wizard {
 
     var memberProblem: String? {
         guard let album else { return nil }
+        if plan.petReviews > 0 && album.petScanReview != true {
+            return TransferError.petReviewUnavailable.localizedDescription
+        }
         let missing = selectedCards.filter { card in
             guard let id = policy.aliases[card.id] else { return false }
             return !album.choices(for: card).contains { $0.id == id }

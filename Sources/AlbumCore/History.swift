@@ -78,6 +78,7 @@ public struct History: Codable, Sendable {
     private mutating func clearPermission() {
         policy.rules = policy.rules.filter { $0.value == .exclude }
         policy.includePets = false
+        policy.scanForPets = nil
         policy.aliases.removeAll()
         includedCards = nil
     }

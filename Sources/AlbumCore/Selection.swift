@@ -112,7 +112,11 @@ public enum Outcome: String, CaseIterable, Sendable {
 }
 
 public struct Policy: Codable, Sendable, Equatable {
-    public var includePets = false
+    public var includePets = true
+    // Older histories recorded only the named pet preference. Never infer
+    // consent to read additional previews from that switch.
+    public var scanForPets: Bool?
+    public var scansPets: Bool { scanForPets == true }
     public var takeoutKinds: [String:Bool]?
     public func typed(_ catalog: Catalog) -> Catalog {
         guard let kinds = takeoutKinds, !kinds.isEmpty else { return catalog }
@@ -157,13 +161,15 @@ public struct Policy: Codable, Sendable, Equatable {
     }
 
     private func hasPet(_ shot: Shot) -> Bool {
-        guard includePets else { return false }
-        if !shot.petCards.isEmpty { return true }
+        if !shot.petCards.isEmpty {
+            return includePets && shot.petCards.contains { effectiveRule($0).selected }
+        }
+        guard scansPets, shot.animal == true else { return false }
         // Google does not say whether a label represents the same pet Vision found.
         if shot.googleLabels && selectedCards(in: shot).contains(where: { takeoutKinds?[$0] == nil }) {
             return false
         }
-        return shot.animal == true
+        return true
     }
 
     public func selectedCards(in shot: Shot) -> Set<String> {
@@ -175,10 +181,18 @@ public struct Policy: Codable, Sendable, Equatable {
     }
 
     public func needsPetCheck(_ item: Shot) -> Bool {
-        guard includePets, item.animal == nil, item.petCards.isEmpty, item.revision != nil else { return false }
+        guard scansPets, item.animal == nil, item.petCards.isEmpty, item.revision != nil else { return false }
         var candidate = item
         candidate.animal = true
         return evaluate(item) != .ready && evaluate(candidate) == .ready
+    }
+
+    // A detected animal can be the deciding second participant too.
+    public func needsPetReview(_ item: Shot) -> Bool {
+        guard scansPets, item.animal == true, item.petCards.isEmpty, evaluate(item) == .ready else { return false }
+        var original = item
+        original.animal = nil
+        return evaluate(original) != .ready
     }
 
     public func evaluate(_ shot: Shot) -> Outcome {
@@ -213,6 +227,7 @@ public struct Policy: Codable, Sendable, Equatable {
         result.paused = !checked.indexAvailable
         for item in library.shots {
             let reason = checked.evaluate(item)
+            if checked.scansPets && checked.needsPetCheck(item) { result.petCandidates += 1 }
             result.counts[reason, default: 0] += 1
             if reason == .onlyAlone {
                 let position = Int.random(in: 0..<result.counts[reason, default: 1])
@@ -221,7 +236,8 @@ public struct Policy: Codable, Sendable, Equatable {
             }
             if reason == .ready {
                 result.ready.append(item)
-                if checked.viaPet(item) { result.pets += 1 }
+                if checked.needsPetReview(item) { result.petReviews += 1 }
+                else if checked.viaPet(item) { result.pets += 1 }
                 if item.unnamed { result.unnamed += 1 }
             }
         }
@@ -234,6 +250,8 @@ public struct Plan: Sendable {
     public var ready = [Shot]()
     public var alone = [Shot]()
     public var pets = 0
+    public var petReviews = 0
+    public var petCandidates = 0
     public var unnamed = 0
     public var counts = [Outcome: Int]()
     public init() {}

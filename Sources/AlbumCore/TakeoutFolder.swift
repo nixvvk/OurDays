@@ -16,8 +16,8 @@ public enum TakeoutIssue: LocalizedError {
             return uk ? "Пропущене фото має позначку «Виключити». Виберіть повний експорт і повторіть пошук, щоб виключити всі його копії."
                       : "A skipped photo has a Keep out label. Choose a complete export and scan again so all its copies can be excluded."
         case .skippedLabel:
-            return uk ? "На кроці «Люди» виберіть «Людина» або «Тварина» для позначок пропущених фото або вимкніть імпорт тварин."
-                      : "In People, choose Person or Pet for labels on skipped photos, or turn off pet import."
+            return uk ? "На кроці «Люди» виберіть «Людина» або «Тварина» для позначок пропущених фото або вимкніть додатковий пошук собак і котів."
+                      : "In People, choose Person or Pet for labels on skipped photos, or turn off the extra dog and cat search."
         case .layout:
             return uk ? "Виберіть розпаковану папку Google Фото з файлами JSON поруч із фотографіями."
                       : "Choose the extracted Google Photos folder with the JSON files beside the photos."

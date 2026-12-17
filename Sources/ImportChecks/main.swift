@@ -276,15 +276,26 @@ let dog = Person(id: "dog", name: "Pip", pet: true)
 var petOnly = Shot(id: "pet", cards: ["dog"])
 petOnly.petCards = ["dog"]
 petOnly.revision = old.revision
-precondition(!pets.includePets && !pets.needsPetCheck(petOnly))
+precondition(pets.includePets && !pets.scansPets && !pets.needsPetCheck(petOnly))
+var unlabelled = Shot(id: "extra", cards: [])
+unlabelled.revision = old.revision
+precondition(!pets.needsPetCheck(unlabelled) && pets.evaluate(petOnly) == .noMatch)
+pets.rules["dog"] = .include
 var recognized = petOnly
 recognized.animal = true
-precondition(pets.evaluate(recognized) == .noMatch)
+precondition(pets.evaluate(recognized) == .ready && !pets.needsPetReview(recognized))
+pets.scanForPets = true
+precondition(!pets.needsPetCheck(petOnly) && pets.needsPetCheck(unlabelled))
+unlabelled.animal = true
+precondition(pets.needsPetReview(unlabelled))
+pets.scanForPets = nil
+precondition(pets.evaluate(unlabelled) == .noMatch && pets.evaluate(petOnly) == .ready)
 for savedChoice in [true, false] {
     var previous = History()
+    previous.policy.rules["dog"] = .include
     previous.policy.includePets = savedChoice
     let restored = try JSONDecoder().decode(History.self, from: JSONEncoder().encode(previous))
-    precondition(restored.policy.includePets == savedChoice)
+    precondition(restored.policy.includePets == savedChoice && !restored.policy.scansPets)
     precondition(!restored.policy.needsPetCheck(petOnly))
     precondition(restored.policy.evaluate(petOnly) == (savedChoice ? .ready : .noMatch))
 }
@@ -388,6 +399,16 @@ let fakeAlbum = try AlbumClient("https://album.invalid/") { request in
     return (infoPayload, 200)
 }
 let album = try await fakeAlbum.info()
+var petHistory = History()
+petHistory.connect("https://album.invalid")
+petHistory.policy.scanForPets = true
+var unsafeSend = Transfer(client: fakeAlbum, store: storage, history: petHistory, read: { _ in
+    preconditionFailure("An older album must never receive a scan-only file")
+}, update: { _ in })
+do {
+    _ = try await unsafeSend.run([unlabelled], expected: album)
+    preconditionFailure("Expected a missing review capability")
+} catch TransferError.petReviewUnavailable {}
 try checkFacePositions(in: work, album: album, suffix: "")
 try checkFacePositions(in: work, album: album, suffix: "FORFACE")
 print("Local named positions, ambiguous detections and exclusion checks passed")
@@ -407,6 +428,7 @@ let statusPayload = Data("""
 {"enabled":true,"indexReady":true,"keepsOriginals":true,"maxBatch":2,
  "maxFileBytes":41943040,"formats":["JPEG","PNG"],"error":""}
 """.utf8)
+try await checkPetTransfer(store: storage, file: received, limits: statusPayload)
 actor InterruptedConnection {
     var polls = 0
     var creates = 0

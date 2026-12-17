@@ -56,6 +56,7 @@ public struct ImportItem: Codable, Equatable, Sendable, SourceRevision {
     let revision: Date
     let members: [String]
     let pet: Bool
+    let petFound: Bool?
 
     init(_ shot: Shot, policy: Policy) throws {
         let photo = try SelectedRevision(shot, policy: policy)
@@ -63,6 +64,7 @@ public struct ImportItem: Codable, Equatable, Sendable, SourceRevision {
         id = photo.id
         revision = photo.revision
         pet = policy.viaPet(shot)
+        petFound = policy.needsPetReview(shot) ? true : nil
         let cards = policy.selectedCards(in: shot)
         let mapped = cards.compactMap { policy.aliases[$0] }
         guard cards.count == mapped.count, pet || !mapped.isEmpty else { throw TransferError.changed }
@@ -123,6 +125,7 @@ extension AlbumClient {
             "X-File-Name": name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? name,
             "X-Source-Id": item.sourceID, "X-Source-Rev": item.rev
         ]
+        if item.petFound == true { headers["X-Pet-Found"] = "1" }
         if let timestamp = shot.captureTimestamp { headers["X-Taken-At"] = timestamp }
         if let point = shot.location { headers["X-Location"] = "\(point.latitude),\(point.longitude)" }
         _ = try await request("uploads/batches/\(batch)/files", body: file.bytes, headers: headers, expected: 202)
@@ -161,7 +164,11 @@ public struct Transfer {
             history.takeoutSelection = Set(shots.map(\.id))
             try store.save(history)
         }
-        guard try await client.info().sameDestination(as: expected) else { throw TransferError.changed }
+        let current = try await client.info()
+        guard current.sameDestination(as: expected) else { throw TransferError.changed }
+        if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
+            throw TransferError.petReviewUnavailable
+        }
         let limits = try await client.limits()
         let settings = history.policy
         var work = [ImportItem]()

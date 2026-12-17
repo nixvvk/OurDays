@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Named pets need no extra scan
+
+Pets you named in Apple Photos or Google are now imported like named people, without the long "Checking for dogs and cats" step. Looking for other dogs and cats is a separate option, off by default. Photos it finds wait for your decision in Admin. Checked: the import, admin and import app tests. No deployment.
+
+Requested by the maintainer after his first install test. Built by the coding agent, reviewed and merged by the reviewer.
 ## 2026-12-17 — Weekend check stays on GitHub's Mac
 
 The fictional-weekend check opens the album pages in Google Chrome, which the family's own Mac does not have, so that one check stays on GitHub's machines. No deployment.
