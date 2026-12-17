@@ -23,7 +23,7 @@ GitHub's own Mac machines are shared, so long macOS checks can queue or run slow
 ## Set it up
 
 1. **A separate standard user**, for example `ci`. It is not an administrator, is not signed in to an Apple Account, and has no automatic login. Check that it cannot read other users' home folders.
-2. **Shared tools, installed by an administrator:** Xcode Command Line Tools (`swift`), Homebrew with `tesseract`, and Python 3.12 from python.org.
+2. **Shared tools, installed by an administrator:** Xcode Command Line Tools (`swift`), Homebrew with `tesseract`, and **Python 3.12 and 3.15 from python.org** (the macOS installers put them in `/Library/Frameworks/Python.framework`). On this runner the workflows skip `actions/setup-python`, whose macOS builds need `sudo` and `/Users/runner`. Instead they make a fresh virtual environment from the python.org copy in the job's temporary folder, which the cleanup hook empties.
 3. **Keep the home network closed to that user with pf.** Use an anchor that drops outgoing TCP and UDP from that user's UID to 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 and 100.64.0.0/10, plus fc00::/7 and fe80::/10 for IPv6. Load the anchor from `/etc/pf.conf` and enable pf at boot with a LaunchDaemon. Then check, and check again after a restart:
    - as the runner user, `curl https://api.github.com/zen` **works**;
    - as the runner user, requests to the router and to the album's address **fail**;

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Mac checks at home use the installed Python
+
+The long Mac checks on the family's own Mac now use the Python installed there from python.org, in a fresh environment for every run, because the usual GitHub step needs administrator rights. Machines run by GitHub are unchanged. Checked: the import app checks passed on the home Mac. No deployment.
+
+Requested by the maintainer. Built and merged by the reviewer.
 ## 2026-12-17 — Long Mac checks can run on the family's own Mac
 
 The long automatic checks on Mac can now run on a Mac at home instead of waiting for shared machines. It is switched on with one setting and only for this project's own changes; changes sent from other copies of the project always run on GitHub's machines. A guide explains how to keep that Mac off the home network. Checked: a test run on the home Mac confirmed it cannot reach the home network or other users' files. No deployment.

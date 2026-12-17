@@ -21,8 +21,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
+      - name: Use the household Mac's Python in a fresh virtual environment
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        env:
+          WANT: '3.12'
+        run: |
+          py="/Library/Frameworks/Python.framework/Versions/$WANT/bin/python$WANT"
+          [ -x "$py" ] || { echo "::error::Python $WANT from python.org is not installed on this runner. See docs/guides/home-mac-runner.md."; exit 1; }
+          "$py" -m venv "$RUNNER_TEMP/python-$WANT"
+          echo "$RUNNER_TEMP/python-$WANT/bin" >> "$GITHUB_PATH"
       - run: python3 -m pip install -r album/hosting/requirements.txt
       - run: command -v tesseract || brew install tesseract
       - run: python3 -B demo/test_reconnect.py
