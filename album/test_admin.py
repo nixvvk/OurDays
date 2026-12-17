@@ -6328,21 +6328,37 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(public,raw=True)[0],200)
   self.assertEqual(self.request(media)[0],404)
  def test_import_app_stacks_once_and_preserves_a_changed_frame(self):
+  from hosting import processing
   from hosting.uploads import PrivacyGate
   self.login();store=self.server.uploads
   store.screening=PrivacyGate(store.db.parent/'missing')
   store.screening.check=lambda path:'clear'
   b=store.create_import({'source':'folder','library':'Test'})['id']
+  ids={}
   for name,content in [('first',held_scene(1)),('copy',held_scene(1,quality=80)),('pose',held_scene(1,12))]:
-   store.receive(b,name,name+'.jpg',io.BytesIO(content),len(content))
+   ids[name]='upload-'+store.receive(b,name,name+'.jpg',io.BytesIO(content),len(content))['id']
   checked(store,b)
+  # Finish checks the import itself. Keep the independent series pass from
+  # running between the stack and wider-queue requests, then drive it below.
+  store.close()
   for _ in range(2):
    result=store.import_finish(b,{'photos':[{'id':i,'members':['ben']} for i in ('pose','copy','first')]})
    self.assertEqual((result['added'],result['waiting']),(3,0))
    card=self.request('/api/admin/stacks')[1]['stacks'][0]
    event=self.album(card['event'])
    self.assertEqual((len(event['photos']),len(event['stacks']),len(card['photos'])),(3,1,2))
-   self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],1)
+   self.assertEqual(set(event['stacks'][0]['photos']),{ids['first'],ids['copy']})
+   queue=self.request('/api/admin/series/wider')[1]
+   self.assertEqual(queue['open'],1)
+   self.assertEqual({p['id'] for p in queue['series'][0]['photos']},{ids['pose'],event['stacks'][0]['cover']})
+  with opened(store.db) as db:
+   while processing.work(db,store.processing_handlers):pass
+  # This scene is then compacted. All three original frames stay reachable.
+  event=self.album(card['event'])
+  self.assertEqual({p['id'] for p in event['photos']},set(ids.values()))
+  self.assertEqual(len(event['stacks']),1)
+  self.assertEqual(set(event['stacks'][0]['photos']),set(ids.values()))
+  self.assertEqual(self.request('/api/admin/series/wider')[1]['open'],0)
  def test_verified_copy_stacks_and_another_pose_still_reaches_review(self):
   self.login()
   store=self.server.uploads

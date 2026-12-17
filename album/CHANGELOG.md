@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — One more test no longer races with background grouping
+
+A test of copy stacks could fail on Windows while the album grouped photos in the background. Only the test changed. No deployment.
+
+Requested by the maintainer. Built by the coding agent and merged by the reviewer.
 ## 2026-12-17 — Mac checks split in two
 
 The long automatic check on Mac now runs the installer rehearsal as its own step, so neither step hits the time limit. Nothing is checked less. No deployment.
