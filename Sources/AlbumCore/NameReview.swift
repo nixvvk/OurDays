@@ -58,7 +58,7 @@ public actor NameReview {
 
     private func current() async throws -> AlbumInfo {
         let info = try await client.info()
-        guard info.canCheckNames, album.sameDestination(as: info) else { throw TransferError.changed }
+        guard info.canCheckNames, album.createMembers == info.createMembers, album.sameDestination(as: info) else { throw TransferError.changed }
         return info
     }
 
@@ -195,5 +195,50 @@ public struct TakeoutRepeat: Sendable {
     public func remaining(_ shots: [Shot]) -> [Shot] {
         guard !checked.isEmpty else { return shots }
         return shots.filter { checked.contains($0.id) && !matches.contains($0.id) && !disputed.contains($0.id) }
+    }
+}
+
+
+public struct NewMember: Encodable, Sendable, Equatable {
+    public let name, kind, group, sourceKey: String
+    public init(card: Person, group: String, library: String) throws {
+        name = card.name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        kind = card.pet ? "pet" : "person"
+        guard !card.unnamed, !name.isEmpty, name.unicodeScalars.count <= 40,
+              !card.name.unicodeScalars.contains(where: {
+                  CharacterSet.controlCharacters.union(CharacterSet(charactersIn:"<>,")).contains($0)
+              }), !library.isEmpty, !card.id.isEmpty,
+              (card.pet ? ["pets"] : ["family","friends","relatives"]).contains(group)
+        else { throw TransferError.contract }
+        self.group = group
+        sourceKey = SHA256.hash(data: Data((library + "\0" + card.id).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension NameReview {
+    /// Use the same short-lived HTTPS session as the private name review.
+    /// No source library ID, card ID, password or cookie enters the member list.
+    public func addMembers(_ proposed: [NewMember]) async throws -> (AlbumInfo, [Member]) {
+        struct Request: Encodable { let albumId: String; let generation: Int; let members: [NewMember] }
+        struct Response: Decodable { let members: [Member] }
+        guard signedIn, album.createMembers == true, !proposed.isEmpty,
+              album.members.count + proposed.count <= 40,
+              Set(proposed.map(\.sourceKey)).count == proposed.count else { throw TransferError.disabled }
+        _ = try await current()
+        let scope = Request(albumId:albumId, generation:generation, members:proposed)
+        let result: Response = try await post("import/members", JSONEncoder().encode(scope))
+        let latest = try await client.info()
+        guard latest.albumId == albumId, latest.generation == generation, latest.album == album.album,
+              latest.recordsSenders == album.recordsSenders, latest.contract == album.contract,
+              latest.createMembers == true, latest.canCheckNames,
+              latest.members == album.members + result.members.filter({ !album.members.contains($0) }),
+              Set(latest.members.map(\.id)).count == latest.members.count,
+              result.members.count == proposed.count, Set(result.members.map(\.id)).count == proposed.count,
+              zip(result.members, proposed).allSatisfy({ member, proposal in
+                  member.kind == proposal.kind && (album.members.contains(member) ||
+                      (member.name == proposal.name && member.group == proposal.group))
+              }) else { throw TransferError.changed }
+        return (latest, result.members)
     }
 }

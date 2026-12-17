@@ -28,6 +28,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let members: [Member]
 
     public let recordsSenders: Bool?
+    public let createMembers: Bool?
     public let update, catalogRevision, pageSize: Int?
     public let updateModes: [String]?
     public let albumId: String?

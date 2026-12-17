@@ -33,6 +33,11 @@ final class Wizard: ObservableObject {
     @Published var album: AlbumInfo? { didSet { clearComparison(); repeatCheck = TakeoutRepeat() } }
     @Published var connecting = false
     @Published var checkingNames = false
+    @Published var memberGroups = [String:String]()
+    @Published var skippedCards = [String:Rule]()
+    @Published var memberLogin = false
+    @Published var memberLoginCancelled = false
+    var approvedUnchecked = false
     @Published var repeatCheck = TakeoutRepeat()
     var toSend: [Shot] {
         if history.takeoutSelection != nil { return history.resumable(plan.ready) }
@@ -61,7 +66,7 @@ final class Wizard: ObservableObject {
     }
 
     func compareOnly() {
-        guard stage == .preview, !comparing, mapped, allowed, needsNaming == false,
+        guard stage == .preview, !comparing, allowed, needsNaming == false,
               let source, let album, address == history.address, !plan.ready.isEmpty else { return }
         let shots = plan.ready, people = library.people, saved = history
         clearComparison()
@@ -151,6 +156,11 @@ final class Wizard: ObservableObject {
         sending = nil
         sendStopped = false
         history = History()
+        memberGroups = [:]
+        skippedCards = [:]
+        memberLogin = false
+        memberLoginCancelled = false
+        approvedUnchecked = false
         album = nil
         address = ""
         refreshed = false
@@ -167,6 +177,7 @@ final class Wizard: ObservableObject {
     func role(_ person: Person) -> Binding<Rule> {
         Binding(get: { self.policy.rules[person.id] ?? .neutral }, set: { rule in
             var value = self.policy
+            self.skippedCards.removeValue(forKey: person.id)
             value.rules[person.id] = rule
             if rule == .neutral { value.aliases.removeValue(forKey: person.id) }
             self.policy = value
