@@ -76,7 +76,19 @@ try
     Write(".hidden.png"); Write("movie.mov");
     Directory.CreateDirectory(Path.Combine(root.FullName, "nested"));
     Write("nested/a.jpg");
-    if (!OperatingSystem.IsWindows()) Directory.CreateSymbolicLink(Path.Combine(root.FullName, "loop"), root.FullName);
+    if (!OperatingSystem.IsWindows())
+    {
+        // An unreadable directory makes a Takeout export incomplete. Exercise
+        // that case separately, then test automatic selection on a complete export.
+        var link = Directory.CreateSymbolicLink(Path.Combine(root.FullName, "loop"), root.FullName);
+        try
+        {
+            var linked = Library.Scan(root.FullName, true);
+            Check(linked.IncompleteTakeout && linked.CopiesNotRead == 1, "do not follow a linked directory");
+            Check(linked.Photos.Count == pairs.Length + 6, "linked photos are not read twice");
+        }
+        finally { link.Delete(); }
+    }
 
     var library = Library.Scan(root.FullName, true);
     Photo Find(string relative) => library.Photos.Single(p => p.Relative == relative);

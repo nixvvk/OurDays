@@ -11,7 +11,7 @@ import threading
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = '36d0d44f3d5113417fdbe33120417ad4553ecfc7'
+BASE = 'a39e373f6f7cf208fbf06e2de7394d58f7209788'
 
 
 def seed(server):
