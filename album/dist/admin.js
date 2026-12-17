@@ -572,7 +572,7 @@ function renderHeld(){
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
  const more=c.unsure&&!held.totals?.sensitive&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
- $('#held-groups').innerHTML=`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Exact duplicates skipped · ${held.exact||0}</strong><small>Across all imports. Nothing to decide.</small></p></div>
+ $('#held-groups').innerHTML=heldRecheckPanel()+`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Exact duplicates skipped · ${held.exact||0}</strong><small>Across all imports. Nothing to decide.</small></p></div>
 <div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
 <div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small></p>${more}</div>`;
@@ -591,7 +591,7 @@ function renderHeld(){
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
-   ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>Review individually before sharing.</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>Review individually before sharing.</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -600,6 +600,17 @@ function renderHeld(){
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
    <button type="button" class="admin-restore" data-held-add disabled>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`;
  }).join('')+'</div>';
+}
+function heldRecheckPanel(){
+ if(!held.totals?.sensitive)return '';
+ const counts=held.recheck;
+ if(!counts)return `<div class="held-group"><p><strong>Private review</strong><small>Check earlier holds for visible exposure using saved results. Nothing will be shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Recheck private photos</button></div>`;
+ const tabs={recheck:'No exposure flagged',flagged:'Exposure flagged',unverified:'Needs a manual check'};
+ return `<div class="held-group"><div><strong>Privacy recheck</strong>
+ <small>All photos stay private. Review each before sharing. Missing results and previous decisions stay separate.</small>
+ <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
+  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ </div></div>`;
 }
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;

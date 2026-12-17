@@ -365,6 +365,14 @@ for(const lang of ['en','uk']){
   form.elements={current:node('input')};
   dialog.showModal=()=>{dialog.open=true};
   dialog.close=()=>{dialog.open=false;dialog.onclose()};
+  vm.runInContext("held={totals:{sensitive:5}}",ctx);
+  assert.match(ctx.heldRecheckPanel(),lang==='uk'?/Повторно перевірити приватні фото/:/Recheck private photos/);
+  vm.runInContext("heldKind='recheck';held.recheck={recheck:2,flagged:1,unverified:2}",ctx);
+  const reviewPanel=ctx.heldRecheckPanel();
+  assert.match(reviewPanel,/data-import="recheck" aria-pressed="true"/);
+  assert.match(reviewPanel,lang==='uk'?/Оголеності не виявлено · 2/:/No exposure flagged · 2/);
+  assert.match(reviewPanel,/data-import="unverified"/);
+  vm.runInContext("heldKind='all';held=null",ctx);
   // Check senderLabel for named member, removed member, and missing sender.
   assert.equal(ctx.senderLabel({id:'anna',name:{en:'Anna',uk:'Анна'}}),lang==='uk'?'Надіслано: Анна':'Sent by Anna');
   assert.equal(ctx.senderLabel({removed:true}),lang==='uk'?'Надіслано видаленим учасником':'Sent by a removed member');

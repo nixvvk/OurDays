@@ -572,7 +572,7 @@ function renderHeld(){
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
  const more=c.unsure&&!held.totals?.sensitive&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Відкласти всі фото на перевірці (${c.unsure})</button>`:'';
- $('#held-groups').innerHTML=`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Пропущено точних дублікатів · ${held.exact||0}</strong><small>За весь час імпорту. Нічого робити не потрібно.</small></p></div>
+ $('#held-groups').innerHTML=heldRecheckPanel()+`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Пропущено точних дублікатів · ${held.exact||0}</strong><small>За весь час імпорту. Нічого робити не потрібно.</small></p></div>
 <div class="held-group" ${c.copy?'':'hidden'}><p><strong>Те саме зображення вже є в альбомі: ${c.copy}</strong><small>Збережено або надіслано двічі. Якщо їх відкласти, в альбомі нічого не зміниться.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Відкласти їх</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Інший кадр моменту, який уже є в альбомі: ${c.frame}</strong><small>Зроблено в межах хвилини від фото, яке є в альбомі. Кожен кадр додається за цим фото, з його людьми й місцем. Альбом і далі показує те саме фото, а додані кадри відкриваються зі значка серії на ньому.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Додати їх за їхніми фото</button></div>
 <div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Перш ніж додати фото</strong><small>Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.</small></p>${more}</div>`;
@@ -591,7 +591,7 @@ function renderHeld(){
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
-   ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>Перевірте окремо, перш ніж показати іншим.</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>Перевірте окремо, перш ніж показати іншим.</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -600,6 +600,17 @@ function renderHeld(){
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
    <button type="button" class="admin-restore" data-held-add disabled>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`;
  }).join('')+'</div>';
+}
+function heldRecheckPanel(){
+ if(!held.totals?.sensitive)return '';
+ const counts=held.recheck;
+ if(!counts)return `<div class="held-group"><p><strong>Приватна перевірка</strong><small>Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Повторно перевірити приватні фото</button></div>`;
+ const tabs={recheck:'Оголеності не виявлено',flagged:'Можлива оголеність',unverified:'Потрібна ручна перевірка'};
+ return `<div class="held-group"><div><strong>Повторна перевірка приватності</strong>
+ <small>Усі фото залишаються приватними. Перегляньте кожне перед публікацією. Фото без результатів і з попередніми рішеннями винесено окремо.</small>
+ <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
+  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ </div></div>`;
 }
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;

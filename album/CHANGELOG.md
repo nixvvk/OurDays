@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-17 — Compare old privacy holds without publishing
+
+Sort imports can compare pending automatic holds with direct exposure signals from current local readings. Missing evidence and previous decisions remain separate. The intake filter and publication checks are unchanged. Tested synthetic scores, unavailable and stale readings, sign-in, both languages and private access. No real photos were used. Requested by the owner. Implemented and reviewed by Astra. No deployment.
+
 ## 2026-12-17 — Select individually checked private uploads together
 
 A private card used to show a disabled checkbox even after opening it. In Sort imports, each opened photo can be confirmed as safe and selected. The service checks a separate session-bound confirmation for each private file and rejects the whole selection if one is missing. Checked with fictional uploads, including swapped confirmations, sign-in changes and undo. No household data used. Requested by the owner. Implemented and reviewed by Astra. No deployment.

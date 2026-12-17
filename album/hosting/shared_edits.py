@@ -2888,6 +2888,32 @@ class Admin:
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
               (stamp,'undo-import' if undo else 'hide-import','',batch,str(len(changed)),getattr(self.actor,'name','') or ''))
    return {'count':len(changed),**({} if undo else {'undo':token})}
+ def held_recheck(self,ids):
+  """Admin comparison only. No changes to the screener, training, or publication."""
+  try:from . import document_scores,screening,training_journal
+  except ImportError:import document_scores,screening,training_journal
+  uploads=self.store.uploads
+  reader=uploads.processing_handlers.get('nudity')
+  if not reader or not ids:return {}
+  with opened(self.store.db) as db:
+   saved=training_journal.rule(db,'nudity')
+   pending={'upload-'+i for i, in db.execute("""
+    SELECT id FROM upload_files WHERE status IN ('document','similar')
+    AND json_extract(payload,'$.privacy')='hold'
+    AND json_extract(payload,'$.privacyReview') IS NULL""") if i in ids}
+  rule=reader.read_rule(saved[1]) if saved else None
+  if not pending or rule is None:return {}
+  def current(photo):
+   # Check file stamps in one pass without reading image contents.
+   try:return document_scores.stamp(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
+   except (OSError,LookupError):return None
+  def verdict(photo,raw):
+   if (type(raw) is not dict or set(raw)!=set(screening.FIELDS)
+       or not all(type(v) in (float,int) and 0<=v<=1 for v in raw.values())):return None
+   flag=screening.classify(raw,rule.get('thresholds'),rule.get('reviewOffsets'))
+   return 'flagged' if flag=='hold' else 'recheck'
+  rows=reader.cache.all('nudity',reader.model,sorted(pending),current=current,classify=verdict)
+  return {photo[7:]:value for photo,value in rows.items()}
  def held_list(self,offset=0,limit=HELD_PAGE,category='all'):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
@@ -2911,9 +2937,22 @@ class Admin:
    with self.store.connect() as db:ordinary=docs.ordinary(db)
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
-  if category not in ('all','ordinary',*totals):raise ValueError('Invalid request')
-  unsure=[i for i in waiting if category=='all' or kind(i)==category or
-          (category=='ordinary' and i['id'] in ordinary and kind(i)=='document')]
+  checks=None
+  if gated and category in ('recheck','flagged','unverified'):
+   private={i['id'] for i in waiting if i.get('private')}
+   try:results=self.held_recheck(private)
+   except (sqlite3.Error,OSError,ValueError,RecursionError):results={}
+   checks={k:0 for k in ('recheck','flagged','unverified')}
+   unsure=[]
+   for item in waiting:
+    if item['id'] not in private:continue
+    verdict=results.get(item['id'],'unverified')
+    checks[verdict]+=1
+    if verdict==category:unsure.append(item)
+  else:
+   if category not in ('all','ordinary',*totals):raise ValueError('Invalid request')
+   unsure=[i for i in waiting if category=='all' or kind(i)==category or
+           (category=='ordinary' and i['id'] in ordinary and kind(i)=='document')]
   offset=max(0,min(int(offset),max(len(unsure)-1,0)))
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
@@ -2946,7 +2985,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
