@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Our Days features — From your first import to movie night</title>
-  <meta name="description" content="Compare the preview apps and the latest code. Learn how to bring in old folders, review names, keep photos private and watch together.">
+  <meta name="description" content="Compare the Preview 3.2 apps with the latest code. Learn how to bring in old folders, review names, keep photos private and watch together.">
   <meta name="theme-color" content="#fcfaf4">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ourdays.dev/features.html">
   <meta property="og:locale" content="en_GB">
   <meta property="og:locale:alternate" content="uk_UA">
   <meta property="og:title" content="Our Days features — From your first import to movie night">
-  <meta property="og:description" content="Compare the preview apps and the latest code. Learn how to bring in old folders, review names, keep photos private and watch together.">
+  <meta property="og:description" content="Compare the Preview 3.2 apps with the latest code. Learn how to bring in old folders, review names, keep photos private and watch together.">
   <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
   <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
@@ -62,13 +62,13 @@
           <h3>A few photos from a phone</h3>
           <p>Open your album address in the browser on your home Wi-Fi. Pick <strong>Add photos</strong>, choose the pictures, check the names and send. Anyone who can reach the album can see published photos.</p>
           <h3>Apple Photos, Google Takeout or folders on Mac</h3>
-          <p>Preview 3.1 runs on Apple Silicon with macOS 14 or newer. Choose a library, all the ZIP parts of one Takeout export, an extracted export or an ordinary folder. Check subfolders before you send. For a folder with no names, use the matching Preview 3.1 album.</p>
+          <p>Preview 3.2 runs on Apple Silicon with macOS 14 or newer. Choose a library, all the ZIP parts of one Takeout export, an extracted export or an ordinary folder. Check subfolders before you send. For a folder with no names, use the matching Preview 3.2 album.</p>
           <h3>Google Takeout or folders on Windows</h3>
           <p>On Windows x64, put every ZIP part from one Takeout export in the same folder and select that folder. You can also use an extracted export. Keep the matching JSON files. For an ordinary photo folder, mark who appears in each picture yourself.</p>
           <p>These are early builds. Mac uses an ad hoc signature and Windows is unsigned. Your system may block them. Start small and keep your originals.</p>
           <a class="textlink" href="./#join-album">Downloads and installation notes →</a>
-          <h3>Preview 3.1 guides</h3>
-          <p><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/docs/parts/mac-app.md">Mac guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/docs/parts/windows-app.md">Windows guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.1/album/dist/known-limits.txt">Known limits</a></p>
+          <h3>Preview 3.2 guides</h3>
+          <p><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.2/docs/parts/mac-app.md">Mac guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.2/docs/parts/windows-app.md">Windows guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.3.2/album/dist/known-limits.txt">Known limits</a></p>
         </div>
       </section>
       <section id="import" aria-labelledby="import-title">
@@ -77,14 +77,15 @@
         </div>
         <div>
           <h3>Start with names you already have</h3>
-          <p>Use your System Photo Library on Mac. In Our Days, click <strong>Browse…</strong> in the Apple Photos panel to select the library. For Takeout, keep all parts and their JSON files together. Photos can carry dates, locations and names you approve.</p>
-          <p>On Mac, paste the address in <strong>Rules</strong>. Match names to people in the album or choose <strong>New member</strong> during your first import. With trusted HTTPS, sign in once as an administrator to add all the proposed names before sending.</p>
+          <p>Use your System Photo Library on Mac. In Our Days, click <strong>Browse…</strong> in the Apple Photos panel to select the library. Use <strong>Choose photo folder…</strong> for ordinary photo files. For Takeout, keep all parts and their JSON files together. Photos can carry dates, locations and names you approve.</p>
+          <p>On Mac, paste the album address in <strong>Rules</strong>. Link a name to someone in the album, skip the card or check <strong>Create new member</strong> and choose a group. Creation is off by default.</p>
+          <p>Preview lists names you still need to decide on. <strong>Create all as new members</strong> selects just those names. You can go back to Rules to change them. Review your choices and sign in once as an administrator over trusted HTTPS to add the new members before sending.</p>
           <p>Choose a named pet directly. The extra search for dogs and cats is off by default. If you turn it on, photos found only by that search wait for an administrator.</p>
           <p>Use <strong>Keep out</strong> to exclude photos tagged with someone, even group shots. Check the preview because missing or incorrect tags can defeat this rule.</p>
           <h3>When no one is tagged</h3>
           <p>On Mac, choose a photo folder or include unlabelled Takeout pictures with valid metadata. Check all subfolders first. The server holds unresolved pictures privately until an administrator confirms them or an enabled, verified match qualifies. Update the server first if the app says this option is unavailable.</p>
           <h3>A new computer or a changed name</h3>
-          <p>Use <strong>Check for changes</strong> on Mac with administrator access over trusted HTTPS. Compare available files with the album by exact content, then review links and name changes separately. An edit, a missing original or a different export can prevent a match.</p>
+          <p>Use <strong>Check for changes…</strong> on Mac with administrator access over trusted HTTPS. Compare available files with the album by exact content, then review links and name changes separately. An edit, a missing original or a different export can prevent a match.</p>
         </div>
       </section>
       <section id="review" aria-labelledby="review-title">
@@ -108,7 +109,7 @@
           <h3>The whole year or just the two of you</h3>
           <p>Browse events and trips by year, place or person. Reopen a stack for the other takes. Choose a light, dark or Christmas album design. When a friend sends a missing picture, add it from your device and check the capture date.</p>
           <h3>From the sofa</h3>
-          <p>Open your album’s <code>/tv.html</code> on a compatible TV browser. Pick a trip, filter by name or try Surprise me. Remote support varies. The optional Samsung launcher is a developer preview tested on one Tizen 10 TV.</p>
+          <p>Open your album’s <code>/tv.html</code> on a compatible TV browser. Pick a trip, filter by name or try <strong>Surprise me</strong> as in the demo. Remote support varies. The optional Samsung launcher is a developer preview tested on one Tizen 10 TV.</p>
           <p>The TV shows one frame per stack. Choose a person and it shows a matching frame, even when the usual cover features someone else. Open the stack in the web album to compare all the shots.</p>
           <p>For a private connection, use built-in HTTPS (<code>--https</code>) and verify trust on each device. You can also supply your own certificate and key or use a reverse proxy on the album computer (<code>--proxy-url</code>). Some TVs cannot trust a home certificate.</p>
           <p>For relatives elsewhere, download the trip as a ZIP, check it and send it yourself. Keep the album on your home network. Test your backup before importing the whole archive.</p>
