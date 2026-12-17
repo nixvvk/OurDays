@@ -120,7 +120,43 @@ private func checkNewMembers() async throws {
     let album = try JSONDecoder().decode(AlbumInfo.self,from:wire.discovery)
     let review = try NameReview(address:"https://album.invalid", album:album) { try await wire.exchange($0) }
     let card = Person(id:"private-card",name:"Sky")
-    let proposal = try NewMember(card:card,group:"friends",library:"private-library")
+    let pet = Person(id:"pet",name:"Pebble",pet:true)
+    let other = Person(id:"other",name:"River")
+    let unnamed = Person(id:"unknown",name:"",unnamed:true)
+    let excluded = Person(id:"excluded",name:"Breeze")
+    let linked = Person(id:"linked",name:"Pine")
+    let cards = [card,pet,other,unnamed,excluded,linked]
+    var policy = Policy()
+    policy.rules = ["private-card":.include,"pet":.include,"other":.withOthers,
+                    "unknown":.include,"excluded":.exclude,"linked":.include]
+    policy.aliases["linked"] = "existing"
+    let legacy = try JSONEncoder().encode(policy)
+    precondition(!String(decoding: legacy,as: UTF8.self).contains("requestedGroups"))
+    policy = try JSONDecoder().decode(Policy.self,from:legacy)
+    precondition(cards.allSatisfy { policy.requestedGroup(for:$0) == nil })
+    do {
+        _ = try policy.memberRequests(for:[card], library:"private-library")
+        preconditionFailure("An unmatched name is not consent")
+    } catch TransferError.disabled {}
+    let none = await wire.actions
+    precondition(none.isEmpty)
+    policy.requestMember(card,group:"friends")
+    policy.requestAllUndecided(cards)
+    let groups = cards.map { policy.requestedGroup(for:$0) }
+    precondition(groups == ["friends","pets","family",nil,nil,nil])
+    let restored = try JSONDecoder().decode(Policy.self,from:JSONEncoder().encode(policy))
+    precondition(restored == policy)
+    let approved = try restored.memberRequests(for:[card,pet,other],library:"private-library")
+    precondition(approved.map { $0.group } == ["friends","pets","family"])
+    policy.rules[pet.id] = .exclude
+    policy.rules[pet.id] = .include
+    policy.forgetMemberChoice(other.id)
+    precondition(policy.requestedGroup(for:pet) == nil && policy.requestedGroup(for:other) == nil)
+    do {
+        _ = try policy.memberRequests(for:[card,other],library:"private-library")
+        preconditionFailure("Never send a partial decision")
+    } catch TransferError.disabled {}
+    let proposal = try policy.memberRequests(for:[card],library:"private-library")[0]
     precondition((try? NewMember(card:card,group:"pets",library:"private-library")) == nil)
     do { _ = try await review.addMembers([proposal]); fatalError() } catch TransferError.disabled {}
     try await review.login(name:"test",password:"fixture-only")

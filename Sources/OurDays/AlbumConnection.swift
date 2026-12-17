@@ -46,7 +46,6 @@ extension Wizard {
             address = next.address
             album = info
             if switched {
-                memberGroups = [:]
                 skippedCards = [:]
                 reviewDestination()
             }
