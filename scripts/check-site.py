@@ -336,7 +336,13 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         for version in re.findall(r"v[0-9.]+-preview[.][0-9.]+", raw_html):
             if version != release:
                 errors.append(f"{page_name}: unexpected preview version {version}")
+        for term in ("Tesseract", "--https"):
+            if term not in raw_html:
+                errors.append(f"{page_name}: missing setup detail {term}")
         if page_name in HOME:
+            notes = f"https://github.com/nixvvk/OurDays/releases/tag/{release}"
+            if not any(el["attrs"].get("href") == notes for el in p.elements):
+                errors.append(f"{page_name}: missing release notes for {release}")
             for asset in ("OurDays-macOS-arm64.zip", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
                 url = f"https://github.com/nixvvk/OurDays/releases/download/{release}/{asset}"
                 if not any(el["attrs"].get("href") == url for el in p.elements):
