@@ -16,6 +16,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Compact admin forms and headings
+- **What:** Admin headings use a smaller scale. The group menu and move controls have a separate row above names.
+- **Why:** The year selector style had enlarged ordinary dropdowns.
+- **Checked:** Shared styles and family controls in both languages on narrow and wide layouts.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Private review with visible previews
 - **What:** Opening Private review shows thumbnails and the count of eligible imports that can resume with one confirmation. All waiting keeps private thumbnails covered.
 - **Why:** An administrator already in this view can compare pictures without opening every preview or finding another tab for the group action.

@@ -3437,3 +3437,13 @@ for(const lang of ['en','uk']){
   assert.ok(docSplit[1].includes(expected('3, 1')),docSplit[1]);
  });
 }
+
+test('year display type stays scoped to the timeline, with ordinary family controls',()=>{
+ const shared=fs.readFileSync('dist/style.css','utf8'),admin=fs.readFileSync('dist/admin.css','utf8');
+ for(const match of shared.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+  if(match[1].trim().split(',').some(s=>s.trim()==='select'))assert.doesNotMatch(match[2],/var\(--serif\)|[4-9]\dpx\//);
+ }
+ assert.match(admin,/\.settings-language input,\.member-group-field select\{[^}]*font-size:1rem/);
+ assert.match(admin,/\.member-top-row\{[^}]*grid-column:1\/-1/);
+ assert.match(admin,/\.member-order-controls button\{[^}]*min-width:44px;min-height:44px/);
+});

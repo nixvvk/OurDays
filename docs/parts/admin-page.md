@@ -268,6 +268,8 @@ Events someone removed whole. The list holds events whose photos are in no live 
 
 #### Family (`#admin-members`)
 
+Each card starts with Group and the move buttons. The two name fields sit side by side on wider screens and stack on phones. Family uses the same compact form text as Album settings. The large year selector style is confined to the timeline.
+
 | Control | What it does | Undo |
 |---|---|---|
 | Person fields ("Person's name" per language, "Group", "Names in the photo library", "Birthday", "Person's code") | Edit one person. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
