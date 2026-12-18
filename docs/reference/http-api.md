@@ -691,6 +691,9 @@ Request `{"photo": "<file id>", "members": [...], "privacyChecked"?: true, "date
 #### POST /api/admin/held/confirm
 A signed-in administrator who opened this held image sends `{"photo": "<file id>", "privacyChecked": true}` after checking it. Returns a temporary `confirmation` scoped to this session and photo. It expires one hour after the preview or when the photo is acted on. This request never publishes a photo. Keep the confirmation in page memory only.
 
+#### POST /api/admin/held/resume-cleared
+After one administrator confirmation, send each entry from the recheck view's `resumeParts` with `confirmed: true`. Each includes a batch, a ticket and up to 24 photo IDs from finished imports. Revalidates the rule, files and decisions. Returns `{"resumed": 12, "added": 8}` for a portion with eight ready photos and four awaiting other checks. On a conflict (409) reload the recheck view. Completed portions stay committed. No training answers are recorded.
+
 #### POST /api/admin/held/add-many
 Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true, "confirmation"?}]}`, 1 to 96. All or none. Each private photo requires its own live confirmation. A blanket privacy flag cannot authorize a batch. Response `{"ok", "batch", "added", "events"}`.
 

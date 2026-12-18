@@ -357,6 +357,21 @@ for(const lang of ['en','uk']){
   ctx.window.AlbumSettings.members=[];
   assert.doesNotMatch(show(),/data-held-tag=|data-person=/);
  });
+ test(lang+' one confirmation covers cleared import pages only',async()=>{
+  const {ctx}=adminPage(lang);
+  ctx.document.querySelector=()=>({setAttribute(){},removeAttribute(){}});
+  vm.runInContext("heldKind='recheck';held={resumeParts:[{photos:['a']},{photos:['b']}]}",ctx);
+  const calls=[];
+  ctx.askAdmin=async()=>false;
+  ctx.api=async(path,payload)=>{calls.push({path,payload});return {resumed:1,added:0}};
+  ctx.load=async()=>{};ctx.toast=()=>{};
+  await ctx.resumeCleared();
+  assert.equal(calls.length,0);
+  ctx.askAdmin=async()=>true;
+  await ctx.resumeCleared();
+  assert.deepEqual(calls.map(c=>c.payload.photos[0]),['a','b']);
+  assert.ok(calls.every(c=>c.path==='/api/admin/held/resume-cleared'&&c.payload.confirmed));
+ });
  test(lang+' admin shows import senders and hides an import with count preview and undo',async()=>{
   const {ctx,links,html}=adminPage(lang);
   assert.match(html,/id="admin-imports"/);
@@ -377,7 +392,13 @@ for(const lang of ['en','uk']){
   vm.runInContext("held={totals:{sensitive:5}}",ctx);
   assert.match(ctx.heldRecheckPanel(),lang==='uk'?/Повторно перевірити приватні фото/:/Recheck private photos/);
   vm.runInContext("heldKind='recheck';held.recheck={recheck:2,flagged:1,unverified:2}",ctx);
+  assert.doesNotMatch(ctx.heldRecheckPanel(),/data-resume-cleared/);
+  vm.runInContext("held.resumeParts=[{photos:['a']},{photos:['b']}]",ctx);
   const reviewPanel=ctx.heldRecheckPanel();
+  assert.match(reviewPanel,lang==='uk'?/Відновити імпорт перевірених фото \(2\)/:/Resume cleared imports \(2\)/);
+  vm.runInContext("heldKind='flagged'",ctx);
+  assert.doesNotMatch(ctx.heldRecheckPanel(),/data-resume-cleared/);
+  vm.runInContext("heldKind='recheck'",ctx);
   assert.match(reviewPanel,/data-import="recheck" aria-pressed="true"/);
   assert.match(reviewPanel,lang==='uk'?/Оголеності не виявлено · 2/:/No exposure flagged · 2/);
   assert.match(reviewPanel,/data-import="unverified"/);

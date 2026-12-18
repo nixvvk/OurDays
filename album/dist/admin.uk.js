@@ -662,7 +662,7 @@ function renderHeld(){
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
-   ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>Перевірте окремо, перш ніж показати іншим.</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
    ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -676,12 +676,44 @@ function heldRecheckPanel(){
  if(!held.totals?.sensitive)return '';
  const counts=held.recheck;
  if(!counts)return `<div class="held-group"><p><strong>Приватна перевірка</strong><small>Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Повторно перевірити приватні фото</button></div>`;
+ const count=heldKind==='recheck'?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
  const tabs={recheck:'Оголеності не виявлено',flagged:'Можлива оголеність',unverified:'Потрібна ручна перевірка'};
  return `<div class="held-group"><div><strong>Повторна перевірка приватності</strong>
- <small>Усі фото залишаються приватними. Перегляньте кожне перед публікацією. Фото без результатів і з попередніми рішеннями винесено окремо.</small>
+ <small>Перевірка нічого не змінює. Позначені фото, знімки без результатів і попередні рішення залишаються приватними.</small>
  <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ ${count?'<button type="button" class="admin-restore" data-resume-cleared>Відновити імпорт перевірених фото ('+count+')</button><small role="status" id="resume-progress"></small>':''}
  </div></div>`;
+}
+async function resumeCleared(){
+ const snapshot=held,parts=snapshot?.resumeParts||[];
+ const total=parts.reduce((n,p)=>n+p.photos.length,0);
+ if(!total||heldKind!=='recheck')return;
+ if(!await askAdmin('held','Відновити імпорт перевірених фото ('+total+')?','Відновити імпорт',
+   'Це стосується всіх сторінок завершених імпортів. Родина побачить готові фото. Фільтр може пропустити оголеність. Документи, відсутні дані та непідтверджені імена потребують окремої перевірки.'))return;
+ if(snapshot!==held||heldKind!=='recheck')return;
+ await heldRun(async()=>{
+  let done=0,added=0;
+  const summary=()=>'Повернуто до імпорту · '+done+' / '+total+' · '+'Додано до альбому · '+added;
+  const progress=$('#resume-progress');
+  try{
+   for(const part of parts){
+    if(snapshot!==held||heldKind!=='recheck')return;
+    if(progress)progress.textContent=summary();
+    const result=await api('/api/admin/held/resume-cleared',{...part,confirmed:true});
+    done+=result.resumed;added+=result.added;
+    for(const id of part.photos){heldPeople.delete(id);heldSelected.delete(id);heldChecked.delete(id)}
+   }
+   toast(summary());
+  }catch(err){
+   if(snapshot===held)toast('Імпорт призупинено. Оновіть сторінку й перевірте решту фото. '+summary());
+  }finally{
+   if(snapshot===held){
+    heldOffset=0;
+    await load();
+   }
+  }
+ });
 }
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
@@ -728,7 +760,8 @@ function updateHeld(){
    const loaded=shown&&img.complete&&img.naturalWidth>0;
    card.querySelector('[data-held-confirm]').hidden=confirmed||!loaded;
    card.querySelector('[data-private-note]').textContent=confirmed?'Ви перевірили фото. Тепер його можна вибрати.':
-    shown&&!loaded?'Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.':'Перевірте окремо, перш ніж показати іншим.';
+    shown&&!loaded?'Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.':
+    heldKind==='recheck'&&held.resumeParts?.some(part=>part.photos.includes(id))?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.';
   }
   card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
  }
@@ -842,6 +875,7 @@ $('#admin-held').addEventListener('click',async ev=>{
    {danger:true,submit:()=>api('/api/admin/uploads/batches/'+encodeURIComponent(batchId)+'/discard',{})})){return}
   toast('Завантаження скасовано');await load();return;
  }
+ if(ev.target.closest('[data-resume-cleared]'))return resumeCleared();
  const category=ev.target.closest('[data-import]');
  if(category)return heldPage(0,heldLimit,category.dataset.import);
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);

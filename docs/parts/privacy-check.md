@@ -83,11 +83,13 @@ In "Sort imports" the held list has the categories "sensitive" (privacy flag), "
 
 Select **Sort imports → Recheck private photos**. The album compares saved local region readings for pending automatic holds with the current thresholds. It checks the source file stamps and reader model. It does not open image contents or run the models again.
 
-- **No exposure flagged** means no direct detection reached the threshold. Look at these pictures yourself before sharing. A missed detection is possible.
+- **No exposure flagged** means no direct detection reached the threshold. The filter can miss exposure. Review individually if in doubt.
 - **Exposure flagged** shows the pictures with a direct detection.
 - **Needs a manual check** includes missing or stale results, failed checks and previous administrator holds.
 
 No photo is released, dismissed, marked safe, or used to train the model by this comparison. All previews stay private. Document and screenshot checks still apply.
+
+To remove old automatic holds in one step, choose **No exposure flagged → Resume cleared imports** and check the count. This covers all pages of finished app imports, including photos you have not opened. Confirming can make photos with valid tags and dates visible to the family immediately. Documents, missing dates, uncertain names and scan-only pet matches stay in the normal review flow. The action does not supply training answers. It excludes unfinished uploads and manual holds. Closing the page stops after the current portion. Recheck to continue with the remaining photos. **Undo this step** returns the photos added directly by the last operation to private review.
 
 ### Pictures already in the album
 

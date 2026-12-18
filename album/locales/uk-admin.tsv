@@ -121,7 +121,14 @@ Privacy recheck	Повторна перевірка приватності
 No exposure flagged	Оголеності не виявлено
 Exposure flagged	Можлива оголеність
 Needs a manual check	Потрібна ручна перевірка
-All photos stay private. Review each before sharing. Missing results and previous decisions stay separate.	Усі фото залишаються приватними. Перегляньте кожне перед публікацією. Фото без результатів і з попередніми рішеннями винесено окремо.
+This check changes nothing. Flagged photos, missing results and previous decisions stay private.	Перевірка нічого не змінює. Позначені фото, знімки без результатів і попередні рішення залишаються приватними.
+Resume cleared imports (	Відновити імпорт перевірених фото (
+Resume import	Відновити імпорт
+Review here or resume cleared imports above.	Перегляньте тут або відновіть імпорт перевірених фото вище.
+This includes all pages of finished imports. Ready photos will be visible to the family. The filter can miss exposure. Documents, missing information and unconfirmed names still need review.	Це стосується всіх сторінок завершених імпортів. Родина побачить готові фото. Фільтр може пропустити оголеність. Документи, відсутні дані та непідтверджені імена потребують окремої перевірки.
+Returned to import ·	Повернуто до імпорту ·
+Added to album ·	Додано до альбому ·
+Import paused. Refresh and check the remaining photos.	Імпорт призупинено. Оновіть сторінку й перевірте решту фото.
 May be intimate	Можливо інтимне
 Name (for example, Mum)	Ім’я (наприклад, Мама)
 Names in the photo library, separated by commas	Імена у фототеці, через кому

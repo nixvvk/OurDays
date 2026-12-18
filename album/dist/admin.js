@@ -662,7 +662,7 @@ function renderHeld(){
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
-   ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>Review individually before sharing.</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
+   ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -676,12 +676,44 @@ function heldRecheckPanel(){
  if(!held.totals?.sensitive)return '';
  const counts=held.recheck;
  if(!counts)return `<div class="held-group"><p><strong>Private review</strong><small>Check earlier holds for visible exposure using saved results. Nothing will be shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Recheck private photos</button></div>`;
+ const count=heldKind==='recheck'?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
  const tabs={recheck:'No exposure flagged',flagged:'Exposure flagged',unverified:'Needs a manual check'};
  return `<div class="held-group"><div><strong>Privacy recheck</strong>
- <small>All photos stay private. Review each before sharing. Missing results and previous decisions stay separate.</small>
+ <small>This check changes nothing. Flagged photos, missing results and previous decisions stay private.</small>
  <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ ${count?'<button type="button" class="admin-restore" data-resume-cleared>Resume cleared imports ('+count+')</button><small role="status" id="resume-progress"></small>':''}
  </div></div>`;
+}
+async function resumeCleared(){
+ const snapshot=held,parts=snapshot?.resumeParts||[];
+ const total=parts.reduce((n,p)=>n+p.photos.length,0);
+ if(!total||heldKind!=='recheck')return;
+ if(!await askAdmin('held','Resume cleared imports ('+total+')?','Resume import',
+   'This includes all pages of finished imports. Ready photos will be visible to the family. The filter can miss exposure. Documents, missing information and unconfirmed names still need review.'))return;
+ if(snapshot!==held||heldKind!=='recheck')return;
+ await heldRun(async()=>{
+  let done=0,added=0;
+  const summary=()=>'Returned to import · '+done+' / '+total+' · '+'Added to album · '+added;
+  const progress=$('#resume-progress');
+  try{
+   for(const part of parts){
+    if(snapshot!==held||heldKind!=='recheck')return;
+    if(progress)progress.textContent=summary();
+    const result=await api('/api/admin/held/resume-cleared',{...part,confirmed:true});
+    done+=result.resumed;added+=result.added;
+    for(const id of part.photos){heldPeople.delete(id);heldSelected.delete(id);heldChecked.delete(id)}
+   }
+   toast(summary());
+  }catch(err){
+   if(snapshot===held)toast('Import paused. Refresh and check the remaining photos. '+summary());
+  }finally{
+   if(snapshot===held){
+    heldOffset=0;
+    await load();
+   }
+  }
+ });
 }
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
@@ -728,7 +760,8 @@ function updateHeld(){
    const loaded=shown&&img.complete&&img.naturalWidth>0;
    card.querySelector('[data-held-confirm]').hidden=confirmed||!loaded;
    card.querySelector('[data-private-note]').textContent=confirmed?'Checked by you. You can now select this photo.':
-    shown&&!loaded?'Wait for the photo to load. If it fails, refresh this page.':'Review individually before sharing.';
+    shown&&!loaded?'Wait for the photo to load. If it fails, refresh this page.':
+    heldKind==='recheck'&&held.resumeParts?.some(part=>part.photos.includes(id))?'Review here or resume cleared imports above.':'Review individually before sharing.';
   }
   card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
  }
@@ -842,6 +875,7 @@ $('#admin-held').addEventListener('click',async ev=>{
    {danger:true,submit:()=>api('/api/admin/uploads/batches/'+encodeURIComponent(batchId)+'/discard',{})})){return}
   toast('Upload discarded');await load();return;
  }
+ if(ev.target.closest('[data-resume-cleared]'))return resumeCleared();
  const category=ev.target.closest('[data-import]');
  if(category)return heldPage(0,heldLimit,category.dataset.import);
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);

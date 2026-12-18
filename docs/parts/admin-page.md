@@ -111,6 +111,7 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 |---|---|---|
 | Tabs "All waiting", "Private review", "Needs details", "Documents and screenshots" | Filter the waiting list. "Private review" and "Needs details" appear only when the privacy screening is set up. | n/a |
 | "Set them aside" (the same picture is already in the album) | Sets aside every held upload whose picture the album has. Asks first when more than one. | "Undo this step" |
+| "No exposure flagged" → "Resume cleared imports" | Confirm once to return matching photos across all pages of finished imports. The service rechecks each group via `POST /api/admin/held/resume-cleared`. Only ready photos are shared. | "Undo this step" returns immediately added photos to private review. Other checks continue independently. |
 | "Unfinished browser uploads" → "Discard upload" | Lists unfinished browser uploads from `GET /api/admin/uploads/batches` and discards a chosen upload via `POST /api/admin/uploads/batches/<batch>/discard` after confirmation, setting its pictures aside privately and clearing waiting files from that upload. | None |
 | "Add them behind their photos" (another frame of a moment the album shows) | Adds each such upload as another photo of the series behind the album photo it repeats, with its people and place. Asks first. | "Undo this step" |
 | "Set aside all waiting photos (N)" | Sets aside every waiting upload on all pages. Shown only when no private review is pending. Asks first. | "Undo this step" |
