@@ -404,6 +404,36 @@ for(const lang of ['en','uk']){
   ctx.window.AlbumSettings.members=[];
   assert.doesNotMatch(show(),/data-held-tag=|data-person=/);
  });
+ test(lang+' private review loads previews on entry, keeps them closed elsewhere and preserves confirmation',async()=>{
+  const {ctx}=adminPage(lang),nodes=new Map();
+  ctx.document.querySelector=k=>{if(!nodes.has(k))nodes.set(k,{});return nodes.get(k)};
+  ctx.page={available:true,members:[],counts:{unsure:1},totals:{unmatched:0,document:0,sensitive:1},
+    filtered:1,total:1,offset:0,page:48,recheck:{recheck:1,flagged:0,unverified:0},
+    resumeParts:[{photos:['p']}],unsure:[{id:'p',date:'',private:true,privacyResult:'recheck',thumb:'/thumb',full:'/full'}]};
+  const render=key=>{
+   ctx.mode=key;
+   vm.runInContext('heldKind=mode;held=page;renderHeld()',ctx);
+   return nodes.get('#held-unsure').innerHTML;
+  };
+  for(const key of ['sensitive','recheck','flagged','unverified']){
+   const grid=render(key);
+   assert.doesNotMatch(grid,/data-reveal|data-src=/);
+   assert.match(grid,/ src="\/thumb"/);
+   assert.match(grid,/data-held-pick disabled/);
+   assert.match(grid,/data-held-confirm hidden/);
+   assert.equal(ctx.heldRecheckPanel().includes('data-resume-cleared'),['sensitive','recheck'].includes(key));
+  }
+  assert.match(render('sensitive'),lang==='uk'?/Оголеності не виявлено/:/No exposure flagged/);
+  const versions=['all','document','unmatched'];
+  for(const key of versions){
+   const grid=render(key);
+   assert.match(grid,/data-reveal/);assert.match(grid,/ data-src="\/thumb"/);assert.doesNotMatch(grid,/ src="\/thumb"/);
+   assert.doesNotMatch(ctx.heldRecheckPanel(),/data-resume-cleared/);
+  }
+  ctx.page.resumeParts=[];
+  render('sensitive');
+  assert.doesNotMatch(ctx.heldRecheckPanel(),/data-resume-cleared/);
+ });
  test(lang+' one confirmation covers cleared import pages only',async()=>{
   const {ctx}=adminPage(lang);
   ctx.document.querySelector=()=>({setAttribute(){},removeAttribute(){}});
@@ -415,6 +445,7 @@ for(const lang of ['en','uk']){
   await ctx.resumeCleared();
   assert.equal(calls.length,0);
   ctx.askAdmin=async()=>true;
+  vm.runInContext("heldKind='sensitive'",ctx);
   await ctx.resumeCleared();
   assert.deepEqual(calls.map(c=>c.payload.photos[0]),['a','b']);
   assert.ok(calls.every(c=>c.path==='/api/admin/held/resume-cleared'&&c.payload.confirmed));

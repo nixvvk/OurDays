@@ -964,6 +964,8 @@ function heldLabels(){
  return labels;
 }
 function heldEligible(p){return !p.private||heldChecked.has(p.id)}
+function privateTab(kind){return ['sensitive','recheck','flagged','unverified'].includes(kind)}
+function resumeTab(kind){return kind==='sensitive'||kind==='recheck'}
 function renderHeld(){
  heldChecked.clear();
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
@@ -988,12 +990,18 @@ function renderHeld(){
  for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'У цій категорії нічого немає.':'';return}
- grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+held.unsure.map(p=>{
+ const showPreviews=privateTab(heldKind);
+ grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+
+  held.unsure.map(p=>heldCard(p,p.privacyResult||heldKind)).join('')+'</div>';
+ // The mixed private view has one category per photo. Only the chosen tab
+ // controls whether the browser loads previews.
+ function heldCard(p,heldKind){
   const suggested=(p.suggested||[]).filter(id=>labels.has(id));
+  const covered=p.private&&!showPreviews;
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Вибрати фото на перевірці"></label>
-   ${p.private?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
-   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
+   ${covered?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.printKind?`<strong>${p.printKind==='mono'?'Можливо, старе фото · обличчя на чорно-білому знімку':p.printKind==='sepia'?'Можливо, старе фото · обличчя на знімку в тонах сепії':'Фото без дати'}</strong>${p.printProof?'':'<small>Можна додати без імені й дати в розділі «Старі фото» або «Інші фото без дати».</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
@@ -1006,35 +1014,36 @@ function renderHeld(){
    <div class="held-people" role="group" aria-label="Хто на фото">${[...labels].map(([id,name])=>
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
    ${p.printProof?'</details>':''}<button type="button" class="admin-restore" data-held-add disabled>${p.printProof?'Додати до старих фото':'Додати до альбому'}</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`;
- }).join('')+'</div>';
+ }
 }
 function heldRecheckPanel(){
  if(!held.totals?.sensitive)return '';
  const counts=held.recheck;
  if(!counts)return `<div class="held-group"><p><strong>Приватна перевірка</strong><small>Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Повторно перевірити приватні фото</button></div>`;
- const count=heldKind==='recheck'?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
+ const count=resumeTab(heldKind)?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
  const tabs={recheck:'Оголеності не виявлено',flagged:'Можлива оголеність',unverified:'Потрібна ручна перевірка'};
  return `<div class="held-group"><div><strong>Повторна перевірка приватності</strong>
  <small>Перевірка нічого не змінює. Позначені фото, знімки без результатів і попередні рішення залишаються приватними.</small>
  <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
- ${count?'<button type="button" class="admin-restore" data-resume-cleared>Відновити імпорт перевірених фото ('+count+')</button><small role="status" id="resume-progress"></small>':''}
+ ${count?'<div class="resume-imports"><button type="button" class="primary" data-resume-cleared>Відновити імпорт перевірених фото ('+count+')</button><small>Поверніть до імпорту всі придатні фото без ознак оголеності з усіх сторінок. Вибирати їх окремо не потрібно. Готові фото побачить родина.</small></div><small role="status" id="resume-progress"></small>':
+   resumeTab(heldKind)&&counts.recheck?'<small>Разом можна відновити лише завершені імпорти. Решту фото перевірте окремо.</small>':''}
  </div></div>`;
 }
 async function resumeCleared(){
  const snapshot=held,parts=snapshot?.resumeParts||[];
  const total=parts.reduce((n,p)=>n+p.photos.length,0);
- if(!total||heldKind!=='recheck')return;
+ if(!total||!resumeTab(heldKind))return;
  if(!await askAdmin('held','Відновити імпорт перевірених фото ('+total+')?','Відновити імпорт',
    'Це стосується всіх сторінок завершених імпортів. Родина побачить готові фото. Фільтр може пропустити оголеність. Документи, відсутні дані та непідтверджені імена потребують окремої перевірки.'))return;
- if(snapshot!==held||heldKind!=='recheck')return;
+ if(snapshot!==held||!resumeTab(heldKind))return;
  await heldRun(async()=>{
   let done=0,added=0;
   const summary=()=>'Повернуто до імпорту · '+done+' / '+total+' · '+'Додано до альбому · '+added;
   const progress=$('#resume-progress');
   try{
    for(const part of parts){
-    if(snapshot!==held||heldKind!=='recheck')return;
+    if(snapshot!==held||!resumeTab(heldKind))return;
     if(progress)progress.textContent=summary();
     const result=await api('/api/admin/held/resume-cleared',{...part,confirmed:true});
     done+=result.resumed;added+=result.added;
@@ -1062,7 +1071,8 @@ function heldToolbar(labels){
  <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
  <button type="button" class="text-button" data-held-select>Вибрати всі доступні</button>
  <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
- <small id="held-explain" aria-live="polite"></small>
+ <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
+ ${privateTab(heldKind)?'<small>Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.</small>':''}
  <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Додати до старих фото':'Додати вибрані'}</button>
@@ -1101,11 +1111,12 @@ function updateHeld(){
    const confirmed=heldChecked.has(id),pick=card.querySelector('[data-held-pick]');
    pick.disabled=!confirmed;pick.parentElement.hidden=!confirmed;
    const img=card.querySelector('img'),shown=!card.querySelector('[data-reveal]');
+   if(shown&&!img.complete)img.onload=img.onerror=()=>{if(card.isConnected&&held)updateHeld()};
    const loaded=shown&&img.complete&&img.naturalWidth>0;
    card.querySelector('[data-held-confirm]').hidden=confirmed||!loaded;
    card.querySelector('[data-private-note]').textContent=confirmed?'Ви перевірили фото. Тепер його можна вибрати.':
     shown&&!loaded?'Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.':
-    heldKind==='recheck'&&held.resumeParts?.some(part=>part.photos.includes(id))?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.';
+    resumeTab(heldKind)&&held.resumeParts?.some(part=>part.photos.includes(id))?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.';
   }
   card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
  }
@@ -1140,9 +1151,13 @@ function renderHeldDrafts(){
  section.hidden=false;
 }
 async function loadHeld(){
+ const version=navigation,kind=heldKind;
  const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches');return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
- try{[held,heldDrafts]=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+heldKind),loadDrafts()])}
- catch(err){if(err.status!==404)throw err;held={available:false};heldDrafts=await loadDrafts()}
+ let result;
+ try{result=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+kind),loadDrafts()])}
+ catch(err){if(err.status!==404)throw err;result=[{available:false},await loadDrafts()]}
+ if(version!==navigation||kind!==heldKind)return;
+ [held,heldDrafts]=result;
  heldOffset=held.offset||0;
  const visible=new Set((held.unsure||[]).filter(p=>!p.private).map(p=>p.id));
  for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
@@ -1163,7 +1178,13 @@ async function heldPage(offset,limit,category=heldKind){
  }
  await heldRun(async()=>{
   heldSelected.clear();heldKind=category;heldOffset=offset;heldLimit=limit;
-  await loadHeld();$('#held-unsure').scrollIntoView({block:'start'});
+  const entering=held?.category!==category;
+  if(entering&&privateTab(held?.category))$('#held-unsure').replaceChildren();
+  await loadHeld();
+  if(activeTool==='held'&&category===heldKind){
+   const target=entering&&privateTab(category)?'#held-groups':'#held-unsure';
+   $(target).scrollIntoView({block:'start'});
+  }
  });
 }
 async function heldStep(action,photos){
@@ -1259,7 +1280,6 @@ $('#admin-held').addEventListener('click',async ev=>{
  }
  const card=ev.target.closest('.held-card');if(!card)return;
  if(ev.target.closest('[data-reveal]')){
-  card.querySelector('img').addEventListener('load',()=>{if(card.isConnected&&held)updateHeld()},{once:true});
   revealPhoto(card);return updateHeld();
  }
  if(ev.target.closest('[data-held-confirm]')){
@@ -4108,6 +4128,10 @@ async function openTool(move=false){
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
+ if(changed&&activeTool==='held'&&privateTab(heldKind)){
+  heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
+  $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
+ }
  if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;

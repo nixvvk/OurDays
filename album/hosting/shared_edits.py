@@ -3105,10 +3105,10 @@ class Admin:
     totals['undated']=len(prints)-totals['prints']
   checks=None
   parts=[]
-  if gated and category in ('recheck','flagged','unverified'):
+  if gated and category in ('sensitive','recheck','flagged','unverified'):
    private={i['id'] for i in waiting if i.get('private')}
    batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
-   try:results=self.held_recheck(private,parts if category=='recheck' else None,batch)
+   try:results=self.held_recheck(private,parts if category in ('sensitive','recheck') else None,batch)
    except (sqlite3.Error,OSError,ValueError,RecursionError):results={};parts=[]
    checks={k:0 for k in ('recheck','flagged','unverified')}
    unsure=[]
@@ -3116,7 +3116,7 @@ class Admin:
     if item['id'] not in private:continue
     verdict=results.get(item['id'],'unverified')
     checks[verdict]+=1
-    if verdict==category:unsure.append(item)
+    if category=='sensitive' or verdict==category:unsure.append(item)
   elif gated and category in ('prints','undated'):
    unsure=[i for i in waiting if i['id'] in prints and bool(prints[i['id']][0])==(category=='prints')]
   else:
@@ -3136,6 +3136,7 @@ class Admin:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if i.get('petFound'):card['petFound']=True
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
+   if checks is not None:card['privacyResult']=results.get(i['id'],'unverified')
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    if i['id'] in prints:

@@ -107,7 +107,7 @@ For a folder of prints, open **Sort imports → Old photos**. The server suggest
 
 Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
 
-Use **Recheck private photos** to sort earlier holds by current exposure signals. The private previews stay closed until you choose to view them. Nothing is published or changed by the comparison. See [Privacy check](privacy-check.md#recheck-earlier-imports).
+Open **Private review** to see private thumbnails and compare saved exposure results. These thumbnails also load in the three comparison tabs. In **All waiting** each private preview stays covered until you open it. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
 Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
 
@@ -120,11 +120,11 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | "Add them behind their photos" (another frame of a moment the album shows) | Adds each such upload as another photo of the series behind the album photo it repeats, with its people and place. Asks first. | "Undo this step" |
 | "Set aside all waiting photos (N)" | Sets aside every waiting upload on all pages. Shown only when no private review is pending. Asks first. | "Undo this step" |
 | "Previous page", "Next page", "Per page" | Page through cards (24, 48 or 96). Asks to clear a selection first. | n/a |
-| "Show private photo" | Reveals one private card. | n/a |
+| "Show private photo" | In All waiting, reveals one private card. | n/a |
 | Person buttons on a card, "Capture date" | Name who is in the photo; give a missing date. | n/a |
 | "Add to the album" | Adds one photo to the album with the chosen people. Needs at least one person and a date. Asks first and shows the photo. For a private photo the dialog asks you to confirm it is safe for everyone. | "Undo this step" |
 | "Set aside" | Sets one photo aside. Asks first only when several are selected. | "Undo this step" |
-| "Select all eligible", "Clear selection", "In every selected photo" | Select cards and tag them together. Open each private photo and choose “Safe to share · select” to include it. Select all eligible skips every unconfirmed private photo. Leaving the page clears these confirmations. | n/a |
+| "Select all eligible", "Clear selection", "In every selected photo" | Select cards and tag them together. Check each private photo and choose “Safe to share · select” to include it. Select all eligible skips every unconfirmed private photo. Leaving the page clears these confirmations. | n/a |
 | "Add selected" | Adds the selected photos with the chosen people. Asks first and requires you to confirm you checked for documents and screenshots. | "Undo this step" |
 | "Set aside selected" | Sets the selected photos aside. Asks first. | "Undo this step" |
 | "Undo this step" | Takes back the last step only (copies set aside, frames added, photos added or set aside). Frames hidden since then stay hidden. | The undo itself has none |

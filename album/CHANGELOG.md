@@ -9,6 +9,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Private review with visible previews
+- **What:** Opening Private review shows thumbnails and the count of eligible imports that can resume with one confirmation. All waiting keeps private thumbnails covered.
+- **Why:** An administrator already in this view can compare pictures without opening every preview or finding another tab for the group action.
+- **Checked:** Synthetic mixed holds, navigation, cancellation, individual approvals, current receipts and both languages. No family data or model downloads.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Review old family prints before sharing
 - **What:** Sort imports suggests undated black-and-white and sepia prints with a detected face. Administrators can review other undated imports, approve selected photos without names, and add names later. The album shows an Old photos shortcut before the years. Fix dates starts with undated pictures across events, with a separate option to browse by year.
 - **Why:** Scans may have neither a date nor a known name. A suggestion or a face confirmation alone must keep an undated folder import private.
