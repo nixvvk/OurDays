@@ -6477,6 +6477,28 @@ class HeldInboxTests(AdminBase):
   if count>=5:worker.cache.erase('upload-'+ids[4])
   return ids
 
+ def test_private_tab_returns_a_read_only_comparison_and_one_batch_action(self):
+  ids=self.held_recheck_import()
+  path='/api/admin/held'
+  self.assertEqual(self.request(path+'?category=sensitive')[0],401)
+  self.login()
+  before=[self.state(i) for i in ids]
+  all_photos=self.request(path+'?category=all')[1]
+  self.assertNotIn('resumeParts',all_photos)
+  self.assertTrue(all('privacyResult' not in p for p in all_photos['unsure']))
+  private=self.request(path+'?category=sensitive')[1]
+  self.assertEqual([self.state(i) for i in ids],before)
+  self.assertEqual(private['recheck'],dict(recheck=3,flagged=1,unverified=1))
+  verdicts={p['id']:p['privacyResult'] for p in private['unsure']}
+  self.assertEqual([verdicts[i] for i in ids],['recheck','flagged','recheck','recheck','unverified'])
+  part,=private['resumeParts']
+  self.assertEqual(set(part['photos']),{ids[0],ids[2],ids[3]})
+  self.assertEqual(self.request(path+'/resume-cleared',dict(part,confirmed=True))[1],dict(resumed=3,added=1))
+  for i in (ids[1],ids[4]):
+   self.assertEqual(self.state(i),before[ids.index(i)])
+   self.assertEqual(self.request('/api/upload-media/'+i+'/thumb',raw=True)[0],404)
+  self.assertEqual(self.request(path+'?category=sensitive')[1]['resumeParts'],[])
+
  def test_resume_recheck_keeps_all_other_gates_and_restores_hold_on_undo(self):
   from hosting.people_input import awaiting
   ids=self.held_recheck_import()

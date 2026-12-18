@@ -125,6 +125,9 @@ main language	основна мова
 Mark none to keep	Не залишати жодного
 Check earlier holds for visible exposure using saved results. Nothing will be shared.	Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.
 Recheck private photos	Повторно перевірити приватні фото
+To select a photo individually, confirm it is safe to share.	Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.
+Return all eligible photos with no exposure flagged across all pages. No selection needed. Ready photos will be visible to the family.	Поверніть до імпорту всі придатні фото без ознак оголеності з усіх сторінок. Вибирати їх окремо не потрібно. Готові фото побачить родина.
+Only finished imports can resume together. Check the remaining photos individually.	Разом можна відновити лише завершені імпорти. Решту фото перевірте окремо.
 Privacy recheck	Повторна перевірка приватності
 No exposure flagged	Оголеності не виявлено
 Exposure flagged	Можлива оголеність
