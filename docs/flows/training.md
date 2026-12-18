@@ -89,7 +89,7 @@ Review [recurring faces](people.md#review-other-faces) that appear at several ev
 
 ### Automatic names
 
-A blind check for [one person](people.md#turn-on-names-for-one-person) needs at least 100 independent answers and no mistakes. The administrator still chooses whether to turn it on. Removing a mistaken system name pauses that person. Library tags stay in place.
+A blind check for [one person](people.md#turn-on-names-for-one-person) needs at least 100 independent answers, no mistakes and a 95% upper error bound of at most 1%. Choose automatic application before starting or turn it on after a pass. Removing a mistaken system name pauses that person. Library tags stay in place.
 
 ### Forget a person
 

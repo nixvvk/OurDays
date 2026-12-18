@@ -2,6 +2,24 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-18 — Personal rounds and permission before verification
+- **What:** The admin page tracks discovery answers in personal rounds and waits for updated suggestions. In the service, a successful fixed check can apply names with prior permission. New automatic names require a per-person upper error bound of 1% or less.
+- **Why:** The first group could look like the end of training while the reader was still working. A round counter cannot establish accuracy.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
+## 2026-12-18 — Resume cleared imports
+- **What:** In Sort imports, confirm one return across pages after rechecking private uploads. The service revalidates the preview and preserves independent holds.
+- **Why:** Old automatic flags left cleared photos waiting for individual decisions.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
+## 2026-12-18 — Confirm pets in face groups
+- **What:** The admin page lists pets. The local reader uses confirmed pet examples for separate suggestions that always require a decision.
+- **Why:** A group containing a pet could only be assigned to a person or dismissed.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-17 — Match the album and importers for Preview 3.2
 
 An unmatched name on Mac used to default to a new member. Creation now requires an explicit choice and administrator sign-in. Preview lists unresolved cards and lets the user mark the remaining names together. Tested with fictional cards in English and Ukrainian, including cancellation, saved choices and switching albums. A real Windows desktop and private photo libraries were outside these checks. Requested by the owner. Implemented and reviewed by Astra. No server deployment.

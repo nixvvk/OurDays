@@ -146,12 +146,9 @@ class Live:
                 if photo not in pending or member not in (pets if action == 'pet' else members):
                     continue
                 if rule is not None:
-                    # Releasing an unseen upload needs stronger evidence than
-                    # suggesting a name on an already shared photo.
+                    # Apply the same independent accuracy check on both paths.
                     if (member,rule) not in audited:
-                        stats = face_audit.status(db,member,rule)
-                        audited[member,rule] = (stats['checked'] >= 100 and stats['errors'] == 0
-                            and stats['bound'] is not None and stats['bound'] <= .01)
+                        audited[member,rule] = face_audit.qualified(db,member,rule)
                     if not audited[member,rule]:
                         continue
                 item = pending[photo][1]

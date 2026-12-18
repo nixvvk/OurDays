@@ -9,7 +9,7 @@ verified: f4e97d8
 
 # People flow
 
-A photo gets a person's name in four ways: from the photo library's own tags, from the person who imports or uploads it, by an administrator's explicit confirmation of a face, or by an administrator tagging an upload by hand. The album never adds a name by itself. Face suggestions come only from the optional [recognition worker](../parts/recognition.md), and each one waits for a person to say yes.
+A photo gets a person's name in four ways: from the photo library's own tags, from the person who imports or uploads it, by an administrator's explicit confirmation of a face, or by an administrator tagging an upload by hand. The [recognition worker](../parts/recognition.md) can also propose missing names. A system name requires per-person consent and an independent accuracy check.
 
 ## Who and goal
 
@@ -19,7 +19,7 @@ An administrator who wants the family filter ("Anna", "Leo") to find more photos
 
 - The family list exists in "Family" on the admin page. Each member has a name in the album's main language and "photo-library names" (aliases): the names the family's photo apps use for that person, for example "Hanna" for Anna. Two members cannot share an alias.
 - For suggestions: the optional index is built (`recognition.build_index`) and the album was restarted. Without an index the People tools stay hidden. See [recognition worker](../parts/recognition.md).
-- Pets are family members of kind `pet`. They never appear in People review.
+- Pets are family members of kind `pet`. Choose one under **Pets** when confirming a group. Pet examples only inform pet suggestions. The reader can miss animals. Each pet name needs manual confirmation.
 - Optional: a birth year or full date per person ("Family" page). Photos taken before it never get that person suggested.
 
 ## Private input for the second reader
@@ -58,7 +58,7 @@ The album names only the examples you selected. Use the one-person review to che
 
 ### Qualification for automatic names
 
-A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and an upper error bound of about 3% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. A pass by itself leaves automatic naming off. Follow-up checks prefer pictures outside the sample. Rejecting a system name during a repeat check removes that name immediately. The check still runs to the end of its fixed sample. A later arrival or a changed face needs separate evidence.
+A blind check applies to one person, one rule and a fixed set of eligible faces. It needs at least 100 answers and a one-sided 95% upper error bound of 1% or less. A wrong or unsure answer prevents a pass. The result appears after the whole sample has been answered. Select **Apply this name automatically if the check passes** before starting to apply that name to the eligible photos in the checked set on success. You can cancel this permission during the check. Otherwise enable the name yourself after a pass. These checks are separate from training. For example, 1,000 candidates need 238 definite, correct answers. Follow-up checks prefer pictures outside the sample. Rejecting a system name during a repeat check removes that name immediately. The check still runs to the end of its fixed sample. A later arrival or a changed face needs separate evidence.
 
 ### Choosing independent examples
 
@@ -66,7 +66,7 @@ The check skips scenes used for learning. It takes at most one face per person a
 
 ### Turn on names for one person
 
-An administrator starts the check in People and answers ten at a time. Come back later to finish it. A pass lets you enable automatic names for this person. You can turn the switch off again. When you switch it off, a check pauses or the rule loses permission, its automatic names disappear from family views on refresh. Administrators can still review them. Enabling the same qualified rule again restores eligible names. Library tags and names you confirmed stay visible. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal at the same face position. Losing the checked rule turns the switch off.
+An administrator opens **Check accuracy and automatic naming** in personal rounds or **Automatic naming** in Training. Answer up to ten at a time. You can come back later. If you opted in, a pass applies this name automatically. Otherwise you can enable it yourself. You can turn the switch off again. When you switch it off, a check pauses or the rule loses permission, its automatic names disappear from family views on refresh. Administrators can still review them. Enabling the same qualified rule again restores eligible names. Library tags and names you confirmed stay visible. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal at the same face position. Losing the checked rule turns the switch off.
 
 Check up to five randomly selected additions after a pass. One confirmed mistake pauses automatic naming for this person. An unavailable item during qualification cannot be replaced with an easier case.
 
@@ -133,7 +133,7 @@ A suggestion is dropped if the name is already confirmed on that photo, was reje
 | Opens a card. Optionally opens a full photo to see the highlighted face. Unticks wrong faces. Chooses the name in the list. Presses "Confirm selected". | `POST /api/admin/people/decide` with `action: confirm`. Requires a member that exists, at most one face per photo, and that the photo does not already have that member confirmed. Saves the face position (`person_face`) and the choice in one transaction. |
 | Continues. | The next queue uses the new example. No model is trained or downloaded. |
 
-Quick setup limits (`PeopleReview.guide`): ten groups a round (`ROUND_SIZE`), three normal rounds (`NORMAL_ROUNDS`), five at most (`MAX_ROUNDS`). People with 24 or more confirmed faces from 6 or more events leave the rotation. A person with fewer than 3 events gets "seed" cards first, then "missing" (photos not yet tagged with that name), then "era" (a new five-year period). An extra round is offered only if the last one added a name or covered at least three new person-and-event pairs.
+Quick setup limits (`PeopleReview.guide`): ten groups a round (`ROUND_SIZE`), three normal rounds (`NORMAL_ROUNDS`), five at most (`MAX_ROUNDS`). After 24 confirmed faces from 6 events, training focuses on uncertain matches. This is a question budget, not proof of accuracy. A person with fewer than 3 events gets "seed" cards first, then "missing" (photos not yet tagged with that name), then "era" (a new five-year period). An extra round is offered only if the last one added a name or covered at least three new person-and-event pairs.
 
 ### 4. Reject, postpone, "not a family member"
 
@@ -151,7 +151,7 @@ Quick setup limits (`PeopleReview.guide`): ten groups a round (`ROUND_SIZE`), th
 | Opens "Find a relative". | Shows 12 groups at a time of recurring faces with no proposed name (`cards['discover']`), best-covered first. A group needs at least two faces that are not reference anchors. |
 | Opens a group, unticks faces that are not the same person. | |
 | If the person is not in "Family": types a name in "New relative’s name" and presses "Add to family". | `POST /api/admin/people/relative` appends a member with a new code `person-<12 hex>`, the name in the main language and no aliases. Adding a name tags nothing. The page asks for confirmation first. |
-| Chooses the name and presses "Confirm selected". | Same as step 3. In this view only `confirm`, `dismiss` and `later` are allowed. |
+| Chooses the name and presses "Confirm selected". | A confirmed human group counts once toward personal rounds. While suggestions update, the page waits and retries the read. No more questions can mean there are too few examples. Use **Check accuracy and automatic naming** for the selected person. In this view only `confirm`, `dismiss` and `later` are allowed. |
 | Chooses a person under "Follow up on one person" and presses "Review matches". | Opens the `focus` view: short rounds for that one person. It confirms only that person. Rounds count with the family rounds, so the limit is five in total. |
 
 ### 6. Face checks (optional)

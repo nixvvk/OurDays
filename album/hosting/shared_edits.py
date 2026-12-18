@@ -1509,6 +1509,9 @@ class PeopleReview:
    self.waiting_index=sum(p.startswith('upload-') and p not in indexed for p in visible)
    self.frames={i:(p,c) for i,p,c in db.execute('SELECT id,photo,cluster FROM face') if p in visible}
    self.anchors={i:sole[p] for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE strong=1 AND detections=1') if p in sole}
+   self.named_boxes={i for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE detections=1') if p in sole}
+   if self.second:
+    self.named_boxes.update(i for i, in db.execute('SELECT id FROM face WHERE example IS NOT NULL'))
    self.hints={}
    for query,refs,score,gap in db.execute('SELECT query,group_concat(ref),score,gap FROM hint GROUP BY query HAVING count(*)=3'):
     if query in self.frames:
@@ -1557,7 +1560,8 @@ class PeopleReview:
   for m,e in fresh:events[m].add(e)
   # Prefer a reliable first example. Then look for missing tags and
   # distinct years. Rotate across people even if the last answer was No.
-  targets={m for m in self.members if by_member[m]<24 or len(events[m])<6}
+  seeded={m for m in self.members if by_member[m]>=24 and len(events[m])>=6}
+  targets=set(self.members)-seeded
   # Limit short setup across both entry points. Switching to one person
   # must not start another five rounds after five family rounds for them.
   if self.second:
@@ -1568,20 +1572,29 @@ class PeopleReview:
   else:
    targets={m for m in targets if in_round[m] or
             self.family_rounds.get(m,0)+self.focus_rounds.get(m,0)<self.MAX_ROUNDS}
+  targets-=self.verifying
   best={}
   unknown=None
   candidates=set()
   for row in self.cards['next']:
    _,m,ids,learned=row
    cluster=self.frames[ids[0]][1]
-   if cluster in touched and not focus:continue
+   if cluster in touched or self.refreshing:
+    # Other faces explicitly leaves unselected boxes for this person's
+    # follow-up. Those links come from the decision, not a stale prediction.
+    if not focus or m!=focus:continue
+    ids=tuple(i for i in ids if self.follow.get(i)==focus)
+    if not ids:continue
    if not m:
     # A recurring unnamed face is useful when a library lacks a person.
     occasions={self.context[i][0] for i in ids}
     if len(ids)>=2 and (unknown is None or len(occasions)>unknown[0]):unknown=(len(occasions),row)
     continue
    if m not in targets:continue
-   eligible=[i for i in ids if quality.get(i,0)>=.40]
+   # Stop asking about routine matches once the gallery is diverse.
+   # The audit is independent. A confident suggestion is never a label.
+   eligible=[i for i in ids if quality.get(i,0)>=.40 and
+             (m not in seeded and m not in self.automatic or quality[i]<.70)]
    if not eligible:continue
    seed=len(events[m])<3
    missing=[i for i in eligible if m not in self.tagged[self.frames[i][0]]]
@@ -1626,6 +1639,8 @@ class PeopleReview:
             (current+prior<self.NORMAL_ROUNDS or new_names or new_events>=3))
   remaining=min(self.ROUND_SIZE-used,len(candidates)) if picked and not full else 0
   ready=not remaining and (not more or current+prior>=self.NORMAL_ROUNDS)
+  if self.refreshing and not remaining:
+   ready=more=False
   info={'number':current,'prior':prior,'normal':self.NORMAL_ROUNDS,'max':self.MAX_ROUNDS,
                'size':self.ROUND_SIZE,'used':used,'remaining':remaining,
                'ready':ready,'more':more,'newNames':new_names,'events':new_events,
@@ -1657,8 +1672,19 @@ class PeopleReview:
    reserved={i for i, in db.execute('SELECT face FROM person_system UNION SELECT face FROM person_rejected UNION SELECT face FROM person_forgotten')}
    proposals={}
    current=self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,)
+   self.refreshing=self.second and not current
+   self.automatic=set()
+   self.verifying=set()
    if current:
     proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
+    rules={m:summary.get('auditKey') for m,summary in json.loads(db.execute('SELECT data FROM people.summary').fetchone()[0]).items()}
+    for m,rule,status,on in db.execute("SELECT member,rule,state,enabled FROM person_audit WHERE state IN ('passed','running')"):
+     if rules.get(m)!=rule:continue
+     if status=='running':self.verifying.add(m)
+     elif on==1:self.automatic.add(m)
+    # Keep blind verification candidates out of the training queues.
+    reserved.update(i for i,m,r in db.execute('''SELECT face,member,rule FROM person_sample
+      JOIN person_audit USING(member,rule) WHERE state='running' ''') if rules.get(m)==r)
    votes={}
    pet_votes={}
    for ref,(action,m,_,_,_) in choices.items():
@@ -1758,14 +1784,20 @@ class PeopleReview:
   self.choices=choices
   self.confirmed=confirmed
   self.quality=quality
+  self.touched=touched
+  self.follow={i:m for i,(act,m) in held_groups.items() if act=='follow' and i not in choices}
   self.guided,self.cards['guided']=self.guide(steps,quality,touched)
   # One representative per recurring group. A single tagged face in a
   # single-face photo already has a name, even without a match suggestion.
   recurring=[]
+  seen=set(touched)
   for _,m,ids,_ in cards['next']:
-   if m:continue
-   unknown=tuple(i for i in ids if i not in self.anchors)
+   if self.refreshing:break
+   cluster=self.frames[ids[0]][1]
+   if m or cluster in seen:continue
+   unknown=tuple(i for i in ids if i not in self.named_boxes)
    if len(unknown)<2:continue
+   seen.add(cluster)
    occasions=len({self.context[i][0] for i in unknown})
    recurring.append(((occasions,len(unknown),-unknown[0]),'',unknown,False))
   self.cards['discover']=sorted(recurring,reverse=True)
@@ -1833,7 +1865,7 @@ class PeopleReview:
     if person not in self.members or offset:raise ValueError('Invalid request')
     with self.store.connect() as db:
      steps=db.execute('SELECT batch,round,action,target FROM person_focus_step WHERE target=? ORDER BY batch',(person,)).fetchall()
-    guided,rows=self.guide(steps,self.quality,set(),person)
+    guided,rows=self.guide(steps,self.quality,self.touched,person)
    else:
     if view not in self.cards:raise ValueError('Invalid request')
     if (view=='guided' and (person or offset)) or (view=='discover' and person):raise ValueError('Invalid request')
@@ -1849,17 +1881,19 @@ class PeopleReview:
    if batch:
     with self.store.connect() as db:
      step=db.execute('SELECT round FROM person_round_step WHERE batch=?',(batch,)).fetchone()
-     target=db.execute('SELECT round,target FROM person_focus_step WHERE batch=?',(batch,)).fetchone()
+     target=db.execute('SELECT round,target,action FROM person_focus_step WHERE batch=?',(batch,)).fetchone()
      mixed=db.execute('SELECT position FROM person_check WHERE batch=?',(batch,)).fetchone()
     if (view=='checks')!=bool(mixed):batch=0
     if mixed and (not checks or mixed[0]//self.ROUND_SIZE+1!=checks['number']):batch=0
     if step and step[0]!=self.guided['number']:batch=0
-    if target and (view!='focus' or target!=(guided['number'],person)):batch=0
+    if target and not (view=='discover' and target[2]=='discover') and (view!='focus' or target[:2]!=(guided['number'],person)):batch=0
    stats={m:0 for m in self.members}
    for action,m,*_ in self.choices.values():
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
            'counts':self.counts,'checks':checks,'waitingIndex':self.waiting_index,'examples':stats,'undo':batch,'card':None,'guided':guided}
+   result['refreshing']=self.refreshing and (view in ('discover','guided') or (view=='focus' and not rows))
+   result['canVerify']=self.second and not self.refreshing and view=='focus'
    if self.pets:
     result['pets']={k:dict(name=m['name'],examples=0) for k,m in self.pets.items()}
     for action,m,*_ in self.choices.values():
@@ -1955,9 +1989,17 @@ class PeopleReview:
     elif view=='focus':
      db.execute('INSERT INTO person_focus_step VALUES(?,?,?,?)',
                 (batch,state['guided']['number']+int(action=='advance'),action,person))
+    elif view=='discover' and action=='confirm' and not pet:
+     # One named group is one answer, regardless of how many boxes were
+     # selected. Resume the same personal budget after navigation or restart.
+     number,used=db.execute('''SELECT round,sum(action!='advance') FROM person_focus_step
+       WHERE target=? GROUP BY round ORDER BY round DESC LIMIT 1''',(member,)).fetchone() or (1,0)
+     number+=int(used>=self.ROUND_SIZE)
+     if number+self.family_rounds.get(member,0)<=self.MAX_ROUNDS:
+      db.execute("INSERT INTO person_focus_step VALUES(?,?,'discover',?)",(batch,number,member))
     elif view=='guided' and not pet:
      advance=action=='advance'
-     target='' if advance else state['card']['member']
+     target='' if advance else member if action=='confirm' else state['card']['member']
      db.execute('INSERT INTO person_round_step VALUES(?,?,?,?)',
                 (batch,self.guided['number']+int(advance),action,target))
     for i in ids:

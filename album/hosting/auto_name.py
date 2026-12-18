@@ -12,7 +12,7 @@ else:
 
 def checkpoint(db, generation, rules, pools):
     generation(db)
-    enabled = db.execute('SELECT member,rule FROM person_audit WHERE enabled=1').fetchall()
+    enabled = db.execute('SELECT member,rule FROM person_audit WHERE enabled!=0').fetchall()
     db.executemany('UPDATE person_audit SET enabled=0 WHERE member=? AND rule=?',
                    ((m,r) for m,r in enabled if rules.get(m)!=r))
     for m,rule in rules.items():
@@ -21,7 +21,7 @@ def checkpoint(db, generation, rules, pools):
         pending = db.execute("""SELECT s.face,s.photo FROM person_sample s
                     JOIN person_audit a USING(member,rule)
                     WHERE s.member=? AND s.rule=? AND a.state='running'
-                    AND s.number<a.planned AND s.answer IS NULL""",(m,rule))
+                    AND (a.enabled=? OR (s.number<a.planned AND s.answer IS NULL))""",(m,rule,audit.AFTER_PASS))
         if any(pools[m].get(i) != p for i,p in pending):
             db.execute("""UPDATE person_audit SET state='insufficient',enabled=0
                        WHERE member=? AND rule=?""",(m,rule))
@@ -191,13 +191,22 @@ def request(admin, action, member, payload=None, *, offset=0):
                 if action=='audit':
                     if status(member)['remaining']<100:
                         raise FileExistsError
-                    audit.start(db,member,rule,pools[member])
+                    audit.start(db,member,rule,pools[member],apply_after=payload.get('applyAfter',False))
                 elif action=='toggle':
                     audit.toggle(db,member,rule,payload.get('enabled'))
                     if payload['enabled']:
                         audit.install(db,member,rule,pools[member])
                 elif action=='check':
+                    # Consent is bound to the exact person and fixed population.
+                    # Never silently replace a missing sampled face at the last page.
+                    check = status(member)
+                    if check['state']=='running' and check['applyAfter']:
+                        cohort = db.execute('SELECT face,photo FROM person_sample WHERE member=? AND rule=?',(member,rule))
+                        if any(pools[member].get(i)!=p for i,p in cohort):
+                            raise FileExistsError
                     audit.check(db,member,rule,answers,visible=visible)
+                    if check['applyAfter'] and audit.enabled(db,member,rule):
+                        audit.install(db,member,rule,pools[member])
                 elif action=='remove':
                     audit.remove(db,member,int(face))
                 else:

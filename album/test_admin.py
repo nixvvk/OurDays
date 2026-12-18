@@ -28,11 +28,30 @@ class FaceAuditTests(unittest.TestCase):
   self.a.check(self.db,'m','r',[(i,kind) for i,p in group])
  def status(self):
   return self.a.status(self.db,'m','r')
+ def finish(self):
+  for _ in range(31):
+   if self.status()['state']!='running':return
+   self.answer()
+  self.fail('audit did not finish')
+ def test_advance_consent_cannot_override_a_wrong_or_unsure_answer(self):
+  a,db=self.a,self.db
+  with self.assertRaises(ValueError):a.start(db,'m','r',self.pool,apply_after='yes')
+  for answer in ('no','unsure'):
+   a.start(db,'m','r',self.pool,apply_after=True)
+   self.assertTrue(self.status()['applyAfter'])
+   group=a.page(db,'m','r')
+   a.check(db,'m','r',[(i,answer if not n else 'yes') for n,(i,_) in enumerate(group)])
+   self.finish()
+   self.assertEqual(self.status()['state'],'insufficient')
+   self.assertFalse(self.status()['applyAfter'])
+   self.assertFalse(a.enabled(db,'m','r'))
+   a.install(db,'m','r',self.pool)
+   self.assertIsNone(db.execute('SELECT 1 FROM person_system').fetchone())
  def test_freeze_check_enable_then_pause(self):
   a,db=self.a,self.db
   with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
   a.start(db,'m','r',self.pool)
-  self.assertEqual(self.status()['planned'],100)
+  self.assertEqual(self.status()['planned'],238)
   with self.assertRaises(FileExistsError):a.start(db,'m','r',self.pool)
   first=a.page(db,'m','r')
   self.assertEqual(len(first),10)
@@ -42,8 +61,8 @@ class FaceAuditTests(unittest.TestCase):
   self.assertIsNone(self.status()['bound'])
   self.assertEqual(a.status(db,'m','new')['state'],'none')
   with self.assertRaises(FileExistsError):a.toggle(db,'m','r',True)
-  self.answer()
-  self.assertEqual(self.status()['bound'],.028)
+  self.finish()
+  self.assertEqual(self.status()['bound'],.01)
   self.assertFalse(a.enabled(db,'m','r'))
   a.toggle(db,'m','r',True)
   self.assertFalse(a.enabled(db,'m','new'))
@@ -60,7 +79,7 @@ class FaceAuditTests(unittest.TestCase):
  def test_recheck_can_reject_an_existing_system_name(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)
-  for _ in range(10):self.answer()
+  self.finish()
   a.toggle(db,'m','r',True)
   a.install(db,'m','r',self.pool)
   controls=a.page(db,'m','r')
@@ -77,14 +96,14 @@ class FaceAuditTests(unittest.TestCase):
   for n in (1,2):
    self.assertEqual(db.execute('SELECT control FROM person_system WHERE face=?',(page[n][0],)).fetchone(),(n+1,))
   self.assertEqual(self.status()['state'],'running')
-  for _ in range(9):self.answer()
+  self.finish()
   self.assertEqual(self.status()['state'],'insufficient')
   self.assertFalse(a.enabled(db,'m','r'))
 
  def test_followup_prefers_not_to_repeat_the_sample(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)
-  for _ in range(10):self.answer()
+  self.finish()
   a.toggle(db,'m','r',True)
   checked=[i for i, in db.execute('SELECT face FROM person_sample WHERE answer IS NOT NULL')]
   fresh=[i for i in self.pool if i not in checked][:5]
@@ -95,7 +114,7 @@ class FaceAuditTests(unittest.TestCase):
  def test_pass_covers_only_the_original_face_photo_pairs(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)
-  for _ in range(10):self.answer()
+  self.finish()
   a.toggle(db,'m','r',True)
   a.install(db,'m','r',{1:'other',3000:'p2',4000:'late',4:'p4'})
   self.assertEqual(list(db.execute('SELECT face,photo FROM person_system')),[(4,'p4')])
@@ -104,7 +123,7 @@ class FaceAuditTests(unittest.TestCase):
  def test_answered_controls_are_not_blind_examples_after_a_pause(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)
-  for _ in range(10):self.answer()
+  self.finish()
   a.toggle(db,'m','r',True)
   fresh=a.fresh_pool(db,'m',self.pool)
   a.install(db,'m','r',fresh)
@@ -128,29 +147,29 @@ class FaceAuditTests(unittest.TestCase):
   self.assertEqual(a.status(db,'m','r',1)['state'],'insufficient')
   a.start(db,'m','r',self.pool)
   self.answer('unsure')
-  for n in range(9):self.answer()
-  self.assertEqual(self.status()['checked'],90)
+  self.finish()
+  self.assertEqual(self.status()['checked'],228)
   self.assertIsNone(self.status()['bound'])
   self.assertEqual(self.status()['state'],'insufficient')
   # A smaller retry must leave the fixed sample and its answers intact.
   with self.assertRaises(FileExistsError):a.start(db,'m','r',{1:'other'})
-  self.assertEqual(self.status()['checked'],90)
-  self.assertEqual(a.required(100000),100)
+  self.assertEqual(self.status()['checked'],228)
+  self.assertEqual(a.required(100000),298)
  def test_retry_uses_fresh_photos_keeps_failed_answers_and_requires_enable(self):
   a,db=self.a,self.db
   a.start(db,'m','r',self.pool)
   top=a.page(db,'m','r')
   a.check(db,'m','r',[(i,kind) for (i,p),kind in zip(top,['no','unsure']+['yes']*8)])
-  for _ in range(9):self.answer()
+  self.finish()
   self.assertEqual(self.status()['state'],'insufficient')
   seen=dict(db.execute("SELECT face,photo FROM person_sample WHERE answer IS NOT NULL"))
   moved=dict(self.pool)
   del moved[top[0][0]]
   moved[1001]=top[0][1]
   a.start(db,'m','r',moved)
-  self.assertEqual((self.status()['checked'],self.status()['candidates']),(0,900))
-  self.assertEqual(db.execute("SELECT count(*) FROM person_sample WHERE answer IS NOT NULL").fetchone()[0],100)
-  for _ in range(10):
+  self.assertEqual((self.status()['checked'],self.status()['candidates']),(0,762))
+  self.assertEqual(db.execute("SELECT count(*) FROM person_sample WHERE answer IS NOT NULL").fetchone()[0],238)
+  for _ in range((self.status()['planned']+9)//10):
    page=a.page(db,'m','r')
    self.assertTrue(all(i not in seen and p not in seen.values() for i,p in page))
    self.answer()
@@ -1560,6 +1579,18 @@ class PersonalNamingTests(AdminBase):
    db.execute("UPDATE person_audit SET enabled=1 WHERE member='anna' AND rule='test'")
   self.assertEqual(self.family_labels(),{'pic-1','pic-2'})
 
+ def test_changed_unsampled_candidate_revokes_pending_application(self):
+  from hosting import auto_name,face_audit
+  with opened(self.server.admin.store.db) as db:
+   pool={i:'item-'+str(i) for i in range(500)}
+   face_audit.start(db,'anna','rule',pool,apply_after=True)
+   face,=db.execute('SELECT face FROM person_sample WHERE number=499').fetchone()
+   del pool[face]
+   auto_name.checkpoint(db,lambda db:None,{'anna':'rule'},{'anna':pool})
+   status=face_audit.status(db,'anna','rule')
+   self.assertFalse(status['applyAfter'])
+   self.assertEqual(status['state'],'insufficient')
+
  def test_missing_policy_turns_automatic_naming_off(self):
   from hosting import auto_name
   with opened(self.server.admin.store.db) as db:
@@ -1947,6 +1978,31 @@ class PersonalNamingTests(AdminBase):
   with opened(admin.store.db) as db:
    self.assertFalse(db.execute('SELECT * FROM person_choice').fetchall())
    self.assertTrue(db.execute('SELECT * FROM person_birthday').fetchall())
+ def test_preapproved_naming_waits_for_an_independent_one_percent_pass(self):
+  self.index();self.login()
+  self.post('audit',applyAfter=True)
+  for n in range(10):
+   page=self.request(self.api+'/check?member=anna')[1]
+   self.assertTrue(page['audit']['applyAfter'])
+   self.assertEqual(page['audit']['target'],.01)
+   self.assertFalse(self.family_labels())
+   self.post('check',answers=[dict(face=q['face'],answer='yes') for q in page['items']])
+  self.assertEqual(len(self.family_labels()),110)
+  info=self.request(self.api+'?member=anna')[1]['people'][0]
+  self.assertTrue(info['enabled'])
+  self.assertFalse(info['audit']['applyAfter'])
+  self.assertLessEqual(info['audit']['bound'],.01)
+  self.post('toggle',enabled=False)
+  self.assertFalse(self.family_labels())
+
+ def test_cancel_preapproval_before_the_result(self):
+  self.index();self.login()
+  self.post('audit',applyAfter=True)
+  self.post('toggle',enabled=False)
+  page=self.request(self.api+'/check?member=anna')[1]
+  self.assertFalse(page['audit']['applyAfter'])
+  self.assertFalse(self.family_labels())
+
  def test_manual_switch_control_and_rejection(self):
   self.index()
   self.assertEqual(self.request(self.api)[0],401)
@@ -2050,6 +2106,7 @@ class RecurringFacesTests(AdminBase):
    self.assertEqual(family[-1]['group'],'relatives')
    self.assertEqual(len([m for m in family if m['id']==result['member']]),1)
   follow=self.request(self.route+'?view=focus&person='+result['member'])[1]
+  self.assertFalse(follow['refreshing'])
   self.assertEqual(follow['card']['member'],result['member'])
   # Focus prioritises the unseen event. Both candidates are in the full pool.
   self.assertEqual(len(follow['card']['faces']),1)
@@ -2468,6 +2525,19 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(legacy.execute('SELECT generation FROM meta').fetchone()[0],'test')
    self.assertEqual(self.request(self.route+'?view=done')[1]['examples']['anna'],1)
    self.assertEqual(self.request(self.route)[1]['card']['member'],'anna')
+   focus=self.route+'?view=focus&person=anna'
+   self.assertFalse(self.request(focus)[1]['refreshing'])
+   db.execute('UPDATE people_generation SET revision=revision+1')
+   db.commit()
+   for route in [focus,self.route+'?view=guided',self.route+'?view=discover']:
+    state=self.request(route)[1]
+    self.assertTrue(state['refreshing'])
+    self.assertFalse(state['guided']['ready'])
+    self.assertFalse(state['guided']['more'])
+    self.assertIsNone(state['card'])
+   db.execute('UPDATE people_generation SET ready=revision')
+   db.commit()
+   self.assertFalse(self.request(focus)[1]['refreshing'])
    panel=self.request('/api/admin/training')[1]['modules']
    report=next(m for m in panel if m['module']=='faces')
    self.assertEqual(report['agreement'],[dict(member='anna',per100=0,checked=125,wrong=0,policy='family')])
@@ -2927,10 +2997,35 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(step['card']['faces'][0]['id'],'3')
   self.step(step,'confirm',['3'],'anna',400)
   complete=self.step(step,'confirm',['3'],m)
-  self.assertEqual((complete['guided']['used'],complete['guided']['ready'],complete['examples'][m]),(1,True,2))
+  self.assertEqual((complete['guided']['used'],complete['guided']['ready'],complete['examples'][m]),(2,True,2))
   self.assertEqual(self.request(self.route+'?view=guided')[1]['guided']['used'],0)
+  self.assertEqual(self.request(focus)[1]['guided']['used'],2)
+  self.assertEqual(self.step(complete,'undo')['guided']['used'],1)
+
+ def test_discovery_credits_groups_once_across_visits_and_does_not_repeat_a_cluster(self):
+  self.round_gallery();self.login()
+  with opened(self.people.path) as index:
+   index.execute('DELETE FROM hint')
+   index.execute('UPDATE face SET cluster=CASE WHEN id BETWEEN 104 AND 117 THEN 40 ELSE 100+id/2 END WHERE id BETWEEN 104 AND 131')
+  discover=self.route+'?view=discover'
+  focus=self.route+'?view=focus&person=ben'
+  s=self.request(discover)[1]
+  chosen,=[g for g in s['groups'] if 104<=int(g['face'])<=117]
+  s=self.request(discover+'&offset='+str(chosen['offset']))[1]
+  self.assertTrue(104<=int(s['card']['faces'][0]['id'])<=117)
+  s=self.step(s,'confirm',[s['card']['faces'][0]['id']],'ben')
+  self.assertFalse(any(104<=int(g['face'])<=117 for g in s['groups']))
   self.assertEqual(self.request(focus)[1]['guided']['used'],1)
-  self.assertEqual(self.step(complete,'undo')['guided']['used'],0)
+  s=self.step(s,'undo')
+  self.assertEqual(self.request(focus)[1]['guided']['used'],0)
+  with opened(self.server.store.db) as db:
+   for n in range(10):db.execute("INSERT INTO person_focus_step VALUES(?,1,'discover','ben')",(-n-1,))
+  self.people.queue_key=None
+  s=self.request(discover)[1]
+  self.step(s,'confirm',[f['id'] for f in s['card']['faces']],'ben')
+  self.people.queue_key=None
+  progress=self.request(focus)[1]['guided']
+  self.assertEqual((progress['number'],progress['used']),(2,1))
 
  def test_switching_back_to_family_does_not_restart_the_person_limit(self):
   self.round_gallery();self.login()
