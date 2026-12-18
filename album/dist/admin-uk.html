@@ -232,17 +232,25 @@
  <div id="cover-runs" class="training-runs" hidden></div>
  <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Пропустити подію</button><button class="text-button" type="button" id="cover-undo" hidden>Скасувати останній вибір</button><button class="text-button" type="button" id="cover-runs-btn" hidden>Історія прогонів</button><a href="#admin-training" id="cover-training-link" hidden>Відкрити навчання</a><a href="#admin-overview">До огляду</a></div>
 </section>
-<section class="admin-review" id="admin-dates" hidden><h2>Виправити дати</h2><p class="muted">Встановіть точну дату, лише рік або невідому дату для одного фото, кількох фото чи всієї події. Оригінальні файли не змінюються.</p>
+<section class="admin-review" id="admin-dates" hidden><h2>Виправити дати</h2>
+<div class="people-tabs"><button type="button" id="dates-missing" aria-pressed="true">Без дати <b id="dates-total"></b></button><button type="button" id="dates-browse" aria-pressed="false">За роками</button></div>
+<div id="dates-guide">
+ <p class="muted" id="dates-instructions">Вибирайте фото з однієї події за раз. Можна вказати лише рік. Якщо дата невідома, залиште знімок у розділі «Старі фото».</p>
+ <p id="dates-empty" hidden>В альбомі немає фото без дати.</p>
+ <div class="task-links" id="dates-waiting"><span>Є ще фото на перевірці?</span> <a href="#admin-held">Розібрати імпорт</a></div>
+</div>
+<p class="muted" id="dates-browse-guide" hidden>Встановіть точну дату, лише рік або невідому дату для одного фото, кількох фото чи всієї події. Оригінальні файли не змінюються.</p>
 <form id="dates-form">
- <div class="dates-pickers"><label>Рік<select id="dates-year"></select></label><label>Подія<select id="dates-event"></select></label></div>
- <div class="dates-scope"><label class="settings-check"><input type="checkbox" id="dates-whole-event"> Застосувати до всієї події</label><button type="button" id="dates-select-all" class="text-button">Вибрати всі</button><button type="button" id="dates-clear-selection" class="text-button">Зняти вибір</button><span id="dates-picked-count" role="status"></span></div>
+ <div id="dates-choose-event" class="dates-pickers" hidden><label>Рік<select id="dates-year"></select></label><label>Подія<select id="dates-event"></select></label></div>
+ <div id="dates-pager" class="dates-scope" hidden><button type="button" class="text-button" id="dates-prev">Попередня сторінка</button><span id="dates-range"></span><button type="button" class="text-button" id="dates-next">Наступна сторінка</button></div>
+ <div class="dates-scope" id="dates-scope"><label id="dates-whole-label" class="settings-check"><input type="checkbox" id="dates-whole-event"> Застосувати до всієї події</label><button type="button" id="dates-select-all" class="text-button">Вибрати всі</button><button type="button" id="dates-clear-selection" class="text-button">Зняти вибір</button><span id="dates-picked-count" role="status"></span></div>
  <div id="old-names" class="dates-pickers" hidden>
   <label>Ім’я для вибраних фото (до 96, необов’язково)<select id="old-member"></select></label>
   <button type="button" class="admin-restore" id="old-add-name" disabled>Додати ім’я</button>
  </div>
  <div id="dates-photos" class="admin-grid"></div>
- <fieldset class="dates-target"><legend>Нова дата</legend>
-  <label>Тип дати<select id="dates-kind"><option value="exact">Точна дата</option><option value="year">Лише рік</option><option value="unknown">Рік невідомий</option></select></label>
+ <fieldset class="dates-target" id="dates-target"><legend>Нова дата</legend>
+  <label>Тип дати<select id="dates-kind"><option value="exact">Точна дата</option><option value="year">Лише рік</option><option id="dates-unknown-choice" value="unknown">Рік невідомий</option></select></label>
   <label id="dates-exact-field">Точна дата<input type="date" id="dates-exact"></label>
   <label id="dates-year-field" hidden>Лише рік<input type="number" id="dates-year-only" min="1800" max="2100" step="1" placeholder="1975"></label>
  </fieldset>

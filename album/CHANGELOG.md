@@ -3,7 +3,7 @@
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
 ## 2026-12-18 — Review old family prints before sharing
-- **What:** Sort imports suggests undated black-and-white and sepia prints with a detected face. Administrators can review other undated imports, approve selected photos without names, and add names later. The album shows an Old photos shortcut before the years.
+- **What:** Sort imports suggests undated black-and-white and sepia prints with a detected face. Administrators can review other undated imports, approve selected photos without names, and add names later. The album shows an Old photos shortcut before the years. Fix dates starts with undated pictures across events, with a separate option to browse by year.
 - **Why:** Scans may have neither a date nor a known name. A suggestion or a face confirmation alone must keep an undated folder import private.
 - **Checked:** Synthetic imports, held photos, undo, optional names, year navigation and both languages. No real library or model accuracy test.
 - **Requested by:** maintainer. **Done by:** Astra.

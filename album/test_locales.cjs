@@ -652,13 +652,17 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.fmtPhotoDate({date:'1975-01-01',datePrecision:'year'}),'1975');
   assert.equal(ctx.fmtPhotoDate({date:'',datePrecision:'unknown'}),lang==='uk'?'Рік невідомий':'Year unknown');
   const calls=[];
-  let status404=false,undoKey=null,conflict=false;
+  let status404=false,undoKey=null,conflict=false,noMissing=false;
   ctx.fetch=async(url,opts={})=>{
    const body=opts.body?JSON.parse(opts.body):null;
    calls.push({url,body});
    if(url==='/api/admin/dates')return status404?{ok:false,status:404,json:async()=>({error:'Not found'})}:{ok:true,status:200,json:async()=>({undo:undoKey})};
-   if(url==='/api/library')return {ok:true,status:200,json:async()=>({years:[{year:'unknown',url:'/api/library/year/unknown',photos:1},{year:'2026',url:'/api/library/year/2026',photos:2}]})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({years:[{year:'unknown',url:'/api/library/year/unknown',photos:noMissing?0:26},{year:'2026',url:'/api/library/year/2026',photos:2}]})};
    if(url==='/api/library/year/2026')return {ok:true,status:200,json:async()=>({events:[{id:'ev1',title:'Box',start:'2026-05-01',end:'2026-05-01',photos:[{id:'p1',date:'2026-05-01',thumb:'/t1'},{id:'p2',date:'1975',datePrecision:'year',thumb:'/t2'}]}]})};
+   if(url==='/api/library/year/unknown')return {ok:true,status:200,json:async()=>({events:[
+    {id:'box1',title:'Box',photos:[{id:'print1',date:'',thumb:'/a'},{id:'year',date:'1980',thumb:'/b'},{id:'hidden',thumb:'/c'}],hiddenPhotos:['hidden']},
+    {id:'box2',title:'Summer',photos:Array.from({length:25},(_,i)=>({id:'scan'+i,date:'',thumb:'/t'}))},
+    {id:'trash',deleted:true,photos:[{id:'gone',date:''}]}]})};
    if(url==='/api/admin/dates/preview'){
     const dest=body.date===''?'unknown':body.date.slice(0,4);
     return {ok:true,status:200,json:async()=>({count:3,extra:1,year:dest,event:'ev-dest',ticket:'tk-d1'})};
@@ -675,6 +679,25 @@ for(const lang of ['en','uk']){
   await ctx.loadDates();
   assert.equal(node('#admin-dates').hidden,false);
   assert.match(node('#dates-year').innerHTML,lang==='uk'?/2026[\s\S]*Старі фото/:/2026[\s\S]*Old photos/);
+  assert.match(html,lang==='uk'?/Без дати[\s\S]*За роками/:/Without a date[\s\S]*Browse by year/);
+  assert.equal(node('#dates-year').value,'unknown');
+  assert.equal(Number(node('#dates-total').textContent),26);
+  assert.equal(node('#dates-choose-event').hidden,true);
+  assert.equal(node('#dates-whole-label').hidden,true);
+  assert.match(node('#dates-photos').innerHTML,/print1[\s\S]*scan0/);
+  assert.doesNotMatch(node('#dates-photos').innerHTML,/data-photo="(year|hidden|gone|scan23)"/);
+  assert.equal(calls.some(c=>c.url==='/api/library/year/2026'),false);
+  ctx.datesPage(1);
+  assert.match(node('#dates-photos').innerHTML,/scan23[\s\S]*scan24/);
+  assert.doesNotMatch(node('#dates-photos').innerHTML,/print1/);
+  noMissing=true;
+  await ctx.loadDates();
+  assert.equal(node('#dates-empty').hidden,false);
+  assert.equal(node('#dates-photos').innerHTML,'');
+  assert.equal(node('#dates-preview-btn').hidden,true);
+  assert.equal(calls.some(c=>c.url==='/api/library/year/2026'),false);
+  await ctx.showDatesMode(false);
+  assert.equal(node('#dates-choose-event').hidden,false);
   assert.match(node('#dates-photos').innerHTML,/1975/);
   // Select photos and preview year-only 1975.
   ctx.selectAllDatesPhotos();

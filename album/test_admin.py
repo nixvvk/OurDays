@@ -5774,6 +5774,29 @@ class HeldInboxTests(AdminBase):
   self.assertEqual([p['id'] for p in items if p.get('printKind')],[key[7:]])
   self.assertTrue(all('printProof' not in p for p in items))
 
+ def test_fix_dates_starts_from_undated_prints_and_preserves_known_dates(self):
+  ids,_,_=self.archive_prints()
+  self.login()
+  route='/api/admin/held'
+  cards=self.request(route+'?category=prints')[1]['unsure']
+  chosen=[dict(photo=p['id'],members=[],differentPhoto=True,printProof=p['printProof']) for p in cards]
+  self.assertEqual(self.request(route+'/add-many',dict(photos=chosen,oldPhotos=True))[0],200)
+  event=self.request('/api/library/year/unknown')[1]['events'][0]
+  dates='/api/admin/dates'
+  payload=dict(event=event['id'],photos=['upload-'+ids[0]],date='1960',onlyUndated=True)
+  code,plan=self.request(dates+'/preview',payload)
+  self.assertEqual((code,plan['count']),(200,1))
+  self.assertEqual(self.request(dates+'/preview',dict(event=event['id'],date='1960',onlyUndated=True))[0],409)
+  self.assertEqual(self.request(dates+'/preview',dict(payload,date=''))[0],409)
+  code,added=self.request(dates+'/apply',dict(payload,ticket=plan['ticket']))
+  self.assertEqual(code,200,added)
+  self.assertEqual(self.request('/api/library/year/unknown')[1]['events'][0]['photos'][0]['id'],'upload-'+ids[1])
+  known=dict(payload,event=added['event'],date='1970')
+  self.assertEqual(self.request(dates+'/preview',known)[0],409)
+  self.assertEqual(self.request(dates+'/preview',dict(known,onlyUndated=False))[0],200)
+  self.assertEqual(self.request(dates+'/undo',dict(undo=added['undo']))[0],200)
+  self.assertEqual(len(self.request('/api/library/year/unknown')[1]['events'][0]['photos']),2)
+
  def test_old_prints_keep_the_other_suggestions_after_an_approval(self):
   ids,_,_=self.archive_prints()
   self.login()
@@ -7852,6 +7875,13 @@ class BackupTests(AdminBase):
   self.hide(['photo-c'])
   original=self.server.store.events()
   data={'event':'event','photos':['photo-a'],'date':'1975'}
+  # A marked stack may include a frame with a date even if the selected
+  # frame has none. Browsing by event is required for that correction.
+  mixed=json.loads(json.dumps(original))
+  source=next(e for e in mixed if e['id']=='event')
+  next(p for p in source['photos'] if p['id']=='photo-a')['date']=''
+  with patch.object(self.server.store,'events',return_value=mixed):
+   self.assertEqual(self.request(api+'/preview',dict(data,onlyUndated=True))[0],409)
   code,preview=self.request(api+'/preview',data);self.assertEqual(code,200,preview)
   self.assertEqual((preview['count'],preview['extra'],preview['year']),(2,1,'1975'))
   self.assertEqual(self.server.store.events(),original)

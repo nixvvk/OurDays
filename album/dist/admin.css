@@ -459,6 +459,15 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-page fieldset,.account-form,.held-group,#series-intro,.stack-row,.admin-page .admin-event{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
 .home-row-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
 .homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}
+#admin-dates [hidden]{display:none!important}
+#dates-guide .task-links{margin:8px 0 16px}
+#dates-photos .admin-photo img{object-fit:contain}
+#dates-photos .admin-photo:has([data-date-pick]:disabled){opacity:.6}
+#dates-photos .admin-photo:has([data-date-pick]:disabled) img{cursor:not-allowed}
+#dates-pager{justify-content:space-between}
+#dates-pager button:disabled,.dates-group button:disabled{opacity:.5}
+#dates-photos .dates-group{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere;padding-top:12px;border-top:1px solid var(--line)}
+#dates-photos .dates-group .text-button{white-space:normal}
 .dates-pickers,.dates-scope{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:12px 0}.dates-pickers label,.dates-target label{display:flex;flex-direction:column;gap:4px;font-size:14px}.dates-pickers select,.dates-target select,.dates-target input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}.dates-target{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}
 .admin-page .held-group button,.admin-page .admin-event-head button,.stack-acts button{font-size:14px;padding:10px 14px;border-radius:10px;min-height:44px}
 .admin-page fieldset legend{overflow-wrap:anywhere;max-width:100%}

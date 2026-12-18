@@ -635,6 +635,8 @@ Administrators only. Example response `{"undo":null}`. When present, the opaque 
 #### POST /api/admin/dates/preview
 Use album and year reads to choose an event. Example request `{"event":"spring","photos":["picture-a"],"date":"1975"}`. Omit photos for the entire event. Provide a real YYYY-MM-DD, a four-digit year, or an empty string for unknown. Every selected stack travels together. Example response `{"count":3,"extra":2,"year":"1975","event":"dated-example","ticket":"opaque"}`. The total includes extra stack frames and any selected hidden photos. Unknown dates go to `unknown`. Whole events retain their IDs. Part of an event forms its own dated group.
 
+The optional `onlyUndated: true` flag is for the default **Without a date** view. Supply explicit photo IDs from one event and a nonempty date or year. The server rejects the change with 409 if any selected or linked stack frame already has a date or a year. This flag applies to both preview and confirmation.
+
 #### POST /api/admin/dates/apply
 Repeat the preview body with its ticket after confirmation. Example response `{"count":3,"extra":2,"year":"1975","event":"dated-example","undo":"saved-key"}`. A stale comparison returns 409. Corrected groups stay separate during later imports. IDs, people, hidden state and favourites follow the pictures. File bytes stay unchanged.
 

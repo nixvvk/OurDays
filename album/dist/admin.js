@@ -456,6 +456,15 @@ function updateDatesSelectionUi(){
  const whole=!!$('#dates-whole-event').checked;
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
  $('#dates-picked-count').textContent=whole&&ev?`Entire event · ${photoWord(ev.photos.length)}`:`Selected now: ${photoWord(datesPicked.size)}`;
+ if(datesState?.missing){
+  if(!datesPicked.size)datesState.eventId='';
+  $('#dates-preview-btn').disabled=!datesPicked.size;
+  $('#dates-prev').disabled=!!datesPicked.size||datesState.page===0;
+  $('#dates-next').disabled=!!datesPicked.size||(datesState.page+1)*datesPageSize>=Number($('#dates-total').textContent);
+  for(const btn of ($('#dates-photos').querySelectorAll?.('[data-date-group]')||[])){
+   btn.disabled=!!datesPicked.size&&btn.dataset.dateGroup!==datesState.eventId;
+  }
+ }else $('#dates-preview-btn').disabled=false;
  const add=$('#old-add-name');
  if(add)add.disabled=whole||!$('#old-member')?.value||!datesPicked.size||datesPicked.size>96||
    [...datesPicked].some(id=>!id.startsWith('upload-'));
@@ -463,7 +472,10 @@ function updateDatesSelectionUi(){
   const on=!whole&&datesPicked.has(card.dataset.photo);
   card.classList.toggle('picked',on);
   const box=card.querySelector?.('[data-date-pick]');
-  if(box)box.checked=on;
+  if(box){
+   box.checked=on;
+   box.disabled=!!datesState?.missing&&!!datesPicked.size&&card.dataset.dateEvent!==datesState.eventId;
+  }
  }
 }
 async function addOldName(){
@@ -477,38 +489,101 @@ async function addOldName(){
   toast('Names added · '+r.changed);
   const event=datesState.eventId;
   await selectDatesYear('unknown');
-  if(datesState.events.some(e=>e.id===event)){
+  if(!datesState.missing&&datesState.events.some(e=>e.id===event)){
    datesState.eventId=event;$('#dates-event').value=event;renderDatesEvent();
   }
  }catch(err){$('#dates-error').textContent=err.message;updateDatesSelectionUi()}
 }
 $('#old-add-name').onclick=addOldName;
 $('#old-member').onchange=updateDatesSelectionUi;
+const datesPageSize=24;
+function dateCard(ev,p){
+ return `<article class="admin-photo" data-date-event="${esc(ev.id)}" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>${datesState.year==='unknown'&&p.people?.length?`<small>${esc(p.people.join(', '))}</small>`:''}</div></article>`;
+}
 function renderDatesEvent(){
- const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
+ const d=datesState,missing=d.missing;
  datesPicked.clear();clearDatesPreview();
+ $('#dates-whole-event').checked=false;
+ $('#dates-error').textContent='';
+ const group=d.events.find(e=>e.id===d.eventId);
+ let rows=[];
+ if(missing){
+  const count=d.events.reduce((n,e)=>n+e.photos.length,0);
+  d.page=Math.min(d.page,Math.max(0,Math.ceil(count/datesPageSize)-1));
+  const start=d.page*datesPageSize;
+  let at=0;
+  for(const ev of d.events){
+   const photos=ev.photos.slice(Math.max(0,start-at),Math.max(0,start+datesPageSize-at));
+   if(photos.length)rows.push({ev,photos});
+   at+=ev.photos.length;
+   if(at>=start+datesPageSize)break;
+  }
+  d.eventId='';
+  $('#dates-total').textContent=count;
+  $('#dates-empty').hidden=!!count;
+  $('#dates-instructions').hidden=!count;
+  $('#dates-range').textContent=(start+1)+'–'+Math.min(count,start+datesPageSize)+' / '+count;
+  $('#dates-prev').disabled=!start;
+  $('#dates-next').disabled=start+datesPageSize>=count;
+  $('#dates-pager').hidden=count<=datesPageSize;
+ }else{
+  if(group)rows=[{ev:group,photos:group.photos}];
+  $('#dates-pager').hidden=true;
+ }
+ $('#dates-whole-label').hidden=$('#dates-select-all').hidden=!!missing;
+ $('#dates-scope').hidden=$('#dates-target').hidden=$('#dates-preview-btn').hidden=!rows.length;
  const names=$('#old-names');
  if(names){
-  names.hidden=!ev||datesState.year!=='unknown';
+  names.hidden=!rows.length||d.year!=='unknown';
   if(!names.hidden)$('#old-member').innerHTML='<option value="">Choose a person</option>'+[...heldLabels()].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');
  }
- if(!ev){$('#dates-photos').replaceChildren();updateDatesSelectionUi();return}
- $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>${datesState.year==='unknown'&&p.people?.length?`<small>${esc(p.people.join(', '))}</small>`:''}</div></article>`).join('');
+ $('#dates-photos').innerHTML=rows.map(({ev,photos})=>{
+  const head=missing?`<div class="dates-group"><strong>${esc(Locale.eventTitle(ev))}</strong><button class="text-button" type="button" data-date-group="${esc(ev.id)}">Select all shown</button></div>`:'';
+  return head+photos.map(p=>dateCard(ev,p)).join('');
+ }).join('');
  updateDatesSelectionUi();
 }
 async function selectDatesYear(year){
- if(!datesState)return;
- const entry=datesState.years.find(y=>String(y.year)===String(year))||datesState.years[0];
- if(!entry){datesState.year='';datesState.events=[];datesState.eventId='';$('#dates-event').innerHTML='';renderDatesEvent();return}
- datesState.year=String(entry.year);
- const data=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)));
- datesState.events=(data.events||[]).filter(e=>!e.deleted&&e.photos&&e.photos.length);
- $('#dates-event').innerHTML=datesState.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
- datesState.eventId=datesState.events[0]?.id||'';
- $('#dates-event').value=datesState.eventId;
+ const d=datesState;
+ if(!d)return;
+ const entry=d.years.find(y=>String(y.year)===String(year));
+ d.year=entry?String(entry.year):'';
+ d.events=[];d.eventId='';
+ $('#dates-event').innerHTML='';
+ if(!entry){renderDatesEvent();return}
+ datesPicked.clear();clearDatesPreview();
+ $('#dates-photos').innerHTML='';
+ $('#old-names').hidden=$('#dates-scope').hidden=$('#dates-target').hidden=$('#dates-preview-btn').hidden=true;
+ $('#dates-pager').hidden=$('#dates-empty').hidden=true;
+ $('#dates-error').textContent='';
+ const response=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)));
+ if(d!==datesState||d.year!==String(entry.year))return;
+ d.events=(response.events||[]).filter(e=>!e.deleted&&e.photos?.length);
+ if(d.missing){
+  d.events=d.events.map(e=>({...e,photos:e.photos.filter(p=>!p.date&&!e.hiddenPhotos?.includes(p.id))})).filter(e=>e.photos.length);
+ }else{
+  $('#dates-event').innerHTML=d.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
+  d.eventId=d.events[0]?.id||'';
+  $('#dates-event').value=d.eventId;
+ }
  renderDatesEvent();
 }
-async function loadDates(){
+async function showDatesMode(missing,page=0){
+ if(!datesState?.available)return;
+ const d=datesState={...datesState,missing,page};
+ $('#dates-missing').setAttribute('aria-pressed',String(missing));
+ $('#dates-browse').setAttribute('aria-pressed',String(!missing));
+ $('#dates-guide').hidden=!missing;
+ $('#dates-exact').value='';$('#dates-year-only').value='';
+ $('#dates-choose-event').hidden=$('#dates-browse-guide').hidden=missing;
+ $('#dates-unknown-choice').disabled=missing;
+ if(missing&&$('#dates-kind').value==='unknown')$('#dates-kind').value='year';
+ const year=missing?'unknown':String(d.years[0]?.year||'');
+ $('#dates-year').value=year;
+ syncDateKindFields();
+ await selectDatesYear(year);
+}
+async function loadDates(missing=true,page=0){
  let info;
  try{info=await api('/api/admin/dates')}
  catch(err){if(err.status!==404)throw err;datesState={available:false};$('#admin-dates').hidden=true;return}
@@ -520,19 +595,40 @@ async function loadDates(){
   if(by==='unknown')return -1;
   return by.localeCompare(ay);
  });
- datesState={available:true,undo:info.undo||null,years,year:years[0]?String(years[0].year):'',events:[],eventId:''};
- if(location.hash==='#admin-old-photos'&&years.some(y=>String(y.year)==='unknown'))datesState.year='unknown';
+ datesState={available:true,undo:info.undo||null,years};
  $('#admin-dates').hidden=false;
  $('#dates-year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
- $('#dates-year').value=datesState.year;
+ $('#dates-total').textContent=years.find(y=>String(y.year)==='unknown')?.photos||0;
  $('#dates-undo').hidden=!datesState.undo;
- $('#dates-error').textContent='';
- syncDateKindFields();
- await selectDatesYear(datesState.year);
+ $('#dates-waiting').innerHTML='<span>Still waiting for approval?</span> <a href="#admin-held">Sort imports</a>';
+ await showDatesMode(missing,page);
+ const owner=datesState;
+ api('/api/admin/held?category=all&limit=24').then(r=>{
+  if(owner!==datesState||!r.totals)return;
+  const labels={prints:'Old photos',undated:'Other undated photos'};
+  const links=Object.entries(labels).filter(([id])=>r.totals[id]>0).map(([id,label])=>
+   `<a href="#admin-held" data-date-list="${id}">${label} · ${esc(r.totals[id])}</a>`);
+  if(links.length)$('#dates-waiting').innerHTML='<strong>Sort imports</strong>'+links.join('');
+ }).catch(()=>{});
 }
+$('#dates-waiting').addEventListener('click',ev=>{
+ const link=ev.target.closest('a');
+ if(link){heldKind=link.dataset.dateList||'all';heldOffset=0;heldSelected.clear()}
+});
+$('#dates-missing').onclick=()=>showDatesMode(true).catch(err=>{$('#dates-error').textContent=err.message});
+$('#dates-browse').onclick=()=>showDatesMode(false).catch(err=>{$('#dates-error').textContent=err.message});
+function datesPage(delta){
+ if(!datesState?.missing||datesPicked.size)return;
+ datesState.page=Math.max(0,datesState.page+delta);
+ renderDatesEvent();
+ $('#dates-pager').scrollIntoView?.({block:'center'});
+}
+$('#dates-prev').onclick=()=>datesPage(-1);
+$('#dates-next').onclick=()=>datesPage(1);
 function readDatesPayload(){
+ if(datesState?.missing&&(!datesState.eventId||!datesPicked.size))throw Error('Select at least one undated photo.');
  if(!datesState?.eventId)throw Error('Choose an event first.');
- const whole=!!$('#dates-whole-event').checked;
+ const whole=!datesState.missing&&!!$('#dates-whole-event').checked;
  const photos=[...datesPicked];
  if(!whole&&!photos.length)throw Error('Select at least one photo, or apply to the entire event.');
  const kind=$('#dates-kind').value||'exact';
@@ -546,6 +642,7 @@ function readDatesPayload(){
   date=y;
  }
  const payload={event:datesState.eventId,date};
+ if(datesState.missing)payload.onlyUndated=true;
  if(!whole)payload.photos=photos;
  return payload;
 }
@@ -556,7 +653,9 @@ async function previewDates(){
  try{payload=readDatesPayload()}catch(err){$('#dates-error').textContent=err.message;return false}
  if(btn)btn.disabled=true;
  try{
+  const request=datesState;
   const r=await api('/api/admin/dates/preview',payload);
+  if(datesState!==request||JSON.stringify(readDatesPayload())!==JSON.stringify(payload))return false;
   datesPreview={payload,ticket:r.ticket,count:r.count,extra:r.extra||0,year:r.year,event:r.event};
   const dest=datesYearLabel(r.year);
   $('#dates-preview-title').textContent=`Preview: ${photoWord(r.count)} → ${dest}`;
@@ -577,7 +676,7 @@ async function applyDates(){
   clearDatesPreview();
   $('#dates-undo').hidden=!datesState.undo;
   toast(`Date updated for ${photoWord(r.count)}`);
-  await loadDates();
+  await loadDates(datesState.missing,datesState.page);
   return true;
  }catch(err){
   if(err.status===409){clearDatesPreview();$('#dates-error').textContent='This event changed while previewing. Run Preview date change again.'}
@@ -593,14 +692,14 @@ async function undoDates(){
  try{
   await api('/api/admin/dates/undo',{undo:datesState.undo});
   toast('Date change undone.');
-  await loadDates();
+  await loadDates(datesState.missing,datesState.page);
   return true;
  }catch(err){$('#dates-error').textContent=err.message;return false}
  finally{if(btn)btn.disabled=false}
 }
 function selectAllDatesPhotos(){
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
- if(!ev)return;
+ if(!ev||datesState.missing)return;
  $('#dates-whole-event').checked=false;
  ev.photos.forEach(p=>datesPicked.add(p.id));
  updateDatesSelectionUi();clearDatesPreview();
@@ -616,11 +715,29 @@ $('#dates-exact').oninput=clearDatesPreview;
 $('#dates-year-only').oninput=clearDatesPreview;
 $('#dates-whole-event').onchange=toggleWholeEventDates;
 $('#dates-select-all').onclick=selectAllDatesPhotos;
-$('#dates-clear-selection').onclick=()=>{datesPicked.clear();$('#dates-whole-event').checked=false;updateDatesSelectionUi();clearDatesPreview()};
+$('#dates-clear-selection').onclick=()=>{$('#dates-error').textContent='';datesPicked.clear();$('#dates-whole-event').checked=false;updateDatesSelectionUi();clearDatesPreview()};
 $('#dates-photos').addEventListener('click',ev=>{
+ const group=ev.target.closest('[data-date-group]');
+ if(group&&datesState?.missing){
+  const id=group.dataset.dateGroup;
+  if(datesPicked.size&&id!==datesState.eventId)return;
+  datesState.eventId=id;
+  for(const card of $('#dates-photos').querySelectorAll('.admin-photo')){
+   if(card.dataset.dateEvent===id)datesPicked.add(card.dataset.photo);
+  }
+  updateDatesSelectionUi();clearDatesPreview();return;
+ }
  const card=ev.target.closest('.admin-photo');if(!card)return;
  if(ev.target.matches('[data-date-pick]')||ev.target.tagName==='IMG'){
   $('#dates-whole-event').checked=false;
+  if(datesState?.missing){
+   if(datesPicked.size&&card.dataset.dateEvent!==datesState.eventId){
+    $('#dates-error').textContent='Select photos from one event at a time. Clear your selection to switch events.';
+    updateDatesSelectionUi();return;
+   }
+   datesState.eventId=card.dataset.dateEvent;
+   $('#dates-error').textContent='';
+  }
   const id=card.dataset.photo,on=ev.target.matches('[data-date-pick]')?ev.target.checked:!datesPicked.has(id);
   if(on)datesPicked.add(id);else datesPicked.delete(id);
   updateDatesSelectionUi();clearDatesPreview();
