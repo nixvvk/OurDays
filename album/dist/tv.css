@@ -47,14 +47,21 @@ body{margin:0;height:100vh;overflow:hidden}
 .bar{gap:1.5rem;margin-bottom:.6rem;border-bottom:1px solid var(--line);padding-bottom:.6rem}
 .brand{max-width:17rem;text-overflow:ellipsis;overflow:hidden}
 .years{flex:none}
+.years.more-left{--start-fade:2rem}
+.years.more-right{--end-fade:2rem}
+.years.more-left,.years.more-right{
+ --years-mask:linear-gradient(to right,transparent,#000 var(--start-fade,0px),#000 calc(100% - var(--end-fade,0px)),transparent);
+ -webkit-mask-image:var(--years-mask);mask-image:var(--years-mask)
+}
 .filters{display:flex;align-items:center;gap:.45rem;overflow:hidden;flex:1;padding:.42rem .38rem;scroll-behavior:smooth}
 .filter{flex:none;border:0;border-radius:1.5rem;background:var(--panel);color:var(--text);font:1.13rem system-ui,sans-serif;padding:.56rem 1rem;cursor:pointer;white-space:nowrap;max-width:28rem;overflow:hidden;text-overflow:ellipsis}
 .filter[aria-pressed=true]{background:var(--filter-active-bg);color:var(--filter-active-text)}
 .filter.view[aria-pressed=true]{background:var(--accent);color:var(--bg)}
 .filter.reset,.filter.mode{margin-left:1rem}
-.filter.mode{color:var(--accent);border:1px solid var(--mode-border)}
-.filter.person[aria-pressed=true]:before{content:'✓ ';color:var(--accent)}
-.filter.group[aria-pressed=true]:before{content:'✓ ';color:var(--accent)}
+.filter.mode{border:1px solid var(--mode-border)}
+.filter.mode[aria-pressed=false]{color:var(--accent)}
+.filter.person[aria-pressed=true]:before{content:'✓ ';color:inherit}
+.filter.group[aria-pressed=true]:before{content:'✓ ';color:inherit}
 .filter.group[aria-pressed=mixed]{background:var(--year-focus-bg);color:var(--text);border:1px solid var(--mode-border)}
 .filter.group[aria-pressed=mixed]:before{content:'◐ ';color:var(--accent)}
 .filter.group.open{border:1px solid var(--accent)}
@@ -83,6 +90,8 @@ body{margin:0;height:100vh;overflow:hidden}
 .player{position:fixed;inset:0;background:var(--player-bg);color:var(--player-title-text);cursor:none}
 .frame{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .7s}
 .frame.show{opacity:1}
+.player.is-paused .frame{transition:none}
+.player:focus{outline:none}
 .title-card{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:0 5rem 7rem;color:var(--player-title-text);background:linear-gradient(transparent 35%,var(--player-shade));opacity:0;transition:opacity .6s;pointer-events:none}
 .title-card.show{opacity:1}
 .title-card h1{margin:.3rem 0;font-size:4rem;font-weight:normal;line-height:1.1}

@@ -4320,7 +4320,13 @@ class Handler(BaseHTTPRequestHandler):
      edits=self.server.store.all()
      return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')}} for e in uploads.events() if not e.get('deleted')]})
     if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.sender_view(path.rsplit('/',1)[1]))
-    if path=='/api/library':return self.reply(200,uploads.catalog(self.server.admin.hidden_ids()))
+    if path=='/api/library':
+     return self.reply(200,{**uploads.catalog(self.server.admin.hidden_ids()),'tripsUrl':'/api/library/trips'})
+    if path=='/api/library/trips':
+     # Use the same projection as a year, once for the whole trip selection.
+     trips=[e for e in uploads.events() if e.get('kind')=='trip' and not e.get('deleted')]
+     visible=self.server.admin.public_year(trips)
+     return self.reply(200,{'events':[e for e in visible if e['photos']]})
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
     if re.fullmatch('/api/library/year/([0-9]{4}|unknown)',path):
      year=path.rsplit('/',1)[1]

@@ -13,11 +13,11 @@
  <div id="events" class="events" aria-label="Events"></div>
  <footer class="hints"><span id="guide"><b>▲</b> trips &amp; people</span><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> select</span><span><b>Back</b> go back</span></footer>
 </main>
-<section id="player" class="player" hidden aria-label="Slideshow">
+<section id="player" class="player" tabindex="-1" hidden aria-label="Slideshow">
  <img id="frame-a" class="frame" alt=""><img id="frame-b" class="frame" alt="">
  <div id="title-card" class="title-card"><p id="card-date"></p><h1 id="card-title"></h1><p id="card-place"></p></div>
  <div id="caption" class="caption"><span id="caption-text"></span><span id="caption-count"></span></div>
- <div id="paused" class="paused" hidden>Paused · press OK to continue</div>
+ <div id="paused" class="paused" role="status" hidden>Paused · OK, Enter or Space to resume</div>
  <div class="progress"><i id="progress-bar"></i></div>
 </section>
 </body></html>
