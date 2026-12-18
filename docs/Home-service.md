@@ -58,6 +58,8 @@ Arrange an idle period. Verify a separate restorable backup. Check out the revie
 - On failed startup or health check the supervisor stops the candidate, restores the previous files and restarts the previous release. The command reports a failed update even after a successful recovery. A successful switch or verified rollback removes temporary private copies. Prior code environments remain for recovery.
 - Recheck the devices and backup job. Updates change the album and its runner. The original boot supervisor and OS registration stay in place. Check release notes for changes to either.
 
+If the service answers but a background job failed, `status` and `check-install.py` warn and exit 2. Open **Admin → Training → Retry failed jobs** to retry all failed work when ready. Check again afterwards. A failure does not trigger an automatic retry or a rollback. Older servers may omit this signal.
+
 ## When status cannot reach the album
 
 The supervisor keeps up to twelve recent startup error categories and the exit code in the private file `~/.ourdays-service/last-error.txt`. A fresh start clears it. Status prints up to five lines on failure. Tracebacks can include private paths, so the file omits arbitrary error text. A permissions error calls for checking that the account can open the drive. A missing module calls for checking the recorded Python environment. Keep the report on this computer.

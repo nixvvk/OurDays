@@ -109,7 +109,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 ### GET /api/health
 
 - Who: anyone.
-- Response: `{"ok": true, "version": "<album version>", "schema": <database schema number>, "service": "family-album-edits", "photoRemoval": true, "eventRemoval": true, "uploads": <true when uploads are enabled>, "adminPage": true}`.
+- Response: `{"ok": true, "version": "<album version>", "schema": <database schema number>, "service": "family-album-edits", "photoRemoval": true, "eventRemoval": true, "uploads": <true when uploads are enabled>, "adminPage": true, "processingFailed": <boolean>}`. The flag indicates a terminal background failure. It does not disclose job details or affect reachability. Older services may omit it.
 - Codes: `200`.
 
 ### GET /api/settings

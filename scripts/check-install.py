@@ -58,12 +58,15 @@ def check(base, ca_file=None):
         ("/tv.html", 'id="browse"'),
     ]
     failed = 0
+    processing_failed = False
     for route, test in checks:
         try:
             with client.open(base + route, timeout=12) as response:
                 body = response.read(1024 * 1024).decode("utf-8")
                 ok = response.status == 200 and (
                     test in body if isinstance(test, str) else test(json.loads(body)))
+            if route == "/api/health" and ok:
+                processing_failed = json.loads(body).get("processingFailed") is True
             detail = "ok" if ok else "unexpected response or not ready"
         except urllib.error.HTTPError as error:
             error.close()
@@ -74,10 +77,15 @@ def check(base, ca_file=None):
             detail = "unreadable response"
         print(route, detail)
         failed += int(detail != "ok")
-    return int(failed > 0)
+    if processing_failed:
+        print("Warning: Background processing failed. Admin > Training > Retry failed jobs. "
+              "/ Помилка фонової обробки. Відкрийте навчання в адмінці та повторіть невдалі завдання.")
+    return 1 if failed else 2 if processing_failed else 0
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", type=origin, help="Family-approved album origin without path")
     parser.add_argument('--ca-file', help='Verified public home CA for this check only')

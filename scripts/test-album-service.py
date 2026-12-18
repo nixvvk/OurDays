@@ -413,6 +413,30 @@ def build(*args, **kwargs):
     def test_healthy_update_then_failed_upgrade(self):
         self.exercise()
 
+    def test_failed_background_work_is_separate_from_readiness(self):
+        import os
+        self.root = self.base / ".ourdays-service"
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        def run(*args):
+            return subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / args[0]), *args[1:]],
+                                  env=dict(os.environ, HOME=str(self.base), USERPROFILE=str(self.base),
+                                           PYTHONIOENCODING="ascii"), capture_output=True, timeout=40)
+        commands = [("album-service.py", "status"), ("check-install.py", f"http://127.0.0.1:{self.port}")]
+        with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db, db:
+            db.execute("""INSERT INTO processing_job(kind,module,retry,version,digest,state,total,attempts)
+                          VALUES('covers','covers','fictional-retry','1','private-digest','failed',1,3)""")
+        self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+        for command in commands:
+            result = run(*command)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn(b"Retry failed jobs", result.stdout + result.stderr)
+            self.assertNotIn(b"private-digest", result.stdout + result.stderr)
+        with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db, db:
+            db.execute("DELETE FROM processing_job WHERE retry='fictional-retry'")
+        for command in commands:
+            result = run(*command)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_existing_loopback_migrates_with_rollback(self):
         manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
         service = manager.Manager(self.root)
