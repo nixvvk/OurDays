@@ -210,6 +210,8 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
+    release = "v0.1.0-preview.3.2"
+    label = "Preview " + release.split("-preview.")[-1]
 
     for page_name in PAGES:
         page_path = ROOT / page_name
@@ -332,7 +334,29 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         for pat in TRACKING_PATTERNS:
             if pat in low:
                 errors.append(f"{page_name}: disallowed third-party/tracking reference {pat!r}")
-        release = "v0.1.0-preview.3.1"
+        uk = expected_lang == "uk"
+        if uk and re.search(r"попередн[^ ]* версі", low):
+            errors.append(f"{page_name}: use тестова версія for the current preview")
+        if page_name in HOME:
+            setup = raw_html.partition('id="import-apps"')[2].partition('class="downloads"')[0]
+            if not all(word in setup for word in ("Git", "Python 3.12+", label)):
+                errors.append(f"{page_name}: missing album requirements beside downloads")
+            terms = ("Під’єднатися" if uk else "Connect",
+                     "Необов’язкові застосунки для імпорту" if uk else "Optional importers")
+            first = raw_html.split('id="new-album"')[-1].split('id="join-album"')[0]
+            if 'href="#import-apps"' not in first:
+                errors.append(f"{page_name}: missing download link for new families")
+            intro = raw_html.split('id="headline"')[0].split('<main')[-1]
+            if any(word not in intro for word in ("MIT", label, "Linux", "Windows", "Mac")):
+                errors.append(f"{page_name}: missing preview or host details in intro")
+        else:
+            terms = ("Rules", label, "Surprise me",
+                     "Вибрати папку з фото…" if uk else "Choose photo folder…",
+                     "Перевірити зміни…" if uk else "Check for changes…",
+                     "Створити всіх як нових учасників" if uk else "Create all as new members")
+        for term in (*terms, "Створити нового учасника" if uk else "Create new member"):
+            if term not in raw_html:
+                errors.append(f"{page_name}: missing guide text {term}")
         for version in re.findall(r"v[0-9.]+-preview[.][0-9.]+", raw_html):
             if version != release:
                 errors.append(f"{page_name}: unexpected preview version {version}")
@@ -485,6 +509,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 errors.append(f"llms.txt: disallowed host {host!r} in {url!r}")
             external_urls.add(url)
         required_llms = (
+            release,
             "https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/Agent-setup.md",
             "https://raw.githubusercontent.com/nixvvk/OurDays/main/AGENTS.md",
             "https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md",
