@@ -199,6 +199,50 @@ for(const lang of ['en','uk']){
 }
 
 for(const lang of ['en','uk']){
+ test(lang+' long face refreshes keep the filter and offset and only repeat reads',()=>{
+  const {ctx}=adminPage(lang);
+  const timers=[],calls=[];
+  ctx.setTimeout=(fn,delay)=>{timers.push({fn,delay});return timers.length};
+  ctx.clearTimeout=()=>{};
+  ctx.loadPeople=(...args)=>calls.push(args);
+  ctx.state={refreshing:true,view:'next',person:'anna',offset:7,card:null};
+  vm.runInContext('peopleState=state;peopleWork.hidden=false',ctx);
+  ctx.waitForPeople(ctx.state,30);
+  assert.equal(timers[0].delay,30000);
+  timers[0].fn();
+  assert.deepEqual(calls,[['next','anna',7,'',31]]);
+  ctx.waitForPeople(ctx.state,31);
+  vm.runInContext('peopleState=null',ctx);
+  timers[1].fn();
+  assert.equal(calls.length,1);
+ });
+ test(lang+' unnamed groups use absolute page offsets and pet filters keep example counts distinct',()=>{
+  const {ctx}=adminPage(lang);
+  const state={view:'discover',total:26,groups:[{offset:12},{offset:13}],pets:{p:{name:{uk:'Листок',en:'Leaf'},examples:3}}};
+  ctx.fixture=state;
+  vm.runInContext('peopleState=fixture',ctx);
+  assert.deepEqual({...ctx.relativePage(state)},{number:2,pages:3,first:13,last:14});
+  const requests=[];
+  ctx.loadPeople=(...args)=>requests.push(args);
+  for(const n of [0,2.1,3,4])ctx.browseRelatives(n);
+  assert.deepEqual(requests,[['discover','',24,'',0,true]]);
+  const fields=new Map(),buttons=[];
+  ctx.document.querySelector=s=>{
+   if(!fields.has(s))fields.set(s,{replaceChildren(){buttons.length=0},append(b){buttons.push(b)},querySelector:()=>({})});
+   return fields.get(s);
+  };
+  ctx.document.createElement=()=>({dataset:{},setAttribute(){}});
+  Object.assign(state,{view:'next',person:'p',refreshing:true,update:'failed'});
+  ctx.petGroups(state);
+  assert.equal(fields.get('#pet-empty').hidden,true);
+  assert.match(buttons[0].textContent,/ · 3$/);
+  assert.match(ctx.personOptions([], '',state.pets,{p:0}),/ · 0<\/option>/);
+  assert.match(ctx.updateMessage(state),lang==='uk'?/невдалі/:/retry failed/);
+  assert.match(ctx.updateTitle(state),lang==='uk'?/недоступні/:/unavailable/);
+  state.refreshing=false;
+  ctx.petGroups(state);
+  assert.equal(fields.get('#pet-empty').hidden,false);
+ });
  test(lang+' pets are grouped separately and excluded from human-only pickers',()=>{
   const {ctx,html}=adminPage(lang);
   vm.runInContext("peopleState={pets:{p:{name:{uk:'Ферн',en:'Fern <test>'},examples:2}}}",ctx);
@@ -294,15 +338,19 @@ for(const lang of ['en','uk']){
   assert.equal(timers.length,1);
   ctx.waitForPeople({...state,card:{}},1);
   ctx.waitForPeople(state,30);
-  assert.equal(timers.length,1);
+  assert.equal(timers.length,2);
+  assert.equal(ctx.updateTitle({...state,update:'queued'}),lang==='uk'?'Очікуємо на підказки':'Waiting for suggestions');
   assert.ok(field('#people-note').textContent);
   ctx.loadPeople=()=>assert.fail('stale selection must not refresh');
-  timers[0]();
+  timers[0]();timers[1]();
   state.refreshing=false;state.canVerify=true;
   ctx.drawRound(state);
   assert.equal(field('#round-verify').hidden,false);
   assert.equal(field('#round-find').hidden,false);
   state.view='next';
+  ctx.drawRound(state);
+  assert.equal(field('#people-paging').hidden,true);
+  state.card={};
   ctx.drawRound(state);
   assert.equal(field('#people-round').hidden,true);
   assert.equal(field('#people-filter').hidden,false);

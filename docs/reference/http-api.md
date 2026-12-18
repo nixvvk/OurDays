@@ -868,7 +868,11 @@ While recovery is pending the automatic names overview returns an empty `people`
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
 
-While `refreshing` is true in a training or discovery view, retry the read without resubmitting any answers. A personal view may offer verification via `canVerify`. The optional `pets` dictionary holds names and example counts separately from human examples.
+When `refreshing` is true and there is no card, retry the read with the same view, person and offset. Never resubmit the answer. The optional `update` field reports `queued`, `working`, `waiting`, `paused`, `off`, `blocked`, `retrying` or `failed`. While results are changing, `counts.next` is null and the `next` and `discover` views withhold cards. The zero-length response during refresh does not indicate an empty queue.
+
+In a ready `next` response, `byMember` counts review cards before filtering. The empty key counts unnamed cards. An omitted key has zero cards. In `discover`, `groups` contains up to 12 items with absolute `offset`, representative `face`, distinct eligible photo `count` and distinct `events` for the whole unnamed group. The selected card contains only the review sample.
+
+`waitingIndex` counts visible imports missing from the current index, including any withheld from matching. It is not a job count. A personal view may offer verification via `canVerify`. The optional `pets` dictionary holds names and example counts separately from human examples.
 
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 

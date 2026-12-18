@@ -2490,7 +2490,36 @@ class PeopleReviewTests(AdminBase):
   with opened(store.db) as db:
    self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],0)
    db.execute('UPDATE people_generation SET revision=revision+1')
-  self.assertIsNone(self.request(self.route+'?person=fern-pet')[1]['card'])
+  self.assertEqual(hint['byMember']['fern-pet'],hint['total'])
+  waiting=self.request(self.route+'?person=fern-pet')[1]
+  self.assertIsNone(waiting['card'])
+  self.assertTrue(waiting['refreshing'])
+  self.assertIsNone(waiting['counts']['next'])
+
+ def test_refresh_status_distinguishes_waiting_running_and_failed(self):
+  from types import SimpleNamespace
+  from hosting import processing
+  store=self.people.store
+  uploads=SimpleNamespace(processing_handlers={'faces':SimpleNamespace(reader=True)})
+  with opened(store.db) as db,patch.object(store,'uploads',uploads,create=True):
+   status=lambda:self.people.refresh_status(db)
+   self.assertEqual(status(),'waiting')
+   with db:
+    db.execute('BEGIN IMMEDIATE')
+    cover=processing.enqueue(db,'index-new','covers','a','1',['photo-a'])
+    db.execute("UPDATE processing_job SET state='failed' WHERE id=?",(cover,))
+    self.assertEqual(status(),'waiting')
+    job=processing.enqueue(db,'index-new','faces','b','1',['photo-b'])
+    self.assertEqual(status(),'queued')
+    db.execute("UPDATE processing_job SET predecessor=? WHERE id=?",(cover,job))
+    self.assertEqual(status(),'blocked')
+    for phase in ('working','failed'):
+     db.execute("UPDATE processing_job SET state=?,predecessor=NULL WHERE id=?",(phase,job))
+     self.assertEqual(status(),phase)
+    uploads.processing_error=True
+    self.assertEqual(status(),'retrying')
+    uploads.processing_handlers.clear()
+    self.assertEqual(status(),'off')
 
  def test_switch_immutable_face_generations(self):
   from hosting import people_generation as gen
@@ -2529,15 +2558,27 @@ class PeopleReviewTests(AdminBase):
    self.assertFalse(self.request(focus)[1]['refreshing'])
    db.execute('UPDATE people_generation SET revision=revision+1')
    db.commit()
-   for route in [focus,self.route+'?view=guided',self.route+'?view=discover']:
+   for route in [focus,self.route+'?view=guided',self.route+'?view=discover',self.route,
+                 self.route+'?view=next&person=anna&offset=8']:
     state=self.request(route)[1]
     self.assertTrue(state['refreshing'])
     self.assertFalse(state['guided']['ready'])
     self.assertFalse(state['guided']['more'])
     self.assertIsNone(state['card'])
+    self.assertIsNone(state['counts']['next'])
+    self.assertNotIn('byMember',state)
+   self.assertEqual((state['person'],state['offset']),('anna',8))
+   self.assertTrue(self.request(self.route+'?view=done')[1]['card'])
    db.execute('UPDATE people_generation SET ready=revision')
    db.commit()
    self.assertFalse(self.request(focus)[1]['refreshing'])
+   full=self.request(self.route)[1]
+   filtered=self.request(self.route+'?view=next&person=anna&offset=8')[1]
+   self.assertEqual(full['byMember']['anna'],filtered['total'])
+   self.assertEqual(sum(full['byMember'].values()),full['total'])
+   self.assertEqual(filtered['card'],full['card'])
+   self.assertFalse(filtered['refreshing'])
+   self.assertEqual(filtered['offset'],0)
    panel=self.request('/api/admin/training')[1]['modules']
    report=next(m for m in panel if m['module']=='faces')
    self.assertEqual(report['agreement'],[dict(member='anna',per100=0,checked=125,wrong=0,policy='family')])
@@ -2972,12 +3013,41 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route+'?view=checks')[0],409)
   self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
 
+ def test_discover_counts_whole_groups_and_pages_single_photos_last(self):
+  self.round_gallery()
+  with opened(self.people.path) as db:
+   db.execute('DELETE FROM hint WHERE query BETWEEN 100 AND 131')
+   # Four photos with a sole library name are not new faces. The next
+   # fourteen span more than one review card. One picture has two boxes.
+   db.execute('UPDATE face SET cluster=910 WHERE id BETWEEN 100 AND 117')
+   db.execute("INSERT INTO face VALUES(980,'example-104',.1,.1,.2,.3,1,'test',910)")
+   db.execute('UPDATE face SET cluster=911 WHERE id IN (118,119,120)')
+  self.login()
+  route=self.route+'?view=discover'
+  first=self.request(route)[1]
+  self.assertEqual(first['total'],15)
+  self.assertEqual([g['count'] for g in first['groups']],[14,3,2]+[1]*9)
+  self.assertEqual(first['groups'][0]['events'],14)
+  self.assertEqual(len(first['card']['faces']),12)
+  self.assertNotIn('980',[f['id'] for f in first['card']['faces']])
+  last=self.request(route+'&offset=12')[1]
+  self.assertEqual([g['offset'] for g in last['groups']],[12,13,14])
+  self.assertEqual(first['revision'],last['revision'])
+  self.assertEqual(len(last['card']['faces']),1)
+  self.assertEqual(len({g['face'] for g in first['groups']+last['groups']}),15)
+  self.assertEqual(self.request(route+'&offset=999')[1]['offset'],14)
+  self.step(first,'confirm',['117'],'ben',409)
+  self.step(last,'later',[last['card']['faces'][0]['id']])
+  self.assertEqual(self.request(route)[1]['total'],14)
+  self.step(first,'confirm',['104'],'ben',409)
+
  def test_discover_relative_and_learn_separately(self):
   self.index()
   self.assertEqual(self.request(self.route+'/relative',{'name':'Mel'})[0],401)
   self.login()
   initial=self.request(self.route+'?view=discover')[1]
-  self.assertEqual(initial['groups'],[{'offset':0,'face':'1','count':2,'events':1}])
+  self.assertEqual(initial['groups'],[{'offset':0,'face':'1','count':2,'events':1},
+                                      {'offset':1,'face':'3','count':1,'events':1}])
   self.assertEqual(self.request(self.route+'?view=focus&person=missing')[0],400)
   self.assertEqual(self.request(self.route+'/relative',{'name':''})[0],400)
   status,added=self.request(self.route+'/relative',{'name':'Mel'})

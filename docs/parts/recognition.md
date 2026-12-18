@@ -110,9 +110,9 @@ These are the admin-page functions that the index feeds. Details of each step ar
 | Label on the admin page | What it does |
 |---|---|
 | "Quick setup" | Short rounds of up to ten groups, three normal rounds, five at most. |
-| "Find a relative" | Recurring faces with no suggested name. |
+| "Find a relative" | Browse untouched unnamed groups by distinct photo count. Single photos come last. |
 | "Other faces" | Groups from the background reader. Up to six examples per group, with separate lists for deferred and dismissed groups. |
-| "All groups" | The full queue, with a person filter. |
+| "All groups" | Optional review of suggested names and groups without suggestions. The name filter counts only proposed matches for that person or pet. |
 | "Later" and "Reviewed" | Postponed groups and past answers. |
 | "Face checks" | The blinded random sample, up to four rounds of ten. Visible only after `prepare_checks --save`. |
 | "Confirm selected", "Review later", "Not a family member", "None of these are …" / "This isn’t …", "Return to review", "Undo last decision" | The decisions. |
@@ -152,7 +152,7 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 - Comparisons grow quadratically with the number of usable faces. A second copy of the index is held during a build.
 - A new photo needs an index update before it can appear in review.
 - A detector can miss a tagged person. A single tag plus one detected face is a provisional label.
-- Cards hold at most 12 faces and one face per photo. Unnamed groups need at least two events.
+- Discovery cards sample at most 12 faces, one per photo. Only "Other faces" requires two events for a new group.
 - The index is tied to one model version. A different model needs a new index file.
 - Birth dates only remove impossible suggestions. They never remove tags or confirmed answers.
 - Quick setup limits (10 groups, 3 normal rounds, 5 at most, 24 confirmed faces from 6 events per person) are workload limits, not accuracy claims.

@@ -19,15 +19,30 @@
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="People review">
   <div class="people-tabs"><button data-queue="checks" hidden>Face checks</button><button data-queue="guided">Quick setup</button><button data-queue="discover">Find a relative</button><button data-queue="next">All groups <b></b></button><button data-queue="later">Later <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
-  <p class="muted" id="people-index" hidden></p>
   <label id="guided-person-field" hidden>Short rounds for <select id="guided-person"></select></label>
-  <select id="people-filter" aria-label="Filter by person"></select>
+  <select id="people-filter" aria-label="Filter by person or pet"></select>
  </nav>
+ <p class="muted" id="people-index" hidden></p>
+ <p class="muted" id="people-update" role="status" hidden><span></span> <a href="?#admin-training">Open training</a></p>
+ <div id="pet-groups" hidden>
+  <strong>Pets · confirmed examples</strong><span id="pet-links"></span>
+  <div id="pet-empty" hidden><span></span> <button type="button" class="text-button" id="pet-browse">Browse unnamed groups</button></div>
+ </div>
  <p class="muted" id="people-progress" role="status"></p>
+ <p class="muted" id="people-manual" hidden>Optional review. One person can appear in several groups. You can finish Quick setup without reviewing them all.</p>
  <div id="find-relative" hidden>
   <h2>Find a relative</h2>
-  <p>These faces recur in different pictures. Pick a group and check each face before naming anyone.</p>
+  <p>Most photos first. Groups with one photo come last. Similar faces can belong to different people.</p>
+  <div class="relative-heading"><strong id="relative-range" tabindex="-1" role="status"></strong>
+   <form id="relative-pages" hidden>
+    <button class="text-button" type="button" id="relative-prev">Previous page</button>
+    <label>Page <input type="number" inputmode="numeric" min="1" required id="relative-page"> / <span id="relative-page-count"></span></label>
+    <button class="text-button" type="submit">Go</button>
+    <button class="text-button" type="button" id="relative-next">Next page</button>
+   </form>
+  </div>
   <div id="relative-grid"></div>
+  <p class="muted" id="relative-count" hidden></p>
   <div class="relative-tools"><label>Follow up on one person <select id="relative-pick"></select></label><button type="button" class="text-button" id="relative-start">Review matches</button></div>
  </div>
  <section id="people-round" aria-labelledby="round-title" hidden>

@@ -1506,10 +1506,13 @@ function resetPeople(){
  peopleWork.removeAttribute('aria-busy');
  relativeNames.clear();
  $('#people-index').textContent='';$('#people-index').hidden=true;
+ $('#people-update').hidden=true;$('#people-update span').textContent='';
+ $('#people-progress').textContent='';$('#relative-page').value='';$('#relative-page-count').textContent='';
  $('#check-name').replaceChildren();
  $('#check-report').replaceChildren();
  $('#check-choices').hidden=true;
  $('#round-title').textContent=$('#people-question').textContent=$('#round-facts').textContent='';
+ $('#pet-links').replaceChildren();$('#pet-groups').hidden=true;$('#relative-count').textContent=$('#relative-range').textContent='';
  $('#relative-grid').replaceChildren();$('#relative-pick').replaceChildren();$('#relative-add').reset();
  $('#people-name').replaceChildren();$('#people-filter').replaceChildren();$('#guided-person').replaceChildren();
  peoplePicture.close();
@@ -1533,6 +1536,40 @@ const displayRelative=id=>{
  const n=peopleState?.pets?.[id]?.name;
  return n?.[Locale.lang]||n?.en||n?.uk||relativeNames.get(id)||Locale.member(id);
 };
+function petGroups(state){
+ const pets=Object.entries(state.pets||{});
+ const box=$('#pet-groups'),links=$('#pet-links'),note=$('#pet-empty');
+ box.hidden=!pets.length||state.view==='checks';
+ links.replaceChildren();
+ if(box.hidden)return;
+ for(const [id,pet] of pets){
+  const button=document.createElement('button');
+  button.type='button';
+  button.dataset.petFilter=id;
+  button.textContent=displayRelative(id)+' · '+pet.examples;
+  button.setAttribute('aria-pressed',String(state.view==='next'&&state.person===id));
+  links.append(button);
+ }
+ const current=state.pets[state.person];
+ note.hidden=state.view!=='next'||!current||!!state.card||state.refreshing;
+ if(!note.hidden)note.querySelector('span').textContent=current.examples?
+  'No suggestions for this pet right now. Confirm more examples in unnamed groups when you see this pet.':
+  'No confirmed examples yet. Find a picture of your pet in an unnamed group, choose the pet below the pictures and confirm. Photo tags alone do not teach pet recognition.';
+}
+const relativePageSize=12;
+function relativePage(state){
+ const start=state.groups[0]?.offset||0;
+ return {number:1+Math.floor(start/relativePageSize),pages:Math.ceil(state.total/relativePageSize),
+  first:start+1,last:start+state.groups.length};
+}
+function browseRelatives(number){
+ if(peopleState?.view!=='discover'||!Number.isInteger(number)||number<1||number>relativePage(peopleState).pages)return;
+ return loadPeople('discover','',(number-1)*relativePageSize,'',0,true);
+}
+$('#relative-pages').onsubmit=ev=>{
+ ev.preventDefault();
+ browseRelatives($('#relative-page').valueAsNumber);
+};
 function relativeGroups(state){
  const box=$('#find-relative'),grid=$('#relative-grid');
  const browsing=state.view==='discover';
@@ -1540,6 +1577,18 @@ function relativeGroups(state){
  $('#relative-add').hidden=!browsing||!state.card;
  grid.replaceChildren();
  if(!browsing)return;
+ const {number,pages,first,last}=relativePage(state);
+ $('#relative-range').textContent=state.total?'Groups · '+first+'–'+last+' / '+state.total:'';
+ $('#relative-pages').hidden=pages<2;
+ $('#relative-prev').disabled=number<=1;
+ $('#relative-next').disabled=number>=pages;
+ $('#relative-page').max=pages;
+ $('#relative-page').value=number;
+ $('#relative-page-count').textContent=pages;
+ const selected=state.groups.find(g=>g.offset===state.offset);
+ const summary=$('#relative-count');
+ summary.hidden=!selected;
+ summary.textContent=selected?photoWord(selected.count)+' · '+eventWord(selected.events)+' · '+'Examples shown'+' '+state.card.faces.length:'';
  const pick=$('#relative-pick'),previous=pick.value;
  pick.innerHTML=personOptions(Object.keys(state.examples),'Choose a person');
  pick.value=previous;
@@ -1554,7 +1603,7 @@ function relativeGroups(state){
   button.querySelector('span').textContent=photoWord(g.count)+' · '+eventWord(g.events);
   grid.append(button);
  }
- if(!state.groups.length)grid.textContent=state.refreshing?'Updating suggestions…':'No recurring unnamed groups yet.';
+ if(!state.groups.length&&!state.refreshing)grid.textContent='No unnamed groups to review.';
 }
 $('#relative-pick').onchange=ev=>{$('#relative-start').disabled=!ev.target.value};
 $('#relative-start').onclick=()=>loadPeople('focus',$('#relative-pick').value);
@@ -1588,9 +1637,10 @@ $('#relative-add').onsubmit=async ev=>{
  finally{if(peopleSession===session){peopleBusy=false;peopleWork.inert=false}}
 };
 
-function personOptions(keys,empty,pets={}){
+function personOptions(keys,empty,pets={},groups){
+ const count=id=>groups?' · '+(groups[id]||0):'';
  const options=ids=>ids.map(id=>
-  '<option value="'+esc(id)+'">'+esc(displayRelative(id))+'</option>').join('');
+  '<option value="'+esc(id)+'">'+esc(displayRelative(id))+count(id)+'</option>').join('');
  const ids=Object.keys(pets);
  return '<option value="">'+esc(empty)+'</option>'+options(keys)+
   (ids.length?'<optgroup label="'+esc('Pets')+'">'+options(ids)+'</optgroup>':'');
@@ -1685,16 +1735,34 @@ function drawCheckCard(state){
  box.append(img,label,full);grid.append(box);
  img.src=path+'/crop';
 }
+function updateTitle(state){
+ if(!state.update||state.update==='working')return 'Updating suggestions…';
+ return ['failed','off','paused'].includes(state.update)?'Suggestions unavailable':'Waiting for suggestions';
+}
+function updateMessage(state){
+ const status={
+  failed:'The last face job failed. Check Training and retry failed jobs.',
+  blocked:'Another job must finish first. Check for failed jobs in Training.',
+  queued:'The face check is in the queue. This page will refresh automatically.',
+  retrying:'Processing encountered a problem. The server will try again.',
+  off:'The face reader is off. Check the reader in Training.',
+  paused:'Face processing is paused. Check recovery in the admin page.',
+  waiting:'Waiting for the latest suggestions. This page will refresh automatically.',
+  working:'The server is updating matches. This page will refresh automatically.'
+ };
+ return status[state.update]||status.waiting;
+}
 function drawRound(state){
  const guided=['guided','focus','checks'].includes(state.view);
  const g=state.guided;
  $('#people-round').hidden=!guided;
  $('#round-verify').hidden=!state.canVerify;
  $('#round-find').hidden=state.view!=='focus';
- $('.people-panel').hidden=guided&&!state.card;
+ const petEmpty=state.view==='next'&&state.pets?.[state.person]&&!state.refreshing;
+ $('.people-panel').hidden=!state.card&&(guided||petEmpty||state.view==='discover'||state.refreshing);
  $('#people-filter').hidden=guided||state.view==='discover';
  $('#people-progress').hidden=guided||state.view==='discover';
- $('#people-paging').hidden=guided;
+ $('#people-paging').hidden=guided||!state.card;
  $('#people-guidance').hidden=state.view==='checks'||(guided&&!state.card);
  $('#check-report').replaceChildren();$('#check-report').hidden=true;
  if(state.view==='checks')return drawChecks(state);
@@ -1703,7 +1771,7 @@ function drawRound(state){
  const count=state.view==='focus'?state.examples[state.person]||0:Object.values(state.examples).reduce((a,b)=>a+b,0);
  const number=Math.min(g.max||5,g.number+(g.prior||0));
  $('#round-number').textContent=(number>g.normal?'Optional round ':'Round ')+number+(number>g.normal?'':' / '+g.normal);
- $('#round-title').textContent=state.refreshing?'Updating suggestions…':active?'Groups answered · '+g.used+' / '+g.size:
+ $('#round-title').textContent=state.refreshing?updateTitle(state):active?'Groups answered · '+g.used+' / '+g.size:
   g.more?'Round complete':g.ready?'No more training groups right now':'Round complete';
  if(!active&&!g.more)$('#round-number').textContent='';
  if(state.view==='focus')$('#round-title').textContent=displayRelative(state.person)+' · '+$('#round-title').textContent;
@@ -1715,7 +1783,7 @@ function drawRound(state){
   missing:'These photos may be missing a name. Check the faces before adding it.',
   unknown:'These faces look alike. Choose a name only if you recognize them.'
  };
- $('#round-description').textContent=state.refreshing?'Your answers are saved. The album is checking for more matches.':active?explanations[g.why]:
+ $('#round-description').textContent=state.refreshing?updateMessage(state):active?explanations[g.why]:
   g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':state.canVerify?'Your examples are saved. Check accuracy separately before applying names across the album.':'Your answers are saved. You can always review more faces in All groups.'):
   'Your answers have updated the suggestions. Start the next round when you’re ready.';
  const facts=['Confirmed faces · '+count];
@@ -1744,21 +1812,35 @@ function drawPeople(state){
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
   const badge=btn.querySelector('b');
-  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue];
+  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue]??'';
  }
  const indexNote=$('#people-index');
  indexNote.hidden=!state.waitingIndex;
- indexNote.textContent=state.waitingIndex?'Imported photos awaiting a local face scan · '+state.waitingIndex+'. Ask your album host to refresh the People index.':'';
+ indexNote.textContent=state.waitingIndex?'Imported photos outside the current face index · '+state.waitingIndex:'';
+ const update=$('#people-update');
+ update.hidden=!state.refreshing;
+ update.querySelector('span').textContent=state.refreshing?
+  (['guided','focus'].includes(view)?'':updateMessage(state)):'';
+ update.querySelector('a').href=location.pathname+'#admin-training';
  const quick=$('#guided-person');
  $('#guided-person-field').hidden=!['guided','focus'].includes(view);
  quick.innerHTML=personOptions(Object.keys(examples),'Whole family');
  quick.value=view==='focus'?state.person:'';
  const filter=$('#people-filter');
- filter.innerHTML=personOptions(Object.keys(examples),'All suggestions',state.pets);
+ filter.innerHTML=personOptions(Object.keys(examples),'All suggestions',state.pets,state.byMember);
  filter.value=state.person;
  drawRound(state);
  relativeGroups(state);
- $('#people-progress').textContent='Confirmed faces · '+Object.values(examples).reduce((a,b)=>a+b,0)+'   /   '+(total?'Group '+(offset+1)+' / '+total:'No groups here');
+ petGroups(state);
+ $('#people-manual').hidden=view!=='next'||!card;
+ const progress=[];
+ if(!state.pets?.[state.person]){
+  const confirmed=state.person?examples[state.person]||0:Object.values(examples).reduce((a,b)=>a+b,0);
+  progress.push('Confirmed faces · '+confirmed);
+ }
+ if(card)progress.push('Group '+(offset+1)+' / '+total);
+ if(!state.person&&state.byMember)progress.push('Groups without a suggested name · '+(state.byMember['']||0));
+ $('#people-progress').textContent=progress.join('   /   ');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
  $('[data-people-action="undo"]').hidden=!state.undo;
@@ -1767,7 +1849,10 @@ function drawPeople(state){
  grid.replaceChildren();
  const title=$('#people-question'),source=$('#people-source');
  source.textContent='';
- if(!card){title.textContent=state.refreshing?'Updating suggestions…':'No groups here';return}
+ if(!card){
+  title.textContent=state.refreshing?updateTitle(state):view==='next'&&state.person?'No suggestions for this name right now.':'No groups here';
+  return;
+ }
  if(checking){
   $('#people-help').hidden=$('#people-actions').hidden=true;
   title.textContent='Is this '+displayRelative(card.member)+'?';
@@ -1812,19 +1897,16 @@ function drawPeople(state){
 function waitForPeople(state,attempt){
  stopPeopleTimer();
  if(!state.refreshing||state.card)return;
- if(attempt>=30){
-  $('#people-note').textContent='Still waiting for the server. Check processing in Overview or refresh groups later.';
-  return;
- }
+ if(attempt>=30)$('#people-note').textContent='Still waiting. You can leave this page and return later.';
  const session=peopleSession;
  peopleTimer=setTimeout(()=>{
   peopleTimer=null;
   if(session!==peopleSession||peopleState!==state||peopleWork.hidden||peopleBusy)return;
   // Only retry the read. Never replay a decision or replace an active card.
   loadPeople(state.view,state.person,state.offset,'',attempt+1);
- },Math.min(8000,2000+attempt*500));
+ },attempt>=30?30000:Math.min(8000,2000+attempt*500));
 }
-async function loadPeople(view='guided',person='',offset=0,action='',attempt=0){
+async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,pageChange=false){
  if(peopleBusy)return;
  stopPeopleTimer();
  const session=peopleSession;
@@ -1854,7 +1936,14 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0){
   if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
   peopleWork.hidden=false;
   drawPeople(next);
+  peopleWork.inert=false;
   waitForPeople(next,attempt);
+  if(next.view==='discover'&&pageChange){
+   const range=$('#relative-range');
+   range.focus({preventScroll:true});
+   range.scrollIntoView({block:'start'});
+   return;
+  }
   if(next.view==='discover'&&!action&&next.offset>0)$('#people-question').focus();
   if(action==='advance')$('#round-title').focus({preventScroll:true});
   else if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
@@ -1863,6 +1952,9 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0){
   if(!attempt&&heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(session!==peopleSession)return;
+  if(attempt&&peopleState?.refreshing&&(!err.status||err.status>=500)){
+   waitForPeople(peopleState,attempt+1);
+  }
   if(err.status===409){
    note.textContent='This group changed. Refresh groups before confirming.';
    $('#people-actions').hidden=$('#check-choices').hidden=true;$('#round-advance').hidden=true;
@@ -1885,6 +1977,10 @@ peopleWork.onclick=ev=>{
   updatePeopleSelection();
   return;
  }
+ if(btn.dataset.petFilter)return loadPeople('next',btn.dataset.petFilter);
+ if(btn.id==='pet-browse')return loadPeople('discover');
+ if(view==='discover'&&btn.id==='relative-prev')return browseRelatives(relativePage(peopleState).number-1);
+ if(view==='discover'&&btn.id==='relative-next')return browseRelatives(relativePage(peopleState).number+1);
  if(btn.dataset.recurring!==undefined)return loadPeople('discover','',Number(btn.dataset.recurring));
  if(btn.dataset.check&&view==='checks')return loadPeople(view,'',0,({yes:'confirm',no:'reject',unsure:'later',correct:'correct'})[btn.dataset.check]);
  if(btn.dataset.queue)loadPeople(btn.dataset.queue,['guided','discover','checks'].includes(btn.dataset.queue)||view==='focus'?'':person);

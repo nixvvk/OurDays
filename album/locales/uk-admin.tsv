@@ -329,12 +329,36 @@ People to confirm	Підтвердження людей
 Back to admin	До панелі керування
 Later	На потім
 Reviewed	Перевірено
-Filter by person	Фільтр за людиною
+The last face job failed. Check Training and retry failed jobs.	Останнє завдання з обробки облич не вдалося. Перевірте розділ «Навчання» й повторіть невдалі завдання.
+Another job must finish first. Check for failed jobs in Training.	Спершу має завершитися інше завдання. Перевірте невдалі завдання в розділі «Навчання».
+The face check is in the queue. This page will refresh automatically.	Пошук облич у черзі. Сторінка оновиться автоматично.
+Processing encountered a problem. The server will try again.	Під час обробки сталася помилка. Сервер повторить спробу.
+The face reader is off. Check the reader in Training.	Пошук облич вимкнено. Перевірте його в розділі «Навчання».
+Face processing is paused. Check recovery in the admin page.	Обробку облич призупинено. Перевірте відновлення на сторінці керування.
+Waiting for the latest suggestions. This page will refresh automatically.	Очікуємо на нові підказки. Сторінка оновиться автоматично.
+The server is updating matches. This page will refresh automatically.	Сервер оновлює збіги. Сторінка оновиться автоматично.
+Waiting for suggestions	Очікуємо на підказки
+Suggestions unavailable	Підказки недоступні
+Groups without a suggested name ·	Групи без підказки імені ·
+No suggestions for this name right now.	Зараз для цього імені немає підказок.
+Imported photos outside the current face index ·	Імпортовані фото поза поточним індексом облич ·
+Still waiting. You can leave this page and return later.	Ще очікуємо. Можете закрити сторінку й повернутися пізніше.
+Filter by person or pet	Фільтр за людиною або твариною
 Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.	Зніміть позначки з інших людей. Відкрийте ціле фото, щоб роздивитися виділене обличчя.
 Name for selected faces	Ім’я для вибраних облич
 Confirm selected	Підтвердити вибрані
 Not a family member	Не з родини
 Return to review	Перевірити знову
+Most photos first. Groups with one photo come last. Similar faces can belong to different people.	Спочатку групи з найбільшою кількістю фото, наприкінці — з одним фото. Схожі обличчя можуть належати різним людям.
+No unnamed groups to review.	Немає груп без імен для перегляду.
+Page	Сторінка
+Go	Перейти
+Examples shown	Показано прикладів
+Optional review. One person can appear in several groups. You can finish Quick setup without reviewing them all.	Перегляд за бажанням. Одна людина може бути в кількох групах. Для швидкого налаштування не потрібно перевіряти їх усі.
+Pets · confirmed examples	Тварини · підтверджені приклади
+Browse unnamed groups	Переглянути групи без імен
+No suggestions for this pet right now. Confirm more examples in unnamed groups when you see this pet.	Поки немає підказок для цього улюбленця. Якщо побачите його в групах без імен, підтвердьте ще кілька прикладів.
+No confirmed examples yet. Find a picture of your pet in an unnamed group, choose the pet below the pictures and confirm. Photo tags alone do not teach pet recognition.	Підтверджених прикладів ще немає. Знайдіть свого улюбленця в групі без імен, виберіть його кличку під фото й підтвердьте. Самих позначок на фото для розпізнавання недостатньо.
 Previous group	Попередня група
 Next group	Наступна група
 Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.	Після підтвердження ім’я з’явиться в родинному альбомі, а приклад допоможе точніше впізнавати людей. Позначки медіатеки збережуться. Відкладені фото залишаться в альбомі.
@@ -706,7 +730,6 @@ Start round	Почати раунд
 Setup complete	Налаштування завершено
 Sort imports	Розібрати імпорт
 Find a relative	Знайти родича
-These faces recur in different pictures. Pick a group and check each face before naming anyone.	Ці обличчя повторюються на різних фото. Виберіть групу й перевірте кожне обличчя, перш ніж указати ім’я.
 Follow up on one person	Уточнити збіги для однієї людини
 Review matches	Перевірити збіги
 New relative’s name	Ім’я нового родича
@@ -728,7 +751,6 @@ Private upload	Приватне фото
 Check the library names	Перевірте імена з фототеки
 Names from import	Імена з імпорту
 Who should be tagged if you add this?	Кого позначити під час додавання?
-No recurring unnamed groups yet.	Поки немає груп повторюваних облич без імен.
 Name added. Check the faces, then confirm.	Ім’я додано. Перевірте обличчя й підтвердьте вибір.
 Family saved. This group changed. Check the new faces before naming them.	Родину збережено. Група змінилася. Перевірте нові обличчя, перш ніж указувати ім’я.
 You’re all set. Keep the current stacks or check another ten groups.	Усе готово. Залиште серії як є або перевірте ще десять груп.
@@ -916,8 +938,6 @@ Show private photos on this page	Показати приватні фото на
 Documents and screenshots	Документи й знімки екрана
 Pet found by the app	Програма знайшла тварину
 Looks like a screenshot	Схоже на знімок екрана
-Imported photos awaiting a local face scan ·	Імпортовані фото, що очікують на локальний пошук облич ·
-. Ask your album host to refresh the People index.	. Попросіть адміністратора сервера оновити індекс облич.
 Short rounds for	Короткі раунди для
 Whole family	Усієї родини
 Groups and covers	Групи й обкладинки
@@ -1078,9 +1098,7 @@ Private import · confirming a name adds this photo to the album	Приватн�
 A separate random check must pass for each person. One confirmed error pauses automatic naming.	Кожна людина потребує окремої вибіркової перевірки. Одна підтверджена помилка призупиняє автоназивання.
 Updating suggestions…	Оновлюємо підказки…
 No more training groups right now	Зараз немає інших груп для навчання
-Your answers are saved. The album is checking for more matches.	Ваші відповіді збережено. Альбом шукає інші збіги.
 Your examples are saved. Check accuracy separately before applying names across the album.	Ваші приклади збережено. Перевірте точність окремо, перш ніж додавати імена в усьому альбомі.
-Still waiting for the server. Check processing in Overview or refresh groups later.	Досі чекаємо на сервер. Перевірте стан обробки в розділі «Огляд» або оновіть групи пізніше.
 Answer saved. Refresh groups to see the latest suggestions.	Відповідь збережено. Оновіть групи, щоб побачити нові підказки.
 Answer saved.	Відповідь збережено.
 Find another relative	Знайти іншого родича
