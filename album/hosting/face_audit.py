@@ -9,7 +9,10 @@ try:
 except ImportError:
     from filter_audit import bound
 
-TARGET = .03
+TARGET = .01
+# A running check can carry consent for this exact draw. Only 1 plus a
+# passed audit authorizes names. Existing 0/1 records retain their meaning.
+AFTER_PASS = 2
 
 
 def migrate(db):
@@ -78,10 +81,16 @@ def visible_assignments(db, events, confirmations):
 
 
 def required(total):
-    n = 100
-    while n <= total and bound(total,n,0) > TARGET:
-        n += 1
-    return n
+    # 300 checks with no errors suffice even in the infinite-population
+    # limit. Do not compute huge central binomial coefficients per request.
+    low, high = 100, max(100, min(300, total))
+    while low < high:
+        n = (low + high) // 2
+        if bound(total, n, 0) <= TARGET:
+            high = n
+        else:
+            low = n + 1
+    return low
 
 
 def fresh_pool(db, member, pool):
@@ -96,7 +105,9 @@ def fresh_pool(db, member, pool):
     return {i:p for i,p in pool.items() if i not in ids and p not in photos}
 
 
-def start(db, member, rule, pool):
+def start(db, member, rule, pool, *, apply_after=False):
+    if type(apply_after) is not bool:
+        raise ValueError('Invalid choice')
     state = status(db,member,rule)['state']
     if state not in ('none','insufficient','paused'):
         raise FileExistsError
@@ -116,7 +127,8 @@ def start(db, member, rule, pool):
         db.execute("""UPDATE person_audit SET rule=?,enabled=0
                    WHERE member=? AND rule=?""", (prior,member,rule))
         db.execute("UPDATE person_sample SET rule=? WHERE member=? AND rule=?", (prior,member,rule))
-    db.execute("INSERT INTO person_audit VALUES(?,?,?,?,?,'running',0)",(member,rule,time.time(),count,n))
+    db.execute("INSERT INTO person_audit VALUES(?,?,?,?,?,'running',?)",
+               (member,rule,time.time(),count,n,AFTER_PASS if apply_after else 0))
     # Keep the entire population fixed. Only the random prefix can be answered.
     order = random.SystemRandom().sample(sorted(pool),count)
     db.executemany("INSERT INTO person_sample VALUES(?,?,?,?,?,NULL)",
@@ -124,17 +136,21 @@ def start(db, member, rule, pool):
 
 
 def status(db, member, rule, available=None):
-    row = db.execute("SELECT state,total,planned FROM person_audit WHERE member=? AND rule=?",
+    row = db.execute("SELECT state,total,planned,enabled FROM person_audit WHERE member=? AND rule=?",
                      (member,rule)).fetchone()
     if not row:
         state = 'insufficient' if available is not None and available<100 else 'none'
-        return dict(state=state,checked=0,candidates=available or 0,planned=100,errors=None,bound=None,target=TARGET)
-    state,total,n = row
+        return dict(state=state,checked=0,candidates=available or 0,planned=required(available or 0),errors=None,bound=None,target=TARGET,applyAfter=False)
+    state,total,n,permission = row
     checked,errors = db.execute("""SELECT count(CASE WHEN answer IN ('yes','no') THEN 1 END),sum(answer='no') FROM person_sample
                                  WHERE member=? AND rule=? AND number<?""",(member,rule,n)).fetchone()
     complete = checked == n
+    upper = bound(total,n,errors) if complete else None
+    # Older, looser checks cannot grant fresh permission.
+    if state == 'passed' and permission != 1 and (upper is None or upper > TARGET or errors or n < 100):
+        state = 'insufficient'
     return dict(state=state,checked=checked,candidates=total,planned=n,errors=errors if complete else None,
-                bound=bound(total,n,errors) if complete else None,target=TARGET)
+                bound=upper,target=TARGET,applyAfter=state == 'running' and permission == AFTER_PASS)
 
 
 def page(db, member, rule, *, visible=None):
@@ -182,17 +198,27 @@ def check(db, member, rule, answers, *, visible=None):
                    ((a,member,rule,i) for i,a in answers))
     s = status(db,member,rule)
     if not page(db,member,rule):
-        passed = s['checked'] == s['planned'] and not s['errors'] and s['bound'] <= TARGET
-        db.execute('UPDATE person_audit SET state=? WHERE member=? AND rule=?',
-                   ('passed' if passed else 'insufficient',member,rule))
+        passed = (s['checked'] == s['planned'] and s['checked'] >= 100
+                  and s['errors'] == 0 and s['bound'] is not None and s['bound'] <= TARGET)
+        enable = passed and s['applyAfter']
+        db.execute('UPDATE person_audit SET state=?,enabled=? WHERE member=? AND rule=?',
+                   ('passed' if passed else 'insufficient',int(enable),member,rule))
+        if enable:
+            db.execute('UPDATE person_audit SET enabled=0 WHERE member=? AND rule!=?',(member,rule))
 
 
 def toggle(db, member, rule, on):
     if type(on) is not bool:
         raise ValueError('Invalid choice')
-    if on and status(db,member,rule)['state'] != 'passed':
+    if on and not qualified(db,member,rule):
         raise FileExistsError
     db.execute('UPDATE person_audit SET enabled=(rule=? AND ?) WHERE member=?',(rule,on,member))
+
+
+def qualified(db, member, rule):
+    check = status(db,member,rule)
+    return (check['state'] == 'passed' and check['checked'] >= 100 and check['errors'] == 0
+            and check['bound'] is not None and check['bound'] <= TARGET)
 
 
 def enabled(db, member, rule):
@@ -201,7 +227,7 @@ def enabled(db, member, rule):
 
 
 def install(db, member, rule, pool):
-    if not enabled(db,member,rule):
+    if not enabled(db,member,rule) or not qualified(db,member,rule):
         return
     blocked = db.execute("""SELECT face,photo FROM person_rejected WHERE member=?
                  UNION ALL SELECT face,photo FROM person_sample

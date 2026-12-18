@@ -463,7 +463,6 @@ No set-aside face groups in this list.	У цьому списку немає в�
 Return to Other faces	Повернути до «Інших облич»
 Returned to Other faces	Повернуто до «Інших облич»
 Set this group aside as not a relative?	Відкласти цю групу як «Не родич»?
-Automatic naming turns on only when you switch it on after a completed check. One confirmed error pauses it automatically.	Автоназивання вмикається лише вашим натисканням після завершеної перевірки. Одна підтверджена помилка автоматично його призупиняє.
 No people ready for automatic naming yet.	Поки ніхто не готовий до автоназивання.
 Automatic naming on	Автоназивання увімкнено
 Paused	Призупинено
@@ -681,7 +680,6 @@ Started the next round of face review	Розпочато наступний ра
 Optional round	Додатковий раунд
 Round	Раунд
 Groups answered ·	Перевірено груп ·
-You’re all set	Усе готово
 Round complete	Раунд завершено
 Start with clear examples of relatives who have fewer confirmations. A round has up to ten groups.	Почніть із чітких знімків тих рідних, яких ви підтверджували рідше. У раунді до десяти груп.
 This fills a gap in the family’s timeline. Check how this person looked at another age.	Допоможіть упізнати цю людину в іншому віці.
@@ -1066,3 +1064,16 @@ Private photos you confirmed for everyone	Приватних фото, які в
 Imported without names	Імпортовано без імен
 Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.	Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.
 Private import · confirming a name adds this photo to the album	Приватний імпорт · підтвердження імені додасть фото до альбому
+A separate random check must pass for each person. One confirmed error pauses automatic naming.	Кожна людина потребує окремої вибіркової перевірки. Одна підтверджена помилка призупиняє автоназивання.
+Updating suggestions…	Оновлюємо підказки…
+No more training groups right now	Зараз немає інших груп для навчання
+Your answers are saved. The album is checking for more matches.	Ваші відповіді збережено. Альбом шукає інші збіги.
+Your examples are saved. Check accuracy separately before applying names across the album.	Ваші приклади збережено. Перевірте точність окремо, перш ніж додавати імена в усьому альбомі.
+Still waiting for the server. Check processing in Overview or refresh groups later.	Досі чекаємо на сервер. Перевірте стан обробки в розділі «Огляд» або оновіть групи пізніше.
+Answer saved. Refresh groups to see the latest suggestions.	Відповідь збережено. Оновіть групи, щоб побачити нові підказки.
+Answer saved.	Відповідь збережено.
+Find another relative	Знайти іншого родича
+Check accuracy and automatic naming	Перевірити точність і автоназивання
+Apply this name automatically if the check passes (1% error limit). Eligible waiting photos may become visible to the family.	Автоматично додати це ім’я після успішної перевірки (межа помилок 1%). Родина може побачити фото з черги, що пройшли перевірки.
+Cancel automatic application	Скасувати автоматичне додавання імені
+Independent matches needed for a new check ·	Незалежні збіги для нової перевірки ·

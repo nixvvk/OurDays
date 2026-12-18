@@ -165,7 +165,7 @@ def dashboard(db, admin=None, *, begin=False):
     for m, rev, version in db.execute('SELECT module,revision,version FROM training_module ORDER BY rowid'):
         count = 0 if blocked and m == 'faces' else len(pending(db, m))
         audit = dict(state='none', checked=0, candidates=0, errors=0, bound=None,
-                     target={'faces': .03, 'documents': .05, 'nudity': .05}.get(m))
+                     target={'faces': .01, 'documents': .05, 'nudity': .05}.get(m))
         if m in filter_audit.FILTERS:
             audit = filter_audit.status(db, m, admin)
             audit['minimum'] = filter_audit.MINIMUM

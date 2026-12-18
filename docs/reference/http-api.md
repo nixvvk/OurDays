@@ -780,13 +780,13 @@ Only verified face and photo pairs for the selected person and rule can get a sy
 
 Without the new index the overview returns an empty list and an empty revision. A stale write returns 409. Successful writes return `ok`, `paused` and `audit`.
 
-The `audit` object has `state` (none, running, insufficient, passed or paused), `checked`, `candidates`, `planned`, `remaining`, `errors`, `bound` and `target`. Errors and the upper bound remain null until all answers are definite. The target and bound are fractions. Entries in `recent` and check `items` have `face`, `photo`, `date`, `source`, `crop`, `private` and `eventTitle`. The source is system even for a question and does not indicate the correct answer.
+The `audit` object has `state` (none, running, insufficient, passed or paused), `checked`, `candidates`, `planned`, `remaining`, `errors`, `bound`, `applyAfter` and `target`. Errors and the upper bound remain null until all answers are definite. The target and bound are fractions. Entries in `recent` and check `items` have `face`, `photo`, `date`, `source`, `crop`, `private` and `eventTitle`. The source is system even for a question and does not indicate the correct answer.
 
 An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
 
 #### POST /api/admin/people/auto-name/audit
 
-Send `member`, `revision` and a unique `retry` key on each write. Reuse the key when retrying the same request. After a pause or inconclusive check, `audit.remaining` counts fresh candidates. A new check requires enough unused pictures for the whole sample. Earlier answers stay separate. A passed check still requires an administrator to enable automatic naming.
+Send `member`, `revision` and a unique `retry` key on each write. Reuse the key when retrying the same request. After a pause or inconclusive check, `audit.remaining` counts fresh candidates. A new check requires enough unused pictures for the whole sample. Earlier answers stay separate. Optional boolean `applyAfter` defaults to false. True gives advance permission for this draw only. The final page applies that name to the eligible checked population only on a pass (at least 100 definite answers, zero errors and an upper error bound of at most 1%). Sending `enabled: false` to the toggle endpoint withdraws consent.
 
 #### GET /api/admin/people/auto-name/check
 
@@ -830,6 +830,8 @@ While recovery is pending the automatic names overview returns an empty `people`
 
 #### GET /api/admin/people
 When enabled, the background reader refreshes proposals between requests. A pending review can return a conflict after a change. The optional planning cache is internal. This request never starts a comparison or returns stored rankings.
+
+While `refreshing` is true in a training or discovery view, retry the read without resubmitting any answers. A personal view may offer verification via `canVerify`. The optional `pets` dictionary holds names and example counts separately from human examples.
 
 Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
