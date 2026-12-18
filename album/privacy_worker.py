@@ -4,6 +4,7 @@ A legacy verdict or a private versioned numeric reply, never paths, text or pixe
 import hashlib
 import json
 import os
+import stat
 import struct
 import sys
 from pathlib import Path
@@ -62,6 +63,8 @@ PHOTOS = (
     "a photo of a meal", "a picture of an ordinary scene", "a photograph of children playing",
     "a solid color", "a graphic design", "a painting", "a photo of a book",
 )
+UNIQUE_PROMPTS = tuple(dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY + PAPER + SCREEN + PHOTOS))
+PROMPT_EMBEDDING_DIM = 512
 
 EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
                      "ANUS_EXPOSED", "BUTTOCKS_EXPOSED", "FEMALE_BREAST_EXPOSED"))
@@ -102,6 +105,20 @@ CLIP_FILES = (
     ("tokenizer.json", 2224119, "f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd"),
 )
 REGION_FILE = ("320n.onnx", 12150158, "c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f")
+PROMPT_MAGIC = b"ODCLIP01"
+
+
+def _prompt_header():
+    schema = (CLIP_REVISION + "\0" + "\0".join(UNIQUE_PROMPTS)).encode("utf-8")
+    return PROMPT_MAGIC + hashlib.sha256(schema).digest()[:24]
+
+
+def _prompts_size():
+    return 32 + len(UNIQUE_PROMPTS) * PROMPT_EMBEDDING_DIM * 4
+
+
+PROMPT_HEADER = _prompt_header()
+PROMPTS_SIZE = _prompts_size()
 
 
 def verify_file(path, size, expected):
@@ -115,7 +132,36 @@ def verify_file(path, size, expected):
         raise ValueError("Model checksum mismatch")
 
 
-def verify_models(models):
+def verify_prompts_file(path):
+    path = Path(path)
+    expected_size = _prompts_size()
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Missing or unexpected prompt cache")
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size != expected_size:
+        raise ValueError("Missing or unexpected prompt cache")
+    if os.name != "nt" and (info.st_uid != os.getuid() or (info.st_mode & 0o022)):
+        raise ValueError("Missing or unexpected prompt cache")
+    with path.open("rb") as stream:
+        finfo = os.fstat(stream.fileno())
+        if not stat.S_ISREG(finfo.st_mode) or finfo.st_size != expected_size:
+            raise ValueError("Missing or unexpected prompt cache")
+        if os.name != "nt" and (finfo.st_uid != os.getuid() or (finfo.st_mode & 0o022)):
+            raise ValueError("Missing or unexpected prompt cache")
+        raw = stream.read(expected_size + 1)
+    if len(raw) != expected_size:
+        raise ValueError("Missing or unexpected prompt cache")
+    if raw[:32] != _prompt_header():
+        raise ValueError("Prompt cache header mismatch")
+    return raw
+
+
+def _present(path):
+    return path.exists() or path.is_symlink()
+
+
+def verify_models(models, *, require_text=False):
+    models = Path(models)
     from importlib.util import find_spec
     from importlib.metadata import version
     # Locate the same package the worker will import without running its code.
@@ -124,8 +170,20 @@ def verify_models(models):
         raise ValueError("Unexpected detector package")
     if models.is_symlink() or not models.is_dir():
         raise ValueError("Missing model directory")
-    for name, size, digest in CLIP_FILES:
-        verify_file(models / name, size, digest)
+    prompts = models / "prompts.f32"
+    has_prompts = _present(prompts)
+    if (require_text or _present(models / "text_model.onnx")
+            or _present(models / "tokenizer.json") or not has_prompts):
+        for name, size, digest in CLIP_FILES:
+            verify_file(models / name, size, digest)
+        if has_prompts and not require_text:
+            verify_prompts_file(prompts)
+    else:
+        vision = next((row for row in CLIP_FILES if row[0] == "vision_model.onnx"), None)
+        if vision is None:
+            raise ValueError("Missing or unexpected model file")
+        verify_file(models / vision[0], vision[1], vision[2])
+        verify_prompts_file(prompts)
     name, size, digest = REGION_FILE
     region = Path(spec.origin).parent / name
     verify_file(region, size, digest)
@@ -143,41 +201,100 @@ def _offline_runtime():
     return ort
 
 
+def _session(ort, path):
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+
+
+def _validate_prompt_table(table, np):
+    if table.shape != (len(UNIQUE_PROMPTS), PROMPT_EMBEDDING_DIM) or not np.isfinite(table).all():
+        raise ValueError("Invalid prompt table")
+    norms = np.linalg.norm(table, axis=1)
+    if not np.all(np.abs(norms - 1.0) < 1e-3):
+        raise ValueError("Invalid prompt norms")
+
+
+def encode_prompt_table(models, ort, np):
+    models = Path(models)
+    from tokenizers import Tokenizer
+    tokenizer = Tokenizer.from_file(str(models / "tokenizer.json"))
+    text = _session(ort, models / "text_model.onnx")
+    names = {x.name for x in text.get_inputs()}
+    rows = []
+    for label in UNIQUE_PROMPTS:
+        ids = np.asarray([tokenizer.encode(label).ids], np.int64)
+        feed = {"input_ids": ids}
+        if "attention_mask" in names:
+            feed["attention_mask"] = np.ones_like(ids)
+        vector = next(x for x in text.run(None, feed) if x.ndim == 2)[0]
+        norm = np.linalg.norm(vector)
+        if not np.isfinite(vector).all() or not (norm > 0):
+            raise ValueError("Invalid prompt vector")
+        rows.append(vector / norm)
+    table = np.stack(rows).astype(np.float32, copy=False)
+    _validate_prompt_table(table, np)
+    return table
+
+
+def precompute_prompts(models, destination):
+    import tempfile
+    models = Path(models)
+    destination = Path(destination)
+    if destination.is_symlink() or destination.is_dir() or destination.parent.is_symlink():
+        raise ValueError("Missing or unexpected prompt cache")
+    verify_models(models, require_text=True)
+    ort = _offline_runtime()
+    import numpy as np
+    table = encode_prompt_table(models, ort, np)
+    _validate_prompt_table(table, np)
+    payload = _prompt_header() + table.astype("<f4", copy=False).tobytes()
+    if len(payload) != _prompts_size():
+        raise ValueError("Missing or unexpected prompt cache")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as out:
+            temp = Path(out.name)
+            if os.name != "nt":
+                os.chmod(temp, 0o600)
+            out.write(payload)
+        os.replace(temp, destination)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+    verify_prompts_file(destination)
+
+
 class Detector:
     def __init__(self, models):
+        models = Path(models)
         region = verify_models(models)
         ort = _offline_runtime()
         import cv2
         import numpy as np
-        from tokenizers import Tokenizer
         from nudenet import nudenet as nn
         cv2.setNumThreads(1)
         self.np, self.cv, self.nn = np, cv2, nn
         self.labels = getattr(nn, "__labels")
         if not EXPOSED.issubset(self.labels):
             raise ValueError("Unexpected detector labels")
-        def session(path):
-            options = ort.SessionOptions()
-            options.intra_op_num_threads = 1
-            options.inter_op_num_threads = 1
-            return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
-        tokenizer = Tokenizer.from_file(str(models / "tokenizer.json"))
-        text = session(models / "text_model.onnx")
-        names = {x.name for x in text.get_inputs()}
-        vectors = {}
-        for label in dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY + PAPER + SCREEN + PHOTOS):
-            ids = np.asarray([tokenizer.encode(label).ids], np.int64)
-            feed = {"input_ids": ids}
-            if "attention_mask" in names:
-                feed["attention_mask"] = np.ones_like(ids)
-            vector = next(x for x in text.run(None, feed) if x.ndim == 2)[0]
-            vectors[label] = vector / np.linalg.norm(vector)
+        prompts = models / "prompts.f32"
+        if _present(prompts):
+            raw = verify_prompts_file(prompts)
+            table = (np.frombuffer(raw[32:], dtype="<f4")
+                     .astype(np.float32, copy=True)
+                     .reshape(len(UNIQUE_PROMPTS), PROMPT_EMBEDDING_DIM))
+            _validate_prompt_table(table, np)
+        else:
+            table = encode_prompt_table(models, ort, np)
+        vectors = dict(zip(UNIQUE_PROMPTS, table))
         self.vectors = np.stack([vectors[k] for k in SENSITIVE + BACKGROUND])
         self.specific = np.stack([vectors[k] for k in SCENES + ORDINARY])
         self.documents = np.stack([vectors[k] for k in PAPER + SCREEN + PHOTOS])
-        del text
-        self.visual = session(models / "vision_model.onnx")
-        self.regions = session(region)
+        self.visual = _session(ort, models / "vision_model.onnx")
+        self.regions = _session(ort, region)
         self.input = self.regions.get_inputs()[0].name
 
     def check(self, data):
@@ -261,6 +378,7 @@ def main():
     parser.add_argument("models", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--precompute", type=Path)
     mode.add_argument("--self-test", action="store_true")
     mode.add_argument("--scores-v1", action="store_true")
     args = parser.parse_args()
@@ -268,6 +386,10 @@ def main():
         if args.verify:
             verify_models(args.models)
             print("Verified four model files.")
+            return 0
+        if args.precompute is not None:
+            precompute_prompts(args.models, args.precompute)
+            print("Precomputed prompt vectors.")
             return 0
         detector = Detector(args.models)
         if args.self_test:

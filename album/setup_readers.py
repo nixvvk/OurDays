@@ -122,13 +122,39 @@ def install(base, marker, *, workers_only=False, manual=False):
     else:
         root = Path(tempfile.mkdtemp(prefix=key + "-", dir=base))
         try:
+            clip_sources = {name: src for group, name, src in files if group == "clip"}
             for group, name, src in files:
+                if group == "clip" and name in ("text_model.onnx", "tokenizer.json"):
+                    continue
                 folder = root / group
                 folder.mkdir(exist_ok=True)
                 shutil.copyfile(src, folder / name)
             shutil.copyfile(HERE / "privacy_worker.py", root / "privacy_worker.py")
             venv.EnvBuilder(with_pip=True).create(root / "venv")
             packages(root / "venv" / readers.PYTHON, LOCK, cache)
+            if {"text_model.onnx", "vision_model.onnx", "tokenizer.json"}.issubset(clip_sources):
+                stage = root / ".clip-stage"
+                stage.mkdir(mode=0o700)
+                try:
+                    for name, src in clip_sources.items():
+                        dest = stage / name
+                        try:
+                            os.link(src, dest)
+                        except OSError:
+                            shutil.copyfile(src, dest)
+                    try:
+                        proc = subprocess.run(
+                            [root / "venv" / readers.PYTHON, "-I", "-B", root / "privacy_worker.py",
+                             "--precompute", root / "clip" / "prompts.f32", stage],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env={**os.environ, **readers.OFFLINE}, timeout=120, check=True,
+                        )
+                    except subprocess.SubprocessError as err:
+                        raise ValueError("privacy prompt precompute failed") from err
+                    if isinstance(getattr(proc, "returncode", 0), int) and proc.returncode != 0:
+                        raise ValueError("privacy prompt precompute failed")
+                finally:
+                    shutil.rmtree(stage)
             for name in ("faces", "privacy"):
                 if not readers.probe(root, name):
                     raise ValueError(f"{name} offline self-test failed")

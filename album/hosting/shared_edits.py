@@ -2884,8 +2884,9 @@ class Admin:
   gate=getattr(getattr(self.store,'uploads',None),'screening',None)
   screening='off'
   if gate:
-   files=(gate.python,'privacy_worker.py','clip/text_model.onnx','clip/vision_model.onnx','clip/tokenizer.json')
-   screening='configured' if all((gate.root/item).is_file() for item in files) else 'incomplete'
+   base=all((gate.root/item).is_file() for item in (gate.python,'privacy_worker.py','clip/vision_model.onnx'))
+   prompts=(gate.root/'clip/prompts.f32').is_file() or ((gate.root/'clip/text_model.onnx').is_file() and (gate.root/'clip/tokenizer.json').is_file())
+   screening='configured' if base and prompts else 'incomplete'
   return {'people':people,'screening':screening}
  def inbox(self):
   """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
