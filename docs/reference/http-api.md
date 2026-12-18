@@ -641,6 +641,10 @@ Same body and result as the sender's discard. Administrators may also close olde
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
+#### GET /api/admin/photo-counts
+
+Authenticated, aggregate only. The visible album total counts event placements, including visible stack frames. Subtract `purged`, `hidden`, `removed` (only in removed events) and `unlinked` (missing from all events) from `published` upload records, in that priority order. Add `other` visible photos to get `distinct`. Add `repeated` visible placements to get `totalPhotos`. Close and reopen after concurrent edits to obtain a new snapshot.
+
 #### GET /api/admin/turns
 
 Returns the state of the local rotation check, availability, progress, unreadable count, saved rotation count and up to 24 active suggestions. Supply an optional nonnegative `offset` in steps of 24. The response includes the actual page `offset` and the total `remaining`. If a page disappears the last available page is returned. Each suggestion is a visible photo and a clockwise quarter-turn count. Only administrators can see the check.

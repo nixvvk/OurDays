@@ -17,6 +17,7 @@ async function api(path,body){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();
  family=null;
  clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
@@ -2481,7 +2482,51 @@ function careLink(key){
  if(key==='refresh')return '#admin-overview';
  return tools.get(key).getAttribute('href');
 }
+let countRequest=0;
+function resetPhotoCounts(){
+ countRequest++;
+ $('#photo-counts').open=false;
+ $('#photo-count-status').textContent='';
+ $('#photo-count-list').hidden=true;
+ $('#photo-count-list').textContent='';
+}
+function countBreakdown(c){
+ return [
+  ['Опубліковані завантаження',c.published],
+  ['Видалені назавжди',-c.purged],
+  ['Приховані в альбомі',-c.hidden],
+  ['Лише у видалених подіях',-c.removed],
+  ['Без події',-c.unlinked],
+  ['Інші видимі фото',c.other],
+  ['Унікальні видимі фото',c.distinct],
+  ['Додаткові появи в подіях',c.repeated],
+  ['Усього в альбомі',c.totalPhotos]
+ ];
+}
+$('#photo-counts').addEventListener('toggle',async()=>{
+ const panel=$('#photo-counts'),list=$('#photo-count-list'),status=$('#photo-count-status');
+ if(!panel.open)return resetPhotoCounts();
+ const request=++countRequest;
+ status.textContent='Підраховуємо фото…';
+ try{
+  const c=await api('/api/admin/photo-counts');
+  if(request!==countRequest||!panel.open)return;
+  list.replaceChildren();
+  for(const [label,value] of countBreakdown(c)){
+   const key=document.createElement('dt'),amount=document.createElement('dd');
+   key.textContent=label;amount.textContent=(value||0).toLocaleString(Locale.locale);
+   list.append(key,amount);
+  }
+  list.hidden=false;
+  status.textContent=c.unlinked?'Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.':'';
+ }catch(e){
+  if(request===countRequest&&panel.open)status.textContent='Не вдалося підрахувати фото. Закрийте й відкрийте знову.';
+ }
+});
 function showAlbumTotals(library){
+ // Refreshes while work is running must not close a breakdown being read.
+ if($('#photo-counts').open&&$('#photo-counts').dataset?.total!==String(library?.totalPhotos))resetPhotoCounts();
+ if($('#photo-counts').dataset)$('#photo-counts').dataset.total=String(library?.totalPhotos);
  const n=value=>value.toLocaleString(Locale.locale);
  $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
 }

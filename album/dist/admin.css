@@ -360,6 +360,12 @@
 #care-view h2:focus{outline:none}
 #care-view>section>.muted{margin:8px 0 18px;max-width:68ch;line-height:1.5;font-size:.9375rem;color:var(--muted)}
 .care-title,.care-list-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+#photo-counts{margin:4px 0 16px;max-width:42rem;font-size:.9375rem}
+#photo-counts summary{cursor:pointer;color:var(--green);font-weight:550;padding:8px 0}
+#photo-count-list:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;margin:6px 0;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+#photo-count-list dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#photo-count-list :nth-last-child(-n+2){border-top:1px solid var(--line);padding-top:8px;font-weight:650}
+#photo-counts p{margin:8px 0}
 #care-totals{margin:8px 0 0;font-size:15px;color:var(--muted);font-variant-numeric:tabular-nums}
 .care-add{flex-shrink:0;min-height:44px;font-weight:550;gap:7px;color:var(--ink);background:var(--surface);border:1px solid var(--line-add)}
 .care-add span{font-size:24px;line-height:.75;font-weight:400}

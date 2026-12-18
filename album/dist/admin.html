@@ -117,6 +117,12 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Album overview</h2><p id="care-totals"></p></div><a class="care-add" href="/upload.html"><span aria-hidden="true">+</span> Add photos</a></div>
+  <details id="photo-counts">
+   <summary>How photos are counted</summary>
+   <div role="status" id="photo-count-status"></div>
+   <dl id="photo-count-list" hidden></dl>
+   <p class="muted">Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.</p>
+  </details>
   <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
    <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
    <p id="processing-scope" class="muted" hidden>Photos checked in unfinished batches. Each photo counts once per stage. Completed batches leave the list.</p>

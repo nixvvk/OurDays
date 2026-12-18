@@ -2344,6 +2344,35 @@ class Admin:
    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
   return json.dumps(key)
+ @staticmethod
+ def count_placements(events,published,purged):
+  # A published upload retains that state even when its event is removed.
+  # As in hidden_ids and catalog, hiding anywhere applies everywhere.
+  hidden=set()
+  removed=set()
+  live=[]
+  for event in events:
+   hidden.update(event.get('hiddenPhotos',()))
+   ids=(p['id'] for p in event['photos'])
+   if event.get('deleted'):removed.update(ids)
+   else:live.extend(ids)
+  excluded=purged|hidden
+  visible=set(live)-excluded
+  placements=sum(key not in excluded for key in live)
+  return dict(published=len(published),purged=len(published&purged),
+              hidden=len((published-purged)&hidden),
+              removed=len((published-excluded-visible)&removed),
+              unlinked=len(published-excluded-visible-removed),
+              other=len(visible-published),repeated=placements-len(visible),
+              distinct=len(visible),totalPhotos=placements)
+ def photo_counts(self):
+  with opened(self.store.db,timeout=10) as db:
+   events=self.locked_events(db)
+   purged=self.store.purged(db)
+   published=set()
+   if getattr(self.store,'uploads',None):
+    published={'upload-'+row[0] for row in db.execute("SELECT id FROM upload_files WHERE status='published'")}
+  return self.count_placements(events,published,purged)
  def hidden_ids(self):
   """Every photo that is hidden in any event or deleted for good. Used to keep them out of public responses."""
   key=self.fingerprint()
@@ -4343,6 +4372,8 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/admin/privacy-scan':
     if method=='POST':admin.privacy_scan.change(payload)
     return self.reply(200,admin.privacy_scan.state(),robots)
+   if method=='GET' and path=='/api/admin/photo-counts':
+    return self.reply(200,admin.photo_counts(),robots)
    if path=='/api/admin/turns':
     if method=='GET':
      offsets=parse_qs(urlsplit(self.path).query,keep_blank_values=True).get('offset',['0'])

@@ -5832,6 +5832,31 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_explain_photo_counts_includes_only_aggregate_admin_data(self):
+  from test_uploads import photo
+  path='/api/admin/photo-counts'
+  self.assertEqual(self.request(path)[0],401)
+  self.login()
+  baseline=self.request('/api/library')[1]['totalPhotos']
+  _,first=self.publish(photo(1))
+  _,second=self.publish(photo(2))
+  self.server.admin.hide({first})
+  public=self.request('/api/library')[1]
+  self.assertNotIn('published',public)
+  code,c=self.request(path)
+  self.assertEqual(code,200,c)
+  self.assertEqual((c['published'],c['hidden'],c['other']),(2,1,baseline))
+  self.assertEqual(c['totalPhotos'],public['totalPhotos'])
+  self.assertEqual(c['totalPhotos'],baseline+1)
+  self.assertTrue(all(type(v) is int for v in c.values()))
+  self.assertNotIn(second,str(c))
+ def test_count_reconciliation_excludes_each_photo_only_once(self):
+  def event(*ids,deleted=False,hidden=()):
+   return dict(photos=[dict(id=k) for k in ids],deleted=deleted,hiddenPhotos=hidden)
+  events=[event('a','b','c','d','x'),event('a','b','e','f',deleted=True,hidden=['b','c']),event('a','e')]
+  counts=self.server.admin.count_placements(events,set('abcdefg'),{'b','d'})
+  self.assertEqual(counts,dict(published=7,purged=2,hidden=1,removed=1,unlinked=1,
+                               other=1,distinct=3,repeated=1,totalPhotos=4))
  def pending_import(self,undated=False):
   from test_uploads import photo_at,photo
   from hosting import screening
