@@ -216,7 +216,9 @@ While cover questions are scored in the background, the screen asks again every 
 
 Click **Check photos** to look for visible pictures whose faces look more upright at a different angle. The local face detector compares four views of a thumbnail without identifying anyone. There are no downloads. You can leave the page during the check or stop after the current batch. Suggestions last until the next scan or server restart.
 
-Review each suggested view. **Rotate left** and **Rotate right** adjust the preview. Click **Save rotation** to change the album and TV view or **Keep original** to dismiss the suggestion. **Undo last rotation** reverses the latest change while this tool is open. For landscapes, missed pictures and previous decisions, use **Browse by year**, choose an event, then rotate a photo or restore its original view. The manual controls also work without the detector.
+Use **Previous page** and **Next page** above or below the photos. The range counts remaining suggestions. Each page shows up to 24. Saved or dismissed suggestions leave the queue, so more photos can move onto the page.
+
+**Rotate left** and **Rotate right** adjust a preview. **Save changes** saves all photos you adjusted by hand across pages. It leaves untouched suggestions pending. Save before leaving the tool or signing out. You can also use **Save rotation** for a single preview or **Keep original** to dismiss a suggestion. **Undo last rotation** reverses the last saved rotation or group of rotations while this tool is open. For landscapes, missed pictures and previous decisions, use **Browse by year**, choose an event, then rotate a photo or restore its original view. The manual controls also work without the detector.
 
 Saved choices are backed up with album edits. They do not rewrite originals, move face boxes in the recognition index or change files downloaded for printing. Reload an open album or TV page to get the new display.
 

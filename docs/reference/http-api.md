@@ -643,11 +643,13 @@ Administrator review of retained uploads, including set-aside and removed pictur
 
 #### GET /api/admin/turns
 
-Returns the state of the local rotation check, availability, progress, unreadable count, saved rotation count and up to 24 active suggestions. Each suggestion is a visible photo and a clockwise quarter-turn count. Only administrators can see the check.
+Returns the state of the local rotation check, availability, progress, unreadable count, saved rotation count and up to 24 active suggestions. Supply an optional nonnegative `offset` in steps of 24. The response includes the actual page `offset` and the total `remaining`. If a page disappears the last available page is returned. Each suggestion is a visible photo and a clockwise quarter-turn count. Only administrators can see the check.
 
 #### POST /api/admin/turns
 
 An administrator sends `{"action":"start"}` or `{"action":"stop"}`. Starting while the check is active does not create another worker. A stop takes effect between batches. To confirm one view send `{"action":"save","photo":"picture-a","before":0,"turn":1}`. Both turn values are integers from 0 to 3, clockwise from the imported view. A stale angle returns 409. Saving zero restores or keeps the original view and excludes the photo from future suggestions. The original file stays unchanged.
+
+For one atomic save across pages send `{"action":"save-many","changes":[{"photo":"picture-a","before":0,"turn":1}]}`. Include 1 to 2000 distinct visible photos. The response contains `ok` and `saved`. A stale angle, duplicate ID or unavailable photo prevents the entire save.
 
 #### GET /api/rotated/<photo>/<turn>/<size>
 

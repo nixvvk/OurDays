@@ -44,6 +44,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Review every page of rotation suggestions
+- **What:** Rotate photos offers navigation above and below each page. Save changes applies hand-adjusted previews across pages together. Leaving with unsaved edits shows a warning.
+- **Why:** Only the first 24 suggestions were reachable. Preview changes were easy to lose.
+- **Checked:** Five pages of invented pictures, saving, canceling navigation, stale and hidden photos, undo and both languages.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Personal rounds and permission before verification
 - **What:** The admin page tracks discovery answers in personal rounds and waits for updated suggestions. In the service, a successful fixed check can apply names with prior permission. New automatic names require a per-person upper error bound of 1% or less.
 - **Why:** The first group could look like the end of training while the reader was still working. A round counter cannot establish accuracy.

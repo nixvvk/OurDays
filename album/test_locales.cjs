@@ -713,6 +713,43 @@ for(const lang of ['en','uk']){
   assert.equal(node('#admin-homes').hidden,true);
  });
 
+ test(lang+' rotation drafts span pages and only edited pictures are saved',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/turn-next-bottom/);
+  assert.match(html,/turn-prev-bottom/);
+  assert.ok(html.includes(lang==='uk'?'Зберегти зміни':'Save changes'));
+  const nodes=new Map();
+  const field=k=>{if(!nodes.has(k))nodes.set(k,{});return nodes.get(k)};
+  ctx.document.querySelector=field;
+  ctx.toast=()=>{};
+  ctx.refreshTurns=async()=>{};
+  const view=vm.runInContext('turnView={manual:false,drafts:new Map()}',ctx);
+  const card=id=>({dataset:{turnId:id,before:'0'},classList:{toggle(){}},querySelector:k=>{
+   if(k==='img')return {style:{},naturalWidth:80};
+   return field(id+k);
+  },querySelectorAll:()=>[]});
+  ctx.previewTurn(card('sample-a'),1);
+  assert.equal(ctx.hasTurnDrafts(),false);
+  ctx.stageTurn(view,card('sample-b'),2);
+  ctx.stageTurn(view,card('sample-c'),3);
+  assert.equal(field('#turn-save-count').textContent,' (2)');
+  ctx.askAdmin=async()=>false;
+  assert.equal(await ctx.discardTurns(),false);
+  const calls=[];
+  ctx.api=async(url,data)=>{calls.push(data);throw {status:409}};
+  await ctx.saveTurnChanges(view,[...view.drafts.values()]);
+  assert.equal(ctx.hasTurnDrafts(),true);
+  assert.equal(view.drafts.size,2);
+  assert.equal(calls[0].action,'save-many');
+  assert.deepEqual(calls[0].changes.map(c=>c.photo),['sample-b','sample-c']);
+  ctx.api=async()=>({ok:true,saved:2});
+  await ctx.saveTurnChanges(view,[...view.drafts.values()]);
+  assert.equal(ctx.hasTurnDrafts(),false);
+  assert.equal(field('#turn-save-all').disabled,true);
+  assert.equal(view.last.changes.length,2);
+  assert.equal(view.last.changes[1].before,3);
+  assert.equal(view.last.changes[1].turn,0);
+ });
  test(lang+' a turn is a preview until saved and undo compares with the saved angle',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="turns"/);

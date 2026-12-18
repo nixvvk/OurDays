@@ -260,8 +260,13 @@
 <div id="turn-filters" hidden class="dates-pickers"><label>Рік<select id="turn-year"></select></label><label>Подія<select id="turn-event"></select></label></div>
 <p class="muted" id="turn-guide"></p>
 <div class="dates-scope" id="turn-pages" hidden><button type="button" id="turn-prev" class="text-button">Попередня сторінка</button><span id="turn-range"></span><button type="button" id="turn-next" class="text-button">Наступна сторінка</button></div>
-<div class="turn-actions"><button type="button" class="text-button" id="turn-undo" hidden>Скасувати останній поворот</button><span id="turn-error" role="alert"></span></div>
+<div class="turn-actions" id="turn-save-bar">
+<button type="button" class="primary" id="turn-save-all" disabled>Зберегти зміни<span id="turn-save-count"></span></button>
+<span id="turn-unsaved" role="status"></span>
+<button type="button" class="text-button" id="turn-discard" hidden>Відкинути зміни</button>
+<button type="button" class="text-button" id="turn-undo" hidden>Скасувати останній поворот</button><span id="turn-error" role="alert"></span></div>
 <div id="turn-grid" class="admin-grid"></div>
+<div class="dates-scope" id="turn-pages-bottom" hidden><button type="button" id="turn-prev-bottom" class="text-button">Попередня сторінка</button><span id="turn-range-bottom"></span><button type="button" id="turn-next-bottom" class="text-button">Наступна сторінка</button></div>
 </section>
 <section class="admin-review" id="admin-dates" hidden><h2>Виправити дати</h2>
 <div class="people-tabs"><button type="button" id="dates-missing" aria-pressed="true">Без дати <b id="dates-total"></b></button><button type="button" id="dates-browse" aria-pressed="false">За роками</button></div>

@@ -470,7 +470,14 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .turn-arrow{font-size:20px;vertical-align:middle}
 #turn-grid [data-delta]{background:var(--surface-tabs);border-radius:8px}
 #turn-error{color:var(--danger)}
-#turn-pages{justify-content:space-between}
+#turn-pages,#turn-pages-bottom{justify-content:space-between;scroll-margin-top:12px}
+#turn-save-bar{position:sticky;top:6px;z-index:3;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 14px;box-shadow:0 4px 14px rgb(0 0 0 / 6%)}
+#turn-save-bar button{min-height:42px}
+#turn-save-bar [role=status]{font-size:14px;font-weight:600}
+#turn-grid .turn-pending{outline:2px solid currentColor;outline-offset:2px}
+#turn-grid [data-turn-note]:empty{display:none}
+#turn-grid [data-turn-note]{font-weight:600}
+#turn-pages-bottom{margin-top:16px}
 #admin-dates [hidden]{display:none!important}
 #dates-guide .task-links{margin:8px 0 16px}
 #dates-photos .admin-photo img{object-fit:contain}
