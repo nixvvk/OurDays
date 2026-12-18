@@ -17,7 +17,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Deployed:** not yet.
 
 ## 2026-12-18 — Compact admin forms and headings
-- **What:** Admin headings use a smaller scale. The group menu and move controls have a separate row above names.
+- **What:** Admin headings use a smaller scale. The group menu and move controls have a separate row above names. Training takes you to the panel you opened and keeps the comparison with library labels folded until needed.
 - **Why:** The year selector style had enlarged ordinary dropdowns.
 - **Checked:** Shared styles and family controls in both languages on narrow and wide layouts.
 - **Requested by:** maintainer. **Done by:** Astra.
