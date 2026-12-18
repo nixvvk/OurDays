@@ -10,7 +10,15 @@ Files to check	Файлів для перевірки
  · Batches to place	 · Пакетів для додавання
 Estimated time left (min)	Орієнтовно залишилося (хв)
 Estimating time as each stage runs…	Оцінюємо час під час роботи кожного етапу…
- · Files with errors	 · Файлів з помилками
+Photos checked in unfinished batches. Each photo counts once per stage. Completed batches leave the list.	Перевірено фото в незавершених пакетах. На кожному етапі знімок враховується лише раз. Готові пакети зникають зі списку.
+No photos waiting in Sort imports.	Немає фото, які чекають на розбір імпорту.
+Sort imports ·	Розібрати імпорт ·
+Files with errors across all imports ·	Файлів із помилками за всі імпорти ·
+Checking for documents and screenshots	Перевіряємо, чи є документи та знімки екрана
+Checking photo privacy	Перевіряємо приватність фото
+Checking for faces	Шукаємо обличчя
+Comparing similar photos	Порівнюємо схожі фото
+Checking photos for event covers	Перевіряємо фото для обкладинок подій
  · Check failed	 · Перевірка не вдалася
 Notifications blocked in this browser	Сповіщення в цьому браузері заблоковано
 Cancel notification	Скасувати сповіщення

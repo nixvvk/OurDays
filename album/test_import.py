@@ -386,6 +386,40 @@ class ImportTests(unittest.TestCase):
    with self.assertRaises(ValueError):u.save_homes(self.db,{**self.SETTINGS,'grouping':{'awayKm':60,**bad}})
 
 class ProcessingProgressTests(unittest.TestCase):
+ def test_admin_counts_only_open_photos_once_per_stage(self):
+  import sqlite3
+  from types import SimpleNamespace
+  from hosting import import_queue as queue
+  db=sqlite3.connect(':memory:');self.addCleanup(db.close)
+  queue.initialize(db)
+  db.executescript("""
+   CREATE TABLE upload_files(id,batch,status);
+   CREATE TABLE processing_item(job,position,photo);
+   CREATE TABLE processing_job(id,module,state,cursor,total,resume_after,kind);
+   INSERT INTO upload_files VALUES ('one','box','published'),('two','box','similar'),('three','box','document'),('four','box','error');
+  """)
+  store=SimpleNamespace(processing_rates=queue.Throughput())
+  def state():return queue.processing_status(db,store)
+  # Four completed passes must not be reported as four times as many photos.
+  for job,mod in enumerate(('covers','covers','covers','covers','faces','nudity','documents','series')):
+   db.execute("INSERT INTO processing_job VALUES (?,?,'done',2,2,0,'run')",(job,mod))
+   db.executemany("INSERT INTO processing_item VALUES (?,?,?)",[(job,0,'a'),(job,1,'b')])
+  db.execute("INSERT INTO processing_job VALUES (9,'faces','stale',1,2,0,'run')")
+  s=state()
+  self.assertEqual((s['state'],s['stages'],s['waitingReview'],s['fileErrors']),('complete',[],2,1))
+  # The same two pictures appear in overlapping training and import passes.
+  for job,mod in enumerate(('covers','nudity','faces','series','documents'),10):
+   db.execute("INSERT INTO processing_job VALUES (?,?,'working',2,3,0,'index-new')",(job,mod))
+   db.execute("INSERT INTO processing_job VALUES (?,?,'queued',1,2,0,'rescore-all')",(job+10,mod))
+   db.executemany("INSERT INTO processing_item VALUES (?,?,?)",[(job,0,'a'),(job,1,'b'),(job,2,'c'),(job+10,0,'a'),(job+10,1,'b')])
+   store.processing_rates.record(mod,1,2)
+  s=state()
+  self.assertEqual([(i['done'],i['total']) for i in s['stages']],[(1,3)]*5)
+  self.assertEqual(s['secondsRemaining'],20)
+  db.execute("UPDATE processing_job SET state='done',cursor=total WHERE id>=10")
+  self.assertEqual(state()['stages'],[])
+  self.assertEqual(state()['state'],'complete')
+
  def test_only_my_work_counts_and_no_guesses_on_restart_or_failure(self):
   import sqlite3
   from types import SimpleNamespace

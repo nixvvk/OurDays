@@ -5351,13 +5351,19 @@ class AdminUploadTests(AdminBase):
    self.assertNotIn(ident,str(result))
    return result['processing']
   with closing(self.server.store.connect()) as db:
-   for stage in processing.STAGES:
-    self.assertEqual(status()['state'],'processing')
+   for index,stage in enumerate(processing.STAGES):
+    current=status()
+    self.assertEqual(current['state'],'processing')
+    self.assertEqual([(r['module'],r['done'],r['total']) for r in current['stages']],
+                     [(m,0,1) for m in processing.STAGES[index:]])
     part=processing.take(db,processing.STAGES)
     self.assertEqual(part.module,stage)
     self.assertTrue(processing.finish(db,part,lambda db:None))
-  self.assertEqual(status()['state'],'complete')
-  self.assertEqual(sum(r['done'] for r in status()['stages']),5)
+   self.assertEqual(processing.progress(db),{'done':len(processing.STAGES)})
+  final=status()
+  self.assertEqual(final['state'],'complete')
+  self.assertEqual(final['stages'],[])
+  self.assertEqual((final['fileErrors'],final['waitingReview']),(0,0))
 
  def test_published_upload_queues_ordered_work_once(self):
   self.server.uploads.processing_handlers.clear()

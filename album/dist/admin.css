@@ -592,6 +592,8 @@ html:has(#admin-confirm[open]){overflow:hidden}
 /* Import comparisons, guided event covers and private face groups. */
 .task-links,.relative-tools,#relative-add{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;margin:15px 0}
 .task-links a,.relative-tools button,#relative-add button{color:var(--accent);font-size:15px;text-decoration:underline;text-underline-offset:4px}
+#processing-outcome[hidden],#processing-scope[hidden]{display:none}
+#processing-outcome{margin-top:10px}
 #held-tabs {margin:20px 0 12px}
 #old-names[hidden],#held-tabs[hidden],#relative-add[hidden],.task-links [hidden],#series-continue[hidden]{display:none}
 #admin-held .import-match{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;padding:7px;background:var(--tint-match);border-radius:12px;line-height:1.3;font-size:14px;color:var(--ink)}

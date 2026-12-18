@@ -533,6 +533,10 @@ for(const lang of ['en','uk']){
   ctx.renderProcessing(album);
   assert.match(node('#processing-note').textContent,lang==='uk'?/залишилося .*2/:/time left .*2/);
   assert.match(node('#processing-stages').innerHTML,/7 \/ 11/);
+  assert.match(node('#processing-stages').innerHTML,lang==='uk'?/Шукаємо обличчя/:/Checking for faces/);
+  ctx.renderProcessing({...album,stages:[stage,{module:'covers',total:44,done:44},{module:'nudity',done:2,total:9}]});
+  assert.doesNotMatch(node('#processing-stages').innerHTML,/44 \/ 44/);
+  assert.match(node('#processing-stages').innerHTML,lang==='uk'?/Перевіряємо приватність фото/:/Checking photo privacy/);
   ctx.renderProcessing({...album,state:'attention'});
   assert.match(node('#processing-title').textContent,lang==='uk'?/уваги/:/attention/);
   const notices=[];
@@ -545,6 +549,13 @@ for(const lang of ['en','uk']){
   ctx.renderProcessing(album);
   await node('#processing-notify').onclick();
   for(let i=0;i<2;i++)ctx.renderProcessing({...album,state:'complete'});
+  ctx.renderProcessing({...album,state:'complete',fileErrors:2,waitingReview:4});
+  assert.equal(node('#processing-stages').innerHTML,'');
+  assert.equal(node('#processing-scope').hidden,true);
+  assert.match(node('#processing-outcome').innerHTML,/#admin-held[^<]*4/);
+  assert.match(node('#processing-outcome').innerHTML,/#admin-history[^<]*2/);
+  ctx.renderProcessing({...album,state:'complete',stages:[],waitingReview:0,fileErrors:0});
+  assert.equal(node('#processing-outcome').hidden,true);
   assert.equal(notices.length,1);
   assert.match(notices[0],lang==='uk'?/Обробку альбому завершено/:/Album processing complete/);
   ctx.renderProcessing(null);
