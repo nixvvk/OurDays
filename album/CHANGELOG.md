@@ -16,6 +16,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Follow the timeline through Old photos
+- **What:** The archive is the last year choice. Administrators can also approve prints from All waiting, including scans mistaken for documents.
+- **Why:** The year strip should agree with moving to older dates.
+- **Checked:** Year ordering, deep links, archive-only albums and filters.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Review photo orientation
 - **What:** Administrators can check thumbnails for sideways or upside-down faces and correct the display of any visible album photo. Review one suggestion at a time or browse by year and event. Only saved choices affect the album and TV.
 - **Why:** Scans and older pictures can arrive with no reliable orientation tag. The original files stay intact.

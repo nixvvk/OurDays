@@ -13,10 +13,8 @@
  function yearLabel(year,settings,lang){
   return String(year)===UNKNOWN_YEAR?oldPhotosTitle(settings,lang):String(year);
  }
- // The archive is a shortcut, separate from chronological navigation.
- function navigationYears(years){
-  return years.filter(y=>String(y.year)===UNKNOWN_YEAR).concat(years.filter(y=>String(y.year)!==UNKNOWN_YEAR));
- }
+ // Match the older/newer controls, including when a catalog arrives out of order.
+ const navigationYears=sortYears;
  function sortYears(years){
   return [...(years||[])].sort((a,b)=>{
    const ay=String(a.year),by=String(b.year);
