@@ -37,6 +37,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Explain the album total
+- **What:** Overview shows how published uploads relate to visible photos.
+- **Why:** Hidden items and removed events can leave published records behind.
+- **Checked:** Overlapping reasons, counts compared to the catalog, administrator access and both languages.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Current processing counts
 - **What:** The overview counts distinct photos once per unfinished stage. It clears finished bars and shows pending review and file errors separately from visible album totals.
 - **Why:** Historical passes could inflate every bar and look like numbers of people, private pictures or covers.

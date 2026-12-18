@@ -69,6 +69,8 @@ In each table "Undo" says how the change is taken back. "None" means the page ha
 
 #### Overview (`#admin-overview`)
 
+Open **How photos are counted** for a fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. This check changes nothing.
+
 Counts waiting items and offers one "Next step". The order it chooses: held uploads, then privacy proposals, then a first setup for an empty album, then people, then similar photos, then backup.
 
 | Control | What it does | Undo |

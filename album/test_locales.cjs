@@ -27,6 +27,15 @@ test('event naming keeps literal family titles and uses prepared translations',(
 
 // Exercise the same recommendations and links in both generated pages.
 // An unconfigured session keeps this unit test offline and signed out.
+test('the admin count breakdown separates adjustments and visible totals in both languages',()=>{
+ for(const lang of ['en','uk']){
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="photo-counts"/);
+  const rows=ctx.countBreakdown({published:8,purged:1,hidden:2,removed:1,unlinked:1,other:2,distinct:5,repeated:1,totalPhotos:6});
+  assert.deepEqual(Array.from(rows,r=>r[1]),[8,-1,-2,-1,-1,2,5,1,6]);
+  assert.equal(rows[8][0],lang==='uk'?'Усього в альбомі':'Album total');
+ }
+});
 function adminPage(lang,search=''){
  const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
  const links=Array.from(html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g),

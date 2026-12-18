@@ -1170,3 +1170,17 @@ The local privacy reader is unavailable.	Локальний засіб пере�
 Some photos could not be checked. They may still be visible. Check the reader and run again.	Деякі фото не вдалося перевірити. Вони можуть залишатися видимими. Перевірте засіб розпізнавання та запустіть перевірку знову.
 Check all visible photos?	Перевірити всі видимі фото?
 Each match will disappear from the album and TV until reviewed. Existing hidden photos and import settings stay unchanged.	Усі підозрілі фото зникнуть з альбому й телевізора до вашого рішення. Уже приховані фото та налаштування імпорту залишаться без змін.
+How photos are counted	Як підраховано фото
+Published uploads	Опубліковані завантаження
+Permanently removed	Видалені назавжди
+Hidden from the album	Приховані в альбомі
+Only in removed events	Лише у видалених подіях
+No event found	Без події
+Other visible photos	Інші видимі фото
+Distinct visible photos	Унікальні видимі фото
+Extra appearances in events	Додаткові появи в подіях
+Album total	Усього в альбомі
+Checking photo counts…	Підраховуємо фото…
+Some published uploads have no event. Check the album before making changes.	Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.
+Could not check the counts. Close and reopen to retry.	Не вдалося підрахувати фото. Закрийте й відкрийте знову.
+Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.	Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.

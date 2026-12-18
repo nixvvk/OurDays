@@ -17,6 +17,7 @@ async function api(path,body){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();
  family=null;
  clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
@@ -2479,7 +2480,51 @@ function careLink(key){
  if(key==='refresh')return '#admin-overview';
  return tools.get(key).getAttribute('href');
 }
+let countRequest=0;
+function resetPhotoCounts(){
+ countRequest++;
+ $('#photo-counts').open=false;
+ $('#photo-count-status').textContent='';
+ $('#photo-count-list').hidden=true;
+ $('#photo-count-list').textContent='';
+}
+function countBreakdown(c){
+ return [
+  ['Published uploads',c.published],
+  ['Permanently removed',-c.purged],
+  ['Hidden from the album',-c.hidden],
+  ['Only in removed events',-c.removed],
+  ['No event found',-c.unlinked],
+  ['Other visible photos',c.other],
+  ['Distinct visible photos',c.distinct],
+  ['Extra appearances in events',c.repeated],
+  ['Album total',c.totalPhotos]
+ ];
+}
+$('#photo-counts').addEventListener('toggle',async()=>{
+ const panel=$('#photo-counts'),list=$('#photo-count-list'),status=$('#photo-count-status');
+ if(!panel.open)return resetPhotoCounts();
+ const request=++countRequest;
+ status.textContent='Checking photo counts…';
+ try{
+  const c=await api('/api/admin/photo-counts');
+  if(request!==countRequest||!panel.open)return;
+  list.replaceChildren();
+  for(const [label,value] of countBreakdown(c)){
+   const key=document.createElement('dt'),amount=document.createElement('dd');
+   key.textContent=label;amount.textContent=(value||0).toLocaleString(Locale.locale);
+   list.append(key,amount);
+  }
+  list.hidden=false;
+  status.textContent=c.unlinked?'Some published uploads have no event. Check the album before making changes.':'';
+ }catch(e){
+  if(request===countRequest&&panel.open)status.textContent='Could not check the counts. Close and reopen to retry.';
+ }
+});
 function showAlbumTotals(library){
+ // Refreshes while work is running must not close a breakdown being read.
+ if($('#photo-counts').open&&$('#photo-counts').dataset?.total!==String(library?.totalPhotos))resetPhotoCounts();
+ if($('#photo-counts').dataset)$('#photo-counts').dataset.total=String(library?.totalPhotos);
  const n=value=>value.toLocaleString(Locale.locale);
  $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Album totals unavailable';
 }
