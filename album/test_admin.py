@@ -3342,6 +3342,55 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route+'/2/crop')[0],404)
 
 
+class RotationPagesTests(AdminBase):
+ route='/api/admin/turns'
+ def extra_events(self,photos):
+  photos.extend(dict(photos[0],id=f'sample-{n}') for n in range(117))
+  return []
+ def seed(self):
+  admin=self.server.admin
+  admin.turns.hints={i:dict(id=i,suggested=1,thumb=p['thumb'],preview=p['preview'],date=p['date'])
+                     for i,(_,p,h) in admin.album_index().items() if not h}
+  admin.turns.status='done'
+ def test_all_pages_and_one_atomic_save(self):
+  self.seed()
+  self.assertEqual(self.request(self.route+'?offset=24')[0],401)
+  self.assertEqual(self.request(self.route,dict(action='save-many',changes=[]))[0],401)
+  self.login()
+  for opt in ('-1','abc','1&offset=0',''):
+   self.assertEqual(self.request(self.route+'?offset='+opt)[0],400)
+  keys=[]
+  for offset in range(0,120,24):
+   page=self.request(self.route+'?offset='+str(offset))[1]
+   self.assertEqual((page['offset'],page['remaining'],len(page['suggestions'])),(offset,120,24))
+   keys.extend(p['id'] for p in page['suggestions'])
+  self.assertEqual(len(set(keys)),120)
+  changes=[dict(photo=i,before=0,turn=3) for i in keys]
+  self.assertEqual(self.request(self.route,dict(action='save-many',changes=changes)),(200,dict(ok=True,saved=120)))
+  again=self.request(self.route+'?offset=96')[1]
+  self.assertEqual((again['remaining'],again['changed'],again['offset'],again['suggestions']),(0,120,0,[]))
+  with opened(self.server.store.db) as db:
+   from hosting.photo_turns import choices
+   self.assertEqual(choices(db),dict.fromkeys(keys,3))
+ def test_changed_or_hidden_item_rejects_whole_selection_and_last_page_clamps(self):
+  self.seed()
+  self.login()
+  item=dict(photo='photo-a',before=0,turn=2)
+  def save(*items):
+   return self.request(self.route,dict(action='save-many',changes=items))[0]
+  self.assertEqual(save(),400)
+  self.assertEqual(save(item,item),400)
+  self.assertEqual(save(item,dict(item,photo='photo-b',turn=False)),400)
+  self.assertEqual(save(item,dict(item,photo='photo-b',before=1)),409)
+  self.hide(['photo-c'])
+  self.assertEqual(save(item,dict(item,photo='photo-c')),404)
+  self.assertEqual(self.request(self.route)[1]['changed'],0)
+  first=self.request(self.route)[1]['suggestions']
+  self.assertEqual(save(*(dict(item,photo=p['id']) for p in first)),200)
+  last=self.request(self.route+'?offset=96')[1]
+  self.assertEqual((last['offset'],last['remaining'],len(last['suggestions'])),(72,95,23))
+  self.assertNotIn('photo-c',{p['id'] for p in last['suggestions']})
+
 class AdminAlbumTests(AdminBase):
  def test_named_administrators_replace_the_shared_password(self):
   self.login();self.assertEqual(self.request('/api/admin/accounts')[1],{'me':'','shared':True,'accounts':[]})

@@ -455,7 +455,8 @@ function clearTurns(){
 }
 async function loadTurns(){
  clearTurns();
- const view=turnView={manual:false,page:0,years:[],events:[],items:[],last:null,query:0,poll:0};
+ const view=turnView={manual:false,page:0,hintPage:0,drafts:new Map(),years:[],events:[],items:[],last:null,query:0,poll:0};
+ turnBar(view,'');
  $('#admin-turns').hidden=false;
  $('#turn-undo').hidden=true;
  $('#turn-filters').hidden=true;
@@ -469,9 +470,10 @@ async function refreshTurns(view,action){
  const seq=++view.poll;
  if(action)$('#turn-start').disabled=$('#turn-stop').disabled=true;
  try{
-  const result=await api(turnApi,action?{action}:undefined);
+  const path=action||!view.hintPage?turnApi:turnApi+'?offset='+view.hintPage*turnLimit;
+  const result=await api(path,action?{action}:undefined);
   if(view!==turnView||seq!==view.poll)return;
-  view.result=result;
+  view.result=result;view.hintPage=Math.floor((result.offset||0)/turnLimit);
   const busy=['running','stopping'].includes(result.state);
   $('#turn-count').textContent=result.remaining;
   const labels={idle:'Можна починати перевірку',running:'Перевіряємо фото',stopping:'Завершуємо цю групу',stopped:'Перевірку зупинено',done:'Перевірку завершено',failed:'Не вдалося завершити перевірку'};
@@ -494,14 +496,18 @@ async function refreshTurns(view,action){
 function renderTurns(view){
  const hints=!view.manual;
  const items=hints?view.result.suggestions:view.events.find(e=>e.id===$('#turn-event').value)?.photos||[];
- const start=hints?0:view.page*turnLimit;
- view.items=items.slice(start,start+turnLimit);
- $('#turn-pages').hidden=hints||items.length<=turnLimit;
- $('#turn-prev').disabled=!start;
- $('#turn-next').disabled=start+turnLimit>=items.length;
- $('#turn-range').textContent=(start+1)+'–'+(start+view.items.length)+' / '+items.length;
+ const total=hints?view.result.remaining:items.length;
+ if(!hints)view.page=Math.min(view.page,Math.max(0,Math.ceil(total/turnLimit)-1));
+ const start=hints?(view.result.offset||0):view.page*turnLimit;
+ view.items=hints?items:items.slice(start,start+turnLimit);
+ for(const suffix of ['','-bottom']){
+  $('#turn-pages'+suffix).hidden=total<=turnLimit;
+  $('#turn-prev'+suffix).disabled=!start;
+  $('#turn-next'+suffix).disabled=start+turnLimit>=total;
+  $('#turn-range'+suffix).textContent=(total?start+1:0)+'–'+(start+view.items.length)+' / '+total;
+ }
  $('#turn-guide').textContent=hints?
-  (items.length?'Перегляньте запропоновані повороти. Збережіть потрібне положення або залиште оригінал.':'Щоб знайти пропущені фото, зокрема пейзажі, відкрийте «За роками».'):
+  (items.length?'Перегляньте запропоновані повороти. «Зберегти зміни» застосовує лише ваші ручні повороти з усіх сторінок.':'Щоб знайти пропущені фото, зокрема пейзажі, відкрийте «За роками».'):
   (items.length?'Поверніть фото як слід і збережіть.':'Поки без фото.');
  const grid=$('#turn-grid');
  // Progress updates must not reset a preview that is being adjusted.
@@ -516,7 +522,7 @@ function renderTurns(view){
   card.dataset.before=q;
   card.dataset.source=p.preview||p.src;
   card.innerHTML=`<img loading="lazy" decoding="async" src="${esc(p.preview||p.src)}" alt="">
-   <div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>
+   <div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small><small data-turn-note></small>
    <div class="turn-actions"><button type="button" data-delta="-1"><span class="turn-arrow" aria-hidden="true">↶</span> Ліворуч</button>
     <button type="button" data-delta="1"><span class="turn-arrow" aria-hidden="true">↷</span> Праворуч</button></div>
    <div class="turn-actions"><button type="button" class="admin-restore" data-turn-save>Зберегти поворот</button>
@@ -524,7 +530,9 @@ function renderTurns(view){
   const image=card.querySelector('img');
   image.onload=()=>previewTurn(card,Number(card.dataset.delta));
   image.onerror=()=>{card.querySelectorAll('button').forEach(b=>b.disabled=true);card.querySelector('small').textContent='Не вдалося прочитати це фото.'};
-  previewTurn(card,p.suggested||0);
+  const draft=view.drafts.get(p.id);
+  previewTurn(card,draft?draft.turn-q:p.suggested||0);
+  markTurn(view,card);
   return card;
  });
  if(list.some((node,i)=>grid.children[i]!==node)||list.length!==grid.children.length)grid.replaceChildren(...list);
@@ -544,7 +552,7 @@ async function browseTurns(view,year){
  $('#turn-hints').setAttribute('aria-pressed','false');$('#turn-manual').setAttribute('aria-pressed','true');
  $('#turn-filters').hidden=false;
  $('#turn-grid').replaceChildren();$('#turn-event').replaceChildren();
- $('#turn-pages').hidden=true;
+ $('#turn-pages').hidden=$('#turn-pages-bottom').hidden=true;
  try{
   if(!year){
    const library=await api('/api/library');
@@ -561,20 +569,69 @@ async function browseTurns(view,year){
   renderTurns(view);
  }catch(err){if(turnView===view)$('#turn-error').textContent=err.message}
 }
+function turnBar(view,message){
+ const count=view.drafts?.size||0;
+ if(message!==undefined)view.message=message;
+ $('#turn-save-all').disabled=!count||!!view.busy;
+ $('#turn-save-count').textContent=count?' ('+count+')':'';
+ $('#turn-unsaved').textContent=count?'Незбережені зміни ·'+' '+count:view.message||'';
+ $('#turn-discard').hidden=!count;
+ $('#turn-undo').hidden=!view.last||!!count;
+}
+function stageTurn(view,card,delta){
+ const photo=card.dataset.turnId,before=Number(card.dataset.before);
+ if(!view.drafts.has(photo)&&view.drafts.size>=2000)return toast('Збережіть поточні зміни, перш ніж редагувати інші фото.');
+ previewTurn(card,delta);
+ const turn=(before+Number(card.dataset.delta))%4;
+ if(view.manual&&turn===before)view.drafts.delete(photo);
+ else view.drafts.set(photo,{photo,before,turn});
+ markTurn(view,card);
+ turnBar(view,'');
+}
+function markTurn(view,card){
+ const pending=view.drafts.has(card.dataset.turnId);
+ card.classList.toggle('turn-pending',pending);
+ card.querySelector('[data-turn-note]').textContent=pending?'Ще не збережено':view.manual?'':'Запропонований вигляд';
+}
+function hasTurnDrafts(){
+ return !!(turnView?.drafts?.size||turnView?.busy);
+}
+window.addEventListener('beforeunload',event=>{
+ if(hasTurnDrafts()){event.preventDefault();event.returnValue=''}
+});
+async function discardTurns(){
+ if(turnView?.busy)return false;
+ return !hasTurnDrafts()||await askAdmin('turns','Відкинути незбережені повороти?','Відкинути зміни',
+  'Натисніть «Скасувати», щоб залишитися й зберегти зміни. Якщо відкинути їх, ви втратите правки на всіх сторінках.',{danger:true});
+}
+async function turnPage(amount){
+ const view=turnView;
+ if(!view||view.busy)return;
+ if(view.manual){
+  view.page=Math.max(0,view.page+amount);renderTurns(view);
+ }else{
+  view.hintPage=Math.max(0,view.hintPage+amount);
+  await refreshTurns(view);
+ }
+ if(view===turnView)$('#turn-pages').scrollIntoView({block:'start'});
+}
 async function saveTurn(view,photo,before,turn,undo=false){
- if(!view||view!==turnView||view.busy)return;
+ return saveTurnChanges(view,[{photo,before,turn}],undo,true);
+}
+async function saveTurnChanges(view,changes,undo=false,single=false){
+ if(!view||view!==turnView||view.busy||!changes.length)return;
  view.busy=true;
  const panel=$('#admin-turns');
  panel.inert=true;
  $('#turn-error').textContent='';
  try{
-  await api(turnApi,{action:'save',photo,before,turn});
+  await api(turnApi,single?{action:'save',...changes[0]}:{action:'save-many',changes});
   if(view!==turnView)return;
-  if(before!==turn){
-   view.last=undo?null:{photo,before:turn,turn:before};
-   $('#turn-undo').hidden=!view.last;
-  }
-  toast(before===turn?'Залишено оригінал':'Поворот збережено');
+  for(const item of changes)view.drafts?.delete(item.photo);
+  const reverse=changes.filter(c=>c.before!==c.turn).map(c=>({photo:c.photo,before:c.turn,turn:c.before}));
+  view.last=undo||!reverse.length?null:single?reverse[0]:{changes:reverse};
+  const text=undo?'Зміни поворотів скасовано':single?(reverse.length?'Поворот збережено':'Залишено оригінал'):'Збережено змін ·'+' '+changes.length;
+  turnBar(view,text);toast(text);
   const event=$('#turn-event').value,page=view.page;
   await refreshTurns(view);
   if(view===turnView&&view.manual){
@@ -583,10 +640,25 @@ async function saveTurn(view,photo,before,turn,undo=false){
     $('#turn-event').value=event;view.page=page;renderTurns(view);
    }
   }
- }catch(err){if(view===turnView)$('#turn-error').textContent=err.message}
- finally{panel.inert=false;view.busy=false}
+ }catch(err){
+  if(view===turnView)$('#turn-error').textContent=[404,409].includes(err.status)?
+   'Нічого не збережено. Фото змінилося або його більше не видно. Відкиньте зміни й перевірте ще раз.':err.message;
+ }finally{
+  panel.inert=false;view.busy=false;
+  if(view===turnView)turnBar(view);
+ }
 }
-$('#turn-start').onclick=()=>refreshTurns(turnView,'start');
+$('#turn-save-all').onclick=()=>saveTurnChanges(turnView,[...turnView.drafts.values()]);
+$('#turn-discard').onclick=async()=>{
+ const view=turnView;
+ if(!await discardTurns()||!view||view!==turnView)return;
+ view.drafts.clear();turnBar(view,'');$('#turn-error').textContent='';
+ $('#turn-grid').replaceChildren();renderTurns(view);
+};
+$('#turn-start').onclick=()=>{
+ if(!turnView)return;
+ turnView.hintPage=0;refreshTurns(turnView,'start');
+};
 $('#turn-stop').onclick=()=>refreshTurns(turnView,'stop');
 $('#turn-manual').onclick=()=>browseTurns(turnView);
 $('#turn-hints').onclick=()=>{
@@ -598,15 +670,19 @@ $('#turn-hints').onclick=()=>{
 };
 $('#turn-year').onchange=ev=>browseTurns(turnView,ev.target.value);
 $('#turn-event').onchange=()=>{turnView.page=0;renderTurns(turnView)};
-$('#turn-prev').onclick=()=>{turnView.page--;renderTurns(turnView)};
-$('#turn-next').onclick=()=>{turnView.page++;renderTurns(turnView)};
+for(const suffix of ['','-bottom']){
+ $('#turn-prev'+suffix).onclick=()=>turnPage(-1);
+ $('#turn-next'+suffix).onclick=()=>turnPage(1);
+}
 $('#turn-undo').onclick=()=>{
- const last=turnView?.last;if(last)saveTurn(turnView,last.photo,last.before,last.turn,true);
+ const last=turnView?.last;
+ if(last?.changes)return saveTurnChanges(turnView,last.changes,true);
+ if(last)saveTurn(turnView,last.photo,last.before,last.turn,true);
 };
 $('#turn-grid').addEventListener('click',ev=>{
  const btn=ev.target.closest('button'),card=btn?.closest('[data-turn-id]');if(!card||btn.disabled)return;
  const delta=Number(card.dataset.delta),before=Number(card.dataset.before);
- if(btn.hasAttribute('data-delta'))return previewTurn(card,delta+Number(btn.dataset.delta));
+ if(btn.hasAttribute('data-delta'))return stageTurn(turnView,card,delta+Number(btn.dataset.delta));
  const turn=btn.hasAttribute('data-turn-save')?(before+delta)%4:0;
  saveTurn(turnView,card.dataset.turnId,before,turn);
 });
@@ -4103,6 +4179,13 @@ const emptyMessages={
  training:'Навчання недоступне в цій версії сервісу.'
 };
 async function openTool(move=false){
+ if(activeTool==='turns'&&hasTurnDrafts()){
+  if(!await discardTurns()){
+   if(activeTool==='turns')history.replaceState(null,'','#admin-turns');
+   return;
+  }
+  turnView?.drafts.clear();
+ }
  if($('#admin-confirm').open)$('#admin-confirm').close();
  const version=++navigation;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
@@ -4355,6 +4438,7 @@ $('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('#admin-ye
 $('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
 $('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
 $('#admin-logout').onclick=async()=>{
+ if(!await discardTurns())return;
  try{await api('/api/admin/logout',{});showLogin('Ви вийшли.')}
  catch{showLogin('Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.')}
 };

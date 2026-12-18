@@ -158,7 +158,9 @@ class Review:
             with self.lock:
                 self.status = finish
 
-    def state(self):
+    def state(self, offset=0):
+        if type(offset) is not int or offset < 0:
+            raise ValueError('Invalid request')
         with self.lock:
             hints = self.hints.copy()
             result = dict(state=self.status,checked=self.checked,total=self.total,
@@ -168,27 +170,41 @@ class Review:
         self.admin.hidden_ids()
         current = self.admin.live_photos
         suggestions = [p for i,p in hints.items() if i in current and i not in saved]
-        result.update(suggestions=suggestions[:24],remaining=len(suggestions),
+        offset = min(offset//24, max(0,len(suggestions)-1)//24)*24
+        result.update(suggestions=suggestions[offset:offset+24],offset=offset,remaining=len(suggestions),
                       changed=sum(q>0 and i in current for i,q in saved.items()))
         return result
 
     def save(self,body):
-        photo,q,before = body.get('photo'),body.get('turn'),body.get('before')
-        if (not isinstance(photo,str) or not VALID.fullmatch(photo)
-                or any(type(n) is not int or n not in range(4) for n in (before,q))):
+        self.save_many([body])
+        return {'ok':True,'turn':body['turn']}
+
+    def save_many(self, changes):
+        if not isinstance(changes,list) or not 1 <= len(changes) <= 2000:
             raise ValueError('Invalid request')
+        pending = {}
+        for item in changes:
+            if not isinstance(item,dict):
+                raise ValueError('Invalid request')
+            photo,q,before = item.get('photo'),item.get('turn'),item.get('before')
+            if (not isinstance(photo,str) or not VALID.fullmatch(photo) or photo in pending
+                    or any(type(n) is not int or n not in range(4) for n in (before,q))):
+                raise ValueError('Invalid request')
+            pending[photo] = (before,q)
         self.admin.hidden_ids()
-        if photo not in self.admin.live_photos:
+        if not pending.keys() <= self.admin.live_photos:
             raise LookupError('Photo not found')
         expected = self.admin.cache_key
         with closing(self.admin.store.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             if expected != self.admin.fingerprint(db):
                 raise FileExistsError
-            row = db.execute('SELECT value FROM settings WHERE key=?',(PREFIX+photo,)).fetchone()
-            if (int(row[0]) if row else 0)!=before:
+            saved = choices(db)
+            if any(saved.get(key,0) != before for key,(before,_) in pending.items()):
                 raise FileExistsError
-            db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,datetime('now'))",(PREFIX+photo,str(q)))
+            db.executemany("INSERT OR REPLACE INTO settings VALUES(?,?,datetime('now'))",
+                           ((PREFIX+key,str(q)) for key,(_,q) in pending.items()))
         with self.lock:
-            self.hints.pop(photo,None)
-        return {'ok':True,'turn':q}
+            for key in pending:
+                self.hints.pop(key,None)
+        return {'ok':True,'saved':len(pending)}

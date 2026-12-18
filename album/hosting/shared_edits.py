@@ -18,7 +18,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
@@ -4307,11 +4307,15 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
    if path=='/api/admin/turns':
-    if method=='GET':return self.reply(200,admin.turns.state(),robots)
+    if method=='GET':
+     offsets=parse_qs(urlsplit(self.path).query,keep_blank_values=True).get('offset',['0'])
+     if len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]):raise ValueError('Invalid request')
+     return self.reply(200,admin.turns.state(int(offsets[0])),robots)
     action=payload.get('action')
     if action=='start':admin.turns.start()
     elif action=='stop':admin.turns.stop()
     elif action=='save':return self.reply(200,admin.turns.save(payload),robots)
+    elif action=='save-many':return self.reply(200,admin.turns.save_many(payload.get('changes')),robots)
     else:raise ValueError('Invalid request')
     return self.reply(200,admin.turns.state(),robots)
    if method=='POST' and member_route and hasattr(self.server,'name_checks'):
