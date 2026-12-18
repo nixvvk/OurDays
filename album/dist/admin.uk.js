@@ -39,7 +39,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;
- homesState=null;homesPreview=null;$('#homes-preview').hidden=true;$('#homes-undo').hidden=true;$('#homes-error').textContent='';
+ homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -328,9 +328,12 @@ $('#admin-imports-list').addEventListener('click',ev=>{
  if(undoBtn)return undoImport(undoBtn.closest('[data-import-batch]').dataset.importBatch,undoBtn.dataset.importUndo,undoBtn);
 });
 // "Homes and trips": private home places and trip grouping rules, with preview counts before apply and undo.
-let homesState=null,homesPreview=null,homesSeq=0;
+let homesState=null,homesPreview=null,homesSeq=0,homesRevision=0;
 function clearHomesPreview(){
+ homesRevision++;
  homesPreview=null;
+ $('#homes-error').textContent='';
+ $('#homes-preview-btn').hidden=false;
  $('#homes-preview').hidden=true;
  $('#homes-preview-title').textContent='';
  $('#homes-preview-detail').textContent='';
@@ -344,7 +347,46 @@ function nextHomeId(){
 }
 function homeRowMarkup(h){
  const id=h.id||nextHomeId();
- return `<fieldset class="settings-language home-row" data-home-id="${esc(id)}"><legend>${esc(h.name||'Дім')}</legend><div class="home-row-grid"><label>Назва дому<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label><label>Місце<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label><label>Широта<input type="number" name="homeLat" step="any" min="-90" max="90" required value="${h.lat==null?'':esc(h.lat)}"></label><label>Довгота<input type="number" name="homeLon" step="any" min="-180" max="180" required value="${h.lon==null?'':esc(h.lon)}"></label><label>З дати<input type="date" name="homeFrom" value="${esc(h.from||'')}"></label><label>До дати<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label></div><div class="settings-actions"><button type="button" class="text-button" data-home-remove>Прибрати дім</button></div></fieldset>`;
+ return `<fieldset class="home-row" data-home-id="${esc(id)}">
+  <legend>Дім</legend>
+  <div class="home-row-grid">
+   <label>Назва дому<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label>
+   <label>Місце (необов’язково)<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label>
+   <label>З дати<input type="date" name="homeFrom" value="${esc(h.from||'')}"></label>
+   <label>До дати<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label>
+   <label>Широта<input name="homeLat" type="text" spellcheck="false" required aria-describedby="hint-${esc(id)}" value="${esc(h.lat??'')}"></label>
+   <label>Довгота<input name="homeLon" type="text" spellcheck="false" required aria-describedby="hint-${esc(id)}" value="${esc(h.lon??'')}"></label>
+   <small id="hint-${esc(id)}">Вставте обидві координати з Google Карт у будь-яке з цих полів. Першою має бути широта.</small>
+  </div>
+  <div class="home-row-footer"><small>Якщо період не має початку чи кінця, залиште відповідну дату порожньою.</small>
+   <button type="button" class="text-button" data-home-remove>Прибрати дім</button>
+  </div>
+ </fieldset>`;
+}
+function homeCoordinate(text){
+ const raw=text.trim().replace('−','-').replace(',','.');
+ // Very small coordinates already saved on the server can come back as e.g. 1e-7.
+ return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e-\d{1,3})?$/.test(raw)?Number(raw):NaN;
+}
+function pasteHomeCoordinates(ev){
+ const field=ev.target;
+ if(field.name!=='homeLat'&&field.name!=='homeLon')return;
+ const text=ev.clipboardData?.getData('text/plain')?.trim();
+ if(!text)return;
+ // A single decimal comma is ambiguous. Split at a bare comma only for dot-decimal pairs.
+ const parts=text.includes(';')?text.split(';'):
+  /,\s/.test(text)?text.split(/,\s+/):
+  text.includes('.')&&text.includes(',')?text.split(','):
+  /\s/.test(text)?text.split(/\s+/):
+  [];
+ if(parts.length!==2)return;
+ const [lat,lon]=parts.map(homeCoordinate);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon))return;
+ ev.preventDefault();
+ const row=field.closest('.home-row');
+ row.querySelector('[name="homeLat"]').value=String(lat);
+ row.querySelector('[name="homeLon"]').value=String(lon);
+ clearHomesPreview();
 }
 function renderHomes(){
  const form=$('#homes-form');
@@ -366,11 +408,18 @@ function readHomesPayload(){
  const homes=[];
  for(let i=0;i<rows.length;i++){
   const row=rows[i],get=name=>row.querySelector(`[name="${name}"]`)?.value?.trim()??'';
-  const name=get('homeName'),place=get('homePlace'),lat=Number(get('homeLat')),lon=Number(get('homeLon'));
+  const name=get('homeName'),place=get('homePlace'),lat=homeCoordinate(get('homeLat')),lon=homeCoordinate(get('homeLon'));
   const from=get('homeFrom')||null,until=get('homeUntil')||null;
   if(!name)throw Error('Введіть назву для кожного дому.');
-  if(!Number.isFinite(lat)||lat<-90||lat>90||!Number.isFinite(lon)||lon<-180||lon>180)throw Error('Введіть правильні координати для кожного дому.');
+  if(!Number.isFinite(lat)||lat<-90||lat>90||!Number.isFinite(lon)||lon<-180||lon>180){
+   row.querySelector(!Number.isFinite(lat)||Math.abs(lat)>90?'[name="homeLat"]':'[name="homeLon"]')?.focus?.();
+   throw Error('Введіть широту від −90 до 90 і довготу від −180 до 180.');
+  }
   if(from&&until&&from>until)throw Error('Дата початку не може бути пізнішою за дату завершення.');
+  if(homes.some(h=>(!h.until||!from||from<=h.until)&&(!until||!h.from||h.from<=until))){
+   row.querySelector('[name="homeFrom"]')?.focus?.();
+   throw Error('Періоди проживання перетинаються. Наступний період має починатися після завершення попереднього.');
+  }
   homes.push({id:row.dataset.homeId||('home-'+(i+1)),name,place,lat,lon,from,until});
  }
  const awayKm=Number(form.elements?.awayKm?.value);
@@ -385,29 +434,38 @@ async function loadHomes(){
  renderHomes();
 }
 async function previewHomes(){
- $('#homes-error').textContent='';
+ clearHomesPreview();
+ const revision=homesRevision;
  const btn=$('#homes-preview-btn');
  let payload;
  try{payload=readHomesPayload()}catch(err){$('#homes-error').textContent=err.message;return false}
- if(btn)btn.disabled=true;
+ btn.disabled=true;
+ btn.textContent='Обчислюємо зміни…';
  try{
   const result=await api('/api/admin/homes/preview',payload);
+  if(revision!==homesRevision)return false;
   homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
-  $('#homes-preview-title').textContent=`Попередній перегляд: ${photoWord(result.moved)} змінять подію`;
-  $('#homes-preview-detail').textContent=`Подій до: ${result.before} · Подій після: ${result.after}. Ручні назви, поділи й об’єднання залишаться без змін.`;
+  $('#homes-preview-title').textContent=`Фото, що перейдуть до іншої події · ${result.moved}`;
+  const trips=Number.isInteger(result.tripsAfter)?` · Поїздки ${result.tripsBefore} → ${result.tripsAfter}`:'';
+  $('#homes-preview-detail').textContent=`Події ${result.before} → ${result.after}`+trips;
+  btn.hidden=true;
   $('#homes-preview').hidden=false;
+  $('#homes-preview').focus();
+  $('#homes-preview').scrollIntoView({block:'nearest'});
   return true;
- }catch(err){clearHomesPreview();$('#homes-error').textContent=err.message;return false}
- finally{if(btn)btn.disabled=false}
+ }catch(err){if(revision===homesRevision)$('#homes-error').textContent=err.message;return false}
+ finally{btn.disabled=false;btn.textContent='Переглянути зміни'}
 }
 async function applyHomes(){
  if(!homesPreview)return false;
+ const preview=homesPreview;
  $('#homes-error').textContent='';
  const btn=$('#homes-apply');
  if(btn)btn.disabled=true;
  try{
-  const result=await api('/api/admin/homes/apply',{homes:homesPreview.homes,grouping:homesPreview.grouping,ticket:homesPreview.ticket});
-  homesState={...homesState,homes:homesPreview.homes,grouping:homesPreview.grouping,undo:result.undo||null};
+  const result=await api('/api/admin/homes/apply',{homes:preview.homes,grouping:preview.grouping,ticket:preview.ticket});
+  if(!homesState)return false;
+  homesState={...homesState,homes:preview.homes,grouping:preview.grouping,undo:result.undo||null};
   clearHomesPreview();
   $('#homes-undo').hidden=!homesState.undo;
   toast(`Групування оновлено. Подій тепер: ${result.after}.`);
@@ -434,7 +492,9 @@ async function undoHomes(){
 $('#home-add').onclick=()=>{
  $('#homes-list').insertAdjacentHTML('beforeend',homeRowMarkup({}));
  clearHomesPreview();
+ $('#homes-list').querySelector('.home-row:last-child [name="homeName"]')?.focus();
 };
+$('#homes-list').addEventListener('paste',pasteHomeCoordinates);
 $('#homes-list').addEventListener('click',ev=>{
  const rem=ev.target.closest('[data-home-remove]');
  if(rem){rem.closest('.home-row').remove();clearHomesPreview()}

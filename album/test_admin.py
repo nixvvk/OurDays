@@ -7238,6 +7238,36 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(code,200,receipt)
   self.assertEqual(attempts,[False])
 
+ def test_homes_preview_counts_visible_trips_with_fractional_coordinates(self):
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  for day,seed in [(1,3),(2,9),(3,12)]:
+   self.finished_import([photo_at(seed,f'2020-06-0{day}T08:00:00',(38.1,-29.8))])
+  self.finished_import([photo_at(22,'2021-08-03T08:00:00',(10.1,-11.8))])
+  self.login()
+  hidden=next(e for e in u.events() if e['start']=='2021-08-03')
+  self.server.store.save(hidden['id'],{'revision':0,'hiddenPhotos':[p['id'] for p in hidden['photos']]})
+  api='/api/admin/homes'
+  rule={'homes':[{'name':'Nest','id':'sample','place':'','lat':12.12345,'lon':-30.67891}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  trips=lambda:sum(e.get('kind')=='trip' and not e.get('deleted') for e in u.events())
+  prior=trips()
+  code,p=self.request(api+'/preview',rule)
+  self.assertEqual(code,200,p)
+  self.assertEqual((p['tripsBefore'],p['tripsAfter']),(prior,prior+1))
+  self.assertEqual(p['before'],self.request('/api/library')[1]['totalEvents'])
+  self.assertEqual(trips(),prior)
+  code,r=self.request(api+'/apply',dict(rule,ticket=p['ticket']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(r['tripsAfter'],p['tripsAfter'])
+  self.assertEqual(trips(),p['tripsAfter'])
+  self.assertEqual(self.request('/api/library')[1]['totalEvents'],p['after'])
+  self.assertEqual(self.request(api)[1]['homes'],rule['homes'])
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+  self.assertEqual(trips(),prior)
  def test_private_homes_preview_apply_undo(self):
   api='/api/admin/homes';u=self.server.uploads
   for path in ('','/preview','/apply','/undo'):
@@ -7256,7 +7286,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))

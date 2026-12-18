@@ -843,21 +843,25 @@ Updated homes and grouping rules	Оновлено доми та правила �
 Undid grouping change	Скасовано зміну групування
 Home place	Дім
 Home label	Назва дому
-Place name	Місце
+Place name (optional)	Місце (необов’язково)
+Paste both coordinates from Google Maps into either field. Put latitude first.	Вставте обидві координати з Google Карт у будь-яке з цих полів. Першою має бути широта.
+Leave dates blank for an open start or end.	Якщо період не має початку чи кінця, залиште відповідну дату порожньою.
 Latitude	Широта
 Longitude	Довгота
 From date	З дати
 Until date	До дати
 Remove home place	Прибрати дім
 Enter a label for each home place.	Введіть назву для кожного дому.
-Enter valid coordinates for each home place.	Введіть правильні координати для кожного дому.
+Enter latitude from −90 to 90 and longitude from −180 to 180.	Введіть широту від −90 до 90 і довготу від −180 до 180.
+Home dates overlap. Start the next home after the previous end date.	Періоди проживання перетинаються. Наступний період має починатися після завершення попереднього.
 The start date must be on or before the end date.	Дата початку не може бути пізнішою за дату завершення.
 Enter a distance between 1 and 2000 km.	Введіть відстань від 1 до 2000 км.
 Preview: 	Попередній перегляд: 
- would change event	 змінять подію
-Events before: 	Подій до: 
- · Events after: 	 · Подій після: 
-. Manual titles, splits and merges stay intact.	. Ручні назви, поділи й об’єднання залишаться без змін.
+Calculating changes…	Обчислюємо зміни…
+Photos moving to another event ·	Фото, що перейдуть до іншої події ·
+Events	Події
+Trips	Поїздки
+Manual titles, splits and merges stay intact.	Ручні назви, поділи й об’єднання залишаться без змін.
 Grouping updated. Events now: 	Групування оновлено. Подій тепер: 
 Events changed while previewing. Run Preview changes again.	Події змінилися під час перегляду. Натисніть «Переглянути зміни» ще раз.
 Grouping change undone.	Зміну групування скасовано.

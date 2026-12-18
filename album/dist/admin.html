@@ -308,7 +308,29 @@
 </details>
 <form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Album design</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Album design"></div><p class="muted">Applies to the album, upload, admin and TV pages for the whole family. Click a design to preview it here; Save applies it for everyone.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form></section>
 <section class="admin-settings" id="admin-homes" hidden><h2>Homes and trips</h2><p class="muted">List where the family lived so the album knows which photos are trips. Home places stay private and are visible only to administrators.</p>
-<form id="homes-form"><div id="homes-list"></div><div class="settings-actions"><button type="button" id="home-add" class="text-button">Add a home place</button></div><fieldset class="homes-rules"><legend>Grouping rules</legend><label>Distance that counts as away (km, 1–2000)<input type="number" name="awayKm" min="1" max="2000" step="1" required></label><label class="settings-check"><input type="checkbox" name="weeklyHomeGroups"> Group everyday photos near home by week</label></fieldset><p id="homes-error" role="alert"></p><div id="homes-preview" class="held-group" hidden><p><strong id="homes-preview-title"></strong><small id="homes-preview-detail"></small></p><button type="button" id="homes-apply" class="primary">Apply changes</button></div><div class="settings-actions"><button class="primary" type="submit" id="homes-preview-btn">Preview changes</button><button type="button" id="homes-undo" class="text-button" hidden>Undo last grouping change</button></div></form></section>
+<form id="homes-form" autocomplete="off">
+ <div id="homes-list"></div>
+ <button type="button" id="home-add" class="text-button">Add a home place</button>
+ <fieldset class="homes-rules"><legend>Grouping rules</legend>
+  <div class="homes-rule-fields">
+   <label>Distance that counts as away (km, 1–2000)<input type="number" name="awayKm" min="1" max="2000" step="1" required></label>
+   <label class="settings-check"><input type="checkbox" name="weeklyHomeGroups"> Group everyday photos near home by week</label>
+  </div>
+ </fieldset>
+ <p id="homes-error" role="alert"></p>
+ <div class="settings-actions">
+  <button class="primary" type="submit" id="homes-preview-btn">Preview changes</button>
+  <button type="button" id="homes-undo" class="text-button" hidden>Undo last grouping change</button>
+ </div>
+ <div id="homes-preview" tabindex="-1" hidden>
+  <div role="status">
+   <strong id="homes-preview-title"></strong>
+   <div id="homes-preview-detail"></div>
+   <small>Manual titles, splits and merges stay intact.</small>
+  </div>
+  <button type="button" id="homes-apply" class="primary">Apply changes</button>
+ </div>
+</form></section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>
 <form id="members-form"><div id="members-list"></div><div class="settings-actions"><p id="members-error" role="alert"></p><button class="primary" type="submit">Save family</button><button type="button" id="member-add" class="text-button">Add a person</button><button type="button" id="pet-add" class="text-button">Add a pet</button></div><div id="care-saved" hidden>Family list saved.<a href="/upload.html">Add photos</a><a href="#admin-overview">Back to overview</a></div></form></section>
