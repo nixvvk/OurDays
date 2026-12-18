@@ -95,6 +95,13 @@ def local_handler(base, web):
 
     class Local(base):
         """The album service, which here also hands out the pages. At home a web server in front of it does that."""
+        def do_HEAD(self):
+            # The signed TV launcher probes its page before navigating. Never
+            # dispatch a HEAD request to the API, downloads or media handlers.
+            if urlsplit(self.path).path != '/tv.html':
+                return self.send_error(501, "Unsupported method ('HEAD')")
+            self.do_GET()
+
         def do_GET(self):
             path = urlsplit(self.path).path
             if path.startswith('/api/'): return super().do_GET()
@@ -104,7 +111,8 @@ def local_handler(base, web):
             body = target.read_bytes(); kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             if kind.startswith('text/') or kind.endswith(('json', 'javascript')): kind += '; charset=utf-8'
             self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(body)
+            self.send_header('Cache-Control', 'no-store'); self.end_headers()
+            if self.command != 'HEAD': self.wfile.write(body)
     return Local
 
 

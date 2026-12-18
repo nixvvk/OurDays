@@ -895,7 +895,7 @@ What the site build puts in `web` (all are readable by anyone on the home networ
 |---|---|
 | `/index.html`, `/uk.html` | the album, English and Ukrainian |
 | `/upload.html`, `/upload-uk.html` | the upload page |
-| `/tv.html` | the TV view |
+| `/tv.html` | The TV view. The Samsung launcher checks this page with `HEAD` before opening it. The same home network, host and proxy checks apply as for `GET`. The response has no body, including on errors. |
 | `/admin.html`, `/admin-uk.html` | the admin page (its data comes from the `/api/admin/` routes) |
 | `/assets/...` | scripts and styles with hashed names, and the first archive's JSON files (`manifest.json` and one file per year) |
 | `/media/...` | the photos of the first archive |
