@@ -629,6 +629,18 @@ Same body and result as the sender's discard. Administrators may also close olde
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
 
+#### GET /api/admin/turns
+
+Returns the state of the local rotation check, availability, progress, unreadable count, saved rotation count and up to 24 active suggestions. Each suggestion is a visible photo and a clockwise quarter-turn count. Only administrators can see the check.
+
+#### POST /api/admin/turns
+
+An administrator sends `{"action":"start"}` or `{"action":"stop"}`. Starting while the check is active does not create another worker. A stop takes effect between batches. To confirm one view send `{"action":"save","photo":"picture-a","before":0,"turn":1}`. Both turn values are integers from 0 to 3, clockwise from the imported view. A stale angle returns 409. Saving zero restores or keeps the original view and excludes the photo from future suggestions. The original file stays unchanged.
+
+#### GET /api/rotated/<photo>/<turn>/<size>
+
+The album year response supplies a derived view for visible rotated photos. The service checks the current rotation and visibility before rendering a thumbnail (`thumb`), preview (`preview`) or full display copy (`full`). Hidden, deleted and obsolete rotations return 404. Original downloads are separate.
+
 #### GET /api/admin/dates
 Administrators only. Example response `{"undo":null}`. When present, the opaque key reverses the most recent correction, including after a restart.
 

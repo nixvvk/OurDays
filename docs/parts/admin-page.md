@@ -210,6 +210,14 @@ While cover questions are scored in the background, the screen asks again every 
 | "Undo last choice" | Takes back your last choice. | None |
 | "Start next round", "Review five more" | Continue. | n/a |
 
+#### Rotate photos (`#admin-turns`)
+
+Click **Check photos** to look for visible pictures whose faces look more upright at a different angle. The local face detector compares four views of a thumbnail without identifying anyone. There are no downloads. You can leave the page during the check or stop after the current batch. Suggestions last until the next scan or server restart.
+
+Review each suggested view. **Rotate left** and **Rotate right** adjust the preview. Click **Save rotation** to change the album and TV view or **Keep original** to dismiss the suggestion. **Undo last rotation** reverses the latest change while this tool is open. For landscapes, missed pictures and previous decisions, use **Browse by year**, choose an event, then rotate a photo or restore its original view. The manual controls also work without the detector.
+
+Saved choices are backed up with album edits. They do not rewrite originals, move face boxes in the recognition index or change files downloaded for printing. Reload an open album or TV page to get the new display.
+
 #### Fix dates (`#admin-dates`)
 
 **Without a date** opens first. It shows undated album photos from all events, 24 at a time. Select pictures from one event and preview an exact date or just the year. A year is already a date for this list. If the date is unknown, the photo can stay in Old photos. Pending imports stay separate in **Sort imports**.

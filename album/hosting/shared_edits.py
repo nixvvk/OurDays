@@ -6,6 +6,10 @@ import ssl
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
+if __package__:
+ from . import photo_turns
+else:
+ import photo_turns
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
@@ -2056,6 +2060,7 @@ class Admin:
  def __init__(self,store,password_file=None):
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
+  self.turns=photo_turns.Review(self)
   try:from . import scene_journal
   except ImportError:import scene_journal
   vars(self).setdefault('training_restore',{})['series']=scene_journal.restore
@@ -2437,6 +2442,7 @@ class Admin:
   self.store.confirmed_names(events)
   with self.store.connect() as db:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
+   turns=photo_turns.choices(db)
    selected=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
   for e in events:
    if e.get('deleted'):
@@ -2444,6 +2450,7 @@ class Admin:
     continue
    # `focus`: where a crop of the photo should stay, so that cards and tiles keep the faces.
    e=dict(e);e['photos']=[({**p,'focus':focus[p['id']]} if p['id'] in focus else p) for p in e['photos'] if p['id'] not in hidden]
+   if turns:e['photos']=[photo_turns.display(p,turns.get(p['id'])) for p in e['photos']]
    e.pop('stacks',None)
    e.pop('titleRecipe',None)
    if not e['photos']:
@@ -2570,6 +2577,7 @@ class Admin:
    db.execute('DELETE FROM cover_tone WHERE photo=?',(photo,))
    db.execute('DELETE FROM cover_examples WHERE EXISTS (SELECT 1 FROM json_each(choices) WHERE key=?)',(photo,))
    db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
+   db.execute('DELETE FROM settings WHERE key=?',(photo_turns.PREFIX+photo,))
   # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
   # the photo stays hidden for good in its original event. Its static files stay on the server until a
   # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
@@ -4159,6 +4167,13 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed():return
   path=urlsplit(self.path).path
   if path.startswith('/api/admin/'):return self.admin_request('GET',path)
+  turn=re.fullmatch('/api/rotated/([A-Za-z0-9_-]{1,160})/([123])/(thumb|preview|full)',path)
+  if turn:
+   try:body=photo_turns.jpeg(self.server.admin,turn[1],int(turn[2]),turn[3])
+   except (OSError,ValueError,LookupError):return self.reply(404,{'error':'Photo not found'})
+   self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)))
+   self.send_header('Cache-Control','private, no-store');self.send_header('X-Content-Type-Options','nosniff')
+   self.end_headers();self.wfile.write(body);return
   if path=='/api/tls/ca':
    if getattr(self.server,'proxy_url',None) or getattr(self.server,'own_certificate',False):
     return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
@@ -4291,6 +4306,14 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if path=='/api/admin/turns':
+    if method=='GET':return self.reply(200,admin.turns.state(),robots)
+    action=payload.get('action')
+    if action=='start':admin.turns.start()
+    elif action=='stop':admin.turns.stop()
+    elif action=='save':return self.reply(200,admin.turns.save(payload),robots)
+    else:raise ValueError('Invalid request')
+    return self.reply(200,admin.turns.state(),robots)
    if method=='POST' and member_route and hasattr(self.server,'name_checks'):
     try:return self.reply(200,self.server.name_checks.add_members(payload),robots)
     except FileExistsError:return self.reply(409,{'refresh':True},robots)

@@ -1100,3 +1100,29 @@ No undated photos in the album.	В альбомі немає фото без д�
 Still waiting for approval?	Є ще фото на перевірці?
 Select photos from one event at a time. Clear your selection to switch events.	Вибирайте фото з однієї події за раз. Щоб перейти до іншої події, зніміть вибір.
 Select at least one undated photo.	Виберіть хоча б одне фото без дати.
+Rotate photos	Повернути фото
+Check visible photos for sideways or upside-down faces. Suggestions are private. Only saved rotations appear in the album and on TV. Originals stay unchanged.	Перевірте, чи є серед видимих фото знімки з обличчями боком або догори дриґом. Підказки бачить лише адміністратор. В альбомі й на телевізорі видно лише збережені повороти. Оригінали не змінюються.
+Stop checking	Зупинити перевірку
+Suggested rotations	Запропоновані повороти
+Undo last rotation	Скасувати останній поворот
+Ready to check	Можна починати перевірку
+Checking photos	Перевіряємо фото
+Finishing this batch	Завершуємо цю групу
+Check stopped	Перевірку зупинено
+Check complete	Перевірку завершено
+Could not finish the check	Не вдалося завершити перевірку
+Automatic check unavailable	Автоматична перевірка недоступна
+Saved rotations ·	Збережено поворотів ·
+Could not read ·	Не вдалося прочитати ·
+Use Browse by year to turn photos manually. The automatic check needs the local face reader.	Щоб повернути фото вручну, відкрийте «За роками». Для автоматичної перевірки потрібен локальний зчитувач облич.
+Previewing suggested turns. Save the view you want or keep the original.	Перегляньте запропоновані повороти. Збережіть потрібне положення або залиште оригінал.
+For photos the check misses, including landscapes, use Browse by year.	Щоб знайти пропущені фото, зокрема пейзажі, відкрийте «За роками».
+Turn the photo until it looks right, then save.	Поверніть фото як слід і збережіть.
+Rotate left	Ліворуч
+Rotate right	Праворуч
+Save rotation	Зберегти поворот
+Keep original	Залишити оригінал
+Restore original view	Повернути початкове положення
+Could not read this photo.	Не вдалося прочитати це фото.
+Original kept	Залишено оригінал
+Rotation saved	Поворот збережено

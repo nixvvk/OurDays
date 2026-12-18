@@ -17,7 +17,7 @@ async function api(path,body){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
- navigation++;activeTool='';familyChecked=false;
+ navigation++;activeTool='';familyChecked=false;clearTurns();
  family=null;
  clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
@@ -423,6 +423,172 @@ $('#homes-form').addEventListener('change',clearHomesPreview);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
+// Corrections are quarter turns relative to the unchanged imported image.
+const turnApi='/api/admin/turns',turnLimit=24;
+let turnView=null,turnTimer=0;
+function clearTurns(){
+ clearTimeout(turnTimer);turnView=null;
+ for(const id of ['turn-grid','turn-year','turn-event','turn-error','turn-status','turn-detail','turn-count','turn-guide']){
+  const node=$('#'+id);if(node)node.textContent='';
+ }
+}
+async function loadTurns(){
+ clearTurns();
+ const view=turnView={manual:false,page:0,years:[],events:[],items:[],last:null,query:0,poll:0};
+ $('#admin-turns').hidden=false;
+ $('#turn-undo').hidden=true;
+ $('#turn-filters').hidden=true;
+ $('#turn-hints').setAttribute('aria-pressed','true');
+ $('#turn-manual').setAttribute('aria-pressed','false');
+ await refreshTurns(view);
+}
+async function refreshTurns(view,action){
+ if(!view||view!==turnView)return;
+ clearTimeout(turnTimer);
+ const seq=++view.poll;
+ if(action)$('#turn-start').disabled=$('#turn-stop').disabled=true;
+ try{
+  const result=await api(turnApi,action?{action}:undefined);
+  if(view!==turnView||seq!==view.poll)return;
+  view.result=result;
+  const busy=['running','stopping'].includes(result.state);
+  $('#turn-count').textContent=result.remaining;
+  const labels={idle:'Ready to check',running:'Checking photos',stopping:'Finishing this batch',stopped:'Check stopped',done:'Check complete',failed:'Could not finish the check'};
+  $('#turn-status').textContent=result.available?labels[result.state]+(result.total?' · '+result.checked+' / '+result.total:''):'Automatic check unavailable';
+  $('#turn-detail').textContent=result.available?
+    'Saved rotations ·'+' '+result.changed+(result.errors?' · '+'Could not read ·'+' '+result.errors:''):
+    'Use Browse by year to turn photos manually. The automatic check needs the local face reader.';
+  $('#turn-start').hidden=!result.available||busy;
+  $('#turn-stop').hidden=!busy;
+  $('#turn-start').disabled=false;
+  $('#turn-stop').disabled=result.state==='stopping';
+  if(!view.manual)renderTurns(view);
+  if(busy)turnTimer=setTimeout(()=>refreshTurns(view),3500);
+ }catch(err){
+  if(view!==turnView||seq!==view.poll)return;
+  $('#turn-error').textContent=err.message;
+  $('#turn-start').disabled=$('#turn-stop').disabled=false;
+ }
+}
+function renderTurns(view){
+ const hints=!view.manual;
+ const items=hints?view.result.suggestions:view.events.find(e=>e.id===$('#turn-event').value)?.photos||[];
+ const start=hints?0:view.page*turnLimit;
+ view.items=items.slice(start,start+turnLimit);
+ $('#turn-pages').hidden=hints||items.length<=turnLimit;
+ $('#turn-prev').disabled=!start;
+ $('#turn-next').disabled=start+turnLimit>=items.length;
+ $('#turn-range').textContent=(start+1)+'–'+(start+view.items.length)+' / '+items.length;
+ $('#turn-guide').textContent=hints?
+  (items.length?'Previewing suggested turns. Save the view you want or keep the original.':'For photos the check misses, including landscapes, use Browse by year.'):
+  (items.length?'Turn the photo until it looks right, then save.':'No photos yet.');
+ const grid=$('#turn-grid');
+ // Progress updates must not reset a preview that is being adjusted.
+ const old=new Map([...grid.querySelectorAll('[data-turn-id]')].map(node=>[node.dataset.turnId,node]));
+ const list=view.items.map(p=>{
+  const q=p.turn||0;
+  const previous=old.get(p.id);
+  if(previous&&Number(previous.dataset.before)===q&&previous.dataset.source===(p.preview||p.src))return previous;
+  const card=document.createElement('article');
+  card.className='admin-photo';
+  card.dataset.turnId=p.id;
+  card.dataset.before=q;
+  card.dataset.source=p.preview||p.src;
+  card.innerHTML=`<img loading="lazy" decoding="async" src="${esc(p.preview||p.src)}" alt="">
+   <div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>
+   <div class="turn-actions"><button type="button" data-delta="-1"><span class="turn-arrow" aria-hidden="true">↶</span> Rotate left</button>
+    <button type="button" data-delta="1"><span class="turn-arrow" aria-hidden="true">↷</span> Rotate right</button></div>
+   <div class="turn-actions"><button type="button" class="admin-restore" data-turn-save>Save rotation</button>
+   ${hints?'<button type="button" class="text-button" data-keep-turn>Keep original</button>':q?'<button type="button" class="text-button" data-turn-reset>Restore original view</button>':''}</div></div>`;
+  const image=card.querySelector('img');
+  image.onload=()=>previewTurn(card,Number(card.dataset.delta));
+  image.onerror=()=>{card.querySelectorAll('button').forEach(b=>b.disabled=true);card.querySelector('small').textContent='Could not read this photo.'};
+  previewTurn(card,p.suggested||0);
+  return card;
+ });
+ if(list.some((node,i)=>grid.children[i]!==node)||list.length!==grid.children.length)grid.replaceChildren(...list);
+}
+function previewTurn(card,delta){
+ const n=(delta+4)%4;
+ card.dataset.delta=n;
+ const img=card.querySelector('img');
+ img.style.transform='rotate('+(90*n)+'deg)';
+ card.querySelector('[data-turn-save]').disabled=!n||!img.naturalWidth;
+ card.querySelectorAll('[data-keep-turn],[data-turn-reset]').forEach(b=>b.disabled=!img.naturalWidth);
+}
+async function browseTurns(view,year){
+ if(!view||view!==turnView)return;
+ const seq=++view.query;
+ view.manual=true;view.page=0;
+ $('#turn-hints').setAttribute('aria-pressed','false');$('#turn-manual').setAttribute('aria-pressed','true');
+ $('#turn-filters').hidden=false;
+ $('#turn-grid').replaceChildren();$('#turn-event').replaceChildren();
+ $('#turn-pages').hidden=true;
+ try{
+  if(!year){
+   const library=await api('/api/library');
+   if(turnView!==view||seq!==view.query)return;
+   view.years=library.years.filter(y=>y.photos>0);
+   $('#turn-year').innerHTML=view.years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
+   year=$('#turn-year').value;
+  }
+  const entry=view.years.find(y=>String(y.year)===year);
+  const result=entry?await api(entry.url||'/api/library/year/'+encodeURIComponent(year)):{events:[]};
+  if(turnView!==view||seq!==view.query)return;
+  view.events=result.events.filter(e=>!e.deleted&&e.photos.length);
+  $('#turn-event').innerHTML=view.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
+  renderTurns(view);
+ }catch(err){if(turnView===view)$('#turn-error').textContent=err.message}
+}
+async function saveTurn(view,photo,before,turn,undo=false){
+ if(!view||view!==turnView||view.busy)return;
+ view.busy=true;
+ const panel=$('#admin-turns');
+ panel.inert=true;
+ $('#turn-error').textContent='';
+ try{
+  await api(turnApi,{action:'save',photo,before,turn});
+  if(view!==turnView)return;
+  if(before!==turn){
+   view.last=undo?null:{photo,before:turn,turn:before};
+   $('#turn-undo').hidden=!view.last;
+  }
+  toast(before===turn?'Original kept':'Rotation saved');
+  const event=$('#turn-event').value,page=view.page;
+  await refreshTurns(view);
+  if(view===turnView&&view.manual){
+   await browseTurns(view,$('#turn-year').value);
+   if(view===turnView&&view.events.some(e=>e.id===event)){
+    $('#turn-event').value=event;view.page=page;renderTurns(view);
+   }
+  }
+ }catch(err){if(view===turnView)$('#turn-error').textContent=err.message}
+ finally{panel.inert=false;view.busy=false}
+}
+$('#turn-start').onclick=()=>refreshTurns(turnView,'start');
+$('#turn-stop').onclick=()=>refreshTurns(turnView,'stop');
+$('#turn-manual').onclick=()=>browseTurns(turnView);
+$('#turn-hints').onclick=()=>{
+ const view=turnView;if(!view?.result)return;
+ view.query++;view.manual=false;
+ $('#turn-filters').hidden=true;
+ $('#turn-manual').setAttribute('aria-pressed','false');$('#turn-hints').setAttribute('aria-pressed','true');
+ $('#turn-grid').replaceChildren();renderTurns(view);
+};
+$('#turn-year').onchange=ev=>browseTurns(turnView,ev.target.value);
+$('#turn-event').onchange=()=>{turnView.page=0;renderTurns(turnView)};
+$('#turn-prev').onclick=()=>{turnView.page--;renderTurns(turnView)};
+$('#turn-next').onclick=()=>{turnView.page++;renderTurns(turnView)};
+$('#turn-undo').onclick=()=>{
+ const last=turnView?.last;if(last)saveTurn(turnView,last.photo,last.before,last.turn,true);
+};
+$('#turn-grid').addEventListener('click',ev=>{
+ const btn=ev.target.closest('button'),card=btn?.closest('[data-turn-id]');if(!card||btn.disabled)return;
+ const delta=Number(card.dataset.delta),before=Number(card.dataset.before);
+ if(btn.hasAttribute('data-delta'))return previewTurn(card,delta+Number(btn.dataset.delta));
+ const turn=btn.hasAttribute('data-turn-save')?(before+delta)%4:0;
+ saveTurn(turnView,card.dataset.turnId,before,turn);
+});
 // "Fix dates": set an exact date, a year alone, or unknown date for one photo, several, or an entire event, with preview counts and undo.
 let datesState=null,datesPreview=null;const datesPicked=new Set();
 function datesYearLabel(year){
@@ -3917,6 +4083,7 @@ async function openTool(move=false){
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
+ if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
  activeTool=key;
@@ -3940,6 +4107,7 @@ async function openTool(move=false){
    case 'review':await loadReview();break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
+   case 'turns':await loadTurns();break;
    case 'dates':await loadDates();break;
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
