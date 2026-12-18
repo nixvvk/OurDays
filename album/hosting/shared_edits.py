@@ -3137,11 +3137,11 @@ class Admin:
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
   document_prints={}
-  if gated and category in ('document','ordinary'):
+  if gated and category in ('all','document','ordinary'):
    try:from . import old_prints
    except ImportError:import old_prints
    with opened(self.store.db) as db:
-    document_prints=old_prints.available(self,db,[i['id'] for i in page],documents=True)
+    document_prints=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='document'],documents=True)
   settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
   with self.store.uploads.connect() as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
@@ -3159,6 +3159,7 @@ class Admin:
     reason,proof=prints[i['id']]
     card['printKind']=reason or 'undated'
     if category in ('prints','undated'):card['printProof']=proof
+    elif category in ('all','unmatched'):card['archiveProof']=proof
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
@@ -3246,8 +3247,8 @@ class Admin:
    seen.add(photo)
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
-   if documents:
-    if item.get('private') or item['status']!='document' or (item['date'] and entry.get('ignoreCaptureDate') is not True):
+   if documents and item['status']=='document':
+    if item.get('private') or (item['date'] and entry.get('ignoreCaptureDate') is not True):
      raise FileExistsError('Check the selected prints and their dates again.')
    elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
     raise FileExistsError('Refresh the undated photos before adding them.')
@@ -3269,9 +3270,15 @@ class Admin:
    try:from . import old_prints
    except ImportError:import old_prints
    proofs={entry['photo']:entry.get('printProof') for entry in selected}
+   # All waiting can contain both kinds. Validate each proof in its
+   # original category, under the same lock, before publishing any row.
+   paper={i:v for i,v in proofs.items() if items[i]['status']=='document'}
+   undated={i:v for i,v in proofs.items() if i not in paper}
+   if bool(paper)!=documents:raise FileExistsError('Check the selected prints and their dates again.')
    def check_prints(db):
-    if not old_prints.unchanged(self,db,proofs,documents=documents):
-     if documents:raise FileExistsError('Check the selected prints and their dates again.')
+    if paper and not old_prints.unchanged(self,db,paper,documents=True):
+     raise FileExistsError('Check the selected prints and their dates again.')
+    if undated and not old_prints.unchanged(self,db,undated):
      raise FileExistsError('Refresh the undated photos before adding them.')
   results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
   self.held_forget(seen)

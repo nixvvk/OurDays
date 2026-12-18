@@ -10,7 +10,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Deployed:** not yet.
 
 ## 2026-12-18 — Follow the timeline through Old photos
-- **What:** The archive is the last year choice.
+- **What:** The archive is the last year choice. Administrators can also approve prints from All waiting, including scans mistaken for documents.
 - **Why:** The year strip should agree with moving to older dates.
 - **Checked:** Year ordering, deep links, archive-only albums and filters.
 - **Requested by:** maintainer. **Done by:** Astra.

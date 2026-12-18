@@ -1102,6 +1102,7 @@ function heldLabels(){
  }
  return labels;
 }
+function archiveChoice(p){return !p.private&&(p.document?p.documentPrintProof:p.archiveProof)}
 function heldEligible(p){return !p.private||heldChecked.has(p.id)}
 function privateTab(kind){return ['sensitive','recheck','flagged','unverified'].includes(kind)}
 function resumeTab(kind){return kind==='sensitive'||kind==='recheck'}
@@ -1143,10 +1144,10 @@ function renderHeld(){
    <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
-   ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Review without a name or date in Old photos or Other undated photos.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
+   ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Old photos can be shared without a date or names.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
-   ${p.documentPrintProof?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
+   ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
    ${!p.date&&!p.printProof?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -1216,7 +1217,7 @@ function heldToolbar(labels){
  <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Add to Old photos':'Add selected'}</button>
- ${held.unsure.some(p=>p.documentPrintProof)?'<button type="button" class="admin-restore" data-print-documents disabled>Add to Old photos</button>':''}
+ ${held.unsure.some(archiveChoice)?'<button type="button" class="admin-restore" data-print-documents disabled>Add to Old photos</button>':''}
  <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
  <small id="held-missing"></small></div></div></div>`;
 }
@@ -1228,12 +1229,12 @@ function updateHeld(){
  $('[data-held-clear]').disabled=!n;const eligible=held.unsure.filter(heldEligible).length;
  $('[data-held-select]').disabled=n===eligible;
  $('#held-explain').textContent=eligible<held.unsure.length?`Open each private photo and confirm it is safe before selecting it. Still locked`+' · '+(held.unsure.length-eligible):'';
- const documents=n>0&&chosen.every(p=>p.documentPrintProof);
+ const archive=n>0&&chosen.every(archiveChoice);
  const asPrints=$('[data-print-documents]');
- if(asPrints)asPrints.disabled=!documents||chosen.some(p=>!printLoaded(p));
- const waiting=(prints||documents)&&chosen.some(p=>!printLoaded(p));
+ if(asPrints)asPrints.disabled=!archive||chosen.some(p=>!printLoaded(p));
+ const waiting=(prints||archive)&&chosen.some(p=>!printLoaded(p));
  $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
- $('#held-missing').textContent=waiting?'Wait for the selected previews to load.':documents?'Old photos can be shared without a date or names.':chosen.some(p=>!p.date&&!p.printProof)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
+ $('#held-missing').textContent=waiting?'Wait for the selected previews to load.':archive?'Old photos can be shared without a date or names.':chosen.some(archiveChoice)?'For Old photos, select only pictures with the Add to Old photos button.':chosen.some(p=>!p.date&&!p.printProof)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -1245,13 +1246,13 @@ function updateHeld(){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
   const photo=held.unsure.find(p=>p.id===id);
-  if(photo?.printProof||photo?.documentPrintProof){
+  if(photo&&(photo.printProof||archiveChoice(photo))){
    const image=card.querySelector('img');
    if(!image.complete)image.onload=image.onerror=()=>{if(card.isConnected)updateHeld()};
    // A selected print below the viewport must finish loading even if
    // the administrator stays at the bulk controls.
    if(check&&image.loading==='lazy')image.loading='eager';
-   if(photo.documentPrintProof)card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
+   if(archiveChoice(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
    else{
     card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
     continue;
@@ -1359,13 +1360,14 @@ async function heldStep(action,photos){
 function printLoaded(p){
  return !!document.querySelector(`[data-held="${p.id}"] img`)?.naturalWidth;
 }
-async function addOldPhotos(chosen,documents=false){
+async function addOldPhotos(chosen,fromQueue=false){
  const page=held;
  if(!chosen.length||chosen.some(p=>p.private||!printLoaded(p)||
-     (documents?!p.document||!p.documentPrintProof:p.document||!p.printProof)))return;
+     (fromQueue?!archiveChoice(p):p.document||!p.printProof)))return;
+ const documents=chosen.some(p=>p.document);
  const dated=chosen.filter(p=>p.date).length;
  const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],differentPhoto:true,
-  ...(documents?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:p.printProof})}));
+  ...(p.document?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:fromQueue?p.archiveProof:p.printProof})}));
  const note=documents?'I checked every selected picture. These are old photos and contain no documents or screenshots. Share them with the family. Only the names I selected will be added.':
   'I checked these old photos. Share them with the family without a date. Only the names I selected will be added.';
  const warning=dated?'\n\n'+'Pictures with a recorded date'+' · '+dated+'\n'+'The album will show Year unknown. Original dates are preserved in the files.':'';
@@ -1452,7 +1454,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
  const item=held.unsure.find(p=>p.id===id);
- if(item?.documentPrintProof&&ev.target.closest('[data-print-document]'))return addOldPhotos([item],true);
+ if(item&&archiveChoice(item)&&ev.target.closest('[data-print-document]'))return addOldPhotos([item],true);
  if(item?.printProof&&ev.target.closest('[data-held-add]'))return addOldPhotos([item]);
  const privatePhoto=item?.private===true;
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',

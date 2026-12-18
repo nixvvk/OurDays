@@ -6157,7 +6157,9 @@ class HeldInboxTests(AdminBase):
   path='/api/admin/held'
   self.assertEqual(self.request(path+'?category=document')[0],401)
   self.login()
-  for kind in ('prints','undated','all','sensitive'):
+  all_cards=self.request(path+'?category=all')[1]['unsure']
+  self.assertEqual({p['id'] for p in all_cards if p.get('documentPrintProof')},set(ids[:2]))
+  for kind in ('prints','undated','sensitive'):
    self.assertFalse(any('documentPrintProof' in p for p in self.request(path+'?category='+kind)[1]['unsure']))
   def cards():return {p['id']:p for p in self.request(path+'?category=document')[1]['unsure']}
   page=cards()
@@ -6185,6 +6187,31 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(restored[ids[1]]['date'],'2020-06-02')
   self.assertTrue(restored[ids[0]]['document'])
   self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
+
+ def test_all_waiting_prints_validate_together_and_undo_to_each_category(self):
+  ids=self.document_prints()
+  self.login()
+  path='/api/admin/held'
+  with opened(self.server.admin.store.db) as db:
+   db.execute("""UPDATE upload_files SET status='similar',payload=json_set(payload,
+       '$.document.suspected',json('false')) WHERE id=?""",(ids[0],))
+  def cards():return {p['id']:p for p in self.request(path+'?category=all')[1]['unsure']}
+  page=cards()
+  rows=[dict(photo=ids[0],members=[],printProof=page[ids[0]]['archiveProof'],differentPhoto=True),
+        dict(photo=ids[1],members=[],printProof=page[ids[1]]['documentPrintProof'],ignoreCaptureDate=True,notDocument=True,differentPhoto=True)]
+  def add():return self.request(path+'/add-many',dict(photos=rows,oldPhotos=True,documentPrints=True))
+  rows[0]['printProof']='stale'
+  self.assertEqual(add()[0],409)
+  self.assertTrue(set(ids[:2])<=set(cards()))
+  rows[0]['printProof']=page[ids[0]]['archiveProof']
+  code,data=add()
+  self.assertEqual(code,200,data)
+  self.assertEqual(data['added'],2)
+  self.assertEqual(self.request(path+'/undo',dict(batch=data['batch']))[0],200)
+  restored=cards()
+  self.assertFalse(restored[ids[0]]['document'])
+  self.assertTrue(restored[ids[1]]['document'])
+  self.assertEqual(restored[ids[1]]['date'],'2020-06-02')
 
  def test_document_prints_recheck_a_changed_document_and_keep_independent_holds(self):
   ids=self.document_prints()

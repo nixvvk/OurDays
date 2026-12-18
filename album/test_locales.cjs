@@ -351,7 +351,7 @@ for(const lang of ['en','uk']){
   ctx.page={available:true,members:[],counts:{unsure:2},totals:{unmatched:0,document:2},
     filtered:2,total:2,offset:0,page:48,unsure:[{id:'p',date:'2020-06-02',document:true,documentPrintProof:'proof',thumb:'/thumb',full:'/full'},
      {id:'q',document:true,date:'',thumb:'/thumb2',full:'/full2'}]};
-  vm.runInContext("heldKind='document';held=page;renderHeld();heldSelected.add('p');updateHeld()",ctx);
+  vm.runInContext("heldKind='all';held=page;renderHeld();heldSelected.add('p');updateHeld()",ctx);
   const grid=nodes.get('#held-unsure').innerHTML;
   assert.ok(grid.includes(lang==='uk'?'Додати до старих фото':'Add to Old photos'));
   assert.equal(nodes.get('[data-print-documents]').disabled,true);
@@ -381,6 +381,13 @@ for(const lang of ['en','uk']){
   await ctx.addOldPhotos(ctx.page.unsure.slice(0,1),true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{oldPhotos:true,documentPrints:true,
     photos:[{photo:'p',members:[],printProof:'proof',differentPhoto:true,notDocument:true,ignoreCaptureDate:true}]}]);
+  const mixed=[ctx.page.unsure[0],{id:'q',date:'',archiveProof:'plain'}];
+  ctx.document.querySelector('[data-held="q"] img').naturalWidth=100;
+  await ctx.addOldPhotos(mixed,true);
+  assert.equal(calls[1].photos[1].printProof,'plain');
+  assert.equal(calls[1].documentPrints,true);
+  mixed[1].private=true;
+  await ctx.addOldPhotos(mixed,true);assert.equal(calls.length,2);
  });
  test(lang+' Old photos requires loaded previews and explicit approval but no names or dates',async()=>{
   const {ctx,html}=adminPage(lang),nodes=new Map(),calls=[];
