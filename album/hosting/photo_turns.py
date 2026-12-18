@@ -58,6 +58,10 @@ def jpeg(admin, photo, q, size):
         if not entry or entry[2]:
             raise LookupError
         path = admin.file_of(entry[1],size)
+    return rotate_jpeg(path, q)
+
+
+def rotate_jpeg(path, q):
     from PIL import Image,ImageOps
     with Image.open(path) as source:
         op = (None,Image.Transpose.ROTATE_270,Image.Transpose.ROTATE_180,Image.Transpose.ROTATE_90)[q]

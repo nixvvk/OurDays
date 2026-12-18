@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import photo_turns
+ from . import photo_turns,privacy_scan
 else:
- import photo_turns
+ import photo_turns,privacy_scan
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
@@ -2061,6 +2061,7 @@ class Admin:
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
+  self.privacy_scan=privacy_scan.Scan(self)
   try:from . import scene_journal
   except ImportError:import scene_journal
   vars(self).setdefault('training_restore',{})['series']=scene_journal.restore
@@ -2547,6 +2548,8 @@ class Admin:
     except ImportError:import filter_holds
     for module,photo in filter_holds.active(db):
      if photo in photos:filter_holds.mark_return(db,module,[photo],actor)
+    db.executemany("UPDATE review_items SET state='kept',admin=?,decided_at=? WHERE source=? AND photo=? AND state='open'",
+                   ((actor,now(),privacy_scan.SOURCE,i) for i in photos))
    self.decide_holds(db,events,None,set(),photos,actor)
  def restore(self,photo):
   e,p=self.find(photo);self.unhide({photo});self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
@@ -2650,21 +2653,23 @@ class Admin:
     if p['id'] not in purged and p['id'] not in found:found[p['id']]=(e,p,p['id'] in hidden)
   return found
  def review(self):
+  with self.import_review_lock:return self._review()
+ def _review(self):
   """Open proposals, by kind, strongest first. A proposal whose photo no longer exists is closed quietly."""
   index=self.review_index();edits=self.store.all();kinds={k:{'total':0,'items':[]} for k in REVIEW_KINDS};gone=[]
-  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score,source FROM review_items WHERE state='open' ORDER BY score DESC,id").fetchall()
+  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score,source FROM review_items WHERE state='open' ORDER BY (source=?) DESC,score DESC,id",(privacy_scan.SOURCE,)).fetchall()
   for ident,kind,photo,score,source in rows:
    if photo not in index or kind not in kinds:gone.append((now(),ident));continue
    e,p,hidden=index[photo];kinds[kind]['total']+=1
    if len(kinds[kind]['items'])<REVIEW_PAGE:
     shown=lambda size:f'/api/admin/media/{photo}/{size}' if hidden else p.get(size) or p['src']
-    kinds[kind]['items'].append({'photo':photo,'score':None if source=='local-privacy-v1' else round(score,3),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
+    kinds[kind]['items'].append({'photo':photo,'score':None if source in ('local-privacy-v1',privacy_scan.SOURCE) else round(score,3),**({'scan':ident} if source==privacy_scan.SOURCE else {}),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
   if gone:
    with self.store.connect() as db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
   return {'kinds':kinds,'page':REVIEW_PAGE}
- def review_decide(self,kind,photos,action):
-  with self.import_review_lock:return self._review_decide(kind,photos,action)
- def _review_decide(self,kind,photos,action):
+ def review_decide(self,kind,photos,action,scans=None):
+  with self.import_review_lock:return self._review_decide(kind,photos,action,scans)
+ def _review_decide(self,kind,photos,action,scans):
   """Keep clears only this check. Explicit restore is a separate action."""
   if kind not in REVIEW_KINDS or action not in ('hide','keep'):raise ValueError('Invalid review decision')
   if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
@@ -2673,6 +2678,10 @@ class Admin:
    index=self.review_index(events)
    pending={i for i, in db.execute("SELECT photo FROM review_items WHERE kind=? AND state='open'",(kind,))}
    chosen=set(photos)&pending&index.keys()
+   if kind=='sensitive':
+    # A decision from a tab opened before a fresh scan cannot clear its holds.
+    required={i:n for i,n in db.execute("SELECT photo,id FROM review_items WHERE kind='sensitive' AND state='open' AND source=?",(privacy_scan.SOURCE,)) if i in chosen}
+    if required!=(scans if scans is not None else {}):raise FileExistsError
    if not chosen:raise LookupError('These photos are no longer waiting for review. Refresh the page.')
    who=getattr(self.actor,'name','') or ''
    reason={'document':'documents','sensitive':'nudity'}[kind]
@@ -4320,6 +4329,9 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if path=='/api/admin/privacy-scan':
+    if method=='POST':admin.privacy_scan.change(payload)
+    return self.reply(200,admin.privacy_scan.state(),robots)
    if path=='/api/admin/turns':
     if method=='GET':return self.reply(200,admin.turns.state(),robots)
     action=payload.get('action')
@@ -4480,7 +4492,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)
    if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
-   if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action')),robots)
+   if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action'),payload.get('scans')),robots)
    event_review = re.fullmatch(r'/api/admin/event-series/([A-Za-z0-9_-]{1,160})(?:/(decide|undo))?', path)
    if event_review:
     event_id, action = event_review.groups()

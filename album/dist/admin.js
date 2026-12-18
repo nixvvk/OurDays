@@ -943,12 +943,75 @@ function revealPhoto(card){
  card.querySelector('[data-reveal]')?.remove();
 }
 function renderReview(){
- const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=!kinds.length;
+ const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=false;$('#review-empty').hidden=!!kinds.length;
  const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
  const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
  $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head">${k==='sensitive'?'<button type="button" class="text-button" data-reveal-page>Show private photos on this page</button>':''}<button type="button" class="text-button" data-review-all>Select all shown</button><button type="button" class="admin-delete" data-review-many="hide">Hide selected</button><button type="button" class="admin-restore" data-review-many="keep">Keep selected</button></div>${r.total>r.items.length?`<p class="muted">Shown: ${r.items.length}. More will appear as you review these.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label>${k==='sensitive'?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}<img loading="lazy" decoding="async" ${k==='sensitive'?'hidden data-src':'src'}="${esc(p.thumb)}" alt="Photo for review, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Untitled')}</small><small>${p.hidden?'Hidden now':'In the album now'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Open larger</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Keep it hidden':'Hide from the album'}</button><button type="button" class="admin-restore" data-review-act="keep">Keep for this check</button></div></article>`}).join('')}</div></details>`}).join('');
 }
-async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
+const scanApi='/api/admin/privacy-scan';
+let scanTimer,scanQuery=0;
+function renderScan(result){
+ const busy=['running','stopping'].includes(result.state);
+ const start=$('#exposure-start'),stop=$('#exposure-stop'),input=$('#exposure-threshold');
+ start.hidden=busy;
+ start.disabled=!result.available;
+ input.disabled=busy||!result.available;
+ if(busy)input.value=result.threshold.toFixed(2);
+ stop.hidden=!busy;
+ stop.disabled=result.state==='stopping';
+ const labels={idle:'Ready to check',running:'Checking photos',stopping:'Finishing this photo',stopped:'Check stopped',failed:'Could not finish the check',done:'Check complete'};
+ const tried=result.checked+result.errors+result.skipped;
+ const progress=$('#exposure-progress');
+ progress.hidden=!busy||!result.total;
+ progress.max=result.total||1;progress.value=tried;
+ const label=result.state==='done'&&(result.errors||result.skipped)?'Check finished with gaps':labels[result.state];
+ $('#exposure-status').textContent=label+(result.state==='idle'?'':' · '+tried+' / '+result.total+' · '+'Threshold used ·'+' '+result.threshold.toFixed(2));
+ $('#exposure-detail').textContent=result.state==='idle'?'This threshold applies only to this check.':[
+  'Checked successfully ·'+' '+result.checked,'Hidden during this check ·'+' '+result.hidden,
+  'Skipped after changes ·'+' '+result.skipped,'Could not check ·'+' '+result.errors
+ ].join('  ·  ');
+ $('#exposure-error').textContent=!result.available?'The local privacy reader is unavailable.':
+  (result.errors||result.state==='failed'?'Some photos could not be checked. They may still be visible. Check the reader and run again.':'');
+ return busy;
+}
+async function refreshScan(body,first=false){
+ const version=navigation,query=++scanQuery;
+ const current=()=>navigation===version&&activeTool==='review'&&query===scanQuery;
+ clearTimeout(scanTimer);
+ $('#exposure-start').disabled=$('#exposure-stop').disabled=true;
+ try{
+  const result=await api(scanApi,body);
+  if(!current())return;
+  const busy=renderScan(result);
+  if(busy)scanTimer=setTimeout(()=>refreshScan(),3000);
+  else if(!first)await loadReviewList(version);
+ }catch(err){
+  if(current())$('#exposure-error').textContent=err.message;
+ }
+}
+async function loadReviewList(version){
+ let fresh;
+ try{fresh=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;fresh={kinds:{}}}
+ if(version!==navigation||activeTool!=='review')return;
+ for(const p of fresh.kinds.sensitive?.items||[]){
+  if(p.scan&&review?.kinds.sensitive?.items.find(i=>i.photo===p.photo)?.scan!==p.scan)reviewPicked.delete('sensitive '+p.photo);
+ }
+ review=fresh;renderReview();
+}
+async function loadReview(){
+ const version=navigation;
+ await refreshScan(undefined,true);
+ if(version===navigation)await loadReviewList(version);
+}
+$('#exposure-form').onsubmit=async ev=>{
+ ev.preventDefault();
+ const threshold=Number($('#exposure-threshold').value);
+ const ok=await askAdmin('review','Check all visible photos?','Check entire album',
+  'Threshold used ·'+' '+threshold.toFixed(2)+'. '+'Each match will disappear from the album and TV until reviewed. Existing hidden photos and import settings stay unchanged.',{danger:true});
+ if(ok)await refreshScan({action:'start',confirmed:true,threshold});
+};
+$('#exposure-stop').onclick=()=>refreshScan({action:'stop'});
+$('#exposure-refresh').onclick=()=>loadReview().catch(err=>toast(err.message));
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
 let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set(),heldChecked=new Map();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 // The page can predate an import or a rename. Read names and choices together.
@@ -1327,7 +1390,8 @@ async function decideReview(kind,photos,action){
   'Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos to restore them everywhere.'))return;
  if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Hide the selected photos (${photos.length})?`,
   'Hide selected','You can restore them later from Hidden photos.'))return;
- try{const r=await api('/api/admin/review/decide',{kind,photos,action});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Photos hidden: ${r.decided}`:r.stillHidden>0?`Kept for this check: ${r.decided}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos to restore everywhere.`:`Kept for this check: ${r.decided}`);await load()}catch(err){toast(err.message)}
+ const scans=Object.fromEntries(review.kinds[kind].items.filter(p=>p.scan&&photos.includes(p.photo)).map(p=>[p.photo,p.scan]));
+ try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Photos hidden: ${r.decided}`:r.stillHidden>0?`Kept for this check: ${r.decided}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos to restore everywhere.`:`Kept for this check: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
  const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;

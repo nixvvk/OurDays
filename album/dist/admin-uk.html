@@ -210,7 +210,22 @@
    <div id="autoname-check" class="training-round" hidden></div>
   </div>
  </section>
-<section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2><p class="muted">На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.</p><div id="admin-review-list"></div></section>
+<section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2>
+<div class="held-group" id="exposure-panel">
+<div><strong>Перевірити весь альбом</strong>
+<p class="muted" id="exposure-help">Повторно перевірте всі видимі фото, зокрема вже переглянуті та додані після відновлення імпорту. Підозрілі фото одразу приховуються до вашого рішення. Нижчий поріг виявляє слабші сигнали й може приховати більше звичайних фото. Перевірка все одно може пропустити оголеність.</p>
+<form class="settings-actions" id="exposure-form">
+<label>Поріг виявлення оголеності (0,01–1,00) <input type="number" step="0.01" min="0.01" max="1" value="0.60" required id="exposure-threshold" aria-describedby="exposure-help"></label>
+<button type="submit" class="primary" id="exposure-start" disabled>Перевірити весь альбом</button>
+<button type="button" class="text-button" id="exposure-stop" hidden>Зупинити перевірку</button>
+</form>
+<p id="exposure-status" role="status"></p>
+<progress id="exposure-progress" hidden aria-labelledby="exposure-status"></progress>
+<p id="exposure-detail" class="muted"></p><p id="exposure-error" role="alert"></p>
+<button type="button" id="exposure-refresh" class="text-button">Оновити результати</button>
+</div></div>
+<p class="muted" id="review-empty" hidden>Немає фото для перевірки приватності.</p>
+<p class="muted">Перевірте позначку видимості. «Залишити за цією перевіркою» повертає фото до альбому, лише якщо немає інших причин його приховувати.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом.</p>
 <div class="task-links"><a href="#admin-members">Зіставити імена з фототеки</a><a href="#admin-review">Перевірити приватність в альбомі</a><a href="/upload-uk.html">Додати відсутні дати</a><a id="name-old-photos" hidden href="#admin-old-photos">Імена й дати для старих фото</a></div>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div>

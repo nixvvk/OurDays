@@ -531,7 +531,17 @@ Response `{"photos": [<ids of archive photos deleted for good>]}`, sent as an at
 
 ### Needs review (proposals)
 
+#### GET /api/admin/privacy-scan
+
+Administrator only. Returns availability, state, threshold and counts for the current or most recent pass since the service started. `checked` includes `hidden`. The progress numerator is `checked + skipped + errors`. No filenames, scores or photo IDs.
+
+#### POST /api/admin/privacy-scan
+
+Administrator only. Send `{"action":"start","threshold":0.4,"confirmed":true}` for a fresh local exposure check of visible pictures, or `{"action":"stop"}` to stop after the current picture. Threshold range is 0.01 through 1 inclusive. A second start while running returns 409. Matches are held immediately. Stopping keeps all holds. See [Privacy check](../parts/privacy-check.md#check-the-entire-album).
+
 #### GET /api/admin/review
+
+For a match from a fresh scan the card contains a numeric `scan` identifier. Return those identifiers in `scans` keyed by photo ID when deciding. A stale decision returns 409.
 Response `{"kinds": {"document": {"total", "items": [...]}, "sensitive": {...}}, "page": 120}`. Each item is `{"photo", "score", "hidden", "date", "event", "eventTitle", "thumb", "preview"}`. `score` is `null` for proposals from the local privacy check.
 
 #### POST /api/admin/review/decide

@@ -741,7 +741,9 @@ class PrivacyGate:
   import secrets
   with self.lock:
    try:
-    with path.open('rb') as f:data=f.read(MAX_FILE+1)
+    if isinstance(path,bytes):data=path  # An in-memory display rotation for an album check.
+    else:
+     with path.open('rb') as f:data=f.read(MAX_FILE+1)
     if not 0<len(data)<=MAX_FILE:return 'unavailable'
     if self.child is None:
      script=self.root/'privacy_worker.py'
