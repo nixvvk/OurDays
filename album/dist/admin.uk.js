@@ -2695,7 +2695,7 @@ function facesAgreementBlock(m){
   const stats=r.per100==null?'ще немає контрольних перевірок':`перевірено ${r.checked||0}, розбіжностей ${r.wrong||0} (${Number(r.per100).toFixed(1)} на 100)`;
   return `<li>${esc(`${who}: ${stats} · ${pol}`)}</li>`;
  }).join('');
- return `<div class="faces-agreement"><p class="muted training-audit">Збіг із підписами бібліотеки (не перевірка автоназивання):</p><ul>${items}</ul></div>`;
+ return `<details class="faces-agreement"><summary class="muted training-audit">Збіг із підписами бібліотеки (не перевірка автоназивання):</summary><ul>${items}</ul></details>`;
 }
 function trainingChoiceText(code){
  return TRAINING_CHOICE_LABELS[code]||code;
@@ -2875,8 +2875,13 @@ function drawTrainingCards(){
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
   const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
-  const primaryLabel=m.pending>0?'Почати раунд':'Ще раунд';
-  const primaryAct=m.pending>0?'round':'more';
+  // A second round is rejected while a question is open. Face training
+  // has its own guided queue instead of a generic "more" provider.
+  const primary=m.pending>0
+   ?`<button type="button" class="primary" data-training-act="round" data-module="${esc(id)}">Почати раунд</button>`
+   :id==='faces'?(indexReadyForReview?
+    '<a class="primary" href="?people=guided">Швидке налаштування</a>':'<a class="text-button" href="#admin-settings">Налаштування альбому</a>'):
+   m.running?'':`<button type="button" class="primary" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`;
   const isFilterMod=id==='documents'||id==='nudity';
   const canToggleAutoHide=isFilterMod&&m.audit?.state==='passed'&&typeof m.audit?.enabled==='boolean';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Автоприховування активне':'Лише підказки'}</span>`:'';
@@ -2904,8 +2909,7 @@ function drawTrainingCards(){
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
    ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}${faceRetryNote}
    <div class="training-card-actions">
-    <button type="button" class="primary" data-training-act="${primaryAct}" data-module="${esc(id)}">${primaryLabel}</button>
-    ${m.pending>0?`<button type="button" class="text-button" data-training-act="more" data-module="${esc(id)}">Ще раунд</button>`:''}
+    ${primary}
     ${auditBtn}${autoHideToggleBtn}${hiddenBtn}${faceBtns}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
    </div>
@@ -2939,7 +2943,9 @@ function drawTrainingRound(conflictNote=''){
    if(backBtn)backBtn.hidden=!canStepBackTraining(r);
    if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
    stage.innerHTML='<p class="muted">Раунд завершено. Можна повернутися до останньої відповіді або почати ще один раунд.</p>';
-   choicesBox.innerHTML=`<button type="button" class="primary" data-training-more="${esc(r.module)}">Ще раунд</button>`;
+   choicesBox.innerHTML=r.module==='faces'?
+    '<a class="primary" href="?people=guided">Швидке налаштування</a>':
+    `<button type="button" class="primary" data-training-more="${esc(r.module)}">Ще раунд</button>`;
    return;
   }
   box.hidden=true;stage.replaceChildren();choicesBox.replaceChildren();
@@ -3348,7 +3354,7 @@ function drawOtherFaces(){
  const knownMembers=(family?.members||[]).filter(m=>m&&m.kind!=='pet');
  // A blank first choice, so a stray Confirm cannot name anyone.
  const memberOpts='<option value="" selected>Виберіть людину</option>'+knownMembers.map(m=>`<option value="${esc(m.id)}">${esc(memberDisplayName(m.id))}</option>`).join('');
- list.innerHTML=items.map(g=>{
+ let content=items.map(g=>{
   const years=Array.isArray(g.years)&&g.years.length?(g.years.length>1?`${Math.min(...g.years)}–${Math.max(...g.years)}`:String(g.years[0])):'';
   const withNames=(g.oftenWith||[]).map(id=>memberDisplayName(id)).join(', ');
   const faces=(g.faces||[]).slice(0,6);
@@ -3371,6 +3377,12 @@ function drawOtherFaces(){
    <div class="other-face-actions">${actions}</div>
   </article>`;
  }).join('');
+ const first=otherFacesState.offset||0,total=otherFacesState.total||0;
+ if(total>items.length&&items.length){
+  const pager=`<div class="other-face-pages"><button type="button" class="text-button" data-other-page="${first-24}"${first?'':' disabled'}>Попередня сторінка</button><span>${first+1}–${first+items.length} / ${total}</span><button type="button" class="text-button" data-other-page="${first+24}"${first+items.length<total?'':' disabled'}>Наступна сторінка</button></div>`;
+  content=pager+content+pager;
+ }
+ list.innerHTML=content;
  box.hidden=false;
 }
 async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
@@ -3387,6 +3399,8 @@ async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
   const page=await api(`/api/admin/people/other-faces?${q}`);
   // A reply after logout, or after a quicker tab click, is dropped.
   if(stale())return;
+  if(offset>0&&!page.items?.length&&Number.isInteger(page.total)&&offset>=page.total)
+   return loadOtherFaces(tab,Math.max(0,Math.floor((page.total-1)/24)*24));
   otherFacesTab=tab;otherFacesState=page;
   drawOtherFaces();
  }catch(err){
@@ -3430,12 +3444,12 @@ async function decideOtherFace(card,action){
   toast(action==='return'?'Повернуто до «Інших облич»':'Збережено');
   // The new person goes into the family list, so the "This is…" choices are read again.
   if(action==='new'){await loadFacesFamily(true);if(stale())return}
-  await loadOtherFaces(otherFacesTab);
+  await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(stale())return;
   if(err.status===409){
-   await loadOtherFaces(otherFacesTab);
+   await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
    if(version===navigation)toast(err.message||'Альбом змінився. Показано актуальний список.');
   }else $('#training-error').textContent=err.message;
  }
@@ -3709,23 +3723,62 @@ async function recoverAutoName(action){
  });
 }
 $('#training-retry')?.addEventListener('click',()=>loadTraining());
+async function openTrainingPanel(button){
+ const {trainingAct:act,module:mod}=button.dataset;
+ const cards=$('#training-cards'),epoch=navigation;
+ if(cards.inert||trainingBusy)return;
+ const panels={round:'round',more:'round',audit:'round',hidden:'hidden','other-faces':'other-faces',autoname:'autoname',runs:'runs'};
+ const panel=panels[act];
+ if(!panel&&act!=='toggle-auto')return;
+ const label=button.textContent;
+ cards.inert=true;
+ cards.setAttribute('aria-busy','true');
+ button.textContent='Відкриваємо…';
+ try{
+  if(act==='round'||act==='more')await openTrainingRound(mod,act==='more');
+  else if(act==='audit')await startTrainingAudit(mod);
+  else if(act==='toggle-auto')await toggleFilterAutoHide(mod,button.dataset.next==='on');
+  else if(act==='hidden')await loadTrainingHidden(mod);
+  else if(act==='other-faces')await loadOtherFaces('open');
+  else if(act==='autoname')await loadAutoName();
+  else if(act==='runs')await openTrainingRuns(mod);
+ }finally{
+  cards.inert=false;
+  cards.removeAttribute('aria-busy');
+  button.textContent=label;
+ }
+ if(epoch!==navigation)return;
+ const error=$('#training-error');
+ const target=error.textContent?error:panel?$('#training-'+panel):null;
+ if(!target)return;
+ if(target.hidden){
+  if(panel!=='round')toast('Навчання недоступне в цій версії сервісу.');
+  return;
+ }
+ // The result is below every module, sometimes several screens away.
+ focusTrainingPanel(target);
+}
+function focusTrainingPanel(target){
+ target.tabIndex=-1;
+ target.focus({preventScroll:true});
+ target.scrollIntoView({block:'start',behavior:'instant'});
+}
 $('#training-cards')?.addEventListener('click',ev=>{
- const b=ev.target.closest('[data-training-act]');if(!b)return;
- const act=b.dataset.trainingAct,mod=b.dataset.module;
- if(act==='round')openTrainingRound(mod,false);
- else if(act==='more')openTrainingRound(mod,true);
- else if(act==='audit')startTrainingAudit(mod);
- else if(act==='toggle-auto')toggleFilterAutoHide(mod,b.dataset.next==='on');
- else if(act==='hidden')loadTrainingHidden(mod);
- else if(act==='other-faces')loadOtherFaces('open');
- else if(act==='autoname')loadAutoName();
- else if(act==='runs')openTrainingRuns(mod);
+ const button=ev.target.closest('[data-training-act]');
+ if(button)openTrainingPanel(button);
 });
 $('#other-faces-tabs')?.addEventListener('click',ev=>{
  const tab=ev.target.closest('[data-other-tab]');
  if(tab)loadOtherFaces(tab.dataset.otherTab);
 });
-$('#other-faces-list')?.addEventListener('click',ev=>{
+$('#other-faces-list')?.addEventListener('click',async ev=>{
+ const page=ev.target.closest('[data-other-page]');
+ if(page&&!page.disabled){
+  const epoch=navigation;
+  await loadOtherFaces(otherFacesTab,Number(page.dataset.otherPage));
+  if(epoch===navigation)focusTrainingPanel($('#training-error').textContent?$('#training-error'):$('#training-other-faces'));
+  return;
+ }
  const rev=ev.target.closest('[data-face-reveal]');
  if(rev){
   ev.preventDefault();

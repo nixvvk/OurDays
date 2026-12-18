@@ -1545,6 +1545,32 @@ for(const lang of ['en','uk']){
   assert.ok(petOut.includes(expectedText),`missing pet link in ${petOut}`);
  });
 
+ test(lang+' training cards focus the requested panel and do not request two rounds at once',async()=>{
+  const {ctx}=adminPage(lang),nodes={},focused=[],scrolled=[];
+  ctx.document.querySelector=s=>nodes[s]??={hidden:false,textContent:'',setAttribute(){},removeAttribute(){},
+   focus(){focused.push(s)},scrollIntoView(){scrolled.push(s)}};
+  vm.runInContext("indexReadyForReview=true;trainingState={modules:[{module:'documents',pending:1},{module:'faces'},{module:'series'}]};drawTrainingCards()",ctx);
+  const html=nodes['#training-cards'].innerHTML;
+  assert.match(html,/data-training-act="round" data-module="documents"/);
+  assert.doesNotMatch(html,/data-training-act="more" data-module="(documents|faces)"/);
+  assert.match(html,/href="\?people=guided"/);
+  assert.match(html,/data-training-act="more" data-module="series"/);
+  const open=act=>ctx.openTrainingPanel({dataset:{trainingAct:act,module:'documents'},textContent:'test'});
+  ctx.openTrainingRound=async()=>{};
+  ctx.loadTrainingHidden=async()=>{};
+  ctx.loadOtherFaces=async()=>{};
+  ctx.openTrainingRuns=async()=>{};
+  for(const act of ['round','more','hidden','other-faces','runs'])await open(act);
+  assert.deepEqual(scrolled,['#training-round','#training-round','#training-hidden','#training-other-faces','#training-runs']);
+  assert.deepEqual(scrolled,focused);
+  ctx.openTrainingRuns=async()=>{nodes['#training-error'].textContent='offline'};
+  await open('runs');
+  assert.equal(focused.at(-1),'#training-error');
+  ctx.openTrainingRuns=async()=>{vm.runInContext('navigation++',ctx)};
+  await open('runs');
+  assert.equal(focused.length,6);
+  assert.equal(nodes['#training-cards'].inert,false);
+ });
  test(lang+' admin training tab keeps private images closed until Show, handles 409 conflicts, read-only rounds, back and undo',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="training"/);
@@ -3444,3 +3470,13 @@ for(const lang of ['en','uk']){
   assert.ok(docSplit[1].includes(expected('3, 1')),docSplit[1]);
  });
 }
+
+test('year display type stays scoped to the timeline, with ordinary family controls',()=>{
+ const shared=fs.readFileSync('dist/style.css','utf8'),admin=fs.readFileSync('dist/admin.css','utf8');
+ for(const match of shared.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+  if(match[1].trim().split(',').some(s=>s.trim()==='select'))assert.doesNotMatch(match[2],/var\(--serif\)|[4-9]\dpx\//);
+ }
+ assert.match(admin,/\.settings-language input,\.member-group-field select\{[^}]*font-size:1rem/);
+ assert.match(admin,/\.member-top-row\{[^}]*grid-column:1\/-1/);
+ assert.match(admin,/\.member-order-controls button\{[^}]*min-width:44px;min-height:44px/);
+});
