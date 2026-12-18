@@ -100,6 +100,22 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             self.assertFalse(self.folder.exists())
         register.assert_not_called()
 
+    def test_first_install_still_uses_runtime_staging(self):
+        import runpy
+        cli = ROOT / "scripts/album-service.py"
+        for flags in ([], ["--manual-readers"]):
+            with (patch.object(manager, "install", side_effect=StopIteration) as install,
+                  patch.object(Path, "home", return_value=self.base),
+                  patch.object(sys, "argv", [str(cli), "install", "--family", str(FAMILY),
+                                             "--port", str(self.port), *flags]),
+                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(sys, "path", sys.path.copy())):
+                with self.assertRaises(StopIteration):
+                    runpy.run_path(str(cli))["main"]()
+                prepare = install.call_args.kwargs["prepare"]
+                self.assertIs(prepare.func, manager.stage)
+                self.assertEqual(prepare.keywords, {"manual_readers": bool(flags)})
+
     def test_only_hashed_wheels_from_staged_release(self):
         with patch.object(manager.subprocess, "run") as process:
             manager.install_images(Path(sys.executable), self.base)

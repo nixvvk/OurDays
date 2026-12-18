@@ -10,7 +10,7 @@ import sys
 
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
-from home_service.manager import Manager, SOURCE, exclusive, install, probe, update_checkout
+from home_service.manager import Manager, SOURCE, exclusive, install, probe, stage, update_checkout
 from home_service.native import register
 
 
