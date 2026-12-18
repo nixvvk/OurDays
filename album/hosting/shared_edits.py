@@ -1996,7 +1996,7 @@ class Admin:
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
-  self.held_checks={};self.held_check_lock=threading.RLock()
+  self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
  def hashes(self):
   path=self.password_file or ADMIN_PASSWORD_FILE
@@ -2894,7 +2894,22 @@ class Admin:
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
               (stamp,'undo-import' if undo else 'hide-import','',batch,str(len(changed)),getattr(self.actor,'name','') or ''))
    return {'count':len(changed),**({} if undo else {'undo':token})}
- def held_recheck(self,ids):
+ @staticmethod
+ def recheck_inputs(db,ids):
+  # A separate administrative hold always wins. A draft belongs to its sender
+  # until finished, even when it happens to have current screening results.
+  return {i:(batch,status,raw,bool(finished and imported)) for i,batch,status,raw,finished,imported in db.execute("""
+    SELECT f.id,f.batch,f.status,f.payload,b.published,json_type(b.payload,'$.import')='object'
+    FROM upload_files f JOIN upload_batches b ON b.id=f.batch
+    WHERE f.id IN (SELECT value FROM json_each(?)) AND f.status IN ('document','similar')
+    AND json_extract(f.payload,'$.privacy')='hold' AND json_extract(f.payload,'$.privacyReview') IS NULL
+    AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)
+    AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)
+    AND NOT EXISTS(SELECT 1 FROM import_hidden WHERE batch=f.batch)
+    AND NOT EXISTS(SELECT 1 FROM review_items WHERE photo='upload-'||f.id AND state='open')
+    ORDER BY f.id""",(json.dumps(sorted(ids)),))}
+ def held_recheck(self,ids,parts=None,batch=None):
   """Admin comparison only. No changes to the screener, training, or publication."""
   try:from . import document_scores,screening,training_journal
   except ImportError:import document_scores,screening,training_journal
@@ -2903,16 +2918,17 @@ class Admin:
   if not reader or not ids:return {}
   with opened(self.store.db) as db:
    saved=training_journal.rule(db,'nudity')
-   pending={'upload-'+i for i, in db.execute("""
-    SELECT id FROM upload_files WHERE status IN ('document','similar')
-    AND json_extract(payload,'$.privacy')='hold'
-    AND json_extract(payload,'$.privacyReview') IS NULL""") if i in ids}
+   inputs=self.recheck_inputs(db,ids)
+   pending={'upload-'+i for i in inputs}
   rule=reader.read_rule(saved[1]) if saved else None
   if not pending or rule is None:return {}
   limits=screening.limits(rule)
+  stamps={}
   def current(photo):
    # Check file stamps in one pass without reading image contents.
-   try:return document_scores.stamp(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
+   try:
+    stamps[photo[7:]]=document_scores.stamp(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
+    return stamps[photo[7:]]
    except (OSError,LookupError):return None
   def verdict(photo,raw):
    if (type(raw) is not dict or set(raw)!=set(screening.FIELDS)
@@ -2920,7 +2936,60 @@ class Admin:
    flag=screening.classify(raw,limits)
    return 'flagged' if flag=='hold' else 'recheck'
   rows=reader.cache.all('nudity',reader.model,sorted(pending),current=current,classify=verdict)
-  return {photo[7:]:value for photo,value in rows.items()}
+  results={photo[7:]:value for photo,value in rows.items()}
+  if parts is not None:
+   # Bind each short write to the exact preview. A retry or a new import
+   # cannot add another picture to the administrator's original selection.
+   clear=[i for i,value in inputs.items() if value[3] and results.get(i)=='recheck']
+   for start in range(0,len(clear),24):
+    chunk=clear[start:start+24]
+    data=[batch,reader.model,tuple(saved),[(i,inputs[i],stamps[i]) for i in chunk]]
+    ticket=hmac.new(self.recheck_key,json.dumps(data).encode(),hashlib.sha256).hexdigest()
+    parts.append(dict(photos=chunk,ticket=ticket,batch=batch))
+  return results
+ def resume_cleared(self,request):
+  try:from . import training_journal,uploads as module
+  except ImportError:import training_journal,uploads as module
+  ids=request.get('photos')
+  batch=request.get('batch')
+  if (request.get('confirmed') is not True or not isinstance(ids,list) or not 1<=len(ids)<=24
+      or not all(isinstance(i,str) and re.fullmatch('[a-f0-9]{32}',i) for i in ids)
+      or not isinstance(batch,str) or not re.fullmatch('held-[0-9]{8}T[0-9]{12}',batch)):
+   raise ValueError('Invalid photo list')
+  uploads=getattr(self.store,'uploads',None)
+  if not uploads or not uploads.screening or not uploads.index_ready:raise FileExistsError()
+  with self.import_review_lock,uploads.lock:
+   with opened(self.store.db) as db:
+    prior=self.recheck_inputs(db,ids)
+    rule=training_journal.rule(db,'nudity')
+   parts=[]
+   self.held_recheck(set(ids),parts,batch)
+   if len(parts)!=1 or parts[0]['photos']!=ids or request.get('ticket')!=parts[0]['ticket']:raise FileExistsError()
+   members={m['id'] for m in self.store.site_settings()['members']}
+   current={e['id']:e for e in uploads.events()}
+   added=0
+   with contextlib.closing(uploads.connect()) as db,db:
+    db.execute('BEGIN IMMEDIATE')
+    if self.recheck_inputs(db,ids)!=prior or tuple(training_journal.rule(db,'nudity') or ())!=rule:raise FileExistsError()
+    for i in ids:
+     _,status,raw,_=prior[i]
+     d=json.loads(raw)
+     # Clear only the old machine hold. This is not a training answer.
+     db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','clear') WHERE id=?",(i,))
+     tags=d.get('members')
+     if (status!='similar' or d.get('document',{}).get('suspected') is not False
+         or d.get('documentReview') or d.get('petFound') or d.get('awaitPeople') or d.get('similar')
+         or not module.capture_date(d.get('date')) or not isinstance(tags,list) or not tags
+         or not all(isinstance(m,str) and m in members and m in module.MEMBERS for m in tags)):continue
+     uploads._place_held(db,current,i,tags,'',False,'')
+     mark=json.dumps(dict(batch=batch,manual=True,recheck=True,**{'as':status}))
+     db.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,i))
+     added+=1
+    db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
+               (now(),'resume-cleared',str(len(ids)),getattr(self.actor,'name','')))
+  self.held_forget(set(ids))
+  self.held_cache=None
+  return dict(resumed=len(ids),added=added)
  def held_list(self,offset=0,limit=HELD_PAGE,category='all'):
   """Held uploads as the admin page shows them: how many of each kind, a page of the unsure ones, each with the album
   photo it resembles, and the last step that can be undone."""
@@ -2945,10 +3014,12 @@ class Admin:
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   checks=None
+  parts=[]
   if gated and category in ('recheck','flagged','unverified'):
    private={i['id'] for i in waiting if i.get('private')}
-   try:results=self.held_recheck(private)
-   except (sqlite3.Error,OSError,ValueError,RecursionError):results={}
+   batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+   try:results=self.held_recheck(private,parts if category=='recheck' else None,batch)
+   except (sqlite3.Error,OSError,ValueError,RecursionError):results={};parts=[]
    checks={k:0 for k in ('recheck','flagged','unverified')}
    unsure=[]
    for item in waiting:
@@ -2993,7 +3064,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -4251,6 +4322,7 @@ class Handler(BaseHTTPRequestHandler):
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
     return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
    if method=='POST' and path=='/api/admin/held/confirm':return self.reply(200,admin.held_confirm(token,payload),robots)
+   if method=='POST' and path=='/api/admin/held/resume-cleared':return self.reply(200,admin.resume_cleared(payload),robots)
    if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload,token),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)

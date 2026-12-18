@@ -1934,7 +1934,10 @@ class UploadStore:
      if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
      shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
      con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
-    for photo in ids:con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held') WHERE id=?",(photo[7:],))
+    for photo in ids:
+     con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
+      payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
+        json_set(payload,'$.privacy','hold') ELSE payload END,'$.held') WHERE id=?""",(photo[7:],))
   return {'returned':back,'taken':len(ids)}
  def held_add(self,ident,members,prefer='',*,privacy_checked=False,date=''):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already

@@ -5927,6 +5927,95 @@ class HeldInboxTests(AdminBase):
    db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=?",(json.dumps(prior),version))
    self.assertNotEqual(audit.policy(db,'nudity',sig),current)
 
+ def held_recheck_import(self,count=5):
+  from hosting import screening
+  from test_uploads import photo_at
+  store=self.server.uploads
+  store.ocr_function=lambda p:dict(suspected=False,reason='')
+  worker=store.processing_handlers['nudity']
+  class Reader:
+   def check(self,path):return screening.admission(self.values)
+   def close(self):pass
+  store.screening=reader=Reader()
+  batch=store.create_import({'source':'photo-folder','library':'TestBox'})['id']
+  ids=[]
+  for n in range(count):
+   reader.values=dict.fromkeys(screening.FIELDS,0.)
+   reader.values.update(FEMALE_BREAST_EXPOSED=.85 if n==1 else .1,context=.78)
+   data=photo_at(20+n,'2020-05-04T11:00:00')
+   with patch.object(worker,'admit',return_value=('hold','document' if n==2 else 'clear')):
+    ids.append(store.receive(batch,str(n),'sample.jpg',io.BytesIO(data),len(data))['id'])
+    checked(store,batch)
+  photos=[dict(id=str(n),members=[] if n==3 else ['ben'],recognize=n==3) for n in range(count)]
+  self.assertEqual(store.import_finish(batch,dict(photos=photos))['waiting'],count)
+  store.close()
+  if count>=5:worker.cache.erase('upload-'+ids[4])
+  return ids
+
+ def test_resume_recheck_keeps_all_other_gates_and_restores_hold_on_undo(self):
+  from hosting.people_input import awaiting
+  ids=self.held_recheck_import()
+  route='/api/admin/held'
+  post=route+'/resume-cleared'
+  self.assertEqual(self.request(post,{})[0],401)
+  self.login()
+  def view():return self.request(route+'?category=recheck')[1]
+  state=view()
+  self.assertEqual(state['recheck'],dict(recheck=3,flagged=1,unverified=1))
+  part,=state['resumeParts']
+  self.assertEqual(set(part['photos']),{ids[0],ids[2],ids[3]})
+  self.assertEqual(self.request(post,part)[0],400)
+  payload=dict(part,confirmed=True)
+  self.assertEqual(self.request(post,dict(payload,photos=[ids[1]]))[0],409)
+  self.assertEqual(self.request(post,dict(payload,ticket='old'))[0],409)
+  self.assertTrue(all(self.state(i)[1]['privacy']=='hold' for i in ids))
+  code,result=self.request(post,payload)
+  self.assertEqual(code,200,result)
+  self.assertEqual(result,dict(resumed=3,added=1))
+  self.assertEqual(self.request(post,payload)[0],409)
+  self.assertEqual(self.state(ids[0])[0],'published')
+  self.assertEqual(self.state(ids[2])[0],'document')
+  self.assertIn('upload-'+ids[3],awaiting(self.server.admin))
+  for i in ids[1:]:
+   self.assertNotEqual(self.state(i)[0],'published')
+   self.assertEqual(self.request('/api/upload-media/'+i+'/thumb',raw=True)[0],404)
+  self.assertEqual(view()['recheck'],dict(recheck=0,flagged=1,unverified=1))
+  self.assertEqual(self.request(route+'/undo',dict(batch=part['batch']))[0],200)
+  self.assertEqual(self.state(ids[0])[1]['privacy'],'hold')
+  self.assertEqual(self.state(ids[0])[0],'similar')
+
+ def test_resume_recheck_across_pages_uses_only_the_previewed_photos(self):
+  ids=self.held_recheck_import(28)
+  self.login()
+  route='/api/admin/held'
+  state=self.request(route+'?category=recheck&limit=24')[1]
+  self.assertEqual(len(state['unsure']),24)
+  self.assertEqual([len(p['photos']) for p in state['resumeParts']],[24,2])
+  added=0
+  for part in state['resumeParts']:
+   code,result=self.request(route+'/resume-cleared',dict(part,confirmed=True))
+   self.assertEqual(code,200,result)
+   added+=result['added']
+  self.assertEqual(added,24)
+  self.assertEqual(self.request(route+'/undo',dict(batch=part['batch']))[0],200)
+  self.assertTrue(all(self.state(i)[0]!='published' for i in ids))
+
+ def test_resume_recheck_detects_changed_media_and_manual_holds(self):
+  ids=self.held_recheck_import(3)
+  self.login()
+  route='/api/admin/held'
+  def part():return dict(self.request(route+'?category=recheck')[1]['resumeParts'][0],confirmed=True)
+  before=part()
+  store=self.server.uploads
+  store.media(ids[0],'full').touch()
+  self.assertEqual(self.request(route+'/resume-cleared',before)[0],409)
+  after=part()
+  self.assertEqual(after['photos'],[ids[2]])
+  with opened(store.db) as db:
+   store.processing_handlers['nudity'].decide_waiting(db,'upload-'+ids[2],'hide')
+  self.assertEqual(self.request(route+'/resume-cleared',after)[0],409)
+  self.assertTrue(all(self.state(i)[1]['privacy']=='hold' for i in ids))
+
  def test_private_recheck_is_admin_only_read_only_and_respects_decisions(self):
   from hosting import screening
   from test_uploads import photo_at
