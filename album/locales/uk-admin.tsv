@@ -3,7 +3,8 @@ Album processing complete	Обробку альбому завершено
 Receiving photos	Отримуємо фото
 Checking and placing photos	Перевіряємо й додаємо фото
 Organizing the album	Упорядковуємо альбом
-Check failed jobs in Training or open Import history.	Перевірте невдалі завдання в розділі навчання або відкрийте історію імпорту.
+Check failed jobs in Training or open Activity log.	Перевірте невдалі завдання в розділі навчання або відкрийте журнал дій.
+Earlier imports ·	Попередні імпорти ·
 Photos waiting for a decision stay private. You can review them now.	Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.
 Waiting for the sender to finish. Resume any interrupted import.	Чекаємо на завершення надсилання. Відновіть перерваний імпорт.
 Files to check	Файлів для перевірки
@@ -419,7 +420,8 @@ Previous rule restored	Минуле правило повернуто
 Training is unavailable on this server version.	Навчання недоступне в цій версії сервісу.
 Ready to view:	Готово до перегляду:
 waiting for your decision.	чекають вашого рішення.
-Nothing waiting for review.	Нічого не чекає на перевірку.
+Published uploads ·	Опубліковані завантаження ·
+Failed background jobs ·	Невдалі фонові завдання ·
 Checking the rest in the background	Решту перевіряємо у фоні
 Held files:	Затримані файли:
 Optional improvements:	Необов’язкові покращення:
@@ -434,6 +436,8 @@ The album changed. Showing the latest processing status.	Альбом зміни
 Open training	Відкрити навчання
 Review	Перевірити
 rounds	раундів
+question waiting	запитання чекає
+questions waiting (few)	запитання чекають
 questions waiting	запитань чекають
 Question	Запитання
 not enough data yet.	даних ще недостатньо.
@@ -603,6 +607,7 @@ Set aside selected	Відкласти вибрані
 Add dates on the upload page first.	Спочатку додайте дати на сторінці завантаження.
 Still need people ·	Ще слід позначити людей ·
 Automatic scene grouping	Автоматичне групування сцен
+Photos stacked ·	Фото у стосах ·
 Undid scene grouping	Групування сцен скасовано
 Comparing scenes ·	Порівнюємо сцени ·
 The album changed. Run again to include the latest edits.	Альбом змінився. Запустіть перевірку ще раз, щоб врахувати останні зміни.

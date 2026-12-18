@@ -1724,6 +1724,19 @@ for(const lang of ['en','uk']){
   assert.match(nodes['#training-summary-lead'].textContent,/3/);
   assert.match(nodes['#training-summary-detail'].textContent,/4/);
   assert.match(nodes['#training-summary-detail'].textContent,/1/);
+  vm.runInContext('summaryLibrary={totalPhotos:12345};summaryPrivacy=2',ctx);
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:12349,waiting:0,fileErrors:4,failedJobs:1,failed:5}});
+  const lead=nodes['#training-summary-lead'].textContent;
+  assert.match(lead,/12\D345/);
+  assert.match(lead,lang==='uk'?/приватності.*2/iu:/Privacy check.*2/);
+  assert.doesNotMatch(lead,/12349|Nothing waiting|Нічого не чекає/);
+  assert.match(nodes['#training-summary-detail'].textContent,/4.*1/);
+  vm.runInContext('summaryLibrary=null;summaryPrivacy=null',ctx);
+  assert.equal(ctx.datesGroupTitle({id:'uploaded-event-folder-demo',title:'Old photos',start:'',titleSource:'person'}),lang==='uk'?'Старі фото':'Old photos');
+  assert.equal(ctx.datesGroupTitle({id:'custom',title:'Old photos',titleSource:'person'}),'Old photos');
+  assert.equal(ctx.questionsWaiting(1),lang==='uk'?'1 запитання чекає':'1 question waiting');
+  assert.equal(ctx.questionsWaiting(2),lang==='uk'?'2 запитання чекають':'2 questions waiting');
+  assert.equal(ctx.questionsWaiting(11),lang==='uk'?'11 запитань чекають':'11 questions waiting');
 
   // 2. Honest audit lines across all states.
   assert.match(ctx.trainingAuditLine({state:'none'}),lang==='uk'?/лише підказки/:/suggestions only/);
@@ -3087,6 +3100,8 @@ for(const lang of ['en','uk']){
   const cards=[...box.matchAll(/data-cover-answer="([^"]+)" data-hotkey="(\d)"><span class="hotkey-hint" aria-hidden="true">(\d)<\/span>([^<]+)</g)].map(m=>m.slice(1));
   const L=lang==='uk'?['Вибрати обкладинку 1','Вибрати обкладинку 2','Вибрати обкладинку 3','Залишити поточну']:['Use cover 1','Use cover 2','Use cover 3','Keep current cover'];
   assert.deepEqual(cards,[['first','1','1',L[0]],['second','2','2',L[1]],['third','3','3',L[2]],['current','4','4',L[3]]]);
+  const reduced=ctx.coverOptions({photos:['a','b','c'],current:'a',choices:['first','second','third','current']});
+  assert.deepEqual(Array.from(reduced,o=>[o.code,o.number,o.label]),[['second',1,L[0]],['third',2,L[1]],['current',3,L[3]]]);
   assert.match(box,/src="\/api\/admin\/training\/photo\/ph-pier\/preview"/);
   assert.match(box,/data-cover-answer="unsure">/);
   const sent=[...box.matchAll(/data-cover-answer="([^"]+)"/g)].map(m=>m[1]);

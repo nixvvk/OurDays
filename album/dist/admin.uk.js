@@ -8,8 +8,8 @@ const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано н
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
 const logWords=['Додано: ','Прибрано: ','Змінено: ','Порядок'];
 let data=null,events=new Map();const picked=new Set();
-async function api(path,body){
- const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin'}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function api(path,body,signal){
+ const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin',signal}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  let d={};try{d=await r.json()}catch{}
  if(r.status===401&&!path.endsWith('/login')){showLogin('Сесія закінчилася. Увійдіть знову.');throw Error('Потрібно увійти')}
  if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status,body:d,retryAfter:r.headers?.get?.('Retry-After')});return d;
@@ -18,7 +18,8 @@ function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('sho
 let byName=false;
 function showLogin(message=''){
  resetPhotoCounts();
- navigation++;activeTool='';familyChecked=false;clearTurns();
+ navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
+ heldRequest?.abort();
  family=null;
  clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
@@ -129,10 +130,15 @@ function render(){
  showPicked();
  }else if(activeTool==='removed'){
  const removed=data.removedEvents||[];$('#admin-removed').hidden=!removed.length;
- $('#admin-removed-list').innerHTML=removed.map(e=>`<section class="admin-event" data-removed="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3><button type="button" class="admin-restore" data-restore-removed>Повернути подію</button></div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''} · ${photoWord(e.photos)}</p></section>`).join('');
+ $('#admin-removed-list').innerHTML=removed.map(e=>`<section class="admin-event" data-removed="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3><button type="button" class="admin-restore" data-restore-removed>Повернути подію</button></div><p>${esc(removedDetail(e))}</p></section>`).join('');
  }else if(activeTool==='history'){
- $('#admin-log').innerHTML=data.log.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
+ $('#admin-log').innerHTML=data.log.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='scene-auto'?'Фото у стосах · '+l.photo:l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
  }
+}
+function removedDetail(e){
+ const title=Locale.content(e.title);
+ const date=fmt(e.start)+(e.end&&e.end!==e.start?' — '+fmt(e.end):'');
+ return [date,Locale.content(e.place)].filter(value=>value&&!title.includes(value)).concat(photoWord(e.photos)).join(' · ');
 }
 // Format the private sender of an import for administrators only.
 function senderLabel(sender){
@@ -175,7 +181,7 @@ function processingText(p){
  return 'Упорядковуємо альбом';
 }
 function processingNote(p){
- if(p.state==='attention')return 'Перевірте невдалі завдання в розділі навчання або відкрийте історію імпорту.';
+ if(p.state==='attention')return 'Перевірте невдалі завдання в розділі навчання або відкрийте журнал дій.';
  if(p.state==='complete')return p.waitingReview===0?'Немає фото, які чекають на розбір імпорту.':'Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
  if(p.receiving)return 'Чекаємо на завершення надсилання. Відновіть перерваний імпорт.';
  if(p.checking||p.placing)return `Файлів для перевірки ${Number(p.checking)} · Пакетів для додавання ${Number(p.placing)}`;
@@ -286,12 +292,15 @@ function renderImports(){
  const runs=importsData?.background||[];
  box.hidden=!rows.length&&!runs.length;
  if(box.hidden){list.replaceChildren();return}
- list.innerHTML=runs.map(importStatus).join('')+rows.map(imp=>{
+ const expanded=list.querySelector?.('details')?.open;
+ const cards=rows.map(imp=>{
   const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
   const who=senderLabel(imp.sender);
   const count=Number(imp.photos)||0;
   return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Скасувати приховування цього імпорту</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Приховати все з цього імпорту</button>`:'')}</div></div>`;
- }).join('');
+ });
+ const extra=cards.length>5?`<details class="import-history" ${expanded?'open':''}><summary>Попередні імпорти · ${cards.length-5}</summary>${cards.slice(5).join('')}</details>`:'';
+ list.innerHTML=runs.map(importStatus).join('')+cards.slice(0,5).join('')+extra;
 }
 async function loadImports(){
  try{importsData=await api('/api/admin/imports')}
@@ -603,6 +612,7 @@ function renderTurns(view){
   return card;
  });
  if(list.some((node,i)=>grid.children[i]!==node)||list.length!==grid.children.length)grid.replaceChildren(...list);
+ turnBar(view);
 }
 function previewTurn(card,delta){
  const n=(delta+4)%4;
@@ -639,6 +649,8 @@ async function browseTurns(view,year){
 function turnBar(view,message){
  const count=view.drafts?.size||0;
  if(message!==undefined)view.message=message;
+ const bar=$('#turn-save-bar');
+ if(bar)bar.hidden=!count&&!view.last&&!view.message&&!view.items?.length;
  $('#turn-save-all').disabled=!count||!!view.busy;
  $('#turn-save-count').textContent=count?' ('+count+')':'';
  $('#turn-unsaved').textContent=count?'Незбережені зміни ·'+' '+count:view.message||'';
@@ -830,6 +842,11 @@ const datesPageSize=24;
 function dateCard(ev,p){
  return `<article class="admin-photo" data-date-event="${esc(ev.id)}" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Вибрати це фото"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>${datesState.year==='unknown'&&p.people?.length?`<small>${esc(p.people.join(', '))}</small>`:''}</div></article>`;
 }
+function datesGroupTitle(ev){
+ // Undated folder events store the original fallback title as a literal.
+ if(!ev.start&&/^Old photos$/.test(ev.title)&&String(ev.id).startsWith('uploaded-event-folder-'))return datesYearLabel('unknown');
+ return Locale.eventTitle(ev);
+}
 function renderDatesEvent(){
  const d=datesState,missing=d.missing;
  datesPicked.clear();clearDatesPreview();
@@ -868,7 +885,7 @@ function renderDatesEvent(){
   if(!names.hidden)$('#old-member').innerHTML='<option value="">Виберіть людину</option>'+[...heldLabels()].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');
  }
  $('#dates-photos').innerHTML=rows.map(({ev,photos})=>{
-  const head=missing?`<div class="dates-group"><strong>${esc(Locale.eventTitle(ev))}</strong><button class="text-button" type="button" data-date-group="${esc(ev.id)}">Вибрати всі показані</button></div>`:'';
+  const head=missing?`<div class="dates-group"><strong>${esc(datesGroupTitle(ev))}</strong><button class="text-button" type="button" data-date-group="${esc(ev.id)}">Вибрати всі показані</button></div>`:'';
   return head+photos.map(p=>dateCard(ev,p)).join('');
  }).join('');
  updateDatesSelectionUi();
@@ -933,7 +950,8 @@ async function loadDates(missing=true,page=0){
  $('#dates-waiting').innerHTML='<span>Є ще фото на перевірці?</span> <a href="#admin-held">Розібрати імпорт</a>';
  await showDatesMode(missing,page);
  const owner=datesState;
- api('/api/admin/held?category=all&limit=24').then(r=>{
+ const request=heldRequest=typeof AbortController==='function'?new AbortController():null;
+ api('/api/admin/held?category=all&limit=24',undefined,request?.signal).then(r=>{
   if(owner!==datesState||!r.totals)return;
   const labels={prints:'Старі фото',undated:'Інші фото без дати'};
   const links=Object.entries(labels).filter(([id])=>r.totals[id]>0).map(([id,label])=>
@@ -1368,13 +1386,16 @@ function renderHeldDrafts(){
  }
  section.hidden=false;
 }
+let heldRequest=null;
 async function loadHeld(){
+ heldRequest?.abort();
+ const request=heldRequest=typeof AbortController==='function'?new AbortController():null;
  const version=navigation,kind=heldKind;
  const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches');return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
  let result;
- try{result=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+kind),loadDrafts()])}
- catch(err){if(err.status!==404)throw err;result=[{available:false},await loadDrafts()]}
- if(version!==navigation||kind!==heldKind)return;
+ try{result=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+kind,undefined,request?.signal),loadDrafts()])}
+ catch(err){if(request?.signal.aborted)return;if(err.status!==404)throw err;result=[{available:false},await loadDrafts()]}
+ if(version!==navigation||kind!==heldKind||request!==heldRequest)return;
  [held,heldDrafts]=result;
  heldOffset=held.offset||0;
  const visible=new Set((held.unsure||[]).filter(p=>!p.private).map(p=>p.id));
@@ -2536,6 +2557,7 @@ function destination(){
  const key = location.hash.slice(1).replace(/^admin-/,'');
  if(tools.has(key) && key!=='people' && key!=='discover')return key;
  if(key==='old-photos')return 'dates';
+ if(key==='places')return 'homes';
  if(key==='years')return 'hidden';
  if(key==='log')return 'history';
  return !location.hash && reviewParams.has('stack') ? 'stacks' : 'overview';
@@ -2564,6 +2586,16 @@ function focusTool(){
  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true})}
  window.scrollTo({top:0,behavior:'instant'});
 }
+// Retry a visible preview once after a transient failure. Never reveal a private question.
+document.addEventListener('error',ev=>{
+ const img=ev.target;
+ if(!img.matches?.('#relative-grid img[src],.cover-grid img[src]')||img.hidden||img.dataset.retried)return;
+ img.dataset.retried='1';
+ const url=img.src;
+ setTimeout(()=>{
+  if(img.isConnected&&!workspace.hidden&&!img.hidden&&img.src===url&&!img.naturalWidth)img.src=url;
+ },650);
+},true);
 function message(text,retry=false){
  $('#care-state').hidden=!text;
  $('#care-state span').textContent=text;
@@ -2685,7 +2717,10 @@ $('#photo-counts').addEventListener('toggle',async()=>{
   if(request===countRequest&&panel.open)status.textContent='Не вдалося підрахувати фото. Закрийте й відкрийте знову.';
  }
 });
+let summaryLibrary=null,summaryPrivacy=null,summaryData=null;
 function showAlbumTotals(library){
+ summaryLibrary=library;
+ if(summaryData)drawTrainingSummary(summaryData);
  // Refreshes while work is running must not close a breakdown being read.
  if($('#photo-counts').open&&$('#photo-counts').dataset?.total!==String(library?.totalPhotos))resetPhotoCounts();
  if($('#photo-counts').dataset)$('#photo-counts').dataset.total=String(library?.totalPhotos);
@@ -2693,6 +2728,7 @@ function showAlbumTotals(library){
  $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
 }
 function drawOverview(library,inbox,groups,copy){
+ summaryPrivacy=inbox?.review??null;
  if(!indexReadyForReview && inbox)inbox={...inbox,people:null,peopleChecks:0};
  const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked);
  const n=value=>value.toLocaleString(Locale.locale);
@@ -2922,7 +2958,9 @@ function coverOptions(q){
   if(k>=0&&current&&String(photos[k])===current&&choices.includes('current'))continue;
   const photo=k>=0?String(photos[k]):code==='current'?current:'';
   const url=photo?`/api/admin/training/photo/${encodeURIComponent(photo)}/preview`:'';
-  out.push({code,photo,url,label:trainingChoiceText(code),number:out.length+1});
+  const number=out.length+1;
+  const label=trainingChoiceText(k>=0?COVER_POSITIONS[number-1]:code);
+  out.push({code,photo,url,label,number});
  }
  return out;
 }
@@ -2964,6 +3002,7 @@ function faceRevisionRetryText(counts){
  return counts.length?`Розпізнавання облич чекало, поки надходили нові фото: ${counts.join(', ')} раз(и). Воно продовжиться саме.`:'';
 }
 function drawTrainingSummary(data){
+ summaryData=data;
  const box=$('#training-summary');
  if(!box)return;
  const jobs=data&&data.jobs;
@@ -2974,12 +3013,21 @@ function drawTrainingSummary(data){
   box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;return;
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
- $('#training-summary-lead').textContent=`Готово до перегляду: ${photoWord(ready)}. ${waiting?`${waiting} чекають вашого рішення.`:'Нічого не чекає на перевірку.'}${bg?` Решту перевіряємо у фоні (${bg}).`:''}`;
+ const total=summaryLibrary?.totalPhotos;
+ const visible=Number.isInteger(total)?photoWord(total).replace(String(total),total.toLocaleString(Locale.locale)):'';
+ const lead=[visible?`Готово до перегляду: ${visible}.`:activeTool==='overview'?'Дані про кількість фото недоступні':`Опубліковані завантаження · ${ready.toLocaleString(Locale.locale)}`];
+ if(waiting)lead.push(`${waiting} чекають вашого рішення.`);
+ if(summaryPrivacy>0)lead.push(`Перевірка приватності · ${photoWord(summaryPrivacy)}`);
+ if(bg)lead.push(`Решту перевіряємо у фоні (${bg}).`);
+ $('#training-summary-lead').textContent=lead.join(' ');
  const parts=[];
  if(waiting)parts.push(`Затримані файли: ${waiting}`);
  const optionalPending=(data.modules||[]).reduce((n,m)=>n+(m.pending||0),0);
  if(optionalPending)parts.push(`Необов’язкові покращення: ${optionalPending}`);
- if(failed)parts.push(`Технічні збої: ${failed}`);
+ if(Number.isInteger(jobs.failedJobs)){
+  if(jobs.fileErrors)parts.push(`Файлів із помилками за всі імпорти · ${jobs.fileErrors}`);
+  if(jobs.failedJobs)parts.push(`Невдалі фонові завдання · ${jobs.failedJobs}`);
+ }else if(failed)parts.push(`Технічні збої: ${failed}`);
  if(blocked||blockedMods.length){
   const names=blockedMods.map(id=>TRAINING_LABELS[id]||id).join(', ');
   parts.push(names?`Заблоковані етапи (${blocked||blockedMods.length}): ${names}`:`Заблоковані етапи: ${blocked}`);
@@ -3003,7 +3051,7 @@ function drawTrainingSummary(data){
   };
  }
  const retryBtn=$('#training-summary-retry');
- const canRetry=failed>0&&jobs.revision!==undefined&&jobs.revision!==null;
+ const canRetry=(jobs.failedJobs??failed)>0&&jobs.revision!==undefined&&jobs.revision!==null;
  if(retryBtn){retryBtn.hidden=!canRetry;retryBtn.onclick=()=>retryProcessingJobs(jobs.revision)}
  if(trainingJobsRetry){trainingJobsRetry.hidden=!canRetry;trainingJobsRetry.onclick=()=>retryProcessingJobs(jobs.revision)}
  box.hidden=false;
@@ -3067,11 +3115,17 @@ function trainingStartingNote(m){
   ?'<p class="muted training-audit">Вбудовані стартові параметри донавчаються за відповідями вашої родини.</p>'
   :'<p class="muted training-audit">Починає з вбудованих стартових параметрів. Ваші відповіді доналаштують його для вашої родини.</p>';
 }
+function questionsWaiting(n){
+ const category=new Intl.PluralRules(Locale.locale).select(n);
+ const words=category==='one'?'запитання чекає':category==='few'?'запитання чекають':'запитань чекають';
+ return n.toLocaleString(Locale.locale)+' '+words;
+}
 function drawTrainingCards(){
  const container=$('#training-cards');
  if(!container)return;
  if(!trainingState||!Array.isArray(trainingState.modules)){container.replaceChildren();return}
  const lead=$('#training-lead');
+ const seenNotes=new Set();
  const isFilterAutoActive=m=>m.audit?.state==='passed'&&m.enabled!==false&&(typeof m.audit?.enabled!=='boolean'||m.audit.enabled===true);
  const anyPassed=trainingState.modules.some(isFilterAutoActive);
  if(lead)lead.textContent=anyPassed?'Короткі раунди до 10 запитань навчають альбом правил вашої родини. Кожен автоматичний прогін можна скасувати.':'Короткі раунди до 10 запитань навчають альбом правил вашої родини.';
@@ -3081,7 +3135,7 @@ function drawTrainingCards(){
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
-  const status=m.running?progressText:m.pending>0?(coverVotes?`${m.pending} запитань чекають · ${coverVotes}`:`${m.pending} запитань чекають`):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
+  const status=m.running?progressText:m.pending>0?questionsWaiting(m.pending)+(coverVotes?` · ${coverVotes}`:''):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
   // A second round is rejected while a question is open. Face training
   // has its own guided queue instead of a generic "more" provider.
   const primary=m.pending>0
@@ -3094,7 +3148,9 @@ function drawTrainingCards(){
   const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Автоприховування активне':'Лише підказки'}</span>`:'';
   const autoHideReadyNote=canToggleAutoHide&&!m.audit.enabled?'<p class="muted training-audit">Перевірку пройдено — автоприховування залишається вимкненим, доки ви його не увімкнете.</p>':'';
   const readerNote=trainingReaderNote(id,m);
-  const startingNote=trainingStartingNote(m);
+  const note=trainingStartingNote(m);
+  const startingNote=seenNotes.has(note)?'':note;
+  seenNotes.add(note);
   const sensText=id==='nudity'?nuditySensitivityLine(m):'';
   const sensNote=sensText?`<p class="muted training-audit">${esc(sensText)}</p>`:'';
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
@@ -3200,8 +3256,9 @@ function drawTrainingRound(conflictNote=''){
   ?'<label class="nudity-reason-field">Причина приховування (необов’язково)<select id="nudity-hide-reason"><option value="">Без конкретної причини</option><option value="female">Жіноча зона</option><option value="male">Чоловіча зона</option><option value="breast">Зона грудей</option></select></label>'
   :'';
  choicesBox.innerHTML=reasonPicker+choices.map((code,i)=>{
+  const label=r.module==='covers'?coverOptions(q).find(o=>o.code===code)?.label:null;
   const disabled=isPrivate&&code!=='unsure'?' disabled':'';
-  return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(trainingChoiceText(code))}</button>`;
+  return `<button type="button" class="training-choice${i===0?' primary':''}" data-training-answer="${esc(code)}" data-hotkey="${i+1}"${disabled}><span class="hotkey-hint" aria-hidden="true">${i+1}</span>${esc(label||trainingChoiceText(code))}</button>`;
  }).join('');
 }
 function revealTrainingPhotos(){
@@ -4555,6 +4612,7 @@ async function openTool(move=false){
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
+ if(changed)heldRequest?.abort();
  if(changed&&activeTool==='held'&&privateTab(heldKind)){
   heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
   $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();

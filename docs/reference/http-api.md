@@ -550,6 +550,9 @@ Request `{"kind": "document" | "sensitive", "photos": [...], "action": "hide" | 
 ### Training
 
 #### GET /api/admin/training
+
+`jobs.ready` counts published uploads. Use `/api/library` for the visible album total and `/api/admin/inbox` for the privacy queue. `jobs.failed` is the sum of `jobs.fileErrors` and `jobs.failedJobs`. Only the latter are processing jobs eligible for retry.
+
 Signed-in administrators receive `{modules, jobs}`. Each module has `module, revision, version, rounds, answers, pending, state, audit, running`. Modules are `documents, nudity, faces, series, covers`. The covers module advertises `questions: true` when its question worker is registered. Without this field, use the existing event covers page. Rounds and answers exclude verification pages. Answers also exclude unsure and undone responses. Filter verification reports `state, checked, planned, candidates, minimum, errors, unsure, bound, target`. A target alone grants no permission. The upload totals are `ready, waiting, background`. The `jobs.failed` count includes failed uploads and background jobs. `jobs.blocked` counts waiting stages downstream of a failed job and `jobs.blockedModules` lists their module IDs.
 
 When a change to the album interrupts a face job, `jobs.faceRevisionRetries` lists the positive interruption counts for queued and working face jobs in job order. For example, `[2, 1]` means one job has paused twice and another once. No identifiers are included. A completed job drops out. The field is absent when there are no such jobs.
