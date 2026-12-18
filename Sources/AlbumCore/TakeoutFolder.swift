@@ -155,31 +155,51 @@ enum TakeoutFolder {
                       (!plain && ext == "json") || TakeoutSource.formats.contains(ext) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
                 let stamp = Stamp(value, available: local)
-                let item = TakeoutSource.Entry(path: path, stamp: stamp) {
+                let item = TakeoutSource.Entry(path: path, stamp: stamp) { buffers, checkCancel, consume in
                     // Leave cloud placeholders untouched. An empty JSON input
                     // keeps its picture pending the same way damaged data does.
-                    guard stamp.available else { return Data() }
-                    guard file.path.hasPrefix(root.path + "/"),
-                          try Stamp(check(file, file.resourceValues(forKeys: keys))) == stamp
+                    try checkCancel()
+                    guard stamp.available else { return false }
+                    let current = URL(fileURLWithPath: file.path)
+                    guard current.path.hasPrefix(root.path + "/"),
+                          try Stamp(check(current, current.resourceValues(forKeys: keys))) == stamp
                     else { throw ImportProblem.changed }
                     let count = Int(stamp.size)
-                    guard (1...TakeoutSource.limit(ext)).contains(count) else { return Data() }
-                    let fd = open(file.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK)
+                    guard (1...TakeoutSource.limit(ext)).contains(count) else { return false }
+                    let fd = Darwin.open(current.path, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK)
                     guard fd >= 0 else {
-                        if errno == EACCES || errno == EPERM { return Data() }
+                        if errno == EACCES || errno == EPERM { return false }
                         throw ImportProblem.changed
                     }
-                    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                    defer { try? handle.close() }
+                    defer { Darwin.close(fd) }
                     var actual = stat()
                     guard fstat(fd, &actual) == 0, Stamp(actual) == stamp else { throw ImportProblem.changed }
-                    let bytes: Data
-                    do { bytes = try handle.read(upToCount: count+1) ?? Data() }
-                    catch { return Data() }
-                    guard bytes.count == count, fstat(fd, &actual) == 0, Stamp(actual) == stamp else {
+                    var total = 0
+                    var failedRead = false
+                    try buffers.raw.withUnsafeMutableBytes { rawBuf in
+                        let base = rawBuf.baseAddress!
+                        while true {
+                            try checkCancel()
+                            let got = Darwin.read(fd, base, rawBuf.count)
+                            if got > 0 {
+                                total += got
+                                guard total <= count else { throw ImportProblem.changed }
+                                consume(count, UnsafeRawBufferPointer(start: base, count: got))
+                            } else if got == 0 {
+                                break
+                            } else if errno == EINTR {
+                                continue
+                            } else {
+                                failedRead = true
+                                break
+                            }
+                        }
+                    }
+                    if failedRead { return false }
+                    guard total == count, fstat(fd, &actual) == 0, Stamp(actual) == stamp else {
                         throw ImportProblem.changed
                     }
-                    return bytes
+                    return true
                 }
                 entries.append(item)
                 if inside { scoped.append(item) }

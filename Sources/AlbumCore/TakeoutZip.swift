@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import zlib
 
@@ -33,37 +34,161 @@ private extension Data {
         guard x >= 0 else { throw TakeoutArchiveIssue.damaged }
         return x
     }
+}
 
-    func expanded(_ size: Int) throws -> Data {
-        var stream = z_stream()
-        guard inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
-            else { throw TakeoutArchiveIssue.damaged }
-        defer { inflateEnd(&stream) }
-        var output = Data(count: size+1)
-        try withUnsafeBytes { input in
-            try output.withUnsafeMutableBytes { destination in
-                stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: Bytef.self).baseAddress)
-                stream.avail_in = uInt(count)
-                stream.next_out = destination.bindMemory(to: Bytef.self).baseAddress
-                stream.avail_out = uInt(size+1)
-                guard inflate(&stream, Z_FINISH) == Z_STREAM_END, stream.avail_in == 0,
-                      stream.total_out == size else { throw TakeoutArchiveIssue.damaged }
+/// Bounded read-only descriptor pool using pread so concurrent workers share open ZIP parts
+/// during Step 1 without hitting macOS file-descriptor limits or racing on file seek offsets.
+final class ZipHandlePool: @unchecked Sendable {
+    private struct Slot {
+        let fd: Int32
+        let identity: TakeoutFolder.Stamp
+        var inUse: Int
+        var tick: UInt64
+    }
+
+    private let lock = NSLock()
+    private let maxOpen: Int
+    private var sessionActive = true
+    private var clock: UInt64 = 0
+    private var slots = [String: Slot]()
+
+    init(maxOpen: Int = 16) {
+        self.maxOpen = maxOpen
+    }
+
+    deinit {
+        for slot in slots.values { Darwin.close(slot.fd) }
+    }
+
+    func endSession() {
+        var toClose = [Int32]()
+        lock.lock()
+        sessionActive = false
+        for (key, slot) in slots where slot.inUse == 0 {
+            toClose.append(slot.fd)
+            slots.removeValue(forKey: key)
+        }
+        lock.unlock()
+        for fd in toClose { Darwin.close(fd) }
+    }
+
+    func withDescriptor<T>(for zip: TakeoutZip, checkCancel: () throws -> Void,
+                           _ body: (Int32) throws -> T) throws -> T {
+        try checkCancel()
+        let key = zip.url.path
+        lock.lock()
+        if !sessionActive {
+            lock.unlock()
+            return try runTransient(for: zip, checkCancel: checkCancel, body)
+        }
+        if var existing = slots[key], existing.identity == zip.identity {
+            clock += 1
+            existing.inUse += 1
+            existing.tick = clock
+            let fd = existing.fd
+            slots[key] = existing
+            lock.unlock()
+            defer { release(key: key) }
+            try zip.verifyUnchanged(fd)
+            let result = try body(fd)
+            try checkCancel()
+            try zip.verifyUnchanged(fd)
+            return result
+        }
+        lock.unlock()
+
+        guard try TakeoutZip.fileInfo(zip.url).0 == zip.identity else { throw ImportProblem.changed }
+        let opened = try zip.openDescriptor()
+
+        var duplicateToClose: Int32?
+        var evictedToClose: Int32?
+        var activeFD = opened
+        var pooled = false
+
+        lock.lock()
+        if !sessionActive {
+            lock.unlock()
+        } else if var existing = slots[key], existing.identity == zip.identity {
+            clock += 1
+            existing.inUse += 1
+            existing.tick = clock
+            activeFD = existing.fd
+            slots[key] = existing
+            duplicateToClose = opened
+            pooled = true
+            lock.unlock()
+        } else {
+            if slots.count >= maxOpen,
+               let victim = slots.filter({ $0.value.inUse == 0 }).min(by: { $0.value.tick < $1.value.tick }) {
+                evictedToClose = victim.value.fd
+                slots.removeValue(forKey: victim.key)
+            }
+            if slots.count < maxOpen {
+                clock += 1
+                slots[key] = Slot(fd: opened, identity: zip.identity, inUse: 1, tick: clock)
+                pooled = true
+            }
+            lock.unlock()
+        }
+
+        if let dup = duplicateToClose { Darwin.close(dup) }
+        if let old = evictedToClose { Darwin.close(old) }
+
+        if pooled {
+            defer { release(key: key) }
+            try zip.verifyUnchanged(activeFD)
+            let result = try body(activeFD)
+            try checkCancel()
+            try zip.verifyUnchanged(activeFD)
+            return result
+        } else {
+            defer { Darwin.close(opened) }
+            try zip.verifyUnchanged(opened)
+            let result = try body(opened)
+            try checkCancel()
+            guard try TakeoutZip.fileInfo(zip.url).0 == zip.identity else { throw ImportProblem.changed }
+            return result
+        }
+    }
+
+    private func runTransient<T>(for zip: TakeoutZip, checkCancel: () throws -> Void,
+                                 _ body: (Int32) throws -> T) throws -> T {
+        guard try TakeoutZip.fileInfo(zip.url).0 == zip.identity else { throw ImportProblem.changed }
+        let fd = try zip.openDescriptor()
+        defer { Darwin.close(fd) }
+        let result = try body(fd)
+        try checkCancel()
+        guard try TakeoutZip.fileInfo(zip.url).0 == zip.identity else { throw ImportProblem.changed }
+        return result
+    }
+
+    private func release(key: String) {
+        var fdToClose: Int32?
+        lock.lock()
+        if var slot = slots[key] {
+            slot.inUse -= 1
+            if !sessionActive && slot.inUse == 0 {
+                fdToClose = slot.fd
+                slots.removeValue(forKey: key)
+            } else {
+                slots[key] = slot
             }
         }
-        output.removeLast()
-        return output
+        lock.unlock()
+        if let fd = fdToClose { Darwin.close(fd) }
     }
 }
 
-/// Read the directory once. Reopen just the chosen member, with its original file identity and CRC.
+/// Read the directory once. Stream or reopen just the chosen member, with its original file identity and CRC.
 struct TakeoutZip: Sendable {
     let url: URL
     let size: Int
     let identity: TakeoutFolder.Stamp
+    let pool: ZipHandlePool
     typealias Issue = TakeoutArchiveIssue
     static let max32 = 0xffffffff
 
-    static func entries(_ parts: [URL]) throws -> [TakeoutSource.Entry] {
+    static func entries(_ parts: [URL], pool: ZipHandlePool? = nil) throws -> [TakeoutSource.Entry] {
         guard !parts.isEmpty, parts.count <= 1000 else { throw Issue.parts }
         let sorted = parts.sorted { $0.lastPathComponent < $1.lastPathComponent }
         let first = sorted[0].deletingPathExtension().lastPathComponent
@@ -74,14 +199,16 @@ struct TakeoutZip: Sendable {
                     else { throw Issue.parts }
             }
         }
+        let sharedPool = pool ?? ZipHandlePool()
+        defer { if pool == nil { sharedPool.endSession() } }
         var entries = [TakeoutSource.Entry]()
         for url in sorted {
             try Task.checkCancellation()
             let (identity, size) = try fileInfo(url)
-            let zip = Self(url: url, size: size, identity: identity)
-            try zip.scan { path, load in
+            let zip = Self(url: url, size: size, identity: identity, pool: sharedPool)
+            try zip.scan { path, hint, stream in
                 guard entries.count < 500_000 else { throw Issue.large }
-                entries.append(.init(path: path, load: load))
+                entries.append(.init(path: path, hint: hint, stream: stream))
             }
         }
         // Whole-account exports may also contain unrelated pictures and metadata.
@@ -111,37 +238,74 @@ struct TakeoutZip: Sendable {
         return (identity, Int(identity.size))
     }
 
-    func openPart() throws -> FileHandle {
-        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    func openDescriptor() throws -> Int32 {
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw Issue.unavailable }
         var actual = stat()
         guard fstat(fd, &actual) == 0, TakeoutFolder.Stamp(actual) == identity else {
-            close(fd)
+            Darwin.close(fd)
             throw ImportProblem.changed
         }
-        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        return fd
     }
 
-    func read(_ f: FileHandle, _ offset: Int, _ n: Int) throws -> Data {
+    func verifyUnchanged(_ fd: Int32) throws {
+        var openStat = stat(), pathStat = stat()
+        guard fstat(fd, &openStat) == 0, TakeoutFolder.Stamp(openStat) == identity,
+              lstat(url.path, &pathStat) == 0 else { throw ImportProblem.changed }
+        guard pathStat.st_flags & UInt32(SF_DATALESS) == 0 else { throw TakeoutIssue.offline }
+        guard pathStat.st_mode & S_IFMT == S_IFREG, TakeoutFolder.Stamp(pathStat) == identity else {
+            throw ImportProblem.changed
+        }
+    }
+
+    func preadExact(_ fd: Int32, into base: UnsafeMutableRawPointer, count: Int, offset: Int) throws {
+        guard offset >= 0, count >= 0, offset <= size - count else { throw Issue.damaged }
+        var done = 0
+        while done < count {
+            let got = Darwin.pread(fd, base.advanced(by: done), count - done, off_t(offset + done))
+            if got > 0 {
+                done += got
+            } else if got == 0 {
+                throw Issue.damaged
+            } else if errno != EINTR {
+                throw Issue.unavailable
+            }
+        }
+    }
+
+    func read(_ fd: Int32, _ offset: Int, _ n: Int) throws -> Data {
         guard offset >= 0, n >= 0, offset <= size - n else { throw Issue.damaged }
-        try f.seek(toOffset: UInt64(offset))
-        let data = try f.read(upToCount: n) ?? Data()
-        guard data.count == n else { throw Issue.damaged }
+        if n == 0 { return Data() }
+        var data = Data(count: n)
+        try data.withUnsafeMutableBytes { buf in
+            if let base = buf.baseAddress {
+                try preadExact(fd, into: base, count: n, offset: offset)
+            }
+        }
         return data
     }
 
-    func directory(_ f: FileHandle) throws -> (Int, Int, Int) {
+    private static func le(_ base: UnsafeRawPointer, _ start: Int, _ bytes: Int = 2) -> Int {
+        var x = 0
+        for i in (0..<bytes).reversed() {
+            x = (x << 8) | Int(base.load(fromByteOffset: start + i, as: UInt8.self))
+        }
+        return x
+    }
+
+    func directory(_ fd: Int32) throws -> (Int, Int, Int) {
         let n = min(size, 65557)
-        let tail = try read(f, size-n, n)
+        let tail = try read(fd, size-n, n)
         for i in stride(from: n-22, through: 0, by: -1) where tail[i] == 80 {
             guard try tail.field(i,4) == 0x06054b50, try tail.field(i+20) == n-i-22 else { continue }
             guard try tail.field(i+4,4) == 0, try tail.field(i+8) == tail.field(i+10) else { throw Issue.parts }
             let count = try tail.field(i+10), length = try tail.field(i+12,4), offset = try tail.field(i+16,4)
             if count != 65535, length != Self.max32, offset != Self.max32 { return (count,length,offset) }
-            let locator = try read(f,size-n+i-20,20)
+            let locator = try read(fd,size-n+i-20,20)
             guard try locator.field(0,4) == 0x07064b50, try locator.field(4,4) == 0,
                   try locator.field(16,4) == 1 else { throw Issue.parts }
-            let record = try read(f,locator.field(8,8),56)
+            let record = try read(fd,locator.field(8,8),56)
             guard try record.field(0,4) == 0x06064b50, try record.field(4,8) >= 44,
                   try record.field(16,8) == 0, try record.field(24,8) == record.field(32,8) else { throw Issue.damaged }
             return try (record.field(32,8), record.field(40,8), record.field(48,8))
@@ -149,12 +313,13 @@ struct TakeoutZip: Sendable {
         throw Issue.damaged
     }
 
-    func scan(_ add: (String, @escaping @Sendable () throws -> Data) throws -> Void) throws {
-        let f = try openPart()
-        defer { try? f.close() }
-        let (count, length, offset) = try directory(f)
-        guard count <= 500_000, length <= 128<<20 else { throw Issue.large }
-        let data = try read(f,offset,length)
+    func scan(_ add: (String, TakeoutSource.Hint?,
+                      @escaping @Sendable (inout TakeoutSource.StreamBuffers, () throws -> Void, TakeoutSource.ChunkConsumer) throws -> Bool) throws -> Void) throws {
+        let (count, length, offset, data) = try pool.withDescriptor(for: self, checkCancel: { try Task.checkCancellation() }) { fd in
+            let (count, length, offset) = try directory(fd)
+            guard count <= 500_000, length <= 128<<20 else { throw Issue.large }
+            return (count, length, offset, try read(fd, offset, length))
+        }
         var at = 0
         for _ in 0..<count {
             try Task.checkCancellation()
@@ -192,27 +357,102 @@ struct TakeoutZip: Sendable {
             else { throw Issue.damaged }
             if unpacked > TakeoutSource.limit(ext) || packed > TakeoutSource.limit(ext)+65536 {
                 // Keep invalid companions in the index so their photos still require review.
-                try add(path) { Data() }
+                try add(path, nil) { _, _, _ in false }
                 continue
             }
-            try add(path) {
-                try Task.checkCancellation()
-                guard try Self.fileInfo(url).0 == identity else { throw ImportProblem.changed }
-                let handle = try openPart()
-                defer { try? handle.close() }
-                let local = try read(handle,location,30)
-                guard try local.field(0,4) == 0x04034b50, try local.field(6) == flags,
-                      try local.field(8) == method, try local.field(26) == path.utf8.count,
-                      try read(handle,location+30,path.utf8.count) == Data(path.utf8) else { throw Issue.damaged }
-                let start = try location+30+path.utf8.count+local.field(28)
-                guard start <= offset-packed else { throw Issue.damaged }
-                let raw = try read(handle,start,packed)
-                let bytes = try method == 0 ? raw : raw.expanded(unpacked)
-                let check = bytes.withUnsafeBytes { crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt($0.count)) }
-                guard bytes.count == unpacked, check == crc else { throw Issue.damaged }
-                try Task.checkCancellation()
-                guard try Self.fileInfo(url).0 == identity else { throw ImportProblem.changed }
-                return bytes
+            let nameBytes = Array(path.utf8)
+            let hint: TakeoutSource.Hint? = (ext != "json" && unpacked > 0) ? .init(crc: crc, size: unpacked) : nil
+            let part = self
+            try add(path, hint) { buffers, checkCancel, consume in
+                try part.pool.withDescriptor(for: part, checkCancel: checkCancel) { fd in
+                    let headerLen = 30 + nameBytes.count
+                    let start: Int = try buffers.raw.withUnsafeMutableBytes { rawBuf in
+                        guard headerLen <= rawBuf.count else { throw Issue.damaged }
+                        let base = rawBuf.baseAddress!
+                        try part.preadExact(fd, into: base, count: headerLen, offset: location)
+                        let ptr = UnsafeRawPointer(base)
+                        guard Self.le(ptr, 0, 4) == 0x04034b50,
+                              Self.le(ptr, 6) == flags,
+                              Self.le(ptr, 8) == method,
+                              Self.le(ptr, 26) == nameBytes.count else { throw Issue.damaged }
+                        let matchesName = nameBytes.withUnsafeBytes { expected in
+                            expected.count == 0 || memcmp(ptr.advanced(by: 30), expected.baseAddress!, expected.count) == 0
+                        }
+                        guard matchesName else { throw Issue.damaged }
+                        return location + headerLen + Self.le(ptr, 28)
+                    }
+                    guard start <= offset - packed else { throw Issue.damaged }
+                    if method == 0 {
+                        guard packed == unpacked else { throw Issue.damaged }
+                        var runningCRC: uLong = 0
+                        var remaining = packed
+                        var pos = start
+                        try buffers.raw.withUnsafeMutableBytes { rawBuf in
+                            let base = rawBuf.baseAddress!
+                            let bytePtr = base.assumingMemoryBound(to: Bytef.self)
+                            while remaining > 0 {
+                                try checkCancel()
+                                let step = min(rawBuf.count, remaining)
+                                try part.preadExact(fd, into: base, count: step, offset: pos)
+                                runningCRC = crc32(runningCRC, bytePtr, uInt(step))
+                                consume(unpacked, UnsafeRawBufferPointer(start: base, count: step))
+                                pos += step
+                                remaining -= step
+                            }
+                        }
+                        guard runningCRC == uLong(crc) else { throw Issue.damaged }
+                    } else {
+                        var stream = z_stream()
+                        guard inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
+                            else { throw Issue.damaged }
+                        defer { inflateEnd(&stream) }
+                        var runningCRC: uLong = 0
+                        var remainingIn = packed
+                        var pos = start
+                        var totalOut = 0
+                        var finished = false
+                        try buffers.raw.withUnsafeMutableBytes { rawBuf in
+                            try buffers.out.withUnsafeMutableBytes { outBuf in
+                                let inBase = rawBuf.baseAddress!
+                                let outBase = outBuf.baseAddress!
+                                let outBytes = outBase.assumingMemoryBound(to: Bytef.self)
+                                while !finished {
+                                    try checkCancel()
+                                    if stream.avail_in == 0 && remainingIn > 0 {
+                                        let step = min(rawBuf.count, remainingIn)
+                                        try part.preadExact(fd, into: inBase, count: step, offset: pos)
+                                        pos += step
+                                        remainingIn -= step
+                                        stream.next_in = inBase.assumingMemoryBound(to: Bytef.self)
+                                        stream.avail_in = uInt(step)
+                                    }
+                                    let beforeIn = Int(stream.avail_in)
+                                    stream.next_out = outBytes
+                                    stream.avail_out = uInt(outBuf.count)
+                                    let status = inflate(&stream, Z_NO_FLUSH)
+                                    let produced = outBuf.count - Int(stream.avail_out)
+                                    let consumed = beforeIn - Int(stream.avail_in)
+                                    if produced > 0 {
+                                        totalOut += produced
+                                        guard totalOut <= unpacked else { throw Issue.damaged }
+                                        runningCRC = crc32(runningCRC, outBytes, uInt(produced))
+                                        consume(unpacked, UnsafeRawBufferPointer(start: outBase, count: produced))
+                                    }
+                                    if status == Z_STREAM_END {
+                                        finished = true
+                                    } else if status == Z_OK {
+                                        guard produced > 0 || consumed > 0 else { throw Issue.damaged }
+                                    } else {
+                                        throw Issue.damaged
+                                    }
+                                }
+                            }
+                        }
+                        guard remainingIn == 0, stream.avail_in == 0,
+                              totalOut == unpacked, runningCRC == uLong(crc) else { throw Issue.damaged }
+                    }
+                    return true
+                }
             }
         }
         guard at == length else { throw Issue.damaged }
