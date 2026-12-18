@@ -1447,7 +1447,10 @@ class UploadStore:
    people=item.get('members',[])
    # A photo of the family's dog or cat may show no person: the sender says so with pet.
    if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   # Only the revalidated administrator print path can discard a camera
+   # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
+   if old_print==r['id'] and r['status']=='document' and item.get('date')=='':supplied=''
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
@@ -1967,7 +1970,9 @@ class UploadStore:
  def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None,old_print=None):
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
-  d=json.loads(r['payload']);date=capture_date(d.get('date') or entered)
+  d=json.loads(r['payload'])
+  if old_print==ident and r['status']=='document':d['date']=''
+  date=capture_date(d.get('date') or entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
   if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or

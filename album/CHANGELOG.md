@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-18 — Recognize old prints during document review
+- **What:** An administrator who has checked rephotographed prints can add them to Old photos from Documents and screenshots, individually or together. The album can ignore the date of the camera copy. Names are optional.
+- **Why:** Scans of family photographs sometimes resemble sheets of paper. Neither a made-up date nor a known name should be needed to share them.
+- **Checked:** Fictional folder imports, independent holds, explicit confirmation, stale records, rollback, undo, date preservation and both languages. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Review photo orientation
 - **What:** Administrators can check thumbnails for sideways or upside-down faces and correct the display of any visible album photo. Review one suggestion at a time or browse by year and event. Only saved choices affect the album and TV.
 - **Why:** Scans and older pictures can arrive with no reliable orientation tag. The original files stay intact.

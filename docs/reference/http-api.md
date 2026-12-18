@@ -715,6 +715,8 @@ Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true
 
 For reviewed old photos, request `category=prints` (face and print cues) or `category=undated` (other cleared, undated imports) from the held list. Send `oldPhotos: true` and the matching `printProof` on each selected entry in `photos` with `differentPhoto: true`. Only this reviewed path accepts an empty `members` list for an undated print. A stale selection needs a new review. The same undo applies.
 
+In `category=document` and `category=ordinary`, eligible finished app imports include `documentPrintProof`. For an administrator-reviewed selection of rephotographed prints, set both `documentPrints` and `oldPhotos` to true. Each entry must carry its own proof as `printProof`, plus `differentPhoto: true`, `notDocument: true`, a `members` list (possibly empty), and `ignoreCaptureDate: true` for a recorded date. The server rechecks the entire selection before publishing. Any independent hold, stale preview or missing confirmation prevents the whole step. Undo restores document status and the source date.
+
 #### POST /api/admin/held/name-old
 An administrator can add an optional `member` to `photos`, a list of up to 96 published, visible, undated upload IDs including the `upload-` prefix. Returns `found` and `changed` counts. Preserves prior names and original files.
 
