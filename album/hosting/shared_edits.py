@@ -3220,7 +3220,7 @@ class Admin:
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
    if payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
-    raise FileExistsError('Review the undated photos again')
+    raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
     expires,proof=self.held_checks.get((session_key,photo),(0,None))
     if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
@@ -3235,11 +3235,13 @@ class Admin:
   check_prints=None
   if payload.get('oldPhotos') is True:
    if not uploads.screening or reviewed:
-    raise ValueError('Check the undated photos again')
+    raise ValueError('Refresh the undated photos before adding them.')
    try:from . import old_prints
    except ImportError:import old_prints
    proofs={entry['photo']:entry.get('printProof') for entry in selected}
-   def check_prints(db):old_prints.validate(self,db,proofs)
+   def check_prints(db):
+    if not old_prints.unchanged(self,db,proofs):
+     raise FileExistsError('Refresh the undated photos before adding them.')
   results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
   self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')

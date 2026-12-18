@@ -94,7 +94,6 @@ def suggest(admin, db, ids):
             for i,(stamp,visual,proof) in rows.items()}
 
 
-def validate(admin, db, proofs):
+def unchanged(admin, db, proofs):
     current = available(admin, db, proofs)
-    if not proofs or any(i not in current or current[i][2] != token for i,token in proofs.items()):
-        raise FileExistsError('Refresh the undated photos before adding them.')
+    return bool(proofs) and all(i in current and current[i][2] == token for i,token in proofs.items())

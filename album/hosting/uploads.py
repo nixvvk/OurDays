@@ -1452,7 +1452,7 @@ class UploadStore:
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
    if old_print is not None and (old_print!=r['id'] or supplied or partial!='unknown'):
-    raise ValueError('Check the undated photo again')
+    raise ValueError('Refresh the undated photos before adding them.')
    if partial:
     date=item['date']
     if not ((partial=='unknown' and date=='') or (partial=='year' and re.fullmatch('[1-9][0-9]{3}',date))):raise ValueError('Invalid photo list')
