@@ -26,7 +26,9 @@ def checked_status(manager):
                                "in the service guide. / Python відсутній або не запускається. "
                                "Відновіть попередню інсталяцію за інструкцією.")
     try:
-        probe(manager.config, manager.active())
+        diagnostics = {}
+        probe(manager.config, manager.active(), diagnostics=diagnostics)
+        return diagnostics.get("processingFailed") is True
     except (OSError, ValueError, RuntimeError, http.client.HTTPException):
         path = root / "last-error.txt"
         if path.is_file() and not path.is_symlink():
@@ -154,14 +156,14 @@ def main():
                 return
     manager = Manager(root)
     if args.action == "status":
-        checked_status(manager)
+        processing_failed = checked_status(manager)
     release = manager.active()
     conf = manager.config
     if args.action != "status":
         probe(conf, release)
     scheme = "https" if conf["https"] else "http"
     address = conf.get("proxy_url") or conf["address"] or f"{scheme}://127.0.0.1:{conf['port']}"
-    print(f"Local service healthy ({release[:12]})")
+    print(f"Local service reachable ({release[:12]})")
     print(f"Family address for browsers and importers: {address}")
     print(f"Admin: {address}/admin.html   TV: {address}/tv.html")
     if conf.get("proxy_url"):
@@ -172,6 +174,10 @@ def main():
         print("Public certificate:", manager.folder / "https/ca.crt")
     else:
         print("HTTP is unencrypted. This album answers only on this computer.")
+    if args.action == "status" and processing_failed:
+        print("Warning: Background processing failed. Admin > Training > Retry failed jobs. "
+              "/ Помилка фонової обробки. Відкрийте навчання в адмінці та повторіть невдалі завдання.", file=sys.stderr)
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

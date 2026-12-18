@@ -89,7 +89,7 @@ In a second terminal at the repository root run the included [read-only check](.
 python3 scripts/check-install.py http://127.0.0.1:8770
 ```
 
-On Windows use `py scripts\check-install.py http://127.0.0.1:8770`. The script takes no credentials. It does not follow redirects, accept invalid certificates, read media or print response bodies. It checks the service, [import contract 2](../album/IMPORT.md), upload readiness, signed-out administrator status, album pages, admin, upload and TV. Exit 0 means every check passed.
+On Windows use `py scripts\check-install.py http://127.0.0.1:8770`. The script takes no credentials. It does not follow redirects, accept invalid certificates, read media or print response bodies. It checks the service, [import contract 2](../album/IMPORT.md), upload readiness, signed-out administrator status, album pages, admin, upload and TV. Exit 0 means every check passed. Exit 2 means the service answered but reported failed background work. Check **Admin → Training** before retrying. Other failed checks take precedence and exit 1. Older servers may omit the background signal.
 
 | Symptom | Next check |
 | --- | --- |

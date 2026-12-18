@@ -4210,7 +4210,11 @@ class Handler(BaseHTTPRequestHandler):
    body=('window.AlbumSettings='+json.dumps(self.server.store.site_settings())+';\n').encode()
    self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
   if path=='/api/settings':return self.reply(200,self.server.store.site_settings())
-  if path=='/api/health':return self.reply(200,{'ok':True,'version':ALBUM_VERSION,'schema':SCHEMA_VERSION,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
+  if path=='/api/health':
+   # Reachability is independent of terminal background failures. Never send job details here.
+   with opened(self.server.store.db) as db:
+    failed=db.execute("SELECT 1 FROM processing_job WHERE state='failed' LIMIT 1").fetchone() is not None
+   return self.reply(200,{'ok':True,'processingFailed':failed,'version':ALBUM_VERSION,'schema':SCHEMA_VERSION,'service':'family-album-edits','photoRemoval':True,'eventRemoval':True,'uploads':bool(getattr(self.server,'uploads',None)),'adminPage':True})
   if path=='/api/album-edits':
    edits=self.server.store.all()
    for ident,edit in edits.items():

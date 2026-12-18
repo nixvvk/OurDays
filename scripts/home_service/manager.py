@@ -128,7 +128,7 @@ def snapshot(folder, target):
     check_db(target)
 
 
-def probe(config, release):
+def probe(config, release, *, diagnostics=None):
     folder = Path(config["folder"])
     args = ("127.0.0.1", config["port"])
     headers = {}
@@ -166,6 +166,8 @@ def probe(config, release):
     for path in ("/", "/tv.html"):
         if b"<html" not in get(path).lower():
             raise RuntimeError("Missing web page")
+    if diagnostics is not None:
+        diagnostics["processingFailed"] = health.get("processingFailed")
     catalog = get("/api/library")
     return catalog["totalPhotos"], catalog["totalEvents"]
 
