@@ -121,7 +121,9 @@ class Live:
         else:
             import face_audit, auto_name
             from shared_edits import before_birth
-        members = {m['id'] for m in self.admin.store.site_settings()['members'] if m.get('kind') != 'pet'}
+        family = self.admin.store.site_settings()['members']
+        members = {m['id'] for m in family if m.get('kind') != 'pet'}
+        pets = {m['id'] for m in family if m.get('kind') == 'pet'}
         birthdays = self.admin.store.birthdays()
         with closing(auto_name.read_index(path)) as index:
             # Work outside the write transaction. Confirmations are tied to the
@@ -129,10 +131,10 @@ class Live:
             # the current eligible face, rule and administrator-enabled audit.
             rules = {m:v.get('auditKey') for m,v in
                      json.loads(index.execute('SELECT data FROM summary').fetchone()[0]).items()}
-            manual = db.execute("""SELECT c.photo,c.member,c.face,NULL FROM person_choice c
+            manual = db.execute("""SELECT c.photo,c.member,c.face,NULL,c.action FROM person_choice c
                      JOIN person_face_link l ON l.photo=c.photo AND l.face=c.face
-                     WHERE c.action='confirm' AND l.saved IS NOT NULL""")
-            automatic = db.execute("""SELECT s.photo,s.member,s.face,s.rule FROM person_system s
+                     WHERE c.action IN ('confirm','pet') AND l.saved IS NOT NULL""")
+            automatic = db.execute("""SELECT s.photo,s.member,s.face,s.rule,'automatic' FROM person_system s
                      JOIN person_audit a USING(member,rule)
                      JOIN person_sample t USING(member,rule,face,photo)
                      WHERE a.enabled=1 AND a.state='passed' AND (t.answer IS NULL OR t.answer='yes')
@@ -140,8 +142,8 @@ class Live:
                      AND NOT EXISTS(SELECT 1 FROM person_exclusion WHERE photo=s.photo)
                      AND NOT EXISTS(SELECT 1 FROM person_rejected WHERE photo=s.photo)""")
             choices, audited = {}, {}
-            for photo,member,face,rule in chain(manual,automatic):
-                if photo not in pending or member not in members:
+            for photo,member,face,rule,action in chain(manual,automatic):
+                if photo not in pending or member not in (pets if action == 'pet' else members):
                     continue
                 if rule is not None:
                     # Releasing an unseen upload needs stronger evidence than

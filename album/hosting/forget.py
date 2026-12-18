@@ -74,7 +74,7 @@ def targets(people, db, member):
     for i,m in getattr(people,'anchors',{}).items():
         if m==member:
             examples[i]=people.frames[i][0]
-    for i, in db.execute("SELECT face FROM person_choice WHERE member!=? AND action='confirm'",(member,)):
+    for i, in db.execute("SELECT face FROM person_choice WHERE member!=? AND action IN ('confirm','pet')",(member,)):
         examples.pop(i,None)
     rows = [(i,p,boxes.get((i,p))) for i,p in sorted((examples|automatic|manual).items())]
     counts = dict(examples=len(examples),confirmations=len(manual),automatic=len(automatic),prints=len(rows))

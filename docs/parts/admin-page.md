@@ -148,6 +148,7 @@ These tools appear only when the optional private face index is installed. Witho
 | Tabs "Face checks", "Quick setup", "Find a relative", "All groups", "Later", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
 | "Short rounds for" and the filter by person | Focus on one person; filter suggestions. | n/a |
 | "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
+| "Confirm selected" with a pet under "Pets" | Adds the pet to the selected photos. Only confirmed pet examples inform pet suggestions, which always need a human decision. This uses boxes already found by the face reader and can miss animals. Pet examples do not train human recognition or count toward automatic naming. | "Undo last decision" or reopen under "Reviewed" |
 | "Confirm selected" with a name | Confirms the ticked faces as that person. Adds the name to those photos' people and teaches later suggestions. | "Undo last decision" |
 | "This isn't X" / "None of these are X" | Rules out that name for the whole group. The faces go to "Later". | "Undo last decision" |
 | "Review later" | Puts ticked faces in "Later". | "Undo last decision" |

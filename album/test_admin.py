@@ -2360,6 +2360,81 @@ class PeopleReviewTests(AdminBase):
    self.assertEqual(self.people.path,self.people.original)
    self.assertIsNotNone(fallback(None))
 
+ def pet_review(self):
+  self.index()
+  self.login()
+  members=self.server.store.site_settings()['members']
+  members.append(dict(id='fern-pet',kind='pet',group='pets',aliases=['Fern'],name={'en':'Fern','uk':'Ферн'}))
+  self.server.store.set_setting('members',members)
+  return self.request(self.route+'?view=discover')[1]
+
+ def test_pet_answers_are_manual_and_separate(self):
+  from hosting.people_input import snapshot
+  first=self.pet_review()
+  pet='fern-pet'
+  self.assertNotIn(pet,first['examples'])
+  self.assertEqual(first['pets'][pet]['examples'],0)
+  self.assertEqual(self.request(self.route+'?view=focus&person='+pet)[0],400)
+  self.step(first,'pet',['1'],pet,400)
+  after=self.step(first,'confirm',['1'],pet)
+  self.assertEqual(after['examples'],first['examples'])
+  self.assertEqual(after['pets'][pet]['examples'],1)
+  saved=snapshot(self.people.admin).data['saved']
+  self.assertEqual(len(saved),1)
+  self.assertIsNone(saved[0]['is'])
+  self.assertIsInstance(saved[0]['pet'],int)
+  self.assertFalse(saved[0]['nobody'])
+  def tags():
+   rows=[dict(photos=[dict(id='photo-'+i,people=[]) for i in 'abc'])]
+   return [p['people'] for p in self.server.store.confirmed_names(rows)[0]['photos']]
+  self.assertEqual(tags(),[['Fern'],[],[]])
+  hint=self.request(self.route+'?person='+pet)[1]
+  self.assertEqual(hint['card']['member'],pet)
+  self.assertTrue(hint['card']['learned'])
+  self.assertEqual([f['id'] for f in hint['card']['faces']],['3'])
+  self.step(hint,'reject',['3'],pet)
+  self.assertFalse(self.request(self.route+'?view=later')[1]['card']['member'])
+  self.assertEqual(tags(),[['Fern'],[],[]])
+  done=self.request(self.route+'?view=done')[1]
+  self.step(done,'reopen',['1'])
+  self.assertEqual(tags(),[[],[],[]])
+  self.assertEqual(self.request(self.route)[1]['pets'][pet]['examples'],0)
+
+ def test_pet_group_undo_removes_the_examples(self):
+  after=self.step(self.pet_review(),'confirm',['1','2'],'fern-pet')
+  self.assertEqual(after['pets']['fern-pet']['examples'],2)
+  before=self.step(after,'undo')
+  self.assertEqual(before['pets']['fern-pet']['examples'],0)
+  self.assertEqual(before['groups'][0]['count'],2)
+  self.assertFalse(self.request(self.route+'?person=fern-pet')[1]['card'])
+
+ def test_pet_generation_links_require_a_live_pet_example(self):
+  from hosting import people_generation as gen
+  from hosting.people_input import snapshot
+  self.step(self.pet_review(),'confirm',['1'],'fern-pet')
+  source=snapshot(self.people.admin)
+  store=self.people.store
+  with opened(store.db) as db:revision=gen.revision(db)
+  saved=source.data['saved'][0]['id']
+  readings=Path(str(store.db)+'.readings-v2.sqlite3')
+  with opened(readings) as db:
+   db.execute('CREATE TABLE readings(photo,stamp,model,faces,width,height)')
+   for k,(_,stamp) in source.files.items():
+    db.execute('INSERT INTO readings VALUES(?,?,?,?,300,200)',(k,stamp,'test',json.dumps([dict(x=.45,y=.50,width=.40,height=.50,strong=True)])))
+  output=dict(faces=[dict(photo=k,index=0,usable=True,saved=saved if k=='photo-a' else None,suggestion=None)
+                     for k in source.files],cards=[],unknown=[],people={},placements=[dict(id=saved,ref=['photo-a',0])],
+              petLinks=[[['photo-b',0],saved,.8]],names=[])
+  draft=gen.prepare(store.db,readings,source,output,revision)
+  with opened(store.db) as db:draft(db)
+  self.assertTrue(gen.activate(self.people))
+  hint=self.request(self.route+'?person=fern-pet')[1]
+  self.assertEqual(hint['card']['member'],'fern-pet')
+  self.assertEqual(hint['pets']['fern-pet']['examples'],1)
+  with opened(store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_system').fetchone()[0],0)
+   db.execute('UPDATE people_generation SET revision=revision+1')
+  self.assertIsNone(self.request(self.route+'?person=fern-pet')[1]['card'])
+
  def test_switch_immutable_face_generations(self):
   from hosting import people_generation as gen
   from hosting.people_input import snapshot

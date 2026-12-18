@@ -125,7 +125,7 @@ def build(db, webroot):
         if i not in keys or keys[i][0] != p:
             raise ValueError('Stale decision')
         answered.add(i)
-        if action in ('confirm', 'later', 'dismiss'):
+        if action in ('confirm', 'later', 'dismiss', 'pet'):
             # Preserve the decision and its position, without training on a conflicting date.
             positive = action == 'confirm' and m not in photos[p]['ineligible']
             saved[i] = {'is': m if positive else None, 'nobody': action=='dismiss', 'is_not': []}

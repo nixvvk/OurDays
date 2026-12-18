@@ -42,6 +42,45 @@ def groups(keys, faces, photos, threshold):
         yield dict(faces=cluster, occasions=occasions)
 
 
+def pet_links(unknown, faces, linked, saved, photos):
+    """Match only unassigned boxes against explicit pet examples. Never emit a name."""
+    pets = {item['id']: item['pet'] for item in saved if 'pet' in item}
+    if not pets or not unknown:
+        return []
+    # One example per event first. Bound both the gallery and the query matrix.
+    pools = defaultdict(list)
+    for key, ident in linked.items():
+        if ident in pets and faces[key]['usable']:
+            pools[pets[ident]].append(key)
+    refs, owners = [], []
+    for pet, keys in sorted(pools.items()):
+        first = {}
+        for key in sorted(keys):
+            first.setdefault(photos[key[0]]['event'], key)
+        sample = list(dict.fromkeys([*first.values(), *sorted(keys)]))[:32]
+        refs.extend(sample)
+        owners.extend([pet] * len(sample))
+    if not refs:
+        return []
+    matrix = np.asarray([faces[k]['vector'] for k in refs])
+    result = []
+    for start in range(0, len(unknown), 256):
+        block = unknown[start:start+256]
+        scores = np.asarray([faces[k]['vector'] for k in block]) @ matrix.T
+        for key, row in zip(block, scores):
+            best = int(row.argmax())
+            score = float(row[best])
+            # Ambiguity is a question for the administrator. Never substitute
+            # the runner-up when the closest pet is already in this picture.
+            if score < .65 or any(ref[0] == key[0] and owner == owners[best]
+                                 for ref, owner in zip(refs, owners)):
+                continue
+            if any(owners[j] != owners[best] for j in np.flatnonzero(row > score - .10)):
+                continue
+            result.append([list(key), linked[refs[best]], score])
+    return result
+
+
 def unique(items, field):
     result = {v[field]: v for v in items if isinstance(v[field], str) and v[field]}
     if len(result) != len(items):
@@ -197,6 +236,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                 names=[], groups=classification, people=summary)
     if version == 2:
         result['placements'] = placements
+        if any('pet' in s for s in data['saved']):
+            result['petLinks'] = pet_links(unknown, faces, linked, data['saved'], photos)
     return result
 
 
