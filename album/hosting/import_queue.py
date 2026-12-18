@@ -156,8 +156,11 @@ def processing_status(db, store, run=None):
     except ImportError:
         from processing import STAGES
     if run is None:
+        # Closed jobs are history, not part of today's progress. Keep raw
+        # operations for the ETA: a second pass really does cost time.
         rows = db.execute("""SELECT module,state,sum(cursor),sum(total),max(resume_after)
-            FROM processing_job WHERE state!='stale' GROUP BY module,state""")
+            FROM processing_job WHERE state IN ('queued','working','failed')
+            GROUP BY module,state""")
     else:
         # Restrict both the denominator and the cursor to files in this run.
         # A concurrent import may be queued in the same album.
@@ -185,7 +188,8 @@ def processing_status(db, store, run=None):
             FROM import_dispatch WHERE result IS NULL""").fetchone()
         receiving = bool(db.execute("""SELECT 1 FROM import_runs WHERE sealed=0 LIMIT 1""").fetchone())
         result.update(received=sum(files.values()), checking=pending, placing=placing,
-                      receiving=receiving, fileErrors=files.get('error', 0))
+                      receiving=receiving, fileErrors=files.get('error', 0),
+                      waitingReview=files.get('similar', 0) + files.get('document', 0))
         busy |= bool(pending or placing or receiving)
         paused |= bool(pending or placing or receiving)
         failure |= bool(stuck)
@@ -193,6 +197,18 @@ def processing_status(db, store, run=None):
         paused = True
     listed = [s for s in stages.values() if s['total']]
     eta = store.processing_rates.estimate(listed) if busy and not paused and not failure else None
+    if run is None and listed:
+        # Count each photo once per open stage, including when a training
+        # pass and an import overlap. A photo is finished only after all of
+        # its pending passes have reached it. Never sum historical cursors.
+        for module, count, complete in db.execute("""
+            SELECT module, count(*), sum(finished) FROM (
+                SELECT j.module, i.photo, min(i.position < j.cursor) AS finished
+                FROM processing_job j JOIN processing_item i ON i.job=j.id
+                WHERE j.state IN ('queued','working','failed')
+                GROUP BY j.module,i.photo
+            ) GROUP BY module"""):
+            stages[module].update(total=count, done=complete)
     return dict(result, state='attention' if failure else 'processing' if busy else 'complete',
                 stages=listed, secondsRemaining=eta)
 

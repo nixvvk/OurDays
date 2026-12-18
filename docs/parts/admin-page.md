@@ -13,7 +13,7 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 
 ## Following an import
 
-Open **Overview** for file checks and album-wide organization. Each bar counts work for one stage, so the same photo can count in several bars. Time estimates need recent samples for all unfinished stages. Pauses, restarts or new work can change the estimate. A sender who closed the app before upload finished may need to resume. After a failure, check Training or Import history.
+Open **Overview** for file checks and album-wide organization. Each bar counts distinct photos in unfinished batches for that stage. A photo in two open batches for the same stage counts once and is finished when both checks have passed it. The numbers can fall as batches close. Checking photos for covers counts candidate pictures. It does not count events or selected covers. When processing finishes, the bars disappear. Album totals count visible pictures and events. Sort imports and file errors show the current queues across imports. Time estimates need recent samples for all unfinished stages. Pauses, restarts or new work can change the estimate. A sender who closed the app before upload finished may need to resume. After a failure, check Training or Import history.
 
 Leave this tab open for a completion message. Where browser notifications are available over HTTPS, choose **Notify me when done** during processing and allow notifications. This choice lasts for the current watch. No photo details are sent. Once processing finishes, review any outstanding private photos in Sort imports.
 

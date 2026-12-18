@@ -663,6 +663,8 @@ Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest reg
 
 Administrator only. Returns up to ten recent transfers under `background`, with times, counts and states but no continuation keys. The activity log includes these summaries alongside its existing batch actions.
 
+The admin-only `processing.stages` list covers open or failed work. Counts use distinct photo IDs per stage, including repeated evaluations. A photo is done when all open jobs for that stage have passed it. A completed queue returns an empty list. `waitingReview` and `fileErrors` count current waiting and error records across uploads. The time estimate uses remaining operations. Sender progress remains scoped to its own transfer.
+
 With uploads enabled, `processing` reports album-wide `state`, `received`, `checking`, `placing` (batches), `receiving`, `fileErrors`, `stages` and nullable `secondsRemaining`. Held files awaiting a decision do not block completion. A sender who never closes a transfer will still appear as receiving.
 
 #### GET /api/admin/imports

@@ -175,7 +175,7 @@ function processingText(p){
 }
 function processingNote(p){
  if(p.state==='attention')return 'Перевірте невдалі завдання в розділі навчання або відкрийте історію імпорту.';
- if(p.state==='complete')return 'Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
+ if(p.state==='complete')return p.waitingReview===0?'Немає фото, які чекають на розбір імпорту.':'Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
  if(p.receiving)return 'Чекаємо на завершення надсилання. Відновіть перерваний імпорт.';
  if(p.checking||p.placing)return `Файлів для перевірки ${Number(p.checking)} · Пакетів для додавання ${Number(p.placing)}`;
  return p.secondsRemaining>0?
@@ -187,20 +187,41 @@ function renderProcessing(p){
  if(!box)return;
  if(!p){
   box.hidden=true;lastProcessing=null;notifyProcessing=false;
-  $('#processing-stages').replaceChildren();return;
+  $('#processing-stages').replaceChildren();
+  $('#processing-outcome').replaceChildren();$('#processing-outcome').hidden=true;
+  $('#processing-scope').hidden=true;return;
  }
  const finished=lastProcessing==='processing'&&p.state==='complete';
+ const settled=lastProcessing&&lastProcessing!=='complete'&&p.state==='complete';
  lastProcessing=p.state;
- box.hidden=!p.received&&!p.stages.length&&p.state==='complete';
+ box.hidden=!p.received&&!p.waitingReview&&!p.fileErrors&&!p.stages.length&&p.state==='complete';
  $('#processing-title').textContent=processingText(p);
- $('#processing-note').textContent=processingNote(p)+(p.fileErrors?` · Файлів з помилками ${Number(p.fileErrors)}`:'');
+ $('#processing-note').textContent=processingNote(p);
+ const outcome=$('#processing-outcome');
+ const links=[];
+ if(p.waitingReview>0)links.push(`<a href="#admin-held">Розібрати імпорт · ${Number(p.waitingReview).toLocaleString(Locale.locale)}</a>`);
+ if(p.fileErrors>0)links.push(`<a href="#admin-history">Файлів із помилками за всі імпорти · ${Number(p.fileErrors).toLocaleString(Locale.locale)}</a>`);
+ outcome.hidden=!links.length;
+ if(outcome.innerHTML!==links.join(''))outcome.innerHTML=links.join('');
+ outcome.onclick=ev=>{
+  if(ev.target.closest('a')?.getAttribute('href')==='#admin-held'){heldKind='all';heldOffset=0;heldSelected.clear()}
+ };
  const stages=$('#processing-stages');
- const html=p.stages.map(s=>{
-  const label=TRAINING_LABELS[s.module];
-  if(!label||!(s.total>0))return '';
+ const labels={documents:'Перевіряємо, чи є документи та знімки екрана',nudity:'Перевіряємо приватність фото',faces:'Шукаємо обличчя',series:'Порівнюємо схожі фото',covers:'Перевіряємо фото для обкладинок подій'};
+ const html=(p.state==='complete'?[]:p.stages).map(s=>{
+  const label=labels[s.module];
+  if(!label||!(s.total>0)||(!s.failed&&s.done>=s.total))return '';
   return `<label class="processing-row"><span>${esc(label)}${s.failed?' · Перевірка не вдалася':''}</span><progress max="${Number(s.total)}" value="${Number(s.done)}"></progress><span>${Number(s.done)} / ${Number(s.total)}</span></label>`;
  }).join('');
  if(stages.innerHTML!==html)stages.innerHTML=html;
+ $('#processing-scope').hidden=!html;
+ if(settled&&activeTool==='overview'){
+  const session=importSession,version=navigation;
+  api('/api/library').then(album=>{
+   if(session===importSession&&version===navigation&&activeTool==='overview'&&lastProcessing==='complete'&&
+      Number.isInteger(album.totalPhotos)&&Number.isInteger(album.totalEvents))showAlbumTotals(album);
+  }).catch(()=>{});
+ }
  const button=$('#processing-notify');
  button.hidden=p.state!=='processing'||!window.Notification||!window.isSecureContext;
  const denied=window.Notification?.permission==='denied';
@@ -2114,11 +2135,15 @@ function careLink(key){
  if(key==='refresh')return '#admin-overview';
  return tools.get(key).getAttribute('href');
 }
+function showAlbumTotals(library){
+ const n=value=>value.toLocaleString(Locale.locale);
+ $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
+}
 function drawOverview(library,inbox,groups,copy){
  if(!indexReadyForReview && inbox)inbox={...inbox,people:null,peopleChecks:0};
  const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked);
  const n=value=>value.toLocaleString(Locale.locale);
- $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
+ showAlbumTotals(library);
  $('#care-kicker').textContent=next.key==='album'?'Усе готово':empty?'Перші кроки':'Наступний крок';
  $('#care-action').textContent=next.title;
  $('#care-explain').textContent=next.key==='held'?'Ці фото ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.':next.key==='review'?'Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.':next.description;

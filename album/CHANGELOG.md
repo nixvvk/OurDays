@@ -9,6 +9,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Current processing counts
+- **What:** The overview counts distinct photos once per unfinished stage. It clears finished bars and shows pending review and file errors separately from visible album totals.
+- **Why:** Historical passes could inflate every bar and look like numbers of people, private pictures or covers.
+- **Checked:** Repeated and overlapping jobs, waiting and error records, notifications and both languages with fictional data.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Personal rounds and permission before verification
 - **What:** The admin page tracks discovery answers in personal rounds and waits for updated suggestions. In the service, a successful fixed check can apply names with prior permission. New automatic names require a per-person upper error bound of 1% or less.
 - **Why:** The first group could look like the end of training while the reader was still working. A round counter cannot establish accuracy.

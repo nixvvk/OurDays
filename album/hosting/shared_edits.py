@@ -4425,6 +4425,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/imports/progress':
     uploads=getattr(self.server,'uploads',None)
     with opened(admin.store.db,timeout=10) as db:
+     db.execute('BEGIN')
      result={'background':uploads.dispatch.recent(db) if uploads else []}
      if uploads:result['processing']=uploads.dispatch.processing_status(db,uploads)
     return self.reply(200,result,robots)
