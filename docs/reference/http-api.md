@@ -697,6 +697,11 @@ After one administrator confirmation, send each entry from the recheck view's `r
 #### POST /api/admin/held/add-many
 Request `{"photos": [{"photo", "members", "notDocument"?, "differentPhoto": true, "confirmation"?}]}`, 1 to 96. All or none. Each private photo requires its own live confirmation. A blanket privacy flag cannot authorize a batch. Response `{"ok", "batch", "added", "events"}`.
 
+For reviewed old photos, request `category=prints` (face and print cues) or `category=undated` (other cleared, undated imports) from the held list. Send `oldPhotos: true` and the matching `printProof` on each selected entry in `photos` with `differentPhoto: true`. Only this reviewed path accepts an empty `members` list for an undated print. A stale selection needs a new review. The same undo applies.
+
+#### POST /api/admin/held/name-old
+An administrator can add an optional `member` to `photos`, a list of up to 96 published, visible, undated upload IDs including the `upload-` prefix. Returns `found` and `changed` counts. Preserves prior names and original files.
+
 #### POST /api/admin/held/undo
 Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`.
 

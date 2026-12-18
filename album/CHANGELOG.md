@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-18 — Review old family prints before sharing
+- **What:** Sort imports suggests undated black-and-white and sepia prints with a detected face. Administrators can review other undated imports, approve selected photos without names, and add names later. The album shows an Old photos shortcut before the years.
+- **Why:** Scans may have neither a date nor a known name. A suggestion or a face confirmation alone must keep an undated folder import private.
+- **Checked:** Synthetic imports, held photos, undo, optional names, year navigation and both languages. No real library or model accuracy test.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Personal rounds and permission before verification
 - **What:** The admin page tracks discovery answers in personal rounds and waits for updated suggestions. In the service, a successful fixed check can apply names with prior permission. New automatic names require a per-person upper error bound of 1% or less.
 - **Why:** The first group could look like the end of training while the reader was still working. A round counter cannot establish accuracy.

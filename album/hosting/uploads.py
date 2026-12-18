@@ -1416,7 +1416,7 @@ class UploadStore:
    result=self._publish(con,ident,payload)
    self._await_people(con,ident,awaiting)
    return result
- def _publish(self,con,ident,payload,events=None,*,reviewed_private=None,recognized=None):
+ def _publish(self,con,ident,payload,events=None,*,reviewed_private=None,recognized=None,old_print=None):
   # All callers hold the upload lock and an IMMEDIATE transaction.
   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
   if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
@@ -1446,11 +1446,13 @@ class UploadStore:
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
    people=item.get('members',[])
    # A photo of the family's dog or cat may show no person: the sender says so with pet.
-   if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
    supplied=item.get('date') or d.get('date')
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
+   if old_print is not None and (old_print!=r['id'] or supplied or partial!='unknown'):
+    raise ValueError('Check the undated photo again')
    if partial:
     date=item['date']
     if not ((partial=='unknown' and date=='') or (partial=='year' and re.fullmatch('[1-9][0-9]{3}',date))):raise ValueError('Invalid photo list')
@@ -1944,24 +1946,25 @@ class UploadStore:
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
   return self.held_add_many([(ident,members,prefer)],'',privacy_checked=privacy_checked,date=date)[0]
- def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset()):
+ def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,self.connect() as con:
    con.execute('BEGIN IMMEDIATE')
+   if check_prints is not None:check_prints(con)
    current={e['id']:e for e in self.events()}
    results=[]
    for ident,members,prefer in rows:
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
-    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,date)
+    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,date,old_print=ident if check_prints is not None else None)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
     results.append(result)
   return results
- def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None):
+ def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None,old_print=None):
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload']);date=capture_date(d.get('date') or entered)
@@ -1978,7 +1981,7 @@ class UploadStore:
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     groups={}
     self.folder_group(spec['import'],dict(d,id=ident),item,groups,current,self.date_events(con))
-    return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized)
+    return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized,old_print=old_print)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   dated=self.date_events(con)
   day=date[:10];events=[e for e in current.values() if not e.get('deleted') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
@@ -2277,7 +2280,10 @@ class UploadStore:
     # Batches begun before activation cannot publish unchecked items, including adopted files.
     with self.connect() as con:
      for f in files.values():
-      if f['status']=='ready' and f.get('privacy')!='clear':
+      # A plain folder can contain scans with optional library tags.
+      # Keep undated pictures for sorting even when names were supplied.
+      if f['status']=='ready' and (f.get('privacy')!='clear' or
+          (state['import']['source']=='photo-folder' and not f.get('date'))):
        con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
        f['status']='similar'
    # An explicit request for server recognition carries no publication
@@ -2286,6 +2292,7 @@ class UploadStore:
    awaiting=[files[u]['id'] for u in pending] if not state['published'] else []
    ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and (f['status']=='ready' or
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
+           (state['import']['source']!='photo-folder' or f.get('date')) and
            not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar')))]
    if ready:
     photos=[];items=[];folders={};off=set();dated=self.date_events()

@@ -345,6 +345,31 @@ for(const lang of ['en','uk']){
   vm.runInContext('heldChecked.clear()',ctx);
   assert.equal(ctx.heldEligible(a),false);
  });
+ test(lang+' Old photos requires loaded previews and explicit approval but no names or dates',async()=>{
+  const {ctx,html}=adminPage(lang),nodes=new Map(),calls=[];
+  ctx.document.querySelector=k=>{
+   if(!nodes.has(k))nodes.set(k,{});
+   return nodes.get(k);
+  };
+  assert.match(html,/id="old-member"/);
+  ctx.page={available:true,members:[],counts:{unsure:1},totals:{unmatched:1,prints:1,undated:0,document:0},
+     filtered:1,total:1,offset:0,page:48,unsure:[{id:'p',date:'',printKind:'mono',printProof:'one',thumb:'/thumb',full:'/full'}]};
+  vm.runInContext("heldKind='prints';held=page;renderHeld();heldSelected.add('p');updateHeld()",ctx);
+  assert.match(nodes.get('#held-tabs').innerHTML,/data-import="prints"/);
+  const grid=nodes.get('#held-unsure').innerHTML;
+  assert.ok(grid.includes(lang==='uk'?'Додати до старих фото':'Add to Old photos'));
+  assert.doesNotMatch(grid,/data-held-date/);
+  assert.equal(nodes.get('[data-held-many]').disabled,true);
+  ctx.document.querySelector('[data-held="p"] img').naturalWidth=100;
+  ctx.updateHeld();
+  assert.equal(nodes.get('[data-held-many]').disabled,false);
+  ctx.heldRun=work=>work();ctx.api=async(path,payload)=>{calls.push({path,payload});return {added:1}};
+  ctx.load=async()=>{};ctx.toast=()=>{};
+  ctx.askAdmin=async()=>false;await ctx.addHeldSelection();assert.equal(calls.length,0);
+  ctx.askAdmin=async()=>true;await ctx.addHeldSelection();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{path:'/api/admin/held/add-many',payload:{oldPhotos:true,
+    photos:[{photo:'p',members:[],printProof:'one',differentPhoto:true}]}}]);
+ });
  test(lang+' Sort imports shows current names on bulk and individual buttons and suggestions',()=>{
   const {ctx}=adminPage(lang), nodes=new Map();
   ctx.document.querySelector=key=>{

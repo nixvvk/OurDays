@@ -53,7 +53,7 @@ Photos load only when they come near the screen. Each image picks a thumbnail, p
 ### Timeline, years and months
 
 - The top band shows the open year, "Newer" and "Older" buttons, a year list, and the numbers of events and photos that match the filters.
-- Photos whose year is unknown appear in one section at the end of the year list (`year=unknown`). Its label comes from `site.oldPhotosTitle` in settings and defaults to "Old photos" in English and "Старі фото" in Ukrainian.
+- The album shows a shortcut to photos with no known year (`year=unknown`) before the year buttons. The newest year still opens by default. The older and newer controls keep their chronological order. Its label comes from `site.oldPhotosTitle` in settings and defaults to "Old photos" in English and "Старі фото" in Ukrainian.
 - Photos with only a year (`datePrecision: 'year'`) stand in that year without a day or month and are never displayed as 1 January.
 - The year buttons show how many photos match the current people, place and favourites filters in each year, so the family can see where a person appears.
 - The month rail jumps to the month headings of the open year.

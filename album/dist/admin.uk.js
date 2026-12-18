@@ -456,6 +456,9 @@ function updateDatesSelectionUi(){
  const whole=!!$('#dates-whole-event').checked;
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
  $('#dates-picked-count').textContent=whole&&ev?`Уся подія · ${photoWord(ev.photos.length)}`:`Вибрано: ${photoWord(datesPicked.size)}`;
+ const add=$('#old-add-name');
+ if(add)add.disabled=whole||!$('#old-member')?.value||!datesPicked.size||datesPicked.size>96||
+   [...datesPicked].some(id=>!id.startsWith('upload-'));
  for(const card of ($('#dates-photos').querySelectorAll?.('.admin-photo')||[])){
   const on=!whole&&datesPicked.has(card.dataset.photo);
   card.classList.toggle('picked',on);
@@ -463,11 +466,34 @@ function updateDatesSelectionUi(){
   if(box)box.checked=on;
  }
 }
+async function addOldName(){
+ const member=$('#old-member').value,photos=[...datesPicked];
+ if(!member||!photos.length||photos.length>96||datesState?.year!=='unknown'||$('#dates-whole-event').checked)return;
+ const name=$('#old-member').selectedOptions[0].textContent;
+ if(!await askAdmin('dates','Додати ім’я','Додати ім’я',name+' · '+photoWord(photos.length)))return;
+ try{
+  $('#old-add-name').disabled=true;
+  const r=await api('/api/admin/held/name-old',{photos,member});
+  toast('Додано імен · '+r.changed);
+  const event=datesState.eventId;
+  await selectDatesYear('unknown');
+  if(datesState.events.some(e=>e.id===event)){
+   datesState.eventId=event;$('#dates-event').value=event;renderDatesEvent();
+  }
+ }catch(err){$('#dates-error').textContent=err.message;updateDatesSelectionUi()}
+}
+$('#old-add-name').onclick=addOldName;
+$('#old-member').onchange=updateDatesSelectionUi;
 function renderDatesEvent(){
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
  datesPicked.clear();clearDatesPreview();
+ const names=$('#old-names');
+ if(names){
+  names.hidden=!ev||datesState.year!=='unknown';
+  if(!names.hidden)$('#old-member').innerHTML='<option value="">Виберіть людину</option>'+[...heldLabels()].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');
+ }
  if(!ev){$('#dates-photos').replaceChildren();updateDatesSelectionUi();return}
- $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Вибрати це фото"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small></div></article>`).join('');
+ $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Вибрати це фото"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>${datesState.year==='unknown'&&p.people?.length?`<small>${esc(p.people.join(', '))}</small>`:''}</div></article>`).join('');
  updateDatesSelectionUi();
 }
 async function selectDatesYear(year){
@@ -495,6 +521,7 @@ async function loadDates(){
   return by.localeCompare(ay);
  });
  datesState={available:true,undo:info.undo||null,years,year:years[0]?String(years[0].year):'',events:[],eventId:''};
+ if(location.hash==='#admin-old-photos'&&years.some(y=>String(y.year)==='unknown'))datesState.year='unknown';
  $('#admin-dates').hidden=false;
  $('#dates-year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
  $('#dates-year').value=datesState.year;
@@ -623,9 +650,9 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 // The page can predate an import or a rename. Read names and choices together.
 function heldLabels(){
  const settings=window.AlbumSettings||{};
- const source=held.sourceLanguage||settings.site?.sourceLanguage;
+ const source=held?.sourceLanguage||settings.site?.sourceLanguage;
  const labels=new Map();
- for(const m of held.members??settings.members??[]){
+ for(const m of held?.members??settings.members??[]){
   const n=m.name;
   const name=typeof n==='string'?n:[n?.[Locale.lang],n?.[source],n?.en,n?.uk].find(v=>typeof v==='string'&&v.trim());
   if(m.id&&name?.trim()&&name.trim()!==m.id)labels.set(m.id,name.trim());
@@ -638,6 +665,9 @@ function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
  const categories={all:'Усі на перевірці',...(held.totals?.sensitive!=null?{sensitive:'Приватна перевірка',unmatched:'Потрібні дані'}:{}),document:'Документи й знімки екрана',...(held.totals?.ordinary>0?{ordinary:'Імовірно звичайні фото'}:{})};
+ const sortingPrints=heldKind==='prints'||heldKind==='undated';
+ if(held.totals?.prints||heldKind==='prints')categories.prints='Старі фото';
+ if(held.totals?.undated||heldKind==='undated')categories.undated='Інші фото без дати';
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -645,9 +675,11 @@ function renderHeld(){
  $('#held-groups').innerHTML=heldRecheckPanel()+`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Пропущено точних дублікатів · ${held.exact||0}</strong><small>За весь час імпорту. Нічого робити не потрібно.</small></p></div>
 <div class="held-group" ${c.copy?'':'hidden'}><p><strong>Те саме зображення вже є в альбомі: ${c.copy}</strong><small>Збережено або надіслано двічі. Якщо їх відкласти, в альбомі нічого не зміниться.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Відкласти їх</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Інший кадр моменту, який уже є в альбомі: ${c.frame}</strong><small>Зроблено в межах хвилини від фото, яке є в альбомі. Кожен кадр додається за цим фото, з його людьми й місцем. Альбом і далі показує те саме фото, а додані кадри відкриваються зі значка серії на ньому.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Додати їх за їхніми фото</button></div>
-<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Перш ніж додати фото</strong><small>Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.</small></p>${more}</div>`;
+<div class="held-group" ${c.unsure?'':'hidden'}><p>${sortingPrints?'<strong>Старі фото</strong><small>Перевірте знімки перед публікацією. Додайте лише старі родинні фото. Імена й дати можна вказати пізніше в розділі «Виправити дати».</small>':'<strong>Перш ніж додати фото</strong><small>Перевірте людей, дату й приватність кожного фото. Схожі фото групуються після імпорту.</small>'}</p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`додано до альбому · ${last.added}`:last.added?`додано за їхніми фото: ${last.added}`:`відкладено: ${last.photos}`;$('#held-last').innerHTML=`Останній крок, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Скасувати цей крок</button>`}
+ const archiveLink=$('#name-old-photos');
+ if(archiveLink)archiveLink.hidden=!held.last?.added&&!data?.years?.some(y=>String(y.year)==='unknown');
  const labels=heldLabels();
  for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
@@ -657,19 +689,19 @@ function renderHeld(){
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Вибрати фото на перевірці"></label>
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
-   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
-   ${p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
+   ${p.printKind?`<strong>${p.printKind==='mono'?'Можливо, старе фото · обличчя на чорно-білому знімку':p.printKind==='sepia'?'Можливо, старе фото · обличчя на знімку в тонах сепії':'Фото без дати'}</strong>${p.printProof?'':'<small>Можна додати без імені й дати в розділі «Старі фото» або «Інші фото без дати».</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
-   ${!p.date?'<label>Дата знімання<input type="date" data-held-date></label>':''}
+   ${!p.date&&!p.printProof?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
-   <small>Кого позначити під час додавання?</small>
+   ${p.printProof?'<details><summary>Позначити людей (необов’язково)</summary>':'<small>Кого позначити під час додавання?</small>'}
    <div class="held-people" role="group" aria-label="Хто на фото">${[...labels].map(([id,name])=>
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
-   <button type="button" class="admin-restore" data-held-add disabled>Додати до альбому</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`;
+   ${p.printProof?'</details>':''}<button type="button" class="admin-restore" data-held-add disabled>${p.printProof?'Додати до старих фото':'Додати до альбому'}</button><button type="button" class="admin-delete" data-held-dismiss>Відкласти</button></div></article>`;
  }).join('')+'</div>';
 }
 function heldRecheckPanel(){
@@ -729,19 +761,21 @@ function heldToolbar(labels){
  <small id="held-explain" aria-live="polite"></small>
  <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
- <div><button type="button" class="admin-restore" data-held-many disabled>Додати вибрані</button>
+ <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Додати до старих фото':'Додати вибрані'}</button>
  <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
  <small id="held-missing"></small></div></div></div>`;
 }
 function updateHeld(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
- const n=chosen.length,missing=chosen.filter(p=>!heldPeople.get(p.id)?.size).length;
+ const prints=chosen.length>0&&chosen.every(p=>p.printProof);
+ const n=chosen.length,missing=chosen.filter(p=>!p.printProof&&!heldPeople.get(p.id)?.size).length;
  $('#held-count').textContent=n;$('.held-selection').hidden=!n;
  $('[data-held-clear]').disabled=!n;const eligible=held.unsure.filter(heldEligible).length;
  $('[data-held-select]').disabled=n===eligible;
  $('#held-explain').textContent=eligible<held.unsure.length?`Відкрийте кожне приватне фото й підтвердьте, що його можна показати всім. Ще заблоковано`+' · '+(held.unsure.length-eligible):'';
- $('[data-held-many]').disabled=!n||!!missing||chosen.some(p=>!p.date);
- $('#held-missing').textContent=chosen.some(p=>!p.date)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
+ const waiting=prints&&chosen.some(p=>!printLoaded(p));
+ $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
+ $('#held-missing').textContent=waiting?'Зачекайте, поки завантажаться вибрані фото.':chosen.some(p=>!p.date&&!p.printProof)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -753,6 +787,12 @@ function updateHeld(){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
   const photo=held.unsure.find(p=>p.id===id);
+  if(photo?.printProof){
+   const image=card.querySelector('img');
+   if(!image.complete)image.onload=image.onerror=()=>{if(card.isConnected)updateHeld()};
+   card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
+   continue;
+  }
   if(photo?.private){
    const confirmed=heldChecked.has(id),pick=card.querySelector('[data-held-pick]');
    pick.disabled=!confirmed;pick.parentElement.hidden=!confirmed;
@@ -841,8 +881,26 @@ async function heldStep(action,photos){
   toast(action==='add-frames'?`Додано за їхніми фото: ${r.added}`:`Відкладено: ${r.dismissed}`);await load();
  });
 }
+function printLoaded(p){
+ return !!document.querySelector(`[data-held="${p.id}"] img`)?.naturalWidth;
+}
+async function addOldPhotos(chosen){
+ const page=held;
+ if(!chosen.length||chosen.some(p=>!p.printProof||p.private||p.document||!printLoaded(p)))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],printProof:p.printProof,differentPhoto:true}));
+ if(!await askAdmin('held','Додати до старих фото'+' · '+photos.length+'?','Додати до старих фото',
+  'Я перевірив ці старі фото. Показати їх родині без дати. Додати лише вибрані імена.'))return;
+ if(held!==page)return;
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true});
+  for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
+  toast('Додано до старих фото · '+r.added);
+  await load();
+ });
+}
 async function addHeldSelection(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
  if(!chosen.length||chosen.some(p=>!heldEligible(p)||!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
  if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
@@ -913,7 +971,9 @@ $('#admin-held').addEventListener('click',async ev=>{
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- const privatePhoto=held.unsure.find(p=>p.id===id)?.private===true;
+ const item=held.unsure.find(p=>p.id===id);
+ if(item?.printProof&&ev.target.closest('[data-held-add]'))return addOldPhotos([item]);
+ const privatePhoto=item?.private===true;
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Додати це фото до альбому?','Додати до альбому',
   privatePhoto?'Фото відкладено для перевірки приватності. Підтвердьте, що перевірили його й воно безпечне для всіх, хто має доступ до альбому.':'Усі побачать це фото з вибраними іменами. Перевірте, чи можна ним ділитися.',
   {preview:card.querySelector('img').src}))return;
@@ -1237,7 +1297,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Не з родини'):name?'Це '+name+'?':'Хто це?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
+  const label=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">Відкрити ціле фото</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;
@@ -1828,6 +1888,7 @@ let activeTool = '', navigation = 0, refreshTimer, familyChecked=false;
 function destination(){
  const key = location.hash.slice(1).replace(/^admin-/,'');
  if(tools.has(key) && key!=='people' && key!=='discover')return key;
+ if(key==='old-photos')return 'dates';
  if(key==='years')return 'hidden';
  if(key==='log')return 'history';
  return !location.hash && reviewParams.has('stack') ? 'stacks' : 'overview';

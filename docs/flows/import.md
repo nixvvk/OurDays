@@ -148,13 +148,13 @@ The album decides by the status of each file at finish.
 | `similar` | Settled at once when plain: a copy of a picture in the album (score below 1.0) is set aside as `dismissed` ("Already in the album"); another frame taken within 60 seconds of a visible album photo goes behind that photo as a stack, with the same people and place, and counts as "Added". Everything else waits for a parent ("Waiting") | No automatic settling. Waits for a parent |
 | `document` (including screenshots) | Waits for a parent. Never settled automatically | Same |
 | `error` | Counted "Failed" | Same |
-| App import without a date | Kept under Old photos after checks | Same for cleared files. A hold still needs review |
+| App import without a date | Appears under Old photos after approval | Cleared folder imports wait for approval. A hold still needs review |
 
 A held photo is not shown to the family. It waits on the admin page under "Sort imports" with the people the app named. Each automatic step ("copy set aside", "frame added behind") shows there as the last step and a parent can undo it.
 
 The four counts in the answer always add up to the number of photos the app named. A photo the app named but never sent counts as failed.
 
-A photo with no capture date: in the file's EXIF there is no date, and the app sent no date. The Mac app sends a capture date whenever Photos has one. The Windows app sends one only for a Takeout photo with a sidecar time or for a photo to which the person gave a "Missing date". The service keeps an undated picture in a separate folder after checks. The browser upload page can take such a photo because a person can type the date there.
+A photo with no capture date: in the file's EXIF there is no date, and the app sent no date. The Mac app sends a capture date whenever Photos has one. The Windows app sends one only for a Takeout photo with a sidecar time or for a photo to which the person gave a "Missing date". For a screened folder import, use **Sort imports → Old photos** to review suggestions. A clear face with black-and-white or sepia tones is a clue. Blur by itself does not establish age. Colour prints and missed faces are available in **Other undated photos**. Only approved pictures appear in the album. No date or name is required. The browser has separate controls. The browser upload page can take such a photo because a person can type the date there.
 
 ### The other two ways in
 
@@ -198,7 +198,7 @@ When to use which:
 | A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |
 | The connection drops mid-send | A message, and "Resume" (Windows: "Resume", with the same window open) |
 | Checks are slow | Mac users can close the app after the upload is confirmed and check back later. With an older server the Mac offers Resume after 10 minutes without progress. Windows: "Checks are taking longer than expected. Retry later." after 30 minutes |
-| A photo has no date | Cleared app imports appear in Old photos. A browser upload can still request a date. |
+| A photo has no date | Review a cleared folder import in Sort imports. The browser upload page can still request a date. |
 | The album's member list changed | The album refuses finish: "The list of family members has changed. Connect to the album again" |
 
 ## How to undo

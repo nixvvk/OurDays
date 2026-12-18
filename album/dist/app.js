@@ -60,9 +60,10 @@ function observeImages(){
  document.querySelectorAll('img[data-src]').forEach(img=>imageObserver.observe(img));
 }
 function renderNavigation(){
- $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');
+ const years=AlbumCore.navigationYears(state.years);
+ $('#year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');
  $('#year').value=state.year;
- $('#year-nav').innerHTML=state.years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match,activePrefs());return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
+ $('#year-nav').innerHTML=years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match,activePrefs());return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
  const active=$('#year-nav [aria-current="date"]'),nav=$('#year-nav');if(active)nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);
  const index=state.years.findIndex(y=>y.year===state.year);$('#newer-year').disabled=index<=0;$('#older-year').disabled=index>=state.years.length-1;
  document.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>changeYear(b.dataset.year));

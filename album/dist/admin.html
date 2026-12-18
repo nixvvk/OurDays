@@ -209,7 +209,7 @@
  </section>
 <section class="admin-review" id="admin-review" hidden><h2>Privacy check</h2><p class="muted">These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album.</p>
-<div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a></div>
+<div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div>
 <section id="held-drafts" class="held-drafts" hidden aria-labelledby="held-drafts-heading">
  <h3 id="held-drafts-heading">Unfinished browser uploads</h3>
@@ -236,6 +236,10 @@
 <form id="dates-form">
  <div class="dates-pickers"><label>Year<select id="dates-year"></select></label><label>Event<select id="dates-event"></select></label></div>
  <div class="dates-scope"><label class="settings-check"><input type="checkbox" id="dates-whole-event"> Apply to entire event</label><button type="button" id="dates-select-all" class="text-button">Select all photos</button><button type="button" id="dates-clear-selection" class="text-button">Clear selection</button><span id="dates-picked-count" role="status"></span></div>
+ <div id="old-names" class="dates-pickers" hidden>
+  <label>Optional name for selected photos (up to 96)<select id="old-member"></select></label>
+  <button type="button" class="admin-restore" id="old-add-name" disabled>Add name</button>
+ </div>
  <div id="dates-photos" class="admin-grid"></div>
  <fieldset class="dates-target"><legend>New date</legend>
   <label>Date kind<select id="dates-kind"><option value="exact">Exact date</option><option value="year">Year only</option><option value="unknown">Year unknown</option></select></label>

@@ -456,6 +456,9 @@ function updateDatesSelectionUi(){
  const whole=!!$('#dates-whole-event').checked;
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
  $('#dates-picked-count').textContent=whole&&ev?`Entire event · ${photoWord(ev.photos.length)}`:`Selected now: ${photoWord(datesPicked.size)}`;
+ const add=$('#old-add-name');
+ if(add)add.disabled=whole||!$('#old-member')?.value||!datesPicked.size||datesPicked.size>96||
+   [...datesPicked].some(id=>!id.startsWith('upload-'));
  for(const card of ($('#dates-photos').querySelectorAll?.('.admin-photo')||[])){
   const on=!whole&&datesPicked.has(card.dataset.photo);
   card.classList.toggle('picked',on);
@@ -463,11 +466,34 @@ function updateDatesSelectionUi(){
   if(box)box.checked=on;
  }
 }
+async function addOldName(){
+ const member=$('#old-member').value,photos=[...datesPicked];
+ if(!member||!photos.length||photos.length>96||datesState?.year!=='unknown'||$('#dates-whole-event').checked)return;
+ const name=$('#old-member').selectedOptions[0].textContent;
+ if(!await askAdmin('dates','Add name','Add name',name+' · '+photoWord(photos.length)))return;
+ try{
+  $('#old-add-name').disabled=true;
+  const r=await api('/api/admin/held/name-old',{photos,member});
+  toast('Names added · '+r.changed);
+  const event=datesState.eventId;
+  await selectDatesYear('unknown');
+  if(datesState.events.some(e=>e.id===event)){
+   datesState.eventId=event;$('#dates-event').value=event;renderDatesEvent();
+  }
+ }catch(err){$('#dates-error').textContent=err.message;updateDatesSelectionUi()}
+}
+$('#old-add-name').onclick=addOldName;
+$('#old-member').onchange=updateDatesSelectionUi;
 function renderDatesEvent(){
  const ev=datesState?.events?.find(e=>e.id===datesState.eventId);
  datesPicked.clear();clearDatesPreview();
+ const names=$('#old-names');
+ if(names){
+  names.hidden=!ev||datesState.year!=='unknown';
+  if(!names.hidden)$('#old-member').innerHTML='<option value="">Choose a person</option>'+[...heldLabels()].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('');
+ }
  if(!ev){$('#dates-photos').replaceChildren();updateDatesSelectionUi();return}
- $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small></div></article>`).join('');
+ $('#dates-photos').innerHTML=ev.photos.map(p=>`<article class="admin-photo" data-photo="${esc(p.id)}"><label class="admin-pick"><input type="checkbox" data-date-pick aria-label="Select this photo"></label><img loading="lazy" decoding="async" src="${esc(p.thumb||p.preview||p.src)}" alt=""><div class="admin-photo-body"><small>${esc(fmtPhotoDate(p))}</small>${datesState.year==='unknown'&&p.people?.length?`<small>${esc(p.people.join(', '))}</small>`:''}</div></article>`).join('');
  updateDatesSelectionUi();
 }
 async function selectDatesYear(year){
@@ -495,6 +521,7 @@ async function loadDates(){
   return by.localeCompare(ay);
  });
  datesState={available:true,undo:info.undo||null,years,year:years[0]?String(years[0].year):'',events:[],eventId:''};
+ if(location.hash==='#admin-old-photos'&&years.some(y=>String(y.year)==='unknown'))datesState.year='unknown';
  $('#admin-dates').hidden=false;
  $('#dates-year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
  $('#dates-year').value=datesState.year;
@@ -623,9 +650,9 @@ let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Se
 // The page can predate an import or a rename. Read names and choices together.
 function heldLabels(){
  const settings=window.AlbumSettings||{};
- const source=held.sourceLanguage||settings.site?.sourceLanguage;
+ const source=held?.sourceLanguage||settings.site?.sourceLanguage;
  const labels=new Map();
- for(const m of held.members??settings.members??[]){
+ for(const m of held?.members??settings.members??[]){
   const n=m.name;
   const name=typeof n==='string'?n:[n?.[Locale.lang],n?.[source],n?.en,n?.uk].find(v=>typeof v==='string'&&v.trim());
   if(m.id&&name?.trim()&&name.trim()!==m.id)labels.set(m.id,name.trim());
@@ -638,6 +665,9 @@ function renderHeld(){
  const c=held.available?held.counts:null;$('#admin-held').hidden=!c||!(held.total||held.last||held.exact);
  if(!c)return;
  const categories={all:'All waiting',...(held.totals?.sensitive!=null?{sensitive:'Private review',unmatched:'Needs details'}:{}),document:'Documents and screenshots',...(held.totals?.ordinary>0?{ordinary:'Likely ordinary photos'}:{})};
+ const sortingPrints=heldKind==='prints'||heldKind==='undated';
+ if(held.totals?.prints||heldKind==='prints')categories.prints='Old photos';
+ if(held.totals?.undated||heldKind==='undated')categories.undated='Other undated photos';
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -645,9 +675,11 @@ function renderHeld(){
  $('#held-groups').innerHTML=heldRecheckPanel()+`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Exact duplicates skipped · ${held.exact||0}</strong><small>Across all imports. Nothing to decide.</small></p></div>
 <div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
-<div class="held-group" ${c.unsure?'':'hidden'}><p><strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small></p>${more}</div>`;
+<div class="held-group" ${c.unsure?'':'hidden'}><p>${sortingPrints?'<strong>Old photos</strong><small>Check the pictures before sharing. Only add old family photos. Names and dates are optional. You can add them later in Fix dates.</small>':'<strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small>'}</p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
  if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
+ const archiveLink=$('#name-old-photos');
+ if(archiveLink)archiveLink.hidden=!held.last?.added&&!data?.years?.some(y=>String(y.year)==='unknown');
  const labels=heldLabels();
  for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
@@ -657,19 +689,19 @@ function renderHeld(){
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Select waiting photo"></label>
    ${p.private?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
-   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="lazy" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${p.private?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${p.private?'data-src':'src'}="${esc(p.thumb)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
-   ${p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
+   ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Review without a name or date in Old photos or Other undated photos.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
-   ${!p.date?'<label>Capture date<input type="date" data-held-date></label>':''}
+   ${!p.date&&!p.printProof?'<label>Capture date<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
-   <small>Who should be tagged if you add this?</small>
+   ${p.printProof?'<details><summary>Tag people (optional)</summary>':'<small>Who should be tagged if you add this?</small>'}
    <div class="held-people" role="group" aria-label="Who is in the photo">${[...labels].map(([id,name])=>
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
-   <button type="button" class="admin-restore" data-held-add disabled>Add to the album</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`;
+   ${p.printProof?'</details>':''}<button type="button" class="admin-restore" data-held-add disabled>${p.printProof?'Add to Old photos':'Add to the album'}</button><button type="button" class="admin-delete" data-held-dismiss>Set aside</button></div></article>`;
  }).join('')+'</div>';
 }
 function heldRecheckPanel(){
@@ -729,19 +761,21 @@ function heldToolbar(labels){
  <small id="held-explain" aria-live="polite"></small>
  <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
- <div><button type="button" class="admin-restore" data-held-many disabled>Add selected</button>
+ <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Add to Old photos':'Add selected'}</button>
  <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
  <small id="held-missing"></small></div></div></div>`;
 }
 function updateHeld(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
- const n=chosen.length,missing=chosen.filter(p=>!heldPeople.get(p.id)?.size).length;
+ const prints=chosen.length>0&&chosen.every(p=>p.printProof);
+ const n=chosen.length,missing=chosen.filter(p=>!p.printProof&&!heldPeople.get(p.id)?.size).length;
  $('#held-count').textContent=n;$('.held-selection').hidden=!n;
  $('[data-held-clear]').disabled=!n;const eligible=held.unsure.filter(heldEligible).length;
  $('[data-held-select]').disabled=n===eligible;
  $('#held-explain').textContent=eligible<held.unsure.length?`Open each private photo and confirm it is safe before selecting it. Still locked`+' · '+(held.unsure.length-eligible):'';
- $('[data-held-many]').disabled=!n||!!missing||chosen.some(p=>!p.date);
- $('#held-missing').textContent=chosen.some(p=>!p.date)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
+ const waiting=prints&&chosen.some(p=>!printLoaded(p));
+ $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
+ $('#held-missing').textContent=waiting?'Wait for the selected previews to load.':chosen.some(p=>!p.date&&!p.printProof)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -753,6 +787,12 @@ function updateHeld(){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
   const photo=held.unsure.find(p=>p.id===id);
+  if(photo?.printProof){
+   const image=card.querySelector('img');
+   if(!image.complete)image.onload=image.onerror=()=>{if(card.isConnected)updateHeld()};
+   card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
+   continue;
+  }
   if(photo?.private){
    const confirmed=heldChecked.has(id),pick=card.querySelector('[data-held-pick]');
    pick.disabled=!confirmed;pick.parentElement.hidden=!confirmed;
@@ -841,8 +881,26 @@ async function heldStep(action,photos){
   toast(action==='add-frames'?`Added behind their photos: ${r.added}`:`Set aside: ${r.dismissed}`);await load();
  });
 }
+function printLoaded(p){
+ return !!document.querySelector(`[data-held="${p.id}"] img`)?.naturalWidth;
+}
+async function addOldPhotos(chosen){
+ const page=held;
+ if(!chosen.length||chosen.some(p=>!p.printProof||p.private||p.document||!printLoaded(p)))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],printProof:p.printProof,differentPhoto:true}));
+ if(!await askAdmin('held','Add to Old photos'+' · '+photos.length+'?','Add to Old photos',
+  'I checked these old photos. Share them with the family without a date. Only the names I selected will be added.'))return;
+ if(held!==page)return;
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true});
+  for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
+  toast('Added to Old photos · '+r.added);
+  await load();
+ });
+}
 async function addHeldSelection(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
  if(!chosen.length||chosen.some(p=>!heldEligible(p)||!p.date||!heldPeople.get(p.id)?.size))return;
  const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
  if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
@@ -913,7 +971,9 @@ $('#admin-held').addEventListener('click',async ev=>{
  const id=card.dataset.held,person=ev.target.closest('[data-person]');
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
- const privatePhoto=held.unsure.find(p=>p.id===id)?.private===true;
+ const item=held.unsure.find(p=>p.id===id);
+ if(item?.printProof&&ev.target.closest('[data-held-add]'))return addOldPhotos([item]);
+ const privatePhoto=item?.private===true;
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',
   privatePhoto?'This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.':'Everyone will see this photo with the selected names. Check that it is safe to share.',
   {preview:card.querySelector('img').src}))return;
@@ -1237,7 +1297,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople?'Private import · confirming a name adds this photo to the album':fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
+  const label=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.awaitPeople?'Private import · confirming a name adds this photo to the album':fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">View full photo</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;
@@ -1828,6 +1888,7 @@ let activeTool = '', navigation = 0, refreshTimer, familyChecked=false;
 function destination(){
  const key = location.hash.slice(1).replace(/^admin-/,'');
  if(tools.has(key) && key!=='people' && key!=='discover')return key;
+ if(key==='old-photos')return 'dates';
  if(key==='years')return 'hidden';
  if(key==='log')return 'history';
  return !location.hash && reviewParams.has('stack') ? 'stacks' : 'overview';
