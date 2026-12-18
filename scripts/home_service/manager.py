@@ -1,6 +1,5 @@
 """Stage an immutable release, then switch only after local probes pass."""
 from contextlib import closing, contextmanager
-import hashlib
 import http.client
 import json
 import os
@@ -18,7 +17,7 @@ import venv
 import zipfile
 
 from .host import read, write
-from . import native
+from . import maintenance, metadata, native, recovery
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -44,7 +43,7 @@ def install_images(python, release):
                     "--require-hashes", "-r", str(lock)], check=True)
 
 
-def stage(root, https, *, manual_readers=False):
+def extract(root, https):
     check_python()
     def git(*args):
         return subprocess.check_output(["git", "-C", str(SOURCE), *args])
@@ -60,6 +59,14 @@ def stage(root, https, *, manual_readers=False):
     package.unlink()
     if https and not (release / "album/home_tls.py").is_file():
         raise RuntimeError("Choose a reviewed version that includes built-in HTTPS")
+    return release
+
+
+def stage(root, https, *, manual_readers=False):
+    return prepare_runtime(extract(root, https), manual_readers)
+
+
+def prepare_runtime(release, manual_readers):
     env = release / "runtime"
     venv.EnvBuilder(with_pip=True).create(env)
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -68,6 +75,7 @@ def stage(root, https, *, manual_readers=False):
     else:
         subprocess.run([python, "-I", "-B", release / "album/setup_readers.py"], check=True)
     write(release / "python.json", str(python))
+    write(release / "reader-mode.json", manual_readers)
     return release
 
 
@@ -78,53 +86,10 @@ def check_db(folder):
             raise RuntimeError("Album database failed integrity check")
 
 
-def check_space(folder):
-    """Estimate the stopped copy on the album disk before asking clients to wait."""
-    def fail(error):
-        raise error
-    size = 0
-    for parent, directories, files in os.walk(folder, onerror=fail):
-        subfolders = set(directories)
-        for name in [*directories, *files]:
-            path = Path(parent) / name
-            if (path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & 1024
-                    or name in subfolders and os.path.ismount(path)):
-                raise RuntimeError("Use a local album folder without links or nested mounts")
-            if name not in subfolders:
-                size += path.stat().st_size
-    free = shutil.disk_usage(folder.parent).free
-    if free < size:
-        raise RuntimeError(f"Recovery needs {size} bytes, only {free} bytes free. "
-                           f"Для відновлення потрібно {size} байтів, вільно {free} байтів.")
-
-
-def snapshot(folder, target):
+def snapshot(folder, target, total=0, cache=None):
     """Only on a stopped album. No links to outside data or mounted subtrees."""
-    def inspect(path):
-        if (path.is_symlink() or (getattr(path.lstat(), "st_file_attributes", 0) & 1024)
-                or os.path.ismount(path) or not (path.is_dir() or path.is_file())):
-            raise RuntimeError("Use a local album folder without links or nested mounts")
-
-    def verify(path, names):
-        for name in names:
-            inspect(Path(path) / name)
-        return []
-
-    def digest(path):
-        value = hashlib.sha256()
-        with open(path, "rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                value.update(chunk)
-        return value.digest()
-
-    def copy(src, dst):
-        shutil.copy2(src, dst)
-        if digest(src) != digest(dst):
-            raise RuntimeError("Rollback copy failed verification")
-        return dst
-
-    inspect(folder)
-    shutil.copytree(folder, target, ignore=verify, copy_function=copy)
+    recovery.stopped_copy(folder, target, total, cache)
+    recovery.say("Paused · Checking the saved database / Пауза · Перевірка збереженої бази")
     check_db(target)
 
 
@@ -159,6 +124,10 @@ def probe(config, release, *, diagnostics=None):
                     raise RuntimeError("Empty response")
                 return json.loads(body) if path.startswith("/api/") else body
     health = get("/api/health")
+    display = config.get("_display")
+    if display and (health.get("version") != display["version"] or
+                    get("/known-limits.txt") != display["notes"].encode("utf-8")):
+        raise RuntimeError("The live release information did not match")
     if (health.get("service") != "family-album-edits" or not health.get("ok")
             or not health.get("uploads") or not health.get("version") or "schema" not in health
             or not get("/api/admin/session").get("configured")):
@@ -170,6 +139,28 @@ def probe(config, release, *, diagnostics=None):
         diagnostics["processingFailed"] = health.get("processingFailed")
     catalog = get("/api/library")
     return catalog["totalPhotos"], catalog["totalEvents"]
+
+
+def update_checkout(manager, *, manual_readers=False, proxy_url=None, full=False):
+    """Stage trusted Git content before deciding whether runtime work is needed."""
+    prior = manager.active()
+    recovery.say("Online · Comparing releases / Альбом працює · Порівняння версій")
+    candidate = extract(manager.root, manager.config["https"])
+    active = manager.root / "releases" / prior
+    if proxy_url is None and not full:
+        info = metadata.compatible(active, candidate, manual_readers)
+        if info:
+            probe(manager.config, prior)
+            def verify(expected):
+                probe(dict(manager.config, _display=expected), prior)
+            try:
+                metadata.apply(active, info, verify)
+            finally:
+                shutil.rmtree(candidate)
+            return
+    recovery.say("Online · Preparing runtime / Альбом працює · Підготовка середовища")
+    prepare_runtime(candidate, manual_readers)
+    manager.update(candidate.name, proxy_url=proxy_url)
 
 
 class Manager:
@@ -200,9 +191,14 @@ class Manager:
     def activate(self, release, expected=None):
         job = self.request("test", release)
         deadline = time.monotonic() + self.timeout
+        next_notice = time.monotonic() + 10
         failure = self.root / "failure.json"
         ready = self.root / "ready.json"
         while time.monotonic() < deadline:
+            if time.monotonic() >= next_notice:
+                elapsed = int(time.monotonic() - (deadline - self.timeout))
+                recovery.say(f"Waiting for service / Очікування запуску · {elapsed} s")
+                next_notice = time.monotonic() + 10
             if failure.exists() and read(failure)["nonce"] == job["nonce"]:
                 raise RuntimeError("Staged service could not start")
             # The socket can be bound long before index loading finishes.
@@ -252,22 +248,33 @@ class Manager:
             raise ValueError("A local HTTP backend is required")
         if prior == candidate:
             raise ValueError("A separate release is required")
-        expected = probe(self.config, prior)
-        check_space(self.folder)
-        self.pause()
-        scratch = None
+        probe(self.config, prior)
+        total, media = recovery.plan(self.folder)
+        scratch = Path(tempfile.mkdtemp(prefix=".ourdays-recovery-", dir=self.folder.parent))
         try:
-            scratch = Path(tempfile.mkdtemp(prefix=".ourdays-recovery-", dir=self.folder.parent))
-            snapshot(self.folder, scratch / "before")
+            recovery.warm(self.folder, scratch / "media-cache", media)
+            expected = probe(self.config, prior)
+            recovery.say("Pausing · Draining requests / Зупинка · Очікування завершення запитів")
+            started = time.monotonic()
+            self.pause()
         except BaseException:
-            self.activate(prior)
-            if scratch:
+            shutil.rmtree(scratch)
+            raise
+        try:
+            with maintenance.local_pause(original):
+                snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
+        except BaseException:
+            recovery.say("Copy failed · Restarting previous version / Помилка копіювання · Запуск попередньої версії")
+            try:
+                self.activate(prior)
+            finally:
                 shutil.rmtree(scratch)
             raise
         try:
             if proxy_url is not None:
                 self.config = dict(original, proxy_url=proxy_url, address=None)
                 write(self.root / "config.json", self.config)
+            recovery.say("Paused · Starting and verifying update / Пауза · Запуск і перевірка оновлення")
             self.activate(candidate, expected)
         except BaseException as error:
             # Never overwrite edits made after activation, even on Ctrl+C.
@@ -277,11 +284,13 @@ class Manager:
             if proxy_url is not None:
                 write(self.root / "config.json", original)
                 self.config = original
+            recovery.say("Restoring previous album / Відновлення попереднього альбому")
             self.folder.rename(scratch / "failed")
             (scratch / "before").rename(self.folder)
             self.activate(prior)
             shutil.rmtree(scratch)
             raise RuntimeError("Update failed. Previous album restored and checked.") from error
+        recovery.say(f"Online · Pause / Альбом працює · Пауза {time.monotonic()-started:.1f} s")
         # The temporary snapshot can contain private originals. Do not retain
         # old copies outside the album's normal deletion and backup policy.
         shutil.rmtree(scratch)

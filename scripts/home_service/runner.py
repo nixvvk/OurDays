@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import time
+from urllib.parse import urlsplit
 
 RELEASE = Path(__file__).resolve().parents[2]
 ROOT = RELEASE.parents[1]
@@ -72,6 +73,34 @@ def run():
         paths = {"/", "/api/health", "/api/admin/session", "/api/library", "/tv.html"}
 
         class Checked(base):
+            def display(self):
+                try:
+                    return read(RELEASE / "display.json")
+                except FileNotFoundError:
+                    return None
+
+            def reply(self, status, data, headers=()):
+                if status == 200 and urlsplit(self.path).path == "/api/health":
+                    info = self.display()
+                    if info:
+                        data = dict(data, version=info["version"])
+                return super().reply(status, data, headers)
+
+            def do_GET(self):
+                if urlsplit(self.path).path == "/known-limits.txt" and (info := self.display()):
+                    if not self.allowed():
+                        return
+                    body = info["notes"].encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                super().do_GET()
+
             def allowed(self):
                 job = current()
                 if job.get("release") == RELEASE.name:
@@ -81,7 +110,7 @@ def run():
                         return super().allowed()
                 # Headers and body can arrive in separate TLS records. Linux
                 # may reset the connection on close with unread request data.
-                self.reply(503, {"error": "Album maintenance"}, [("Connection", "close")])
+                self.reply(503, {"error": "Album maintenance"}, [("Connection", "close"), ("Retry-After", "10")])
                 discard_small_post(self)
                 return False
 

@@ -3,7 +3,7 @@ title: Start the album automatically
 summary: Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
 type: part
 audience: [family, developer, agent]
-sources: [scripts/album-service.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
+sources: [scripts/album-service.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
 verified: 45e1ecd
 ---
 
@@ -50,6 +50,37 @@ Run `python3 scripts/album-service.py status`. Open the printed address, sign in
 The [service rehearsal](reference/checks.md) on GitHub checks the per-user job on a disposable Mac and Linux runner. It reloads the job through the operating system. Still verify a real reboot, sign-in or pre-login mode, drive access and device trust on the computer that will host the album.
 
 ## Update
+
+### What happens during an update
+
+The command prints the phase, file counts, bytes, elapsed time and the duration of the pause. The byte estimate can change while the album is online. No photo paths are printed by the progress meter.
+
+- **Version only.** After one full upgrade to this installer, if the staged album and service code are byte-identical except for the version literal, release notes and changelog, the command can update the version and plain-text notes while the album stays online. It verifies both over the local connection. A failed check restores the preceding display information. The running code ID stays the same. `status` also prints the display revision. Stop and start preserve it. Check out the earlier reviewed revision and run update to put its version back.
+- **Full update.** A code or reader-mode change, a proxy change, a missing reader-mode record, or `update --full` uses the full procedure. Keep using the same reader options as on install. During preparation, originals, image copies and archived media are copied to private temporary storage beside the live album. After draining requests, the service walks the stopped data again and compares SHA-256 hashes. It recopies changed files, adds new files, omits deleted files and always copies and verifies the stopped database. A failed copy restarts the previous service. A failed activation restores the verified snapshot. Keep the separate backup and the same free space as before.
+
+### When nginx fronts the album
+
+The local proxy backend returns **503** and `Retry-After: 10` during the stopped copy and while testing a staged release. There can be gaps between listeners, including during startup or recovery. The album cannot answer while no process owns the port. To cover those gaps as well, add these directives to the **existing album proxy location** and add the named location next to it in the same dedicated server block. Keep all existing access restrictions, forwarded headers, TLS settings and upload limits. Do not retry writes automatically.
+
+```nginx
+# Inside the existing album proxy location
+proxy_intercept_errors on;
+error_page 502 503 504 =503 @ourdays_unavailable;
+
+# In the enclosing server block, alongside the proxy location
+location @ourdays_unavailable {
+    default_type application/json;
+    add_header Retry-After 10 always;
+    add_header Cache-Control no-store always;
+    return 503 '{"error":"Album temporarily unavailable"}';
+}
+```
+
+Check any inherited `add_header` rules on the named location. Keep the previous configuration, test with `nginx -t`, and reload only if the check succeeds. On an isolated test instance stop the upstream briefly. Check a read through the proxy for 503, Retry-After and no-store, then restart and verify a normal response. To revert, restore the previous nginx configuration, test and reload. The installer does not change nginx. An unavailable upstream can also indicate a real outage. Investigate if the service does not resume.
+
+See the nginx references on [intercepting upstream errors](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_intercept_errors), [named error handlers](https://nginx.org/en/docs/http/ngx_http_core_module.html#error_page) and [response headers](https://nginx.org/en/docs/http/ngx_http_headers_module.html#add_header).
+
+### Full update and recovery
 
 Arrange an idle period. Verify a separate restorable backup. Check out the reviewed target commit, review changes to dependencies and run the update command above. It stages the release before interrupting the album. Before pausing the album the installer adds up its files and checks free space beside the album. If there is too little space, it prints the required and available bytes and leaves the album running. Keep extra room for filesystem overhead and concurrent writes. A later copy failure still brings the previous service back.
 

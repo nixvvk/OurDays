@@ -72,6 +72,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Keep updates visible and recoverable
+- **What:** Full updates stage media online and report progress. Compatible label-only changes leave the service running. The proxy listener signals temporary unavailability and readers can retry.
+- **Why:** Administrators need to see when the service will pause and whether recovery worked.
+- **Checked:** Synthetic updates, changed media, simulated failure and rollback, temporary proxy responses and bilingual read retries.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Review every page of rotation suggestions
 - **What:** Rotate photos offers navigation above and below each page. Save changes applies hand-adjusted previews across pages together. Leaving with unsaved edits shows a warning.
 - **Why:** Only the first 24 suggestions were reachable. Preview changes were easy to lose.

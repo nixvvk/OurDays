@@ -92,7 +92,7 @@ An event opens in a dialog with a hero image, the title, date range and place. I
 
 ### Viewer
 
-The viewer shows the preview first and swaps in the full-size image when it has loaded, and loads the next photo ahead. Next and previous wrap around. The keyboard arrows and a swipe on a touch screen move. The key `F` toggles the heart. The caption shows position, date and year. A download button and a heart button are in the corner when the service offers them.
+The viewer shows the preview first and swaps in the full-size image when it has loaded, and loads the next photo ahead. During a temporary service outage, it keeps the preview and retries the current full-size photo for a limited time. Closing the viewer or changing photos stops retries. Next and previous wrap around. The keyboard arrows and a swipe on a touch screen move. The key `F` toggles the heart. The caption shows position, date and year. A download button and a heart button are in the corner when the service offers them.
 
 Photos tucked behind a series' shown photo are skipped when moving through an event. They appear when the series window is opened on purpose.
 

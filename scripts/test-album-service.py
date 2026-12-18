@@ -100,6 +100,22 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             self.assertFalse(self.folder.exists())
         register.assert_not_called()
 
+    def test_first_install_still_uses_runtime_staging(self):
+        import runpy
+        cli = ROOT / "scripts/album-service.py"
+        for flags in ([], ["--manual-readers"]):
+            with (patch.object(manager, "install", side_effect=StopIteration) as install,
+                  patch.object(Path, "home", return_value=self.base),
+                  patch.object(sys, "argv", [str(cli), "install", "--family", str(FAMILY),
+                                             "--port", str(self.port), *flags]),
+                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(sys, "path", sys.path.copy())):
+                with self.assertRaises(StopIteration):
+                    runpy.run_path(str(cli))["main"]()
+                prepare = install.call_args.kwargs["prepare"]
+                self.assertIs(prepare.func, manager.stage)
+                self.assertEqual(prepare.keywords, {"manual_readers": bool(flags)})
+
     def test_only_hashed_wheels_from_staged_release(self):
         with patch.object(manager.subprocess, "run") as process:
             manager.install_images(Path(sys.executable), self.base)
@@ -182,6 +198,129 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         write(self.root / "stopped.json", "prior-nonce")
         with self.assertRaisesRegex(RuntimeError, "Stop unconfirmed"):
             manager.Manager(self.root, timeout=.1).pause()
+
+    def test_only_version_and_notes_can_change_while_running(self):
+        import re
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        service = manager.Manager(self.root)
+        prior_job = read(service.job)
+        active = self.root / "releases/first"
+        source = self.root / "releases/candidate"
+        shutil.copytree(active, source)
+        file = source / "album/hosting/shared_edits.py"
+        file.write_bytes(re.sub(rb"(?m)^ALBUM_VERSION='[^']+'", b"ALBUM_VERSION='0.0.1-test.1'", file.read_bytes()))
+        notes = source / "album/dist/known-limits.txt"
+        notes.write_bytes(b"Fictional test notes")
+        self.assertIsNone(manager.metadata.compatible(active, source, False))
+        write(active / "reader-mode.json", False)
+        self.assertIsNone(manager.metadata.compatible(active, source, True))
+        expected = manager.metadata.compatible(active, source, False)
+        self.assertEqual(expected["version"], "0.0.1-test.1")
+        with patch.object(manager, "extract", return_value=source), patch.object(
+                service, "pause", side_effect=AssertionError("paused")), patch.object(
+                manager, "prepare_runtime", side_effect=AssertionError("installed")):
+            manager.update_checkout(service)
+        self.assertEqual(read(service.job), prior_job)
+        self.assertEqual(read(active / "display.json"), expected)
+        self.assertFalse(source.exists())
+        self.assertEqual(manager.probe(dict(self.config, _display=expected), "first"), (1, 1))
+        service.stop()
+        service.start()
+        self.assertEqual(manager.probe(dict(self.config, _display=expected), "first"), (1, 1))
+        versions = []
+        def reject(info):
+            versions.append(info["version"])
+            if info != expected:
+                raise RuntimeError("unverified")
+        with self.assertRaisesRegex(RuntimeError, "unverified"):
+            manager.metadata.apply(active, dict(expected, version="0.0.1-test.2"), reject)
+        self.assertEqual(versions, ["0.0.1-test.2", "0.0.1-test.1"])
+        self.assertEqual(read(active / "display.json"), expected)
+        shutil.copytree(active, source)
+        for part in ("album/home_album.py", "album/dist/index.html", "scripts/home_service/runner.py",
+                     "album/hosting/shared_edits.py"):
+            target = source / part
+            before = target.read_bytes()
+            target.write_bytes(before + b"\n")
+            self.assertIsNone(manager.metadata.compatible(active, source, False), part)
+            target.write_bytes(before)
+        with patch.object(manager, "extract", return_value=source), patch.object(
+                manager, "prepare_runtime") as prepare, patch.object(service, "update") as update:
+            manager.update_checkout(service, full=True)
+            manager.update_checkout(service, proxy_url="https://photos.example.org")
+            self.assertEqual(prepare.call_count, 2)
+            self.assertEqual(update.call_count, 2)
+
+    def test_warm_media_is_not_authoritative(self):
+        import os
+        from contextlib import redirect_stdout
+        originals = self.folder / "uploads/originals"
+        originals.mkdir(parents=True)
+        changed = originals / "changed.jpg"
+        removed = originals / "removed.jpg"
+        kept = originals / "kept.jpg"
+        for file in (changed, removed, kept):
+            file.write_bytes(b"before")
+        dbfile = self.folder / "album.sqlite3"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.execute("CREATE TABLE example(title TEXT)")
+        cache = self.base / "warm"
+        before = self.base / "copy"
+        output = io.StringIO()
+        with redirect_stdout(output):
+            total, media = manager.recovery.plan(self.folder)
+            manager.recovery.warm(self.folder, cache, media)
+            self.assertFalse((cache / "album.sqlite3").exists())
+            old = changed.stat()
+            changed.write_bytes(b"latest")
+            os.utime(changed, ns=(old.st_atime_ns, old.st_mtime_ns))
+            removed.unlink()
+            (originals / "new.jpg").write_bytes(b"new")
+            with closing(sqlite3.connect(dbfile)) as db, db:
+                db.execute("INSERT INTO example VALUES('latest')")
+            manager.snapshot(self.folder, before, total, cache)
+        copied = before / "uploads/originals"
+        self.assertEqual((copied / "changed.jpg").read_bytes(), b"latest")
+        self.assertFalse((copied / "removed.jpg").exists())
+        self.assertEqual((copied / "new.jpg").read_bytes(), b"new")
+        self.assertEqual((copied / "kept.jpg").read_bytes(), b"before")
+        self.assertFalse(os.path.samefile(copied / "kept.jpg", kept))
+        with closing(sqlite3.connect(before / "album.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT title FROM example").fetchone(), ("latest",))
+        self.assertIn("Online", output.getvalue())
+        self.assertIn("Paused", output.getvalue())
+        self.assertNotIn("changed.jpg", output.getvalue())
+        self.assertNotIn(str(self.folder), output.getvalue())
+
+    def test_proxy_update_responds_while_copying_then_resumes(self):
+        self.config["proxy_url"] = "https://photos.example.org"
+        manager.install(self.root, self.config, FAMILY, False, self.prepare, self.start)
+        self.release("second")
+        service = manager.Manager(self.root)
+        real_snapshot = manager.snapshot
+        real_warm = manager.recovery.warm
+        def during_warm(*args):
+            self.assertEqual(manager.probe(self.config, "first"), (1, 1))
+            real_warm(*args)
+        def during_copy(*args):
+            for path in ("/api/admin/imports/progress", "/uploads/example.jpg"):
+                with closing(http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)) as client:
+                    client.request("GET", path)
+                    with client.getresponse() as result:
+                        self.assertEqual(result.status, 503)
+                        self.assertEqual(result.getheader("Retry-After"), "10")
+                        self.assertEqual(result.getheader("Cache-Control"), "no-store")
+                        self.assertEqual(json.loads(result.read()), {"error": "Album maintenance"})
+            real_snapshot(*args)
+        with patch.object(manager.recovery, "warm", side_effect=during_warm), patch.object(
+                manager, "snapshot", side_effect=during_copy):
+            service.update("second")
+        self.assertEqual(manager.probe(self.config, "second"), (1, 1))
+        with patch.object(manager.recovery, "warm", side_effect=OSError("no space")):
+            with self.assertRaisesRegex(OSError, "no space"):
+                service.update("first")
+        self.assertEqual(manager.probe(self.config, "second"), (1, 1))
+        self.assertFalse(list(self.base.glob(".ourdays-recovery-*")))
 
     def test_refuse_mount_before_touching_data(self):
         self.folder.mkdir()
@@ -556,6 +695,7 @@ def build(*args, **kwargs):
             with client.getresponse() as result:
                 self.assertEqual(result.status, 503)
                 self.assertEqual(result.getheader("Connection"), "close")
+                self.assertEqual(result.getheader("Retry-After"), "10")
                 self.assertEqual(json.loads(result.read()), {"error": "Album maintenance"})
         service.request("active", "first")
         self.release("second")
