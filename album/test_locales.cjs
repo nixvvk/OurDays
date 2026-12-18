@@ -634,6 +634,39 @@ for(const lang of ['en','uk']){
   assert.equal(node('#admin-homes').hidden,true);
  });
 
+ test(lang+' a turn is a preview until saved and undo compares with the saved angle',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/data-tool="turns"/);
+  assert.match(html,lang==='uk'?/Запропоновані повороти/:/Suggested rotations/);
+  const fields=new Map(),calls=[];
+  ctx.document.querySelector=k=>{
+   if(!fields.has(k))fields.set(k,{hidden:false,disabled:false,textContent:'',value:''});
+   return fields.get(k);
+  };
+  const img={style:{},naturalWidth:80},save={};
+  const card={dataset:{},querySelector:k=>k==='img'?img:save,querySelectorAll:()=>[]};
+  ctx.api=async(url,data)=>calls.push({url,data});
+  ctx.toast=()=>{};
+  ctx.refreshTurns=async()=>{};
+  ctx.previewTurn(card,-1);
+  assert.equal(img.style.transform,'rotate(270deg)');
+  assert.equal(save.disabled,false);
+  assert.equal(calls.length,0);
+  ctx.previewTurn(card,0);
+  assert.equal(save.disabled,true);
+  img.naturalWidth=0;
+  ctx.previewTurn(card,1);
+  assert.equal(save.disabled,true);
+  const view=vm.runInContext('turnView={manual:false}',ctx);
+  await ctx.saveTurn(view,'photo-a',0,3);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{url:'/api/admin/turns',data:{action:'save',photo:'photo-a',before:0,turn:3}}]);
+  assert.equal(fields.get('#turn-undo').hidden,false);
+  const undo=view.last;
+  await ctx.saveTurn(view,undo.photo,undo.before,undo.turn,true);
+  assert.equal(calls[1].data.before,3);
+  assert.equal(calls[1].data.turn,0);
+  assert.equal(fields.get('#turn-undo').hidden,true);
+ });
  test(lang+' fix dates previews stack counts before apply, supports year-only and unknown, and undoes',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="dates"/);

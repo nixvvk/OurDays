@@ -459,6 +459,18 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-page fieldset,.account-form,.held-group,#series-intro,.stack-row,.admin-page .admin-event{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
 .home-row-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
 .homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}
+#admin-turns [hidden]{display:none!important}
+#admin-turns .turn-check{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.turn-check small{display:block;color:var(--muted);margin-top:5px}
+#turn-grid{grid-template-columns:repeat(auto-fill,minmax(min(272px,100%),1fr));gap:18px;margin-top:12px}
+#turn-grid img{object-fit:contain;cursor:default}
+#turn-grid .admin-photo-body{padding:12px;gap:10px}
+.turn-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#turn-grid .turn-actions button{flex:1;min-width:76px;min-height:42px;font-size:14px;white-space:normal}
+.turn-arrow{font-size:20px;vertical-align:middle}
+#turn-grid [data-delta]{background:var(--surface-tabs);border-radius:8px}
+#turn-error{color:var(--danger)}
+#turn-pages{justify-content:space-between}
 #admin-dates [hidden]{display:none!important}
 #dates-guide .task-links{margin:8px 0 16px}
 #dates-photos .admin-photo img{object-fit:contain}

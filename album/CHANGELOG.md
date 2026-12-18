@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-18 — Review photo orientation
+- **What:** Administrators can check thumbnails for sideways or upside-down faces and correct the display of any visible album photo. Review one suggestion at a time or browse by year and event. Only saved choices affect the album and TV.
+- **Why:** Scans and older pictures can arrive with no reliable orientation tag. The original files stay intact.
+- **Checked:** Synthetic images and detector results, permissions, visibility changes, stale edits, original preservation and both languages. No real library or live model test.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Review old family prints before sharing
 - **What:** Sort imports suggests undated black-and-white and sepia prints with a detected face. Administrators can review other undated imports, approve selected photos without names, and add names later. The album shows an Old photos shortcut before the years. Fix dates starts with undated pictures across events, with a separate option to browse by year.
 - **Why:** Scans may have neither a date nor a known name. A suggestion or a face confirmation alone must keep an undated folder import private.

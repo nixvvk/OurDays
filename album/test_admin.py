@@ -5719,6 +5719,118 @@ class HeldInboxTests(AdminBase):
    result['faces'][0]['eligible']='ben'
   return live,key,b,c,source,result,install
 
+ def test_rotation_is_visible_in_year_without_changing_original_or_releasing_holds(self):
+  from test_uploads import photo
+  from PIL import Image
+  route='/api/admin/turns'
+  raw=photo(4);event,key=self.publish(raw)
+  ident=key[7:]
+  _,waiting=self.send(photo(6))
+  save=dict(action='save',photo=key,turn=1,before=0)
+  for body in (None,save,dict(action='start')):
+   self.assertEqual(self.request(route,body)[0],401)
+  self.login()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:db.execute('INSERT OR REPLACE INTO photo_focus VALUES(?,?,?)',(key,.2,.3))
+  self.assertEqual(self.request(route,dict(save,photo='upload-'+waiting))[0],404)
+  self.assertEqual(self.request(route,dict(save,turn=True))[0],400)
+  self.assertEqual(self.request(route,dict(save,turn=4))[0],400)
+  def current():
+   return next(p for e in self.request('/api/library/year/2025')[1]['events'] for p in e['photos'] if p['id']==key)
+  before=current()
+  initial=self.request(before['src'],raw=True)[1]
+  self.assertEqual(self.request(route,save),(200,dict(ok=True,turn=1)))
+  self.assertEqual(self.request(route,save)[0],409)
+  p=current()
+  self.assertEqual((p['width'],p['height'],p['focus']),(320,480,[.7,.2]))
+  self.assertEqual(self.server.uploads.original(ident).read_bytes(),raw)
+  for field in ('src','thumb','preview'):
+   code,data=self.request(p[field],raw=True)
+   self.assertEqual(code,200)
+   with Image.open(io.BytesIO(data)) as im:
+    if field=='src':self.assertEqual(im.size,(320,480))
+  self.assertEqual(self.request(route,dict(save,before=1,turn=0))[0],200)
+  self.assertEqual(current()['src'],before['src'])
+  self.assertEqual(self.request(before['src'],raw=True)[1],initial)
+  self.assertEqual(self.request(p['src'],raw=True)[0],404)
+  self.assertEqual(self.request(route,save)[0],200)
+  admin.hide({key})
+  self.assertEqual(self.request(p['src'],raw=True)[0],404)
+  self.assertEqual(self.request(route,dict(save,before=1,turn=0))[0],404)
+  self.assertEqual(self.request(route)[1]['changed'],0)
+  self.assertEqual(self.request('/api/upload-media/'+waiting+'/full',raw=True)[0],404)
+
+ def test_rotation_check_is_optional_and_never_changes_a_photo(self):
+  from types import SimpleNamespace
+  from hosting import photo_turns
+  route='/api/admin/turns'
+  self.login()
+  store=self.server.uploads
+  self.hide(['photo-c'])
+  review=self.server.admin.turns
+  self.assertFalse(self.request(route)[1]['available'])
+  self.assertEqual(self.request(route,dict(action='start'))[0],400)
+  def wait():
+   for _ in range(150):
+    state=self.request(route)[1]
+    if state['state'] not in ('running','stopping'):return state
+    time.sleep(.015)
+   self.fail('rotation check did not stop')
+  with patch.dict(store.processing_handlers,faces=SimpleNamespace(reader=object())):
+   with patch.object(photo_turns,'detect',side_effect=lambda r,p:[3]*len(p)):
+    self.assertEqual(self.request(route,dict(action='start'))[0],200)
+    state=wait()
+    self.assertEqual((state['state'],state['checked'],state['changed']),('done',2,0))
+    self.assertEqual({p['id'] for p in state['suggestions']},{'photo-a','photo-b'})
+    self.assertEqual(self.request('/api/rotated/photo-a/3/full',raw=True)[0],404)
+    self.assertEqual(self.request(route,dict(action='save',photo='photo-a',turn=0,before=0))[0],200)
+    self.assertEqual(self.request(route,dict(action='start'))[0],200)
+    self.assertEqual([p['id'] for p in wait()['suggestions']],['photo-b'])
+   self.assertEqual(self.request(route,dict(action='save',photo='photo-b',turn=2,before=0))[0],200)
+   self.assertEqual(self.request('/api/rotated/photo-b/2/full',raw=True)[0],200)
+   self.assertEqual(self.request(route)[1]['remaining'],0)
+   self.hide(['photo-b','photo-c'],revision=1)
+   self.assertEqual(self.request('/api/rotated/photo-b/2/full',raw=True)[0],404)
+
+ def test_rotation_handles_detector_failure_and_stop_without_editing(self):
+  from types import SimpleNamespace
+  from hosting import photo_turns
+  review=self.server.admin.turns
+  reader=object()
+  with patch.dict(self.server.uploads.processing_handlers,faces=SimpleNamespace(reader=reader)):
+   with patch.object(photo_turns,'detect',side_effect=OSError):
+    review.run(reader)
+   self.assertEqual(review.state()['state'],'failed')
+   with patch.object(photo_turns,'BATCH',1),patch.object(photo_turns,'detect',side_effect=lambda r,p:review.stop() or [0]) as check:
+    review.status='running'
+    review.run(reader)
+   self.assertEqual(review.state()['state'],'stopped')
+   self.assertEqual(check.call_count,1)
+   self.assertEqual(review.state()['changed'],0)
+   self.assertEqual(review.state()['remaining'],0)
+   self.assertEqual(review.state()['checked'],1)
+
+ def test_rotation_detector_abstains_on_weak_ambiguous_or_already_upright_faces(self):
+  from recognition import turns
+  self.assertEqual(turns.suggest([0,.87,0,0]),0)
+  self.assertEqual(turns.suggest([.8,.99,0,0]),0)
+  self.assertEqual(turns.suggest([0,.97,.94,0]),0)
+  for n in (1,2,3):
+   scores=[0]*4;scores[n]=.91
+   self.assertEqual(turns.suggest(scores),n)
+  row=[0,0,60,80,10,20,40,20,25,40,12,56,38,56,.95]
+  self.assertEqual(turns.upright(row),.95)
+  # A clockwise rotation is applied once per step. No identity model is used.
+  from types import SimpleNamespace
+  class Finder:
+   def setInputSize(self,size):self.size=size
+   def detect(self,image):return None,[row] if image.angle==1 else None
+  def rotate(image,code):return SimpleNamespace(shape=(200,320,3),angle=image.angle+1)
+  cv=SimpleNamespace(rotate=rotate,ROTATE_90_CLOCKWISE=1)
+  self.assertEqual(turns.check(cv,Finder(),SimpleNamespace(shape=(320,200,3),angle=0)),1)
+  row[11]=10
+  self.assertEqual(turns.upright(row),0)
+
  def archive_prints(self):
   import struct
   from PIL import Image,ImageDraw
