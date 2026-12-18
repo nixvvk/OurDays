@@ -183,6 +183,7 @@ class Store:
   db.execute('CREATE TABLE IF NOT EXISTS person_birthday(member TEXT PRIMARY KEY, born TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS person_choice(face INTEGER PRIMARY KEY,photo TEXT NOT NULL,action TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,prior TEXT NOT NULL)')
   db.execute("CREATE UNIQUE INDEX IF NOT EXISTS person_once ON person_choice(photo,member) WHERE action='confirm'")
+  db.execute("CREATE UNIQUE INDEX IF NOT EXISTS pet_once ON person_choice(photo,member) WHERE action='pet'")
   # Rejecting one suggestion is independent of confirming a relative or dismissing a visitor.
   db.execute('CREATE TABLE IF NOT EXISTS person_exclusion(face INTEGER NOT NULL,photo TEXT NOT NULL,member TEXT NOT NULL,batch INTEGER NOT NULL,PRIMARY KEY(face,member))')
   # Only the offline planner may create a review draw. It cannot grant naming rights.
@@ -367,25 +368,28 @@ class Store:
   approved=self.approved_names(db)
   if approved:
    approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
-   approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action!='confirm'"))
+   approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action NOT IN ('confirm','pet')"))
   return approved
  def confirmed_names(self,events):
   # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
    rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+   pets=[]
    if getattr(self,'recognition_block',None):rows=[]
    else:
+    pets=db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
     try:from . import face_audit
     except ImportError:import face_audit
     rows.extend(face_audit.visible_assignments(db,events,rows))
    approved=self.visible_approved_names(db)
-  if not rows and not approved:return events
+  if not rows and not pets and not approved:return events
   cfg=self.site_settings()
   source=cfg['site']['sourceLanguage']
   members={m['id']:m for m in cfg['members'] if m.get('kind')!='pet'}
   additions={}
   people={m['id']:m for m in cfg['members']}
-  for k,m in sorted(approved | {(k,m) for k,m in rows if m in members}):
+  pet_tags={(k,m) for k,m in pets if m in people and m not in members}
+  for k,m in sorted(approved | pet_tags | {(k,m) for k,m in rows if m in members}):
    if m in people:additions.setdefault(k,[]).append(people[m])
   for event in events:
    for photo in event.get('photos',[]):
@@ -1475,6 +1479,7 @@ class PeopleReview:
   if self.base_key==key:return
   settings=self.store.site_settings()
   self.members={m['id']:m for m in settings['members'] if m.get('kind')!='pet'}
+  self.pets={m['id']:m for m in settings['members'] if m.get('kind')=='pet'}
   source=settings['site']['sourceLanguage']
   aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
   visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden}
@@ -1556,7 +1561,7 @@ class PeopleReview:
   # Limit short setup across both entry points. Switching to one person
   # must not start another five rounds after five family rounds for them.
   if self.second:
-   targets.update(m for _,m,ids,_ in self.cards['next'] if m and any(quality.get(i,0)<.70 for i in ids))
+   targets.update(m for _,m,ids,_ in self.cards['next'] if m in self.members and any(quality.get(i,0)<.70 for i in ids))
   prior=self.family_rounds.get(focus,0) if focus else 0
   limit=max(0,self.MAX_ROUNDS-prior)
   if focus:targets={focus} if current<=limit else set()
@@ -1639,7 +1644,7 @@ class PeopleReview:
    choices={i:(action,m,batch,actor,prior) for i,action,m,batch,actor,prior in db.execute(
     'SELECT face,action,member,batch,actor,prior FROM person_choice ORDER BY rowid') if i in self.frames}
    excluded={(i,m) for i,p,m in db.execute('SELECT face,photo,member FROM person_exclusion')
-             if i in self.frames and self.frames[i][0]==p and m in self.members}
+             if i in self.frames and self.frames[i][0]==p and (m in self.members or m in self.pets)}
    steps=db.execute('SELECT batch,round,action,target FROM person_round_step ORDER BY batch').fetchall()
    self.family_rounds=dict(db.execute("SELECT target,count(distinct round) FROM person_round_step WHERE action!='advance' AND target!='' GROUP BY target"))
    self.focus_rounds=dict(db.execute("SELECT target,count(distinct round) FROM person_focus_step WHERE action!='advance' GROUP BY target"))
@@ -1651,11 +1656,22 @@ class PeopleReview:
    held_groups={i:(a,m) for i,a,m in db.execute('SELECT face,action,member FROM person_other')}
    reserved={i for i, in db.execute('SELECT face FROM person_system UNION SELECT face FROM person_rejected UNION SELECT face FROM person_forgotten')}
    proposals={}
-   if self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,):
+   current=self.second and db.execute('SELECT ready=revision AND active=? FROM people_generation',(self.generation,)).fetchone()==(1,)
+   if current:
     proposals={i:(m,s) for i,m,s in db.execute('SELECT face,member,strength FROM people.proposal')}
    votes={}
+   pet_votes={}
    for ref,(action,m,_,_,_) in choices.items():
-    if ref in held or action not in ('confirm','dismiss') or m in self.ineligible[self.frames[ref][0]]:continue
+    if action=='pet' and m in self.pets and (not self.second or current):
+     # Only an explicit, still-visible pet decision may supply a pet hint.
+     # The original reader has anonymous links. New ones are computed
+     # separately for pets when the local review index is refreshed.
+     for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.55',(ref,)):
+      if target in self.frames and self.frames[ref][0]!=self.frames[target][0]:
+       scores=pet_votes.setdefault(target,{})
+       scores[m]=max(scores.get(m,0),score)
+     continue
+    if self.second or ref in held or action not in ('confirm','dismiss') or m in self.ineligible[self.frames[ref][0]]:continue
     for target,score in db.execute('SELECT query,score FROM people.edge WHERE ref=? AND score>=.5',(ref,)):
      if target not in self.frames:continue
      # Re-score the local links from explicit examples on every decision.
@@ -1665,14 +1681,14 @@ class PeopleReview:
      support[event]=max(support.get(event,0),score)
   confirmed={}
   for face,(act,m,*_) in choices.items():
-   if act=='confirm':confirmed.setdefault(self.frames[face][0],set()).add(m)
+   if act in ('confirm','pet'):confirmed.setdefault(self.frames[face][0],set()).add(m)
   touched={self.frames[i][1] for i in choices}
   groups={}
   counts={'next':0,'later':0,'done':0}
   quality={}
   for i,(photo,cluster) in self.frames.items():
    selected=choices.get(i)
-   if selected and selected[0] in ('confirm','dismiss'):
+   if selected and selected[0] in ('confirm','pet','dismiss'):
     key=('done',selected[1],selected[2])
     groups.setdefault(key,[]).append((i,'saved'))
     continue
@@ -1689,7 +1705,7 @@ class PeopleReview:
     refs,score,gap=self.hints[i]
     # A rejected name cannot serve as library evidence for another face.
     # An explicit confirmation still takes precedence over a library tag.
-    names={'' if k in held else choices[k][1] if k in choices and choices[k][0] in ('confirm','dismiss')
+    names={'' if k in held else choices[k][1] if k in choices and choices[k][0] in ('confirm','pet','dismiss')
            else '' if (k,self.anchors[k]) in excluded else self.anchors[k] for k in refs}
     if len(names)==1 and names=={self.anchors[refs[0]]} and all(self.anchors[k] in names for k in refs):
      suggestion=self.anchors[refs[0]]
@@ -1715,6 +1731,12 @@ class PeopleReview:
    if (i,suggestion) in excluded or suggestion not in self.members or suggestion in confirmed.get(photo,()) or suggestion in self.ineligible[photo]:
     suggestion='';reason='unknown'
    if not selected and sure and suggestion and suggestion in self.tagged[photo]:continue
+   if not suggestion and i in pet_votes and i not in votes and i not in proposals and i not in self.hints and i not in self.anchors:
+    ranked=sorted(pet_votes[i].items(),key=lambda x:-x[1])
+    pet,score=ranked[0]
+    if (score>=.65 and (len(ranked)==1 or score-ranked[1][1]>=.10)
+        and (i,pet) not in excluded and pet not in confirmed.get(photo,())):
+     suggestion=pet;reason='confirmed'
    view='later' if selected and selected[0]=='later' else 'next'
    groups.setdefault((view,suggestion,cluster),[]).append((i,reason))
   cards={v:[] for v in counts}
@@ -1838,6 +1860,10 @@ class PeopleReview:
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
            'counts':self.counts,'checks':checks,'waitingIndex':self.waiting_index,'examples':stats,'undo':batch,'card':None,'guided':guided}
+   if self.pets:
+    result['pets']={k:dict(name=m['name'],examples=0) for k,m in self.pets.items()}
+    for action,m,*_ in self.choices.values():
+     if action=='pet' and m in self.pets:result['pets'][m]['examples']+=1
    if view=='discover':
     start=offset//12*12
     result['groups']=[{'offset':k,'face':str(row[2][0]),'count':len(row[2]),'events':row[0][0]}
@@ -1884,8 +1910,9 @@ class PeopleReview:
      # A whole-card action is never inferred from an empty or partial selection.
      if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
      if len(ids)!=len(state['card']['faces']):raise FileExistsError()
+   pet=action=='confirm' and isinstance(member,str) and member in self.pets and view in ('next','later','guided','discover')
    if action=='confirm':
-    if not isinstance(member,str) or member not in self.members:raise ValueError('Invalid name')
+    if not pet and (not isinstance(member,str) or member not in self.members):raise ValueError('Invalid name')
     photos={self.frames[i][0] for i in ids}
     if len(photos)!=len(ids) or any(member in self.confirmed.get(k,()) for k in photos):raise ValueError('Invalid name')
    elif action!='reject':member=''
@@ -1928,7 +1955,7 @@ class PeopleReview:
     elif view=='focus':
      db.execute('INSERT INTO person_focus_step VALUES(?,?,?,?)',
                 (batch,state['guided']['number']+int(action=='advance'),action,person))
-    elif view=='guided':
+    elif view=='guided' and not pet:
      advance=action=='advance'
      target='' if advance else state['card']['member']
      db.execute('INSERT INTO person_round_step VALUES(?,?,?,?)',
@@ -1936,7 +1963,7 @@ class PeopleReview:
     for i in ids:
      prior=self.choices.get(i)
      db.execute('DELETE FROM person_choice WHERE face=?',(i,))
-     new=action
+     new='pet' if pet else action
      if action=='reopen':new='next'
      if action=='reject':
       db.execute('INSERT INTO person_exclusion VALUES(?,?,?,?)',(i,self.frames[i][0],member,batch))
@@ -1946,7 +1973,7 @@ class PeopleReview:
       if not prior[4]:continue
       new=prior[4]
      db.execute('INSERT INTO person_choice VALUES(?,?,?,?,?,?,?,?)',
-      (i,self.frames[i][0],new,member if new=='confirm' else '',batch,actor,stamp,prior[0] if prior and action not in ('undo','reopen') else ''))
+      (i,self.frames[i][0],new,member if new in ('confirm','pet') else '',batch,actor,stamp,prior[0] if prior and action not in ('undo','reopen') else ''))
    self.queue_key=None
    return self.state(view,person,offset)
 
@@ -2213,6 +2240,8 @@ class Admin:
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
+   pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
+   if pets-{m['id'] for m in members if m.get('kind')=='pet'}:raise ValueError('Reopen the confirmed pet faces first.')
    if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   return live,old,prior,birthdays,members

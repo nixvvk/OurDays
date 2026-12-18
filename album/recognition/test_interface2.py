@@ -41,6 +41,18 @@ class InterfaceTests(unittest.TestCase):
         del self.data['rule']['wideReview']
         self.assertEqual(result(.55, .30), ('ask', None))
 
+    def test_pet_gallery_is_independent_and_ambiguous_names_are_withheld(self):
+        baseline = self.check(saved('one', '84'))
+        result = self.check(saved('one', '84', pet=0))
+        self.assertIn([['89', 0], 'one', 1.0], result['petLinks'])
+        self.assertEqual(result['people'], baseline['people'])
+        self.assertEqual(result['cards'], baseline['cards'])
+        self.assertTrue(all(int(k[0]) % 5 == 4 and k[0] != '84'
+                            for k, _, _ in result['petLinks']))
+        self.assertEqual(self.check(saved('one', '84', pet=0),
+                                    saved('two', '89', pet=1))['petLinks'], [])
+        self.assertNotIn('petLinks', self.check())
+
     def test_failed_picture_has_no_candidate_but_keeps_its_saved_position_unplaced(self):
         self.readings['80'] = []
         self.shape['80'] = (None, None)

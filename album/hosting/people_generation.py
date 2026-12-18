@@ -112,7 +112,9 @@ def build(db, database, readings, source, output, token):
         CREATE TABLE face(id INTEGER PRIMARY KEY,photo REFERENCES image(photo) ON DELETE CASCADE,
                           x,y,w,h,strong,vector,cluster,sample,uncertain,eligible,example);
         CREATE INDEX by_picture ON face(photo);
-        CREATE TABLE edge(query,ref,score);
+        CREATE TABLE edge(query REFERENCES face(id) ON DELETE CASCADE,
+                          ref REFERENCES face(id) ON DELETE CASCADE,score);
+        CREATE INDEX by_reference ON edge(ref);
         CREATE TABLE hint(query,ref,score,gap);
         CREATE TABLE proposal(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,strength);
         CREATE TABLE summary(data);
@@ -140,6 +142,9 @@ def build(db, database, readings, source, output, token):
     claimed = {(r['photo'],r['index']):r for r in output['faces']}
     if len(claimed) != len(output['faces']) or groups.keys()-claimed.keys():
         raise ValueError
+    pet_refs = {s['id'] for s in source.data['saved'] if 'pet' in s}
+    links = {tuple(key):(ref,score) for key,ref,score in output.get('petLinks',())}
+    edges = []
     seen = set()
     with closing(sqlite3.connect(readings.absolute().as_uri()+'?mode=ro',uri=True)) as inp:
         for p, version, raw in inp.execute('SELECT photo,stamp,faces FROM readings'):
@@ -167,11 +172,18 @@ def build(db, database, readings, source, output, token):
                 db.execute('INSERT INTO face VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,?)',
                            (ident,p,x-w/2,y-h/2,w,h,int(item['strong']),groups.get(key,-ident),*display.get(key,(-1,0)),
                             targets.get(key),row.get('person')))
+                if key in links:
+                    ref, score = links.pop(key)
+                    if (ref not in pet_refs or row['saved'] or key in candidates
+                            or row.get('person') or row.get('eligible') or not .65 <= score <= 1.001):
+                        raise ValueError
+                    edges.append((ident,saved[ref],score))
                 if key in candidates:
                     strength = (row.get('suggestion') or {}).get('strength','ask')
                     db.execute('INSERT INTO proposal VALUES(?,?,?)',(ident,candidates[key],strength))
-    if seen != source.files.keys() or claimed:
+    if seen != source.files.keys() or claimed or links:
         raise ValueError
+    db.executemany('INSERT INTO edge VALUES(?,?,?)',edges)
 
 
 def activate(people, legacy=False):

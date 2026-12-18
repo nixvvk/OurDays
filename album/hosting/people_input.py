@@ -21,12 +21,12 @@ def stamp(path):
     return f'{stat.st_size}-{stat.st_mtime_ns}'
 
 
-def answers(db, photos, members, files):
+def answers(db, photos, members, files, pets):
     positions = {}
     blocked, conflicts = set(), set()
     confirmed, refused = {}, {}
     rows = db.execute("""WITH decisions AS (
-        SELECT face,photo,action,member,batch FROM person_choice WHERE action IN ('confirm','dismiss')
+        SELECT face,photo,action,member,batch FROM person_choice WHERE action IN ('confirm','dismiss','pet')
         UNION ALL SELECT face,photo,'exclude',member,batch FROM person_exclusion
         UNION ALL SELECT face,photo,'exclude',member,0 FROM person_rejected)
         SELECT d.photo,d.action,d.member,d.batch,s.id,s.x,s.y,s.size,s.width,s.height,s.revision
@@ -34,7 +34,7 @@ def answers(db, photos, members, files):
         LEFT JOIN person_face s ON s.id=l.saved AND s.photo=l.photo AND s.convention='upright-center-long-v1'
         ORDER BY d.photo,s.id,d.action,d.member""")
     for p, action, member, batch, saved, x, y, size, w, h, revision in rows:
-        if p not in photos or (action != 'dismiss' and member not in members):
+        if p not in photos or (action != 'dismiss' and member not in (pets if action == 'pet' else members)):
             continue
         if not saved or revision != files[p][1]:
             # Until the old decision can be placed, protect the whole picture.
@@ -42,7 +42,13 @@ def answers(db, photos, members, files):
             continue
         state = positions.setdefault(saved, dict(id=saved, photo=p, x=x, y=y, size=size, width=w, height=h,
                                                  is_not=[], nobody=False, **{'is': None}))
-        if action == 'exclude':
+        if action == 'pet':
+            # Reserve the box without assigning a human or adding a human negative.
+            # Only a local, anonymous group number goes to the pet matcher.
+            if state.get('pet', pets[member]) != pets[member]:
+                conflicts.add(p)
+            state['pet'] = pets[member]
+        elif action == 'exclude':
             refused[saved, member] = max(batch, refused.get((saved, member), -1))
             if member not in state['is_not']:
                 state['is_not'].append(member)
@@ -55,6 +61,8 @@ def answers(db, photos, members, files):
             confirmed[saved, member] = max(batch, confirmed.get((saved, member), -1))
     for saved, state in positions.items():
         member = state['is']
+        if 'pet' in state and (member or state['nobody']):
+            conflicts.add(state['photo'])
         if not member:
             continue
         if state['nobody']:
@@ -153,7 +161,8 @@ def snapshot(admin, rule=None, *, include_pending=False):
         for p, values in links.items():
             if p in photos:
                 photos[p]['links'] = values
-        saved, missing, conflicts = answers(db, photos, members, files)
+        pets = {m['id']: i for i, m in enumerate(settings['members']) if m.get('kind') == 'pet'}
+        saved, missing, conflicts = answers(db, photos, members, files, pets)
         if __package__:
             from .forget import refusals
         else:

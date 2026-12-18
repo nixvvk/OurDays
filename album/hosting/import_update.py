@@ -99,7 +99,7 @@ def candidates(admin, db, source, library):
             if target in exact.get(sha, ()):
                 links[asset].add((rev,target))
     rejected = set(db.execute("SELECT photo,member FROM person_exclusion"))
-    rejected.update(db.execute("SELECT photo,member FROM person_choice WHERE action != 'confirm'"))
+    rejected.update(db.execute("SELECT photo,member FROM person_choice WHERE action NOT IN ('confirm','pet')"))
     return visible, exact, links, rejected
 
 

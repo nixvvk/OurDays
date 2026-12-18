@@ -945,7 +945,10 @@ if(peopleMode){
 }
 
 const relativeNames=new Map();
-const displayRelative=id=>relativeNames.get(id)||Locale.member(id);
+const displayRelative=id=>{
+ const n=peopleState?.pets?.[id]?.name;
+ return n?.[Locale.lang]||n?.en||n?.uk||relativeNames.get(id)||Locale.member(id);
+};
 function relativeGroups(state){
  const box=$('#find-relative'),grid=$('#relative-grid');
  const browsing=state.view==='discover';
@@ -1001,9 +1004,12 @@ $('#relative-add').onsubmit=async ev=>{
  finally{if(peopleSession===session){peopleBusy=false;peopleWork.inert=false}}
 };
 
-function personOptions(keys,empty){
- return '<option value="">'+esc(empty)+'</option>'+keys.map(id=>
+function personOptions(keys,empty,pets={}){
+ const options=ids=>ids.map(id=>
   '<option value="'+esc(id)+'">'+esc(displayRelative(id))+'</option>').join('');
+ const ids=Object.keys(pets);
+ return '<option value="">'+esc(empty)+'</option>'+options(keys)+
+  (ids.length?'<optgroup label="'+esc('Pets')+'">'+options(ids)+'</optgroup>':'');
 }
 function updatePeopleSelection(){
  if(!peopleState?.card)return;
@@ -1012,6 +1018,10 @@ function updatePeopleSelection(){
  const assigned=new Set(peopleState.card.faces.filter(f=>chosen.some(box=>box.value===f.id)).flatMap(f=>f.assigned));
  for(const option of name.options)option.disabled=assigned.has(option.value);
  if(assigned.has(name.value))name.value='';
+ const pet=peopleState.pets?.[name.value];
+ const help=$('#people-pet-help');
+ help.hidden=!pet||peopleState.view==='done'||!chosen.length;
+ help.textContent=pet?'Pet suggestions use only confirmed pets. You choose every name. Examples · '+pet.examples:'';
  const ready=input=>input.closest('article').querySelector('img').dataset.ready==='yes';
  const loaded=chosen.every(ready);
  const {card,view}=peopleState;
@@ -1152,7 +1162,7 @@ function drawPeople(state){
  quick.innerHTML=personOptions(Object.keys(examples),'Whole family');
  quick.value=view==='focus'?state.person:'';
  const filter=$('#people-filter');
- filter.innerHTML=personOptions(Object.keys(examples),'All suggestions');
+ filter.innerHTML=personOptions(Object.keys(examples),'All suggestions',state.pets);
  filter.value=state.person;
  drawRound(state);
  relativeGroups(state);
@@ -1173,7 +1183,7 @@ function drawPeople(state){
   return;
  }
  const name=card.member?displayRelative(card.member):'';
- source.textContent=done?'Your decision':card.learned?'Based on your confirmations':name?'Suggested from library tags':'Similar faces';
+ source.textContent=done?'Your decision':state.pets?.[card.member]?'Suggested from confirmed pets':card.learned?'Based on your confirmations':name?'Suggested from library tags':'Similar faces';
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
   const tile=document.createElement('article');
@@ -1197,7 +1207,8 @@ function drawPeople(state){
   grid.append(tile);
  }
  const member=$('#people-name');
- member.innerHTML=personOptions(Object.keys(examples),'Choose a person');
+ const pets=view==='focus'?undefined:state.pets;
+ member.innerHTML=personOptions(Object.keys(examples),pets?'Choose a person or pet':'Choose a person',pets);
  member.value=card.member;
  member.disabled=view==='focus';
  $('[data-people-action="reject"]').textContent=(card.faces.length===1?'This isn’t ':'None of these are ')+name;
@@ -1225,7 +1236,7 @@ async function loadPeople(view='guided',person='',offset=0,action=''){
    const member=check?(action==='correct'?$('#check-name').value:card?.member||''):action==='reject'?card.member:$('#people-name').value;
    if(action==='correct')action='confirm';
    next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
-   if(view==='discover'&&action==='confirm'&&session===peopleSession){
+   if(view==='discover'&&action==='confirm'&&!peopleState.pets?.[member]&&session===peopleSession){
     next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}));
    }
   }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));

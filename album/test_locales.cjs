@@ -199,6 +199,15 @@ for(const lang of ['en','uk']){
 }
 
 for(const lang of ['en','uk']){
+ test(lang+' pets are grouped separately and excluded from human-only pickers',()=>{
+  const {ctx,html}=adminPage(lang);
+  vm.runInContext("peopleState={pets:{p:{name:{uk:'Ферн',en:'Fern <test>'},examples:2}}}",ctx);
+  const choices=vm.runInContext("personOptions([], '',peopleState.pets)",ctx);
+  assert.ok(choices.includes(lang==='uk'?'Тварини':'Pets'));
+  assert.ok(choices.includes(lang==='uk'?'Ферн':'Fern &lt;test&gt;'));
+  assert.ok(!ctx.personOptions([], '').includes('optgroup'));
+  assert.ok(html.includes('id="people-pet-help"'));
+ });
  test(lang+' reject a named group even when all faces are unchecked, without confirming anyone',()=>{
   const {ctx}=adminPage(lang);
   const fields=new Map();
