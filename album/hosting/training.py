@@ -235,7 +235,9 @@ def dashboard(db, admin=None, *, begin=False):
                 failed=counts.get('error', 0))
     handlers = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}) if admin else None
     progress = processing.progress(db, handlers)
-    jobs['failed'] += progress.get('failed', 0)
+    jobs['fileErrors'] = jobs['failed']
+    jobs['failedJobs'] = progress.get('failed', 0)
+    jobs['failed'] += jobs['failedJobs']
     if 'revision' in progress:
         jobs['revision'] = progress['revision']
     jobs['blocked'] = progress.get('blocked', 0)

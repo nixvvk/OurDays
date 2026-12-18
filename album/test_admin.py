@@ -490,6 +490,7 @@ class TrainingTests(AdminBase):
    for _ in range(3):processing.finish(db,processing.take(db,processing.STAGES),None)
   jobs=self.request(self.root_url)[1]['jobs']
   self.assertEqual((jobs['failed'],jobs['blocked']),(1,4))
+  self.assertEqual((jobs['failedJobs'],jobs['fileErrors']),(1,0))
   self.assertEqual(set(jobs['blockedModules']),set(processing.STAGES[1:]))
   self.assertNotIn('sample',str(jobs))
  def test_document_stop_counts_consecutive_rounds_and_needs_two_misses(self):

@@ -69,6 +69,8 @@ In each table "Undo" says how the change is taken back. "None" means the page ha
 
 #### Overview (`#admin-overview`)
 
+The summary and header show the same number of visible photos. Privacy review has its own count. Processing failures can be retried separately from import file errors. Activity log shows the five most recent imports first. Expand Earlier imports for the rest. The older link `#admin-places` opens Homes and trips.
+
 Open **How photos are counted** for a fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. This check changes nothing.
 
 Counts waiting items and offers one "Next step". The order it chooses: held uploads, then privacy proposals, then a first setup for an empty album, then people, then similar photos, then backup.
@@ -83,6 +85,8 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 | Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`, `blocked`, `blockedModules`, or `faceRevisionRetries`), separates ready photos, held decisions, background checks, optional improvements, blocked stages, technical failures, and how many times face processing paused while new photos were arriving (continuing on its own) without blocking the album. Offers "Retry failed jobs" (`POST /api/admin/processing/retry`) when failures exist and `jobs.revision` is present. | n/a |
 
 #### Training (`#admin-training`)
+
+Cover buttons and shortcuts use the order of the displayed choices. If the current cover is also a candidate, it appears just once. The keys follow the remaining choices without gaps.
 
 Choose a module action to open its result below the cards. The page moves focus to the requested panel or an error. Expand the comparison with library labels on the People card to see individual results.
 
