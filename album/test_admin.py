@@ -2110,7 +2110,14 @@ class RecurringFacesTests(AdminBase):
   self.assertEqual(follow['card']['member'],result['member'])
   # Focus prioritises the unseen event. Both candidates are in the full pool.
   self.assertEqual(len(follow['card']['faces']),1)
-  self.assertEqual(len(self.request(self.route)[1]['card']['faces']),2)
+  full=self.request(self.route)[1]
+  self.assertEqual(len(full['card']['faces']),2)
+  self.assertEqual(full['card']['member'],result['member'])
+  self.assertFalse(full['refreshing'])
+  self.assertIsNone(full['counts']['next'])
+  self.assertEqual(self.request(self.route+'?person='+result['member'])[1]['card'],full['card'])
+  waiting=self.request(self.route+'?offset=3')[1]
+  self.assertEqual((waiting['offset'],waiting['refreshing'],waiting['card']),(3,True,None))
   self.assertEqual(follow['examples'][result['member']],1)
 
  def test_reconfirm_uses_existing_position_and_rejects_another_photo(self):

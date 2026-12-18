@@ -1768,6 +1768,10 @@ class PeopleReview:
         and (i,pet) not in excluded and pet not in confirmed.get(photo,())):
      suggestion=pet;reason='confirmed'
    view='later' if selected and selected[0]=='later' else 'next'
+   # Manual follow-ups from Other faces remain valid while the reader
+   # rebuilds its index. Keep only those in the active queue, after the
+   # normal eligibility checks, and leave Later and Reviewed untouched.
+   if self.refreshing and view=='next' and (deferred!='follow' or not suggestion or suggestion!=follow):continue
    groups.setdefault((view,suggestion,cluster),[]).append((i,reason))
   cards={v:[] for v in counts}
   recurring=[]
@@ -1898,7 +1902,7 @@ class PeopleReview:
     if person:rows=[row for row in rows if row[1]==person]
    # An old generation lacks current proposals. Showing it as an empty
    # name filter or as thousands of anonymous groups changes the question.
-   waiting=self.refreshing and view in ('next','discover')
+   waiting=self.refreshing and view in ('next','discover') and offset>=len(rows)
    if waiting:rows=[]
    else:offset=min(offset,max(0,len(rows)-1))
    actor=getattr(self.admin.actor,'name','')
