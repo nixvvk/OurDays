@@ -943,12 +943,75 @@ function revealPhoto(card){
  card.querySelector('[data-reveal]')?.remove();
 }
 function renderReview(){
- const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=!kinds.length;
+ const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=false;$('#review-empty').hidden=!!kinds.length;
  const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
  const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
  $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head">${k==='sensitive'?'<button type="button" class="text-button" data-reveal-page>Показати приватні фото на цій сторінці</button>':''}<button type="button" class="text-button" data-review-all>Вибрати всі показані</button><button type="button" class="admin-delete" data-review-many="hide">Приховати вибрані</button><button type="button" class="admin-restore" data-review-many="keep">Залишити вибрані</button></div>${r.total>r.items.length?`<p class="muted">Показано: ${r.items.length}. Після перевірки з’являться інші.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label>${k==='sensitive'?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}<img loading="lazy" decoding="async" ${k==='sensitive'?'hidden data-src':'src'}="${esc(p.thumb)}" alt="Фото на перегляд, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Без назви')}</small><small>${p.hidden?'Зараз приховано':'Зараз в альбомі'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Відкрити більшим</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Залишити прихованим':'Приховати з альбому'}</button><button type="button" class="admin-restore" data-review-act="keep">Залишити за цією перевіркою</button></div></article>`}).join('')}</div></details>`}).join('');
 }
-async function loadReview(){try{review=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;review={kinds:{}}}renderReview()}
+const scanApi='/api/admin/privacy-scan';
+let scanTimer,scanQuery=0;
+function renderScan(result){
+ const busy=['running','stopping'].includes(result.state);
+ const start=$('#exposure-start'),stop=$('#exposure-stop'),input=$('#exposure-threshold');
+ start.hidden=busy;
+ start.disabled=!result.available;
+ input.disabled=busy||!result.available;
+ if(busy)input.value=result.threshold.toFixed(2);
+ stop.hidden=!busy;
+ stop.disabled=result.state==='stopping';
+ const labels={idle:'Можна починати перевірку',running:'Перевіряємо фото',stopping:'Завершуємо перевірку фото',stopped:'Перевірку зупинено',failed:'Не вдалося завершити перевірку',done:'Перевірку завершено'};
+ const tried=result.checked+result.errors+result.skipped;
+ const progress=$('#exposure-progress');
+ progress.hidden=!busy||!result.total;
+ progress.max=result.total||1;progress.value=tried;
+ const label=result.state==='done'&&(result.errors||result.skipped)?'Перевірку завершено з пропусками':labels[result.state];
+ $('#exposure-status').textContent=label+(result.state==='idle'?'':' · '+tried+' / '+result.total+' · '+'Поріг перевірки ·'+' '+result.threshold.toFixed(2));
+ $('#exposure-detail').textContent=result.state==='idle'?'Цей поріг діє лише для цієї перевірки.':[
+  'Успішно перевірено ·'+' '+result.checked,'Приховано під час перевірки ·'+' '+result.hidden,
+  'Пропущено після змін ·'+' '+result.skipped,'Не вдалося перевірити ·'+' '+result.errors
+ ].join('  ·  ');
+ $('#exposure-error').textContent=!result.available?'Локальний засіб перевірки приватності недоступний.':
+  (result.errors||result.state==='failed'?'Деякі фото не вдалося перевірити. Вони можуть залишатися видимими. Перевірте засіб розпізнавання та запустіть перевірку знову.':'');
+ return busy;
+}
+async function refreshScan(body,first=false){
+ const version=navigation,query=++scanQuery;
+ const current=()=>navigation===version&&activeTool==='review'&&query===scanQuery;
+ clearTimeout(scanTimer);
+ $('#exposure-start').disabled=$('#exposure-stop').disabled=true;
+ try{
+  const result=await api(scanApi,body);
+  if(!current())return;
+  const busy=renderScan(result);
+  if(busy)scanTimer=setTimeout(()=>refreshScan(),3000);
+  else if(!first)await loadReviewList(version);
+ }catch(err){
+  if(current())$('#exposure-error').textContent=err.message;
+ }
+}
+async function loadReviewList(version){
+ let fresh;
+ try{fresh=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;fresh={kinds:{}}}
+ if(version!==navigation||activeTool!=='review')return;
+ for(const p of fresh.kinds.sensitive?.items||[]){
+  if(p.scan&&review?.kinds.sensitive?.items.find(i=>i.photo===p.photo)?.scan!==p.scan)reviewPicked.delete('sensitive '+p.photo);
+ }
+ review=fresh;renderReview();
+}
+async function loadReview(){
+ const version=navigation;
+ await refreshScan(undefined,true);
+ if(version===navigation)await loadReviewList(version);
+}
+$('#exposure-form').onsubmit=async ev=>{
+ ev.preventDefault();
+ const threshold=Number($('#exposure-threshold').value);
+ const ok=await askAdmin('review','Перевірити всі видимі фото?','Перевірити весь альбом',
+  'Поріг перевірки ·'+' '+threshold.toFixed(2)+'. '+'Усі підозрілі фото зникнуть з альбому й телевізора до вашого рішення. Уже приховані фото та налаштування імпорту залишаться без змін.',{danger:true});
+ if(ok)await refreshScan({action:'start',confirmed:true,threshold});
+};
+$('#exposure-stop').onclick=()=>refreshScan({action:'stop'});
+$('#exposure-refresh').onclick=()=>loadReview().catch(err=>toast(err.message));
 // "Held at upload": uploads that were held back when they were checked and that nobody has decided since.
 let heldKind='all',held=null,heldOffset=0,heldLimit=48;const heldSelected=new Set(),heldChecked=new Map();const heldPeople=new Map();  // held photo -> the family members ticked on its card
 // The page can predate an import or a rename. Read names and choices together.
@@ -1289,7 +1352,8 @@ async function decideReview(kind,photos,action){
   'Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото».'))return;
  if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Приховати вибрані фото (${photos.length})?`,
   'Приховати вибрані','Ви зможете повернути їх із розділу «Приховані фото».'))return;
- try{const r=await api('/api/admin/review/decide',{kind,photos,action});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:r.stillHidden>0?`Залишено за цією перевіркою: ${r.decided}. Досі приховано з іншої причини: ${r.stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`:`Залишено за цією перевіркою: ${r.decided}`);await load()}catch(err){toast(err.message)}
+ const scans=Object.fromEntries(review.kinds[kind].items.filter(p=>p.scan&&photos.includes(p.photo)).map(p=>[p.photo,p.scan]));
+ try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:r.stillHidden>0?`Залишено за цією перевіркою: ${r.decided}. Досі приховано з іншої причини: ${r.stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`:`Залишено за цією перевіркою: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
  const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;

@@ -17,10 +17,17 @@ The privacy check is an optional, local program that looks at each new upload be
 - Holds every upload that is not `clear` in a private list ("Sort imports" on the admin page). A held picture is not shown to anyone but an administrator.
 - Keeps a second, separate list "Privacy check" for pictures that are already in the album. An outside tool can propose IDs to it. An administrator decides.
 
+## Check the entire album
+
+Open **Admin → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.60. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+
+The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Only direct exposure signals count. No names or scene scores are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
+
+You can leave the page and return. A server restart interrupts the pass and retains its holds. Start again for any remaining photos. Errors and skipped photos are counted separately and may still be visible. After five consecutive failures the pass stops. Check the local reader before retrying.
+
 ## What it does not do
 
-- It does not scan the existing album. Installing the worker changes future checks only. It never clears earlier flags and never releases held imports.
-- It does not hide a picture in the album by itself. A flag in "Privacy check" is only a proposal.
+- Installing the reader does not initiate a full album scan or release held imports. A proposal supplied by an outside tool does not automatically hide a picture.
 - It does not download anything while running. The worker needs no network.
 - It is not a guarantee. It can flag ordinary swimwear and miss private moments. Scores are heuristics.
 - It is not the document and screenshot detector that works without the worker. The service also reads text from every upload (OCR with `tesseract`, when installed) and looks for screenshot markers. Those checks hold a picture as `document` and exist whether or not the privacy gate is on.
@@ -97,7 +104,7 @@ The admin section "Privacy check" lists proposals from the table `review_items` 
 
 `python shared_edits.py review-add FILE --source NAME [--db FILE]`
 
-`FILE` holds one JSON object per line: `{"kind":"sensitive","photo":"<id>","score":0.9}`. The command writes only IDs, kind, score, source and time. For source `local-privacy-v1` the page does not show the score. The administrator chooses "Hide" or "Keep". A decided photo is not proposed again for the same kind. This repository does not contain a command that scans the visible album with the worker.
+`FILE` holds one JSON object per line: `{"kind":"sensitive","photo":"<id>","score":0.9}`. The command writes only IDs, kind, score, source and time. For source `local-privacy-v1` the page does not show the score. The administrator chooses "Hide" or "Keep". This command cannot reopen a decided photo of the same kind. To recheck all visible photos with the local reader, use **Check entire album**.
 
 ## What happens when the worker is missing or fails
 

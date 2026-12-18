@@ -1763,6 +1763,41 @@ for(const lang of ['en','uk']){
   assert.equal(restoreBtn.disabled,false);
  });
 
+ test(lang+' exposure check is available with no proposals and distinguishes errors from clean results',async()=>{
+  const {ctx,html}=adminPage(lang),nodes=new Map();
+  ctx.document.querySelector=k=>{
+   if(!nodes.has(k))nodes.set(k,{children:[]});
+   return nodes.get(k);
+  };
+  const get=ctx.document.querySelector;
+  vm.runInContext("review={kinds:{}}",ctx);
+  ctx.renderReview();
+  assert.equal(get('#admin-review').hidden,false);
+  assert.equal(get('#review-empty').hidden,false);
+  assert.match(html,/id="exposure-form"/);
+  assert.ok(html.includes(lang==='uk'?'Перевірити весь альбом':'Check entire album'));
+  const r={available:true,state:'running',threshold:.3,total:63,checked:33,hidden:5,errors:1,skipped:2};
+  assert.ok(ctx.renderScan(r));
+  assert.equal(get('#exposure-progress').value,36);
+  assert.equal(get('#exposure-threshold').value,'0.30');
+  assert.equal(get('#exposure-stop').hidden,false);
+  assert.equal(get('#exposure-start').hidden,true);
+  assert.ok(!ctx.renderScan({...r,state:'done',checked:60}));
+  assert.ok(get('#exposure-status').textContent.includes(lang==='uk'?'з пропусками':'with gaps'));
+  assert.ok(get('#exposure-error').textContent.length);
+  assert.ok(!get('#exposure-start').disabled);
+  ctx.renderScan({...r,state:'idle',available:false});
+  assert.ok(get('#exposure-start').disabled);
+  vm.runInContext("review={kinds:{sensitive:{total:1,items:[{photo:'item',scan:45,hidden:true}]}}}",ctx);
+  ctx.askAdmin=async()=>true;
+  ctx.load=async()=>{};
+  ctx.toast=()=>{};
+  let call;
+  ctx.api=async(path,body)=>{call=body;return {decided:1}};
+  await ctx.decideReview('sensitive',['item'],'keep');
+  assert.equal(call.scans.item,45);
+ });
+
  test(lang+' admin privacy check uses Keep for this check and reports stillHidden directing to Hidden photos',async()=>{
   const {ctx}=adminPage(lang);
   const reviewSec={hidden:true},listEl={innerHTML:'',children:[]},toastEl={textContent:'',classList:{add(){},remove(){}}};

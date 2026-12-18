@@ -604,7 +604,7 @@ Album overview	Огляд альбому
 Add photos	Додати фото
 Refresh	Оновити
 You can enjoy the album while you work through these suggestions.	Альбом можна переглядати, навіть якщо залишилися справи.
-These photos may contain documents or private moments. Check the visibility label on each photo. Hide removes it from the album. Keep makes it visible to everyone with access.	На цих фото можуть бути документи чи особисті моменти. Перевірте позначку видимості на кожному фото. Якщо приховати фото, воно зникне з альбому. Якщо залишити, його бачитимуть усі, хто має доступ.
+Check the visibility label. Keep for this check returns a photo to the album only if nothing else is keeping it hidden.	Перевірте позначку видимості. «Залишити за цією перевіркою» повертає фото до альбому, лише якщо немає інших причин його приховувати.
 Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.	Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.
 Group similar photos	Згрупувати схожі фото
 Confirming collapses extra frames into an expandable stack without hiding anything. Use “Hide extra frames” only when you want to hide unchecked frames.	Підтвердження згортає зайві кадри в стос, який можна розгорнути, і нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.
@@ -1134,3 +1134,20 @@ Restore original view	Повернути початкове положення
 Could not read this photo.	Не вдалося прочитати це фото.
 Original kept	Залишено оригінал
 Rotation saved	Поворот збережено
+Check the entire album	Перевірити весь альбом
+Check all visible photos again, including earlier decisions and resumed imports. Matches are hidden immediately until you review them. A lower threshold catches weaker signals and may hide more ordinary photos. The check can still miss exposure.	Повторно перевірте всі видимі фото, зокрема вже переглянуті та додані після відновлення імпорту. Підозрілі фото одразу приховуються до вашого рішення. Нижчий поріг виявляє слабші сигнали й може приховати більше звичайних фото. Перевірка все одно може пропустити оголеність.
+Exposure threshold (0.01–1.00)	Поріг виявлення оголеності (0,01–1,00)
+Check entire album	Перевірити весь альбом
+Refresh results	Оновити результати
+Finishing this photo	Завершуємо перевірку фото
+Check finished with gaps	Перевірку завершено з пропусками
+Threshold used ·	Поріг перевірки ·
+This threshold applies only to this check.	Цей поріг діє лише для цієї перевірки.
+Checked successfully ·	Успішно перевірено ·
+Hidden during this check ·	Приховано під час перевірки ·
+Skipped after changes ·	Пропущено після змін ·
+Could not check ·	Не вдалося перевірити ·
+The local privacy reader is unavailable.	Локальний засіб перевірки приватності недоступний.
+Some photos could not be checked. They may still be visible. Check the reader and run again.	Деякі фото не вдалося перевірити. Вони можуть залишатися видимими. Перевірте засіб розпізнавання та запустіть перевірку знову.
+Check all visible photos?	Перевірити всі видимі фото?
+Each match will disappear from the album and TV until reviewed. Existing hidden photos and import settings stay unchanged.	Усі підозрілі фото зникнуть з альбому й телевізора до вашого рішення. Уже приховані фото та налаштування імпорту залишаться без змін.

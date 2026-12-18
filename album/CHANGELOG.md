@@ -16,6 +16,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Run a fresh exposure check from Privacy check
+- **What:** An administrator can set a threshold for one local pass over visible photos. Each match is hidden immediately for review. Existing holds stay in place.
+- **Why:** A previous import decision or a missed detection should not prevent a new check.
+- **Checked:** Synthetic scores, errors, fresh and stale decisions, saved rotations, concurrent changes and both languages. No real library or live model test.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Current processing counts
 - **What:** The overview counts distinct photos once per unfinished stage. It clears finished bars and shows pending review and file errors separately from visible album totals.
 - **Why:** Historical passes could inflate every bar and look like numbers of people, private pictures or covers.

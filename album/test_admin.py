@@ -3623,6 +3623,114 @@ def checked(store,batch):
  raise AssertionError('upload check did not finish in 20 s')
 
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
+class AlbumExposureTests(AdminBase):
+ uploads=True
+ route='/api/admin/privacy-scan'
+ start=dict(action='start',confirmed=True,threshold=.35)
+ def visible(self):
+  return {p['id'] for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
+ def proposals(self):
+  return self.request('/api/admin/review')[1]['kinds']['sensitive']['items']
+ def wait(self):
+  for _ in range(250):
+   state=self.request(self.route)[1]
+   if state['state'] not in ('running','stopping'):return state
+   time.sleep(.02)
+  self.fail('Check never stopped')
+ def reader(self,fn):
+  from types import SimpleNamespace
+  return patch.object(self.server.uploads,'screening',SimpleNamespace(exchange=fn))
+ def scores(self,score):
+  from hosting import screening
+  return dict(dict.fromkeys(screening.FIELDS,1),**dict.fromkeys(screening.ZONES,score))
+ def test_only_admin_can_start_with_consent_and_real_threshold(self):
+  for payload in (None,self.start,dict(action='stop')):
+   self.assertEqual(self.request(self.route,payload)[0],401)
+  self.login()
+  self.assertFalse(self.request(self.route)[1]['available'])
+  self.assertEqual(self.request(self.route,self.start)[0],400)
+  with self.reader(lambda _:self.scores(1)):
+   for body in [dict(self.start,confirmed=1)]+[dict(self.start,threshold=v) for v in (None,True,0,'0.5',-1,1.1)]:
+    self.assertEqual(self.request(self.route,body)[0],400)
+   self.assertEqual(self.request(self.route)[1]['state'],'idle')
+ def test_fresh_results_reopen_kept_and_cannot_be_cleared_by_an_old_tab(self):
+  self.login()
+  self.hide(['photo-c'])
+  read=[]
+  def score(path):
+   read.append(path.name)
+   return self.scores(.35 if path.name=='a.jpg' else .349)
+  with self.reader(score):
+   self.assertEqual(self.request(self.route,dict(self.start,threshold=.6))[0],200)
+   self.assertEqual(self.wait()['hidden'],0)
+   self.assertEqual(self.proposals(),[])
+   for n in range(2):
+    self.assertEqual(self.request(self.route,self.start)[0],200)
+    state=self.wait()
+    self.assertEqual((state['state'],state['total'],state['checked'],state['hidden'],state['errors']),('done',2,2,1,0))
+    self.assertNotIn('photo-',json.dumps(state))
+    self.assertEqual(self.visible(),{'photo-b'})
+    item,=self.proposals()
+    self.assertEqual((item['photo'],item['hidden'],item['score']),('photo-a',True,None))
+    self.assertEqual(self.request(item['preview'],raw=True)[0],200)
+    body=dict(kind='sensitive',photos=['photo-a'],action='keep')
+    if n:body['scans']=prior
+    self.assertEqual(self.request('/api/admin/review/decide',body)[0],409)
+    self.assertEqual(self.visible(),{'photo-b'})
+    prior={'photo-a':item['scan']}
+    if n:body['action']='hide'
+    self.assertEqual(self.request('/api/admin/review/decide',dict(body,scans=prior))[0],200)
+    self.assertEqual(self.visible(),{'photo-b'} if n else {'photo-a','photo-b'})
+   self.assertEqual(sorted(read),['a.jpg']*3+['b.jpg']*3)
+   self.assertEqual(self.proposals(),[])
+ def test_failed_checks_are_not_clear_and_independent_holds_survive(self):
+  self.login()
+  def score(path):
+   return {'a.jpg':self.scores(.8),'b.jpg':'unavailable','c.jpg':self.scores(True)}[path.name]
+  with self.reader(score):
+   self.assertEqual(self.request(self.route,self.start)[0],200)
+   state=self.wait()
+  self.assertEqual((state['checked'],state['hidden'],state['errors']),(1,1,2))
+  item,=self.proposals()
+  self.server.store.review_add([dict(kind='document',photo='photo-a',score=.5)],'test')
+  decide='/api/admin/review/decide'
+  self.assertEqual(self.request(decide,dict(kind='document',photos=['photo-a'],action='hide'))[0],200)
+  result=self.request(decide,dict(kind='sensitive',photos=['photo-a'],action='keep',scans={'photo-a':item['scan']}))
+  self.assertEqual(result[1]['stillHidden'],1)
+  self.assertNotIn('photo-a',self.visible())
+ def test_stop_and_concurrent_hide_do_not_overwrite_or_lock_writers(self):
+  self.login()
+  entered=threading.Event()
+  ready=threading.Event()
+  def score(path):
+   entered.set()
+   ready.wait(8)
+   return self.scores(.99)
+  with self.reader(score):
+   try:
+    self.assertEqual(self.request(self.route,self.start)[0],200)
+    self.assertTrue(entered.wait(4))
+    self.assertEqual(self.request(self.route,self.start)[0],409)
+    self.hide(['photo-a','photo-b','photo-c'])
+    self.assertEqual(self.request(self.route,dict(action='stop'))[0],200)
+   finally:ready.set()
+   state=self.wait()
+  self.assertEqual((state['state'],state['skipped'],state['hidden']),('stopped',1,0))
+  self.assertEqual(self.visible(),set())
+  self.assertEqual(self.proposals(),[])
+ def test_every_match_remains_hidden_even_in_one_event(self):
+  self.login()
+  with self.reader(lambda p:self.scores(.4)):
+   self.assertEqual(self.request(self.route,self.start)[0],200)
+   self.assertEqual(self.wait()['hidden'],3)
+   self.assertEqual(self.visible(),set())
+   self.assertEqual(self.request(self.route,self.start)[0],200)
+   self.assertEqual(self.wait()['total'],0)
+   self.assertEqual(len(self.proposals()),3)
+  self.server.admin.restore('photo-a')
+  self.assertEqual(self.visible(),{'photo-a'})
+  self.assertEqual(len(self.proposals()),2)
+
 class ReviewListTests(AdminBase):
  """"Needs review": checks propose, an administrator decides, and nothing is hidden before that."""
  uploads=True
@@ -5724,6 +5832,29 @@ class HeldInboxTests(AdminBase):
    result['people']={'ben':{}}
    result['faces'][0]['eligible']='ben'
   return live,key,b,c,source,result,install
+
+ def test_exposure_check_reads_uploaded_photo_and_saved_display_rotation(self):
+  from test_uploads import photo
+  from types import SimpleNamespace
+  from hosting import screening
+  self.login()
+  event,key=self.publish(photo(4))
+  route='/api/admin/privacy-scan'
+  self.assertEqual(self.request('/api/admin/turns',dict(action='save',photo=key,turn=1,before=0))[0],200)
+  url='/api/rotated/'+key+'/1/full'
+  self.assertEqual(self.request(url,raw=True)[0],200)
+  def score(value):
+   return dict.fromkeys(screening.FIELDS,.75 if isinstance(value,bytes) else .01)
+  with patch.object(self.server.uploads,'screening',SimpleNamespace(exchange=score)):
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True,threshold=.5))[0],200)
+   for _ in range(200):
+    state=self.request(route)[1]
+    if state['state']!='running':break
+    time.sleep(.02)
+   self.assertEqual((state['state'],state['hidden'],state['errors']),('done',1,0))
+  self.assertEqual(self.request(url,raw=True)[0],404)
+  self.assertEqual(self.request('/api/upload-media/'+key[7:]+'/full',raw=True)[0],404)
+  self.assertEqual(self.request('/api/admin/media/'+key+'/preview',raw=True)[0],200)
 
  def test_rotation_is_visible_in_year_without_changing_original_or_releasing_holds(self):
   from test_uploads import photo
