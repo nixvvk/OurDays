@@ -66,7 +66,7 @@ Photos load only when they come near the screen. Each image picks a thumbnail, p
 | Filter | What it does |
 |---|---|
 | Kind chips: "All moments", "Trips", "Moments" | Shows all events, trips only, or everyday moments only. |
-| "Favourites" chip | Shows only photos with a heart. Appears only when the service answers `/api/favourites`. |
+| "Favourites" chip | Shows only photos with a heart, including when combined with Trips or Moments. Choose All moments to clear both filters. Appears only when the service answers `/api/favourites`. |
 | Search box ("Find a place or a memory") | Matches, ignoring case, the event title, place, description, and each photo's place, country, people names and selection names. Applies 180 ms after typing stops. |
 | "Where we have been" list | Filters by country or place name. The list covers every year and shows photo counts. "All places" clears it. |
 | "Who is in the photo" groups and members | People are grouped into Family, Relatives, Friends and Pets (derived from `group`, or from `kind` when `group` is absent). By default Friends are off and everyone else is on; untagged photos stay visible, and a photo with both a friend and a family member stays visible. Exclusions are stored in the browser so newly added members appear automatically without resetting the filter. Clicking a group toggles that group; expanding it selects individuals. "Select everyone" selects all. |
@@ -78,7 +78,7 @@ Filtering works per photo. An event shows only the photos that match, and an eve
 
 ### Places view
 
-The "Places" tab shows a map, a list of places with photo and event counts, and a list of events. The map is drawn from `/world.json` (Natural Earth country outlines) with no outside map service. Pins come from photo GPS coordinates, merged when within about 0.1 degree. "+" and "−" zoom. A pin opens its event. A place button applies the place filter and returns to the matching events.
+The "Places" tab shows a map, a list of places with photo and event counts, and a list of events. Labels leave room for nearby pins. Unnamed places remain in the list without a label over the map. The map is drawn from `/world.json` (Natural Earth country outlines) with no outside map service. Pins come from photo GPS coordinates, merged when within about 0.1 degree. "+" and "−" zoom. A pin opens its event. A place button applies the place filter and returns to the matching events.
 
 ### Event window
 
@@ -150,7 +150,7 @@ What a download carries:
 
 English is the base language. Ukrainian pages are generated from the English ones.
 
-- The language picker in the top bar switches between `/` and `/uk.html`, keeps the address query and hash, and saves the choice in the browser (`family-album-language`). An English page redirects to the Ukrainian one when that choice is saved.
+- The language picker switches the album, admin or upload page between its English and Ukrainian addresses. It keeps the query and hash. Bookmarks always open in the language of their address, even on a browser that remembers an older preference.
 - Fixed interface text is translated when the page is built (see below).
 - Text stored in the album (titles, places, descriptions) is stored in English. The Ukrainian page translates it when it displays it, using the word list `locales/album.tsv` (and a family's own `config/album.tsv`): a text known as a whole is replaced as a whole, otherwise listed words are replaced as whole words, and a month after a day number takes its "3 квітня" form. An unknown word stays in English.
 - An event title the family typed is shown literally. An automatic title carries a ready Ukrainian wording (`titleUk`).
@@ -200,7 +200,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Edit title, place, description | "Edit", "Add a memory" | The event's saved edits |
 | Remove a photo from the album | "Edit", "Remove from album" | Hides the photo on every device |
 | Remove an entire event | "Edit", "Remove entire event" | Hides the event on every device |
-| Switch language | Language picker | The browser's saved language |
+| Switch language | Language picker | Language in the page address |
 | Add photos | "Add photos" link | Opens the upload page |
 | Go to the admin page | "Just for us" link | Opens the admin page. A signed-in browser also sees the number of waiting items on the link. |
 

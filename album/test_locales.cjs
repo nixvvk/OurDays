@@ -4,7 +4,35 @@ function load(lang,saved=null,path='/',query='?year=2004',hash='#event=example')
  vm.createContext(ctx);for(const name of ['locale-data.js','locale.js'])vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),ctx);return {L:ctx.window.Locale,picker,calls};
 }
 test('English default and Ukrainian plural rules',()=>{const en=load('en').L,uk=load('uk').L;assert.equal(en.count(1,'photo'),'1 photo');assert.equal(en.count(21,'event'),'21 events');assert.equal(uk.count(21,'event'),'21 подія');assert.equal(uk.count(12,'event'),'12 подій');assert.equal(en.member('anna'),'Anna');assert.equal(uk.member('anna'),'Анна');});
-test('Switch and saved preference preserve deep link and year',()=>{const a=load('en');assert.equal(a.calls.length,0);a.picker.value='uk';a.picker.onchange();assert.equal(a.calls[1],'/uk.html?year=2004#event=example');const b=load('en','uk','/upload.html');assert.equal(b.calls[0],'/upload-uk.html?year=2004#event=example');const c=load('uk');c.picker.value='en';c.picker.onchange();assert.equal(c.calls[1],'/?year=2004#event=example');});
+test('Explicit language links override old preferences and switching preserves the whole deep link',()=>{
+ for(const [en,uk] of [['/','/uk.html'],['/admin.html','/admin-uk.html'],['/upload.html','/upload-uk.html']]){
+  for(const [lang,here,next,there] of [['en',en,'uk',uk],['uk',uk,'en',en]]){
+   const hash=en==='/admin.html'?'#admin-covers':'#event=example';
+   const page=load(lang,next,here,'?year=2004',hash);
+   assert.deepEqual(page.calls,[]);
+   assert.equal(page.picker.value,lang);
+   page.picker.value=next;
+   page.picker.onchange();
+   assert.deepEqual(page.calls,[there+'?year=2004'+hash]);
+  }
+ }
+});
+test('Map labels avoid pins, one another and the edge at every zoom',()=>{
+ for(const file of ['dist/app.js','dist/app.uk.js']){
+  const code=fs.readFileSync(file,'utf8');
+  const place=vm.runInNewContext(code.slice(code.indexOf('function mapLabelPosition'),code.indexOf('function drawMap'))+';mapLabelPosition');
+  const taken=[{x:390,y:200,width:14,height:14}];
+  for(let i=0;i<6;i++){
+   const box=place(397,207,75,14,taken,800,420);
+   if(!box)break;
+   assert.ok(!taken.some(b=>box.x<b.x+b.width&&box.x+box.width>b.x&&box.y<b.y+b.height&&box.y+box.height>b.y));
+   taken.push(box);
+  }
+  assert.ok(taken.length>=3);
+  assert.equal(place(397,207,75,14,taken,800,420),null);
+  assert.equal(place(12,9,800,16,[],800,420),null);
+ }
+});
 test('Service messages pass through in English and unknown text is left alone',()=>{const en=load('en').L,uk=load('uk').L;assert.equal(en.error('Not found'),'Not found');assert.equal(uk.error('Not found'),'Не знайдено');assert.equal(uk.error('Не знайдено'),'Не знайдено');});
 test('Published language pages have only English and Ukrainian choices',()=>{for(const [page,lang] of [['index.html','en'],['uk.html','uk'],['upload.html','en'],['upload-uk.html','uk']]){const html=fs.readFileSync('dist/'+page,'utf8');assert.match(html,new RegExp('lang="'+lang+'"'));assert.doesNotMatch(html,/value="ru"/);assert.match(html,/value="en"/);assert.match(html,/value="uk"/);}});
 test('Service messages are English and shown in Ukrainian on Ukrainian pages',()=>{const en=load('en').L,uk=load('uk').L;assert.equal(en.error('Photo not found'),'Photo not found');assert.equal(uk.error('Photo not found'),'Фото не знайдено');assert.equal(uk.error('Wrong name or password'),'Неправильне ім’я або пароль');assert.equal(uk.error('The name “Anna” is on 12 photos: it and this family member cannot be removed while such photos exist'),'Ім’я «Anna» стоїть на 12 фото: прибрати його або цього члена родини не можна, поки є такі фото');assert.equal(uk.error('The text is too long (up to 60 characters) or contains < >'),'Текст задовгий (до 60 знаків) або містить знаки < >');assert.equal(uk.error('Фото не знайдено'),'Фото не знайдено');assert.equal(uk.error('Some new English message'),'Some new English message');});

@@ -27,7 +27,10 @@
  function error(value){const s=String(value||'');return lang==='uk'&&message(s)||s}
  root.Locale={lang,locale,content,eventTitle,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
  const path=location.pathname,pages=path.includes('admin')?['/admin.html','/admin-uk.html']:path.includes('upload')?['/upload.html','/upload-uk.html']:['/','/uk.html'];
- let saved;try{saved=localStorage.getItem('family-album-language')}catch{}
- if(lang==='en'&&saved==='uk'){location.replace(pages[1]+location.search+location.hash);return}
- const select=document.querySelector('#language');if(select){select.value=lang;select.onchange=()=>{try{localStorage.setItem('family-album-language',select.value)}catch{}location.assign(pages[select.value==='uk'?1:0]+location.search+location.hash)}}
+ // Bookmarks and shared links specify their own language.
+ const select=document.querySelector('#language');
+ if(select){
+  select.value=lang;
+  select.onchange=()=>location.assign(pages[select.value==='uk'?1:0]+location.search+location.hash);
+ }
 })(window);
