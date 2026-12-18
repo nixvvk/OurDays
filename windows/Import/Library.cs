@@ -235,7 +235,6 @@ public sealed record Library(
     // reading dates or hashing copies again, so a copy briefly held by another program never stops the whole send.
     [ThreadStatic] private static bool countOnly;
     public const long MaxTotalSidecarBytes = 256L * 1024 * 1024;
-    private const int MaxExifReadBytes = 65536;
     internal ZipArchivePool? ArchivePool { get; init; }
 
     public void ReleaseArchives() => ArchivePool?.Dispose();
@@ -435,11 +434,7 @@ public sealed record Library(
         try
         {
             using var stream = entry.Open();
-            byte[] buffer = new byte[(int)Math.Min(entry.Length, MaxExifReadBytes)];
-            int total = 0, read;
-            while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
-                total += read;
-            return ExifDate.ReadBytes(buffer.AsSpan(0, total));
+            return ExifDate.Read(stream, entry.Open);
         }
         catch
         {

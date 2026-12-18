@@ -37,6 +37,8 @@ internal static class Strings
                 "Альбом надто довго відповідає. Перевірте з’єднання й спробуйте ще раз.",
             "Unexpected response from the album. Check its address and import version." =>
                 "Несподівана відповідь від альбому. Перевірте адресу й версію імпорту.",
+            "Connect to an Our Days v2 album." =>
+                "Під’єднайтеся до альбому Our Days версії 2.",
             "Connect to an Our Days v2 album with at least one family member." =>
                 "Під’єднайтеся до альбому Our Days версії 2 з принаймні одним членом сім’ї.",
             "Uploads are unavailable. Check album indexing, original storage and upload settings." =>

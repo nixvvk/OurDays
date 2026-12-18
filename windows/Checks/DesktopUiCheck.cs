@@ -120,6 +120,18 @@ internal static class DesktopUiCheck
             Assert(r4.Steps.Contains("step-2-scans-visible"), "Expected ScansPanel visible for an album advertising scans:true");
             Assert(ukServer.PublishedCount == 3, $"Expected 3 published photos in Ukrainian run, got {ukServer.PublishedCount}");
         }
+
+        // 5. Freshly installed album with zero members connects cleanly and disables tagging/Send without crashing.
+        string emptyStateDir = Path.Combine(parentRoot, "p4-state-empty-members");
+        await using (var emptyServer = new LoopbackAlbumServer { EmptyMembers = true })
+        {
+            var r5 = RunDesktop(exePath,
+                ["--verify-ui", "--url", emptyServer.Url, "--folder", photoFolder, "--state-dir", emptyStateDir, "--mode", "empty-members"],
+                Path.Combine(parentRoot, "p4-result-5.json"));
+            Assert(r5.Ok, $"P4 run 5 (empty-members) failed: {r5.Error}");
+            Assert(r5.Steps.Contains("step-3-empty-members-disabled"), "Expected Step 3 disabled tagging/Send check for empty-member album");
+            Assert(emptyServer.BatchesCreated == 0, $"Expected 0 batches for empty-member album, got {emptyServer.BatchesCreated}");
+        }
     }
 
     private static string FindDesktopProject()
@@ -219,6 +231,7 @@ internal static class DesktopUiCheck
 
         public bool HoldSecondUpload { get; set; }
         public bool SupportsScans { get; set; }
+        public bool EmptyMembers { get; set; }
         public string AlbumId { get; } = "paper-coast-ui";
         public long Generation { get; } = 1765770000123456L;
         public int BatchesCreated { get { lock (gate) return batches.Count; } }
@@ -278,12 +291,14 @@ internal static class DesktopUiCheck
         {
             if (method == "GET" && path == "/api/import/info")
             {
-                var members = new object[]
-                {
-                    new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
-                    new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
-                    new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
-                };
+                var members = EmptyMembers
+                    ? Array.Empty<object>()
+                    : new object[]
+                    {
+                        new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
+                        new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
+                        new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
+                    };
                 object info = SupportsScans
                     ? (object)new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members, scans = true }
                     : new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members };

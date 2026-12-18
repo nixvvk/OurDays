@@ -118,7 +118,7 @@ internal static class UiSelfCheck
             }
 
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
-            if (mode is "interrupt-after-1" or "full")
+            if (mode is "interrupt-after-1" or "full" or "empty-members")
             {
                 ConfigurePeopleRules(window, keepOutLabel);
             }
@@ -129,6 +129,18 @@ internal static class UiSelfCheck
             await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible");
             Check(window.Cards.Children.Count > 0, "Expected photo cards on Step 3");
             steps.Add($"step-3-cards-{window.Cards.Children.Count}");
+
+            if (mode == "empty-members")
+            {
+                Check(activeSelection.Album.Info.Members.Length == 0, "Expected 0 album members in empty-members mode");
+                Check(activeSelection.Count == 0, "Expected 0 selected photos when album has 0 members");
+                Check(!window.ApplyCheckedButton.IsEnabled, "Expected ApplyCheckedButton disabled when album has 0 members");
+                Check(!window.Next.IsEnabled, "Expected Next disabled when 0 photos are selected");
+                steps.Add("step-3-empty-members-disabled");
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], window.Tally.Text, null));
+                return 0;
+            }
 
             // Optional manual tagging on Step 3 (or fallback when no Takeout rules selected anything).
             if (!string.IsNullOrWhiteSpace(tagFile) && !string.IsNullOrWhiteSpace(tagMember))
