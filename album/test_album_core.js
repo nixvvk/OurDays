@@ -108,6 +108,16 @@ test('a crop is held where the faces are',()=>{
  // The same shape as the frame, or nonsense, needs no shift.
  near(C.cropPosition(4/3,4/3,[.1,.1]),[.5,.5]);near(C.cropPosition(0,4/3,[.1,.1]),[.5,.5]);
 });
+test('the archive shortcut comes first without changing the newest default or person filters',()=>{
+ const years=C.sortYears([{year:'unknown'},{year:'2004'},{year:'1975'}]);
+ assert.deepEqual(C.navigationYears(years).map(y=>y.year),['unknown','2004','1975']);
+ assert.equal(C.urlState('',years).year,'2004');
+ assert.equal(C.urlState('?year=unknown',years).year,'unknown');
+ const p={id:'p',date:'',people:[]},event={photos:[p]};
+ assert.deepEqual(C.visible(event,[],'all','groups'),[p]);
+ assert.deepEqual(C.visible(event,['anna'],'all','any'),[]);
+ assert.equal(C.countYear({facets:{here:{'':1}}},[],'all','groups'),1);
+});
 test('unknown year sorts last and uses configured or default old photos title in both languages',()=>{
  const sorted=C.sortYears([{year:'unknown'},{year:'2020'},{year:'2026'},{year:'1975'}]);
  assert.deepEqual(sorted.map(y=>y.year),['2026','2020','1975','unknown']);

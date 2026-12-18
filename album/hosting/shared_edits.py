@@ -3084,6 +3084,17 @@ class Admin:
    with self.store.connect() as db:ordinary=docs.ordinary(db)
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
+  # Suggestions only. Use the existing colour samples and face index.
+  prints={}
+  if gated:
+   undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
+   if undated:
+    try:from . import old_prints
+    except ImportError:import old_prints
+    with opened(self.store.db) as db:prints=old_prints.suggest(self,db,undated)
+   if prints or category in ('prints','undated'):
+    totals['prints']=sum(bool(result[0]) for result in prints.values())
+    totals['undated']=len(prints)-totals['prints']
   checks=None
   parts=[]
   if gated and category in ('recheck','flagged','unverified'):
@@ -3098,6 +3109,8 @@ class Admin:
     verdict=results.get(item['id'],'unverified')
     checks[verdict]+=1
     if verdict==category:unsure.append(item)
+  elif gated and category in ('prints','undated'):
+   unsure=[i for i in waiting if i['id'] in prints and bool(prints[i['id']][0])==(category=='prints')]
   else:
    if category not in ('all','ordinary',*totals):raise ValueError('Invalid request')
    unsure=[i for i in waiting if category=='all' or kind(i)==category or
@@ -3117,6 +3130,10 @@ class Admin:
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
+   if i['id'] in prints:
+    reason,proof=prints[i['id']]
+    card['printKind']=reason or 'undated'
+    if category in ('prints','undated'):card['printProof']=proof
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
@@ -3202,6 +3219,8 @@ class Admin:
    seen.add(photo)
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
+   if payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
+    raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
     expires,proof=self.held_checks.get((session_key,photo),(0,None))
     if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
@@ -3213,10 +3232,34 @@ class Admin:
    if twin and not twin[2] and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
    rows.append((photo,entry.get('members'),prefer))
   batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
-  results=uploads.held_add_many(rows,batch,reviewed=reviewed)
+  check_prints=None
+  if payload.get('oldPhotos') is True:
+   if not uploads.screening or reviewed:
+    raise ValueError('Refresh the undated photos before adding them.')
+   try:from . import old_prints
+   except ImportError:import old_prints
+   proofs={entry['photo']:entry.get('printProof') for entry in selected}
+   def check_prints(db):
+    if not old_prints.unchanged(self,db,proofs):
+     raise FileExistsError('Refresh the undated photos before adding them.')
+  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
   self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')
   return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
+ def name_old_photos(self,payload):
+  ids=payload.get('photos')
+  member=payload.get('member')
+  uploads=getattr(self.store,'uploads',None)
+  if (not uploads or not isinstance(ids,list) or not 1<=len(ids)<=96 or
+      any(not isinstance(i,str) or not re.fullmatch('upload-[a-f0-9]{32}',i) for i in ids) or
+      len(ids)!=len(set(ids)) or not isinstance(member,str) or member not in {m['id'] for m in self.store.site_settings()['members']}):
+   raise ValueError('Choose photos and a name')
+  with self.import_review_lock,uploads.lock:
+   index=self.album_index()
+   if any(i not in index or index[i][2] or index[i][1].get('date') for i in ids):raise FileExistsError()
+   result=uploads.add_people([dict(id=i[7:],members=[member]) for i in ids])
+   self.log('old-photo-name',str(result['changed']),'','')
+   return result
  def held_add(self,photo,members,privacy_checked=False,date=''):
   """Add one held upload to the album with the people the administrator named (UploadStore.held_add chooses the event)."""
   uploads=getattr(self.store,'uploads',None)
@@ -4394,6 +4437,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
    if method=='POST' and path=='/api/admin/held/confirm':return self.reply(200,admin.held_confirm(token,payload),robots)
    if method=='POST' and path=='/api/admin/held/resume-cleared':return self.reply(200,admin.resume_cleared(payload),robots)
+   if method=='POST' and path=='/api/admin/held/name-old':return self.reply(200,admin.name_old_photos(payload),robots)
    if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload,token),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
    if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)

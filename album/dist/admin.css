@@ -459,6 +459,15 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-page fieldset,.account-form,.held-group,#series-intro,.stack-row,.admin-page .admin-event{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
 .home-row-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
 .homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}
+#admin-dates [hidden]{display:none!important}
+#dates-guide .task-links{margin:8px 0 16px}
+#dates-photos .admin-photo img{object-fit:contain}
+#dates-photos .admin-photo:has([data-date-pick]:disabled){opacity:.6}
+#dates-photos .admin-photo:has([data-date-pick]:disabled) img{cursor:not-allowed}
+#dates-pager{justify-content:space-between}
+#dates-pager button:disabled,.dates-group button:disabled{opacity:.5}
+#dates-photos .dates-group{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere;padding-top:12px;border-top:1px solid var(--line)}
+#dates-photos .dates-group .text-button{white-space:normal}
 .dates-pickers,.dates-scope{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin:12px 0}.dates-pickers label,.dates-target label{display:flex;flex-direction:column;gap:4px;font-size:14px}.dates-pickers select,.dates-target select,.dates-target input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}.dates-target{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end}
 .admin-page .held-group button,.admin-page .admin-event-head button,.stack-acts button{font-size:14px;padding:10px 14px;border-radius:10px;min-height:44px}
 .admin-page fieldset legend{overflow-wrap:anywhere;max-width:100%}
@@ -572,7 +581,7 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .task-links,.relative-tools,#relative-add{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;margin:15px 0}
 .task-links a,.relative-tools button,#relative-add button{color:var(--accent);font-size:15px;text-decoration:underline;text-underline-offset:4px}
 #held-tabs {margin:20px 0 12px}
-#held-tabs[hidden],#relative-add[hidden],.task-links [hidden],#series-continue[hidden]{display:none}
+#old-names[hidden],#held-tabs[hidden],#relative-add[hidden],.task-links [hidden],#series-continue[hidden]{display:none}
 #admin-held .import-match{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;padding:7px;background:var(--tint-match);border-radius:12px;line-height:1.3;font-size:14px;color:var(--ink)}
 #admin-held .import-match img{width:72px;height:76px;object-fit:contain;flex-shrink:0;border-radius:7px}
 .import-none,.paper-alert{display:block;border-radius:9px;padding:9px;background:var(--surface-note)}

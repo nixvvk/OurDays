@@ -5652,8 +5652,8 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
- def pending_import(self):
-  from test_uploads import photo_at
+ def pending_import(self,undated=False):
+  from test_uploads import photo_at,photo
   from hosting import screening
   store=self.server.uploads
   class Reader:
@@ -5664,7 +5664,7 @@ class HeldInboxTests(AdminBase):
   ids=[]
   for n,scores in enumerate(({},dict(paper=.94),dict(FEMALE_BREAST_EXPOSED=.8))):
    reader.values={**dict.fromkeys(screening.FIELDS,0.),**scores}
-   data=photo_at(13+9*n,'2018-06-01T10:00:00')
+   data=photo(13+9*n,False) if undated else photo_at(13+9*n,'2018-06-01T10:00:00')
    ids.append(store.receive(batch,str(n),'sample.jpg',io.BytesIO(data),len(data))['id'])
    checked(store,batch)
   self.assertEqual(store.import_finish(batch,dict(photos=[dict(id=str(n),members=[],recognize=True)
@@ -5691,12 +5691,12 @@ class HeldInboxTests(AdminBase):
   self.assertNotIn(key,people_input.awaiting(admin))
   self.assertIn(key,admin.album_index())
 
- def recognition_fixture(self,automatic=False):
+ def recognition_fixture(self,automatic=False,undated=False):
   import struct
   from hosting import people_input,people_live,people_generation as gen
   from hosting.people_worker import Reader,VERSION
   admin=self.server.admin
-  a,b,c=self.pending_import()
+  a,b,c=self.pending_import(undated)
   self.login()
   key='upload-'+a
   reader=Reader(admin.store.db,self.root/'python',self.root/'models')
@@ -5718,6 +5718,183 @@ class HeldInboxTests(AdminBase):
    result['people']={'ben':{}}
    result['faces'][0]['eligible']='ben'
   return live,key,b,c,source,result,install
+
+ def archive_prints(self):
+  import struct
+  from PIL import Image,ImageDraw
+  from hosting import screening,people_input,people_live,people_generation as gen
+  from hosting.people_worker import Reader,VERSION
+  admin=self.server.admin
+  store=self.server.uploads
+  class Screen:
+   def check(self,path):return screening.admission(dict.fromkeys(screening.FIELDS,0.))
+   def close(self):pass
+  store.screening=Screen()
+  batch=store.create_import({'source':'photo-folder','library':'TestBox'})['id']
+  ids=[]
+  for n in range(4):
+   im=Image.new('RGB',(480,320),[(205,205,205),(210,190,170),(20,95,205),(225,225,225)][n])
+   pen=ImageDraw.Draw(im)
+   for i in range(5):pen.rectangle((65*i+12,26+n*15,65*i+40,271),fill=(43,42,39))
+   data=io.BytesIO();im.save(data,'JPEG');size=data.tell();data.seek(0)
+   ids.append(store.receive(batch,str(n),'sample.jpg',data,size)['id'])
+   checked(store,batch)
+  result=store.import_finish(batch,dict(photos=[dict(id=str(n),members=[],recognize=True) for n in range(4)]))
+  self.assertEqual(result['waiting'],4)
+  store.close()
+  reader=Reader(admin.store.db,self.root/'python',self.root/'models')
+  live=people_live.Live(admin,reader)
+  source=people_input.snapshot(admin,include_pending=True)
+  detected=['upload-'+i for i in ids[:3]]
+  face=dict(x=.5,y=.5,width=.28,height=.32,size=45,usable=True,strong=True,vector=struct.pack('<128f',1,*([0]*127)).hex())
+  reader.save([(p,stamp,VERSION,json.dumps([face] if p in detected else []),480,320) for p,(_,stamp) in source.files.items()])
+  out=dict(names=[],placements=[],people={},cards=[],unknown=[],faces=[dict(photo=p,index=0,usable=True,saved=None) for p in detected])
+  with opened(admin.store.db) as db:
+   draft=gen.prepare(admin.store.db,reader.path,source,out,gen.revision(db))
+   draft(db)
+  gen.activate(admin.people)
+  return ids,live,draft
+
+ def test_undated_face_confirmation_is_not_permission_to_publish(self):
+  from hosting import people_input
+  live,key,b,c,source,result,install=self.recognition_fixture(undated=True)
+  install()
+  admin=self.server.admin
+  state=admin.people.state()
+  post={k:state[k] for k in ('revision','view','person','offset')}
+  post.update(action='confirm',member='ben',faces=[state['card']['faces'][0]['id']],batch=state['undo'])
+  self.assertEqual(self.request('/api/admin/people/decide',post)[0],200)
+  source=people_input.snapshot(admin,include_pending=True)
+  self.assertEqual(source.data['saved'][0]['is'],'ben')
+  result.update(cards=[],faces=[dict(photo=key,index=0,usable=True,saved=source.data['saved'][0]['id'])])
+  draft=install(source)
+  with opened(admin.store.db) as db:self.assertFalse(live.place_imports(db,draft.revision,draft.token))
+  self.assertNotIn(key,admin.album_index())
+  items=self.request('/api/admin/held')[1]['unsure']
+  self.assertEqual([p['id'] for p in items if p.get('printKind')],[key[7:]])
+  self.assertTrue(all('printProof' not in p for p in items))
+
+ def test_fix_dates_starts_from_undated_prints_and_preserves_known_dates(self):
+  ids,_,_=self.archive_prints()
+  self.login()
+  route='/api/admin/held'
+  cards=self.request(route+'?category=prints')[1]['unsure']
+  chosen=[dict(photo=p['id'],members=[],differentPhoto=True,printProof=p['printProof']) for p in cards]
+  self.assertEqual(self.request(route+'/add-many',dict(photos=chosen,oldPhotos=True))[0],200)
+  event=self.request('/api/library/year/unknown')[1]['events'][0]
+  dates='/api/admin/dates'
+  payload=dict(event=event['id'],photos=['upload-'+ids[0]],date='1960',onlyUndated=True)
+  code,plan=self.request(dates+'/preview',payload)
+  self.assertEqual((code,plan['count']),(200,1))
+  self.assertEqual(self.request(dates+'/preview',dict(event=event['id'],date='1960',onlyUndated=True))[0],409)
+  self.assertEqual(self.request(dates+'/preview',dict(payload,date=''))[0],409)
+  code,added=self.request(dates+'/apply',dict(payload,ticket=plan['ticket']))
+  self.assertEqual(code,200,added)
+  self.assertEqual(self.request('/api/library/year/unknown')[1]['events'][0]['photos'][0]['id'],'upload-'+ids[1])
+  known=dict(payload,event=added['event'],date='1970')
+  self.assertEqual(self.request(dates+'/preview',known)[0],409)
+  self.assertEqual(self.request(dates+'/preview',dict(known,onlyUndated=False))[0],200)
+  self.assertEqual(self.request(dates+'/undo',dict(undo=added['undo']))[0],200)
+  self.assertEqual(len(self.request('/api/library/year/unknown')[1]['events'][0]['photos']),2)
+
+ def test_old_prints_keep_the_other_suggestions_after_an_approval(self):
+  ids,_,_=self.archive_prints()
+  self.login()
+  path='/api/admin/held'
+  first,second=self.request(path+'?category=prints')[1]['unsure']
+  chosen=dict(photo=first['id'],members=[],differentPhoto=True,printProof=first['printProof'])
+  self.assertEqual(self.request(path+'/add-many',dict(photos=[chosen],oldPhotos=True))[0],200)
+  state=self.request(path+'?category=prints')[1]
+  self.assertEqual(state['totals']['prints'],1)
+  self.assertEqual([p['id'] for p in state['unsure']],[second['id']])
+  self.assertEqual(self.request(path+'/add-many',dict(photos=[chosen],oldPhotos=True))[0],404)
+  self.assertNotIn('upload-'+second['id'],self.server.admin.album_index())
+
+ def test_old_prints_respect_manual_holds_and_changed_previews(self):
+  ids,_,_=self.archive_prints()
+  self.login()
+  path='/api/admin/held'
+  cards=self.request(path+'?category=prints')[1]['unsure']
+  payload=dict(photos=[dict(photo=p['id'],members=[],differentPhoto=True,printProof=p['printProof']) for p in cards],oldPhotos=True)
+  store=self.server.uploads
+  with opened(store.db) as db:
+   db.execute("INSERT INTO photo_hold VALUES(?,'manual','test','now',NULL)",('upload-'+ids[0],))
+  self.assertEqual(self.request(path+'/add-many',payload)[0],409)
+  self.assertEqual([p['id'] for p in self.request(path+'?category=prints')[1]['unsure']],[ids[1]])
+  with opened(store.db) as db:db.execute("UPDATE photo_hold SET released='now' WHERE reason='manual'")
+  with store.media(ids[1],'thumb').open('ab') as thumb:thumb.write(b'changed')
+  self.assertEqual(self.request(path+'/add-many',payload)[0],409)
+  self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
+
+ def test_old_prints_require_approval_but_no_date_or_name(self):
+  ids,live,draft=self.archive_prints()
+  admin=self.server.admin
+  with opened(admin.store.db) as db:self.assertFalse(live.place_imports(db,draft.revision,draft.token))
+  path='/api/admin/held'
+  self.assertEqual(self.request(path+'?category=prints')[0],401)
+  self.assertEqual(self.request(path+'/name-old',{})[0],401)
+  self.login()
+  response=self.request(path+'?category=prints')
+  self.assertEqual(response[0],200,response)
+  state=response[1];cards=state['unsure']
+  self.assertEqual({p['id']:p['printKind'] for p in cards},{ids[0]:'mono',ids[1]:'sepia'})
+  self.assertEqual(state['totals']['prints'],2)
+  self.assertEqual({p['id'] for p in self.request(path+'?category=undated')[1]['unsure']},set(ids[2:]))
+  for i in ids:
+   self.assertNotIn('upload-'+i,admin.album_index())
+   self.assertEqual(self.request('/api/upload-media/'+i+'/thumb',raw=True)[0],404)
+  payload=dict(photos=[dict(photo=p['id'],members=[],differentPhoto=True,printProof=p['printProof']) for p in cards])
+  self.assertEqual(self.request(path+'/add-many',payload)[0],400)
+  code,added=self.request(path+'/add-many',dict(payload,oldPhotos=True))
+  self.assertEqual(code,200,added)
+  self.assertEqual(added['added'],2)
+  published=self.request('/api/library/year/unknown')[1]['events']
+  self.assertEqual(len(published),1)
+  self.assertEqual({p['id'] for p in published[0]['photos']},{'upload-'+i for i in ids[:2]})
+  for p in published[0]['photos']:
+   self.assertEqual((p['datePrecision'],p['date'],p['people']),('unknown','',[]))
+  self.assertEqual(self.request(path+'/undo',dict(batch=added['batch']))[0],200)
+  self.assertFalse(any('upload-'+i in admin.album_index() for i in ids))
+  # A name-plan update must not make unrelated, unchanged scans vanish.
+  self.assertEqual(len(self.request(path+'?category=prints')[1]['unsure']),2)
+  # If no face index exists yet, manual review remains available.
+  with opened(admin.store.db) as db:db.execute('UPDATE people_generation SET active=NULL')
+  self.assertEqual(self.request(path+'?category=prints')[1]['unsure'],[])
+  again=self.request(path+'?category=undated')[1]['unsure']
+  self.assertEqual({p['id'] for p in again},set(ids))
+  photo=again[0]
+  data=dict(photo=photo['id'],members=['ben'],differentPhoto=True,printProof=photo['printProof'])
+  self.assertEqual(self.request(path+'/add-many',dict(photos=[data],oldPhotos=True))[0],200)
+  key='upload-'+photo['id']
+  code,r=self.request(path+'/name-old',dict(photos=[key],member='anna'))
+  self.assertEqual((code,r.get('changed')),(200,1),r)
+  self.assertEqual(len(admin.album_index()[key][1]['people']),2)
+  self.assertNotIn('upload-'+again[1]['id'],admin.album_index())
+  self.assertEqual(self.request(path+'/name-old',dict(photos=['upload-'+ids[3]],member='ben'))[0],409)
+
+ def test_old_prints_revalidate_before_any_selected_photo_is_published(self):
+  ids,live,draft=self.archive_prints()
+  self.login()
+  path='/api/admin/held'
+  cards=self.request(path+'?category=prints')[1]['unsure']
+  self.assertEqual(len(cards),2)
+  photos=[dict(photo=p['id'],members=[],differentPhoto=True,printProof=p['printProof']) for p in cards]
+  payload=dict(photos=photos,oldPhotos=True)
+  self.assertEqual(self.request(path+'/add-many',dict(payload,photos=[dict(photos[0],printProof='wrong')]))[0],409)
+  store=self.server.uploads
+  with opened(store.db) as db:
+   for key,value in [('privacy','hold'),('privacy','unknown'),('date','1970'),('date','2009-01-03T11:00:00')]:
+    db.execute("UPDATE upload_files SET payload=json_set(payload,?,?) WHERE id=?",('$.'+key,value,photos[-1]['photo']))
+    db.commit()
+    self.assertEqual(self.request(path+'/add-many',payload)[0],409)
+    self.assertTrue(all(self.state(i)[0]!='published' for i in ids))
+    db.execute("UPDATE upload_files SET payload=json_set(payload,?,?) WHERE id=?",('$.'+key,'clear' if key=='privacy' else '',photos[-1]['photo']))
+   db.execute("""UPDATE upload_files SET payload=json_set(payload,'$.document.suspected',json('true')) WHERE id=?""",(photos[-1]['photo'],))
+   db.commit()
+   self.assertEqual(self.request(path+'/add-many',payload)[0],409)
+  # An outdated face detection does not qualify as a suggestion.
+  with store.media(photos[0]['photo'],'full').open('ab') as image:image.write(b'changed')
+  self.assertFalse(self.request(path+'?category=prints')[1]['unsure'])
 
  def test_unlabelled_auto_release_needs_strict_individual_audit(self):
   from hosting import people_input
@@ -7698,6 +7875,13 @@ class BackupTests(AdminBase):
   self.hide(['photo-c'])
   original=self.server.store.events()
   data={'event':'event','photos':['photo-a'],'date':'1975'}
+  # A marked stack may include a frame with a date even if the selected
+  # frame has none. Browsing by event is required for that correction.
+  mixed=json.loads(json.dumps(original))
+  source=next(e for e in mixed if e['id']=='event')
+  next(p for p in source['photos'] if p['id']=='photo-a')['date']=''
+  with patch.object(self.server.store,'events',return_value=mixed):
+   self.assertEqual(self.request(api+'/preview',dict(data,onlyUndated=True))[0],409)
   code,preview=self.request(api+'/preview',data);self.assertEqual(code,200,preview)
   self.assertEqual((preview['count'],preview['extra'],preview['year']),(2,1,'1975'))
   self.assertEqual(self.server.store.events(),original)

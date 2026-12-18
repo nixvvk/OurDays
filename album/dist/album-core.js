@@ -13,6 +13,10 @@
  function yearLabel(year,settings,lang){
   return String(year)===UNKNOWN_YEAR?oldPhotosTitle(settings,lang):String(year);
  }
+ // The archive is a shortcut, separate from chronological navigation.
+ function navigationYears(years){
+  return years.filter(y=>String(y.year)===UNKNOWN_YEAR).concat(years.filter(y=>String(y.year)!==UNKNOWN_YEAR));
+ }
  function sortYears(years){
   return [...(years||[])].sort((a,b)=>{
    const ay=String(a.year),by=String(b.year);
@@ -157,6 +161,6 @@
   if(shape>frame)return [focus?hold(focus[0],frame/shape):.5,.5];
   return [.5,focus?hold(focus[1],shape/frame):.35];
  }
- const api={UNKNOWN_YEAR,oldPhotosTitle,yearLabel,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
+ const api={UNKNOWN_YEAR,oldPhotosTitle,yearLabel,navigationYears,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.AlbumCore=api;
 })(typeof window==='undefined'?this:window);

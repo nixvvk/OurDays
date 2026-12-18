@@ -103,6 +103,10 @@ Photos sent without people labels can wait here for identification. A suggestion
 
 The group buttons, individual cards and import suggestions use the current names from Family. Reopen Sort imports or change pages to pick up additions and renames. Choosing a name still tags the same member after a rename. If a suggestion no longer has a matching name, check the library names before adding that photo.
 
+For a folder of prints, open **Sort imports → Old photos**. The server suggests undated prints using the existing face index and colour samples. These clues can also match modern photos. Use **Other undated photos** for colour prints and during indexing. Select only old family pictures, check the previews, then confirm **Add to Old photos**. The selection covers the current page. Leave other pictures unchecked. Use **Undo this step** to return the last group to the inbox.
+
+Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
+
 Use **Recheck private photos** to sort earlier holds by current exposure signals. The private previews stay closed until you choose to view them. Nothing is published or changed by the comparison. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
 Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
@@ -207,6 +211,10 @@ While cover questions are scored in the background, the screen asks again every 
 | "Start next round", "Review five more" | Continue. | n/a |
 
 #### Fix dates (`#admin-dates`)
+
+**Without a date** opens first. It shows undated album photos from all events, 24 at a time. Select pictures from one event and preview an exact date or just the year. A year is already a date for this list. If the date is unknown, the photo can stay in Old photos. Pending imports stay separate in **Sort imports**.
+
+Use **Browse by year** to correct a known date or change an entire event. A stack containing a dated frame cannot be moved in the undated view.
 
 Set an exact date (`YYYY-MM-DD`), a year alone (`YYYY`, never shown as 1 January), or an unknown date (`Old photos` / `Старі фото`) for one photo, several photos, or an entire event without changing the original image files.
 

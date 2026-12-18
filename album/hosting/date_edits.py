@@ -84,6 +84,11 @@ def plan(admin, db, body):
         if ids & group:
             ids.update(group & all_ids)
             stacks.append(key)
+    if body.get('onlyUndated') is True:
+        # Never extend a missing-date selection to the entire event or to
+        # a dated frame in a stack. Recheck on both preview and apply.
+        if not day or 'photos' not in body or any(p.get('date') for p in event['photos'] if p['id'] in ids):
+            raise FileExistsError
     root = db.execute('SELECT source FROM photo_dates WHERE target=? LIMIT 1',(source,)).fetchone()
     base = root[0] if root else source
     target = source if ids==all_ids else 'dated-'+digest([source,sorted(ids),day])[:32]

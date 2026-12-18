@@ -143,7 +143,10 @@ class Live:
                      AND NOT EXISTS(SELECT 1 FROM person_rejected WHERE photo=s.photo)""")
             choices, audited = {}, {}
             for photo,member,face,rule,action in chain(manual,automatic):
-                if photo not in pending or member not in (pets if action == 'pet' else members):
+                # An undated import needs a separate album placement decision.
+                # A name alone cannot authorize adding it to Old photos.
+                if (photo not in pending or not pending[photo][1].get('date')
+                        or member not in (pets if action == 'pet' else members)):
                     continue
                 if rule is not None:
                     # Apply the same independent accuracy check on both paths.
