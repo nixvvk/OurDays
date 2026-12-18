@@ -345,6 +345,43 @@ for(const lang of ['en','uk']){
   vm.runInContext('heldChecked.clear()',ctx);
   assert.equal(ctx.heldEligible(a),false);
  });
+ test(lang+' reviewed document prints have a separate confirmation and can ignore a recorded date',async()=>{
+  const {ctx}=adminPage(lang),nodes=new Map(),calls=[];
+  ctx.document.querySelector=k=>{if(!nodes.has(k))nodes.set(k,{});return nodes.get(k)};
+  ctx.page={available:true,members:[],counts:{unsure:2},totals:{unmatched:0,document:2},
+    filtered:2,total:2,offset:0,page:48,unsure:[{id:'p',date:'2020-06-02',document:true,documentPrintProof:'proof',thumb:'/thumb',full:'/full'},
+     {id:'q',document:true,date:'',thumb:'/thumb2',full:'/full2'}]};
+  vm.runInContext("heldKind='document';held=page;renderHeld();heldSelected.add('p');updateHeld()",ctx);
+  const grid=nodes.get('#held-unsure').innerHTML;
+  assert.ok(grid.includes(lang==='uk'?'Додати до старих фото':'Add to Old photos'));
+  assert.equal(nodes.get('[data-print-documents]').disabled,true);
+  const preview=ctx.document.querySelector('[data-held="p"] img');
+  preview.loading='lazy';
+  const card={dataset:{held:'p'},classList:{toggle(){}},querySelectorAll:()=>[],
+   querySelector:k=>k==='img'?preview:{}};
+  ctx.document.querySelectorAll=k=>k==='.held-card'?[card]:[];
+  ctx.updateHeld();
+  assert.equal(preview.loading,'eager');
+  assert.equal(nodes.get('[data-print-documents]').disabled,true);
+  preview.naturalWidth=100;
+  ctx.updateHeld();
+  assert.equal(nodes.get('[data-print-documents]').disabled,false);
+  assert.equal(nodes.get('[data-held-many]').disabled,true);
+  vm.runInContext("heldSelected.add('q');updateHeld()",ctx);
+  assert.equal(nodes.get('[data-print-documents]').disabled,true);
+  ctx.heldRun=work=>work();ctx.api=async(path,payload)=>{calls.push(payload);return {added:1}};
+  ctx.load=async()=>{};ctx.toast=()=>{};
+  let note;
+  ctx.askAdmin=async(...args)=>{note=args[3];return false};
+  await ctx.addOldPhotos(ctx.page.unsure.slice(0,1),true);
+  assert.match(note,lang==='uk'?/Рік невідомий/:/Year unknown/);
+  assert.equal(calls.length,0);
+  ctx.askAdmin=async()=>true;
+  await ctx.addOldPhotos(ctx.page.unsure,true);assert.equal(calls.length,0);
+  await ctx.addOldPhotos(ctx.page.unsure.slice(0,1),true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{oldPhotos:true,documentPrints:true,
+    photos:[{photo:'p',members:[],printProof:'proof',differentPhoto:true,notDocument:true,ignoreCaptureDate:true}]}]);
+ });
  test(lang+' Old photos requires loaded previews and explicit approval but no names or dates',async()=>{
   const {ctx,html}=adminPage(lang),nodes=new Map(),calls=[];
   ctx.document.querySelector=k=>{

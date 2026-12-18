@@ -5944,6 +5944,66 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(path+'/add-many',payload)[0],409)
   self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
 
+ def document_prints(self):
+  ids,_,_=self.archive_prints()
+  with opened(self.server.admin.store.db) as db,db:
+   for n,i in enumerate(ids):
+    db.execute("""UPDATE upload_files SET status='document',payload=json_set(payload,
+          '$.document.suspected',json('true'),'$.document.screenshot',json(?),'$.date',?) WHERE id=?""",
+          ('true' if n==1 else 'false','2020-06-02' if n==1 else '',i))
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(ids[2],))
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacyReview','hidden') WHERE id=?",(ids[3],))
+  return ids
+
+ def test_review_document_prints_together_with_optional_names_and_preserved_source_date(self):
+  ids=self.document_prints()
+  path='/api/admin/held'
+  self.assertEqual(self.request(path+'?category=document')[0],401)
+  self.login()
+  for kind in ('prints','undated','all','sensitive'):
+   self.assertFalse(any('documentPrintProof' in p for p in self.request(path+'?category='+kind)[1]['unsure']))
+  def cards():return {p['id']:p for p in self.request(path+'?category=document')[1]['unsure']}
+  page=cards()
+  self.assertEqual({i for i in page if page[i].get('documentPrintProof')},set(ids[:2]))
+  rows=[dict(photo=i,members=[],printProof=page[i]['documentPrintProof'],notDocument=True,differentPhoto=True) for i in ids[:2]]
+  rows[1]['members']=['ben']
+  def submit(**options):return self.request(path+'/add-many',dict(photos=rows,**options))
+  self.assertEqual(submit(oldPhotos=True,documentPrints=True)[0],409)  # acknowledge the recorded date
+  rows[1]['ignoreCaptureDate']=True
+  self.assertEqual(submit(oldPhotos=True)[0],409)
+  self.assertEqual(submit(documentPrints=True)[0],400)
+  rows[0]['notDocument']=False
+  self.assertEqual(submit(oldPhotos=True,documentPrints=True)[0],400)
+  rows[0]['notDocument']=True
+  self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
+  code,result=submit(oldPhotos=True,documentPrints=True)
+  self.assertEqual(code,200,result)
+  self.assertEqual(result['added'],2)
+  photos={p['id']:p for e in self.request('/api/library/year/unknown')[1]['events'] for p in e['photos']}
+  for n,i in enumerate(ids[:2]):
+   p=photos['upload-'+i]
+   self.assertEqual((p['date'],p['datePrecision'],len(p['people'])),('','unknown',n))
+  self.assertEqual(self.request(path+'/undo',dict(batch=result['batch']))[0],200)
+  restored=cards()
+  self.assertEqual(restored[ids[1]]['date'],'2020-06-02')
+  self.assertTrue(restored[ids[0]]['document'])
+  self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
+
+ def test_document_prints_recheck_a_changed_document_and_keep_independent_holds(self):
+  ids=self.document_prints()
+  self.login()
+  path='/api/admin/held'
+  page=self.request(path+'?category=document')[1]
+  rows=[dict(photo=p['id'],members=[],printProof=p['documentPrintProof'],notDocument=True,
+             differentPhoto=True,ignoreCaptureDate=True) for p in page['unsure'] if p.get('documentPrintProof')]
+  self.assertEqual(len(rows),2)
+  with opened(self.server.admin.store.db) as db,db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.documentReview','document') WHERE id=?",(rows[-1]['photo'],))
+  for items in (rows,[dict(rows[0],photo=ids[2])],[dict(rows[0],photo=ids[3])]):
+   self.assertEqual(self.request(path+'/add-many',dict(photos=items,oldPhotos=True,documentPrints=True))[0],409)
+  self.assertFalse(any('upload-'+i in self.server.admin.album_index() for i in ids))
+  self.assertEqual(self.request(path+'/add-many',dict(photos=rows[:1],oldPhotos=True,documentPrints=True))[0],200)
+
  def test_old_prints_require_approval_but_no_date_or_name(self):
   ids,live,draft=self.archive_prints()
   admin=self.server.admin

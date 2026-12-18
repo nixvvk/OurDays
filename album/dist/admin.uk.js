@@ -999,6 +999,7 @@ function renderHeld(){
    ${p.printKind?`<strong>${p.printKind==='mono'?'Можливо, старе фото · обличчя на чорно-білому знімку':p.printKind==='sepia'?'Можливо, старе фото · обличчя на знімку в тонах сепії':'Фото без дати'}</strong>${p.printProof?'':'<small>Можна додати без імені й дати в розділі «Старі фото» або «Інші фото без дати».</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
+   ${p.documentPrintProof?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
    ${!p.date&&!p.printProof?'<label>Дата знімання<input type="date" data-held-date></label>':''}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -1066,6 +1067,7 @@ function heldToolbar(labels){
  <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Додати до старих фото':'Додати вибрані'}</button>
+ ${held.unsure.some(p=>p.documentPrintProof)?'<button type="button" class="admin-restore" data-print-documents disabled>Додати до старих фото</button>':''}
  <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
  <small id="held-missing"></small></div></div></div>`;
 }
@@ -1077,9 +1079,12 @@ function updateHeld(){
  $('[data-held-clear]').disabled=!n;const eligible=held.unsure.filter(heldEligible).length;
  $('[data-held-select]').disabled=n===eligible;
  $('#held-explain').textContent=eligible<held.unsure.length?`Відкрийте кожне приватне фото й підтвердьте, що його можна показати всім. Ще заблоковано`+' · '+(held.unsure.length-eligible):'';
- const waiting=prints&&chosen.some(p=>!printLoaded(p));
+ const documents=n>0&&chosen.every(p=>p.documentPrintProof);
+ const asPrints=$('[data-print-documents]');
+ if(asPrints)asPrints.disabled=!documents||chosen.some(p=>!printLoaded(p));
+ const waiting=(prints||documents)&&chosen.some(p=>!printLoaded(p));
  $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
- $('#held-missing').textContent=waiting?'Зачекайте, поки завантажаться вибрані фото.':chosen.some(p=>!p.date&&!p.printProof)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
+ $('#held-missing').textContent=waiting?'Зачекайте, поки завантажаться вибрані фото.':documents?'Старі фото можна додати без дати та імен.':chosen.some(p=>!p.date&&!p.printProof)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -1091,11 +1096,17 @@ function updateHeld(){
    const on=!!who?.has(b.dataset.person);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);
   }
   const photo=held.unsure.find(p=>p.id===id);
-  if(photo?.printProof){
+  if(photo?.printProof||photo?.documentPrintProof){
    const image=card.querySelector('img');
    if(!image.complete)image.onload=image.onerror=()=>{if(card.isConnected)updateHeld()};
-   card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
-   continue;
+   // A selected print below the viewport must finish loading even if
+   // the administrator stays at the bulk controls.
+   if(check&&image.loading==='lazy')image.loading='eager';
+   if(photo.documentPrintProof)card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
+   else{
+    card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
+    continue;
+   }
   }
   if(photo?.private){
    const confirmed=heldChecked.has(id),pick=card.querySelector('[data-held-pick]');
@@ -1188,15 +1199,20 @@ async function heldStep(action,photos){
 function printLoaded(p){
  return !!document.querySelector(`[data-held="${p.id}"] img`)?.naturalWidth;
 }
-async function addOldPhotos(chosen){
+async function addOldPhotos(chosen,documents=false){
  const page=held;
- if(!chosen.length||chosen.some(p=>!p.printProof||p.private||p.document||!printLoaded(p)))return;
- const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],printProof:p.printProof,differentPhoto:true}));
- if(!await askAdmin('held','Додати до старих фото'+' · '+photos.length+'?','Додати до старих фото',
-  'Я перевірив ці старі фото. Показати їх родині без дати. Додати лише вибрані імена.'))return;
+ if(!chosen.length||chosen.some(p=>p.private||!printLoaded(p)||
+     (documents?!p.document||!p.documentPrintProof:p.document||!p.printProof)))return;
+ const dated=chosen.filter(p=>p.date).length;
+ const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],differentPhoto:true,
+  ...(documents?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:p.printProof})}));
+ const note=documents?'Усі вибрані зображення перевірено. Це старі фото без документів чи знімків екрана. Додати їх до сімейного альбому лише з вибраними іменами.':
+  'Я перевірив ці старі фото. Показати їх родині без дати. Додати лише вибрані імена.';
+ const warning=dated?'\n\n'+'Знімки із записаною датою'+' · '+dated+'\n'+'В альбомі буде вказано «Рік невідомий». Дати в оригінальних файлах збережуться.':'';
+ if(!await askAdmin('held','Додати до старих фото'+' · '+photos.length+'?','Додати до старих фото',note+warning))return;
  if(held!==page)return;
  return heldRun(async()=>{
-  const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true});
+  const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true,...(documents?{documentPrints:true}:{})});
   for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
   toast('Додано до старих фото · '+r.added);
   await load();
@@ -1247,6 +1263,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
  if(ev.target.closest('[data-held-select]')){held.unsure.filter(heldEligible).forEach(p=>heldSelected.add(p.id));return updateHeld()}
  if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
+ if(ev.target.closest('[data-print-documents]'))return addOldPhotos(held.unsure.filter(p=>heldSelected.has(p.id)),true);
  if(ev.target.closest('[data-held-many]'))return addHeldSelection();
  if(ev.target.closest('[data-held-aside]'))return heldStep('dismiss',[...heldSelected]);
  const tag=ev.target.closest('[data-held-tag]');
@@ -1276,6 +1293,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(person){const who=heldPeople.get(id)||new Set(),m=person.dataset.person;if(who.has(m))who.delete(m);else who.add(m);heldPeople.set(id,who);return updateHeld()}
  if(ev.target.closest('[data-held-dismiss]'))return heldStep('dismiss',[id]);
  const item=held.unsure.find(p=>p.id===id);
+ if(item?.documentPrintProof&&ev.target.closest('[data-print-document]'))return addOldPhotos([item],true);
  if(item?.printProof&&ev.target.closest('[data-held-add]'))return addOldPhotos([item]);
  const privatePhoto=item?.private===true;
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Додати це фото до альбому?','Додати до альбому',

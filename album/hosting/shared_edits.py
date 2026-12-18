@@ -3127,6 +3127,12 @@ class Admin:
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
+  document_prints={}
+  if gated and category in ('document','ordinary'):
+   try:from . import old_prints
+   except ImportError:import old_prints
+   with opened(self.store.db) as db:
+    document_prints=old_prints.available(self,db,[i['id'] for i in page],documents=True)
   settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
   with self.store.uploads.connect() as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
@@ -3138,6 +3144,7 @@ class Admin:
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
+   if i['id'] in document_prints:card['documentPrintProof']=document_prints[i['id']][2]
    if i['id'] in prints:
     reason,proof=prints[i['id']]
     card['printKind']=reason or 'undated'
@@ -3221,13 +3228,18 @@ class Admin:
   if not isinstance(selected,list) or not 1<=len(selected)<=96:raise ValueError('Invalid photo list')
   items={i['id']:i for i in self.held_for_review(fresh=True) if i['group']=='unsure'}
   index=self.album_index();rows=[];seen=set();reviewed=set()
+  documents=payload.get('documentPrints') is True
+  if documents and payload.get('oldPhotos') is not True:raise ValueError('Invalid photo list')
   for entry in selected:
    photo=entry.get('photo') if isinstance(entry,dict) else None
    if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo) or photo in seen:raise ValueError('Invalid photo list')
    seen.add(photo)
    if photo not in items:raise LookupError('These photos are no longer waiting. Refresh the page.')
    item=items[photo]
-   if payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
+   if documents:
+    if item.get('private') or item['status']!='document' or (item['date'] and entry.get('ignoreCaptureDate') is not True):
+     raise FileExistsError('Check the selected prints and their dates again.')
+   elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
     raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
     expires,proof=self.held_checks.get((session_key,photo),(0,None))
@@ -3248,7 +3260,8 @@ class Admin:
    except ImportError:import old_prints
    proofs={entry['photo']:entry.get('printProof') for entry in selected}
    def check_prints(db):
-    if not old_prints.unchanged(self,db,proofs):
+    if not old_prints.unchanged(self,db,proofs,documents=documents):
+     if documents:raise FileExistsError('Check the selected prints and their dates again.')
      raise FileExistsError('Refresh the undated photos before adding them.')
   results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
   self.held_forget(seen)
