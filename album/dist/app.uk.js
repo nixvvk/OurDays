@@ -284,11 +284,36 @@ function renderEventRemoval(){
 $('#delete-event').onclick=()=>{editDeleted=!editDeleted;renderEventRemoval()};
 async function openEdit(){if(!canEdit||!state.current)return;await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=editValue(state.current,k);editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
 
+// A full-size request can fail while the service is changing releases.
+// Retry only the current read, and only while health also looks transient.
+async function retryFullPhoto(current,reload,failed,attempt){
+ if(!current())return;
+ if(!readOnly||attempt>=40)return failed();
+ let seconds=10;
+ try{
+  const health=await fetch('/api/health',{cache:'no-store'});
+  if(!current())return;
+  if(health.ok&&attempt===0)seconds=1;
+  else if(![502,503,504].includes(health.status))return failed();
+  else{
+   const hint=Number(health.headers.get('Retry-After'));
+   if(Number.isInteger(hint)&&hint>0)seconds=Math.min(hint,120);
+  }
+ }catch{}
+ if(!current())return;
+ $('#light-status').textContent='Чекаємо на відновлення зв’язку з альбомом…';
+ setTimeout(()=>{if(current())reload()},seconds*1000);
+}
 let lightVersion=0;
 function openLight(id,series){const all=visible(state.current),tucked=AlbumCore.tucked(all,state.current.stacks);state.lightPhotos=series||(tucked.has(id)?all:all.filter(p=>!tucked.has(p.id)));state.lightIndex=state.lightPhotos.findIndex(p=>p.id===id);$('#lightbox').showModal();renderLight()}
 function renderLight(){
  const p=state.lightPhotos[state.lightIndex],version=++lightVersion,img=$('#light-image'),dl=photoDateLabel(p),fullDate=photoFullDate(p);img.alt=Locale.eventTitle(state.current)+(dl?', '+dl:'');img.src=p.preview||p.thumb||p.src;$('#light-status').textContent='Завантажуємо фото…';
- const full=new Image();full.decoding='async';full.onload=()=>{if(version!==lightVersion||!$('#lightbox').open)return;img.src=p.src;$('#light-status').textContent='';for(const offset of [-1,1]){const next=state.lightPhotos[state.lightIndex+offset];if(next){const preload=new Image();preload.src=next.src}}};full.onerror=()=>{if(version===lightVersion)$('#light-status').textContent='Повне фото не завантажилося. Перевірте з’єднання.'};full.src=p.src;
+ const full=new Image();full.decoding='async';full.onload=()=>{if(version!==lightVersion||!$('#lightbox').open)return;img.src=p.src;$('#light-status').textContent='';for(const offset of [-1,1]){const next=state.lightPhotos[state.lightIndex+offset];if(next){const preload=new Image();preload.src=next.src}}};let attempts=0;
+ const current=()=>version===lightVersion&&$('#lightbox').open;
+ full.onerror=()=>retryFullPhoto(current,()=>{full.src=p.src},()=>{
+  $('#light-status').textContent='Повне фото не завантажилося. Перевірте з’єднання.';
+ },attempts++);
+ full.src=p.src;
  $('.light-caption').textContent=`${state.lightIndex+1} / ${state.lightPhotos.length}${fullDate?' · '+fullDate:''}`;
  const save=$('.light-download');save.hidden=!canDownload;save.href='/api/download/photo/'+encodeURIComponent(p.id);
  const b=$('.light-fav'),on=!!favourites?.has(p.id),label=on?'Прибрати з улюблених':'Додати до улюблених';b.hidden=!favourites;b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',label);b.title=label;

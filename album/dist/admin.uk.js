@@ -12,7 +12,7 @@ async function api(path,body){
  const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin'}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  let d={};try{d=await r.json()}catch{}
  if(r.status===401&&!path.endsWith('/login')){showLogin('Сесія закінчилася. Увійдіть знову.');throw Error('Потрібно увійти')}
- if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status,body:d});return d;
+ if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'Не вдалося виконати запит'),{status:r.status,body:d,retryAfter:r.headers?.get?.('Retry-After')});return d;
 }
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
@@ -250,10 +250,14 @@ function renderProcessing(p){
   }).catch(()=>{});
  }
 }
+function retryDelay(value){
+ const seconds=Number(value);
+ return Number.isInteger(seconds)&&seconds>0?Math.min(seconds,120)*1000:10000;
+}
 async function watchImports(session){
  if(session!==importSession||workspace.hidden)return;
  clearTimeout(importPoll);
- let active=false;
+ let active=false,delay=10000;
  try{
   const result=await api('/api/admin/imports/progress');
   if(session!==importSession||workspace.hidden)return;
@@ -268,10 +272,12 @@ async function watchImports(session){
  }catch(err){
   if(err.status===404||session!==importSession||workspace.hidden)return;
   const note=$('#processing-note');
-  if(note)note.textContent='Перебіг обробки невідомий. Перевіряємо знову…';
+  const maintenance=[502,503,504].includes(err.status);
+  if(maintenance)delay=retryDelay(err.retryAfter);
+  if(note)note.textContent=maintenance?'Альбом тимчасово недоступний. Незабаром повторимо спробу…':'Перебіг обробки невідомий. Перевіряємо знову…';
   active=true;
  }
- if(session===importSession&&!workspace.hidden)importPoll=setTimeout(()=>watchImports(session),active?10000:60000);
+ if(session===importSession&&!workspace.hidden)importPoll=setTimeout(()=>watchImports(session),active?delay:60000);
 }
 function renderImports(){
  const box=$('#admin-imports'),list=$('#admin-imports-list');

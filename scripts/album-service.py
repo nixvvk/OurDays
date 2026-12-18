@@ -10,7 +10,7 @@ import sys
 
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
-from home_service.manager import Manager, SOURCE, exclusive, install, probe, stage
+from home_service.manager import Manager, SOURCE, exclusive, install, probe, update_checkout
 from home_service.native import register
 
 
@@ -101,6 +101,7 @@ def main():
     create.add_argument("--lan", action="store_true", help="also accept home network connections over HTTPS")
     create.add_argument("--address", help="home HTTPS origin for --lan (default HTTPS port 443)")
     update = sub.add_parser("update", help="install the reviewed local Git commit with automatic rollback")
+    update.add_argument("--full", action="store_true", help="force a full update even for version-only changes")
     update.add_argument("--proxy-url", help="move a loopback installation behind a local HTTPS proxy")
     for action in (create, update):
         action.add_argument("--manual-readers", action="store_true",
@@ -138,8 +139,7 @@ def main():
                     args.proxy_url = home_album.proxy_origin(args.proxy_url)
                     if manager.config["https"] or not manager.config["this_computer_only"]:
                         parser.error("Use update --proxy-url only for an existing loopback HTTP listener")
-                candidate = stage(root, manager.config["https"], manual_readers=args.manual_readers)
-                manager.update(candidate.name, proxy_url=args.proxy_url)
+                update_checkout(manager, manual_readers=args.manual_readers, proxy_url=args.proxy_url, full=args.full)
             elif args.action == "stop":
                 manager.stop()
                 print("Album stopped. Run start to resume.")
@@ -164,6 +164,10 @@ def main():
     print(f"Local service healthy ({release[:12]})")
     print(f"Family address for browsers and importers: {address}")
     print(f"Admin: {address}/admin.html   TV: {address}/tv.html")
+    display = root / "releases" / release / "display.json"
+    if display.exists():
+        info = read(display)
+        print(f"Display version: {info['version']} ({info['revision']})")
     if conf.get("proxy_url"):
         print("Check the HTTPS proxy on this same computer from another home device.")
     elif conf.get("cert_file"):

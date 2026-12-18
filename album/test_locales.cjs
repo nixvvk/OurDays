@@ -41,6 +41,26 @@ function adminPage(lang,search=''){
  vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
  return {ctx,html,links,docListeners};
 }
+test('temporary outages retry the current photo and polling without replaying writes',async()=>{
+ for(const lang of ['en','uk']){
+  const {ctx}=adminPage(lang);
+  assert.equal(ctx.retryDelay('17'),17000);
+  assert.equal(ctx.retryDelay('-2'),10000);
+  assert.equal(ctx.retryDelay('99999'),120000);
+  const app=fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8');
+  const source=app.slice(app.indexOf('async function retryFullPhoto'),app.indexOf('let lightVersion='));
+  let timer,active=true,reloads=0,failures=0;
+  Object.assign(ctx,{readOnly:true,$:()=>({}),setTimeout:(fn,delay)=>{timer={fn,delay}},
+   fetch:async path=>{assert.equal(path,'/api/health');return {status:503,headers:{get:()=> '14'}}}});
+  vm.runInContext(source,ctx);
+  const run=i=>ctx.retryFullPhoto(()=>active,()=>reloads++,()=>failures++,i);
+  await run(0);assert.equal(timer.delay,14000);timer.fn();assert.equal(reloads,1);
+  await run(1);active=false;timer.fn();assert.equal(reloads,1);
+  active=true;await run(40);assert.equal(failures,1);
+  ctx.fetch=async()=>({status:403});await run(3);assert.equal(failures,2);
+ }
+});
+
 for(const lang of ['en','uk']){
  test(lang+' pending transfers belong to the completed backup',()=>{
   const {ctx,html}=adminPage(lang);
