@@ -4231,7 +4231,9 @@ class Handler(BaseHTTPRequestHandler):
  def reply(self,status,data,headers=()):
   body=json.dumps(data,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
   for k,v in headers:self.send_header(k,v)
-  self.end_headers();self.wfile.write(body)
+  self.end_headers()
+  # A denied or missing TV page also needs a bodyless HEAD response.
+  if self.command!='HEAD':self.wfile.write(body)
  def send_download(self,kind,name,fallback,body=None):
   """Headers of a file the browser saves; the body follows here, or is streamed by the caller."""
   self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Disposition',f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}")

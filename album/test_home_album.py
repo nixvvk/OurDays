@@ -243,6 +243,39 @@ class HomeAlbumTests(unittest.TestCase):
   master.write_text('{"years":[]}',encoding='utf-8')
   with self.assertRaisesRegex(rc.DrillFailure,'Catalog'):rc.check_catalog(web,archive,False,False)
 
+ def test_tv_launcher_head_matches_get_without_a_body(self):
+  import socket
+  # Read the wire bytes. HTTPResponse.read() masks any stray body on HEAD.
+  def probe(server,path='/tv.html',headers=None):
+   with socket.create_connection(('127.0.0.1',server.server_port),timeout=10) as conn:
+    request=f'HEAD {path} HTTP/1.1\r\n{headers or "Host: localhost"}\r\nConnection: close\r\n\r\n'
+    conn.sendall(request.encode('ascii'))
+    with conn.makefile('rb') as stream:raw=stream.read()
+   head,separator,body=raw.partition(b'\r\n\r\n')
+   self.assertTrue(separator)
+   self.assertEqual(body,b'')
+   status,*fields=head.decode('iso-8859-1').split('\r\n')
+   return int(status.split()[1]),dict(line.split(': ',1) for line in fields)
+  server,_=self.start()
+  status,page=self.get(server,'/tv.html')
+  self.assertEqual(status,200)
+  status,fields=probe(server)
+  self.assertEqual(status,200)
+  self.assertEqual(fields['Content-Type'],'text/html; charset=utf-8')
+  self.assertEqual(fields['Content-Length'],str(len(page)))
+  self.assertEqual(fields['Cache-Control'],'no-store')
+  self.assertEqual(probe(server,headers='Host: other.invalid')[0],403)
+  for path in ('/api/library','/api/admin/session','/media/example.jpg','/admin.html'):
+   self.assertEqual(probe(server,path)[0],501)
+  (self.folder/'web/tv.html').unlink()
+  self.assertEqual(probe(server)[0],404)
+  self.stop(*self.servers.pop())
+  proxy,_=self.start(proxy_url='https://pictures.example.org',this_computer_only=False)
+  forwarded='Host: pictures.example.org\r\nX-Forwarded-Proto: https\r\nX-Forwarded-For: '
+  self.assertEqual(probe(proxy,headers=forwarded+'192.168.10.8')[0],200)
+  self.assertEqual(probe(proxy,headers=forwarded+'203.0.113.1')[0],403)
+  self.assertEqual(probe(proxy,headers='Host: pictures.example.org')[0],403)
+
  def test_proxy_address_applies_to_pages_import_admin_and_tv(self):
   from hosting import shared_edits
   name='pictures.example.org'
