@@ -27,14 +27,16 @@ a second computer before importing a large library. Keep your originals.
   the album can view photos. HTTP sends data and passwords unencrypted.
   Sign in on the album computer or use trusted HTTPS. Never forward a port.
 
-• Mac. Preview 3.1 targets Apple Silicon and macOS 14+. It has an ad hoc
+• Mac. Preview 3.2 targets Apple Silicon and macOS 14+. It has an ad hoc
   signature and is not notarized. Choose Apple Photos, Google Takeout
   or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
   stop after system changes. Missing or mistaken People tags affect who
-  gets included. Review a small date range first.
+  gets included. Review a small date range first. For each unmatched
+  name, link to someone in the album, skip it or choose Create new
+  member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 3.1 for x64 is unsigned. Use one folder with all the
+• Windows. Preview 3.2 for x64 is unsigned. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Full desktop testing on a physical PC and verification with different
   real Takeout exports are still pending. Keep sidecar
@@ -84,15 +86,18 @@ Our Days · Обмеження попередньої версії
   шифрування. Входьте на комп’ютері з альбомом або через довірене
   HTTPS-з’єднання. Не відкривайте порт в інтернет.
 
-• Mac. Preview 3.1 для Apple Silicon і macOS 14+ має локальний підпис.
+• Mac. Preview 3.2 для Apple Silicon і macOS 14+ має локальний підпис.
   Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
   медіатеки Фото Apple.
   Пропущені або хибні позначки людей впливають на вибір фото.
-  Спочатку перевірте невеликий проміжок часу.
+  Спочатку перевірте невеликий проміжок часу. Якщо для імені немає
+  збігу, виберіть учасника альбому, пропустіть картку або позначте
+  «Створити нового учасника». За замовчуванням створення вимкнено.
+  Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 3.1 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Preview 3.2 для x64 не має цифрового підпису. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Інтерфейс на реальному ПК і різні варіанти
   експорту Takeout ще потребують перевірки. Зберігайте
