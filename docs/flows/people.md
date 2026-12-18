@@ -148,7 +148,7 @@ Quick setup limits (`PeopleReview.guide`): ten groups a round (`ROUND_SIZE`), th
 
 | Person does | System does |
 |---|---|
-| Opens "Find a relative". | Shows 12 groups at a time of recurring faces with no proposed name (`cards['discover']`), best-covered first. A group needs at least two faces that are not reference anchors. |
+| Opens "Find a relative". | Shows one tile per untouched unnamed group, 12 per page. Counts use distinct eligible photos and events before sampling. The most photos come first, ties favor more events and single photos come last. Use the page number to jump. The selected card shows a sample. Only the faces shown and ticked receive a name. |
 | Opens a group, unticks faces that are not the same person. | |
 | If the person is not in "Family": types a name in "New relative’s name" and presses "Add to family". | `POST /api/admin/people/relative` appends a member with a new code `person-<12 hex>`, the name in the main language and no aliases. Adding a name tags nothing. The page asks for confirmation first. |
 | Chooses the name and presses "Confirm selected". | A confirmed human group counts once toward personal rounds. While suggestions update, the page waits and retries the read. No more questions can mean there are too few examples. Use **Check accuracy and automatic naming** for the selected person. In this view only `confirm`, `dismiss` and `later` are allowed. |

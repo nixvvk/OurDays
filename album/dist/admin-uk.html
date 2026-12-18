@@ -19,15 +19,30 @@
 <section id="people-work" hidden aria-labelledby="people-question">
  <nav class="people-controls" aria-label="Перевірка облич">
   <div class="people-tabs"><button data-queue="checks" hidden>Перевірка облич</button><button data-queue="guided">Швидке налаштування</button><button data-queue="discover">Знайти родича</button><button data-queue="next">Усі групи <b></b></button><button data-queue="later">На потім <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
-  <p class="muted" id="people-index" hidden></p>
   <label id="guided-person-field" hidden>Короткі раунди для <select id="guided-person"></select></label>
-  <select id="people-filter" aria-label="Фільтр за людиною"></select>
+  <select id="people-filter" aria-label="Фільтр за людиною або твариною"></select>
  </nav>
+ <p class="muted" id="people-index" hidden></p>
+ <p class="muted" id="people-update" role="status" hidden><span></span> <a href="?#admin-training">Відкрити навчання</a></p>
+ <div id="pet-groups" hidden>
+  <strong>Тварини · підтверджені приклади</strong><span id="pet-links"></span>
+  <div id="pet-empty" hidden><span></span> <button type="button" class="text-button" id="pet-browse">Переглянути групи без імен</button></div>
+ </div>
  <p class="muted" id="people-progress" role="status"></p>
+ <p class="muted" id="people-manual" hidden>Перегляд за бажанням. Одна людина може бути в кількох групах. Для швидкого налаштування не потрібно перевіряти їх усі.</p>
  <div id="find-relative" hidden>
   <h2>Знайти родича</h2>
-  <p>Ці обличчя повторюються на різних фото. Виберіть групу й перевірте кожне обличчя, перш ніж указати ім’я.</p>
+  <p>Спочатку групи з найбільшою кількістю фото, наприкінці — з одним фото. Схожі обличчя можуть належати різним людям.</p>
+  <div class="relative-heading"><strong id="relative-range" tabindex="-1" role="status"></strong>
+   <form id="relative-pages" hidden>
+    <button class="text-button" type="button" id="relative-prev">Попередня сторінка</button>
+    <label>Сторінка <input type="number" inputmode="numeric" min="1" required id="relative-page"> / <span id="relative-page-count"></span></label>
+    <button class="text-button" type="submit">Перейти</button>
+    <button class="text-button" type="button" id="relative-next">Наступна сторінка</button>
+   </form>
+  </div>
   <div id="relative-grid"></div>
+  <p class="muted" id="relative-count" hidden></p>
   <div class="relative-tools"><label>Уточнити збіги для однієї людини <select id="relative-pick"></select></label><button type="button" class="text-button" id="relative-start">Перевірити збіги</button></div>
  </div>
  <section id="people-round" aria-labelledby="round-title" hidden>

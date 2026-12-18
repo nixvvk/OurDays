@@ -1768,21 +1768,41 @@ class PeopleReview:
         and (i,pet) not in excluded and pet not in confirmed.get(photo,())):
      suggestion=pet;reason='confirmed'
    view='later' if selected and selected[0]=='later' else 'next'
+   # Manual follow-ups from Other faces remain valid while the reader
+   # rebuilds its index. Keep only those in the active queue, after the
+   # normal eligibility checks, and leave Later and Reviewed untouched.
+   if self.refreshing and view=='next' and (deferred!='follow' or not suggestion or suggestion!=follow):continue
    groups.setdefault((view,suggestion,cluster),[]).append((i,reason))
   cards={v:[] for v in counts}
+  recurring=[]
+  limit=self.ROUND_SIZE if self.second else 12
   for (view,member,cluster),items in groups.items():
+   # Discovery counts distinct pictures BEFORE review cards are split or
+   # singletons are dropped from the quick-review queue. Keep one box per
+   # picture and never offer already reviewed clusters as a new relative.
+   if view=='next' and not member and not self.refreshing and cluster not in touched:
+    pictures={}
+    for i,_ in items:
+     if i not in self.named_boxes:
+      pictures.setdefault(self.frames[i][0],i)
+    if pictures:
+     examples=tuple(pictures.values())[:limit]
+     events=len({self.context[i][0] for i in pictures.values()})
+     recurring.append(((len(pictures),events,-examples[0]),'',examples,False))
    # No stream of isolated strangers. Multi-image groups and postponed
    # questions remain reviewable even when there is no proposed name.
    if view=='next' and not member and len(items)<2 and cluster not in touched:continue
    ids=tuple(i for i,_ in items)
    learned=any(r=='confirmed' for _,r in items)
    priority=(cluster,) if view=='done' else (int(bool(member)),int(len(ids)>1),int(learned),len(ids),cluster)
-   limit=self.ROUND_SIZE if self.second else 12
    for start in range(0,len(ids),limit):
     cards[view].append((priority,member,ids[start:start+limit],learned))
     counts[view]+=1
   for rows in cards.values():rows.sort(reverse=True)
   self.cards=cards
+  self.by_member={}
+  for _,member,_,_ in cards['next']:
+   self.by_member[member]=self.by_member.get(member,0)+1
   self.counts=counts
   self.excluded=excluded
   self.choices=choices
@@ -1791,19 +1811,6 @@ class PeopleReview:
   self.touched=touched
   self.follow={i:m for i,(act,m) in held_groups.items() if act=='follow' and i not in choices}
   self.guided,self.cards['guided']=self.guide(steps,quality,touched)
-  # One representative per recurring group. A single tagged face in a
-  # single-face photo already has a name, even without a match suggestion.
-  recurring=[]
-  seen=set(touched)
-  for _,m,ids,_ in cards['next']:
-   if self.refreshing:break
-   cluster=self.frames[ids[0]][1]
-   if m or cluster in seen:continue
-   unknown=tuple(i for i in ids if i not in self.named_boxes)
-   if len(unknown)<2:continue
-   seen.add(cluster)
-   occasions=len({self.context[i][0] for i in unknown})
-   recurring.append(((occasions,len(unknown),-unknown[0]),'',unknown,False))
   self.cards['discover']=sorted(recurring,reverse=True)
   # Both queues refresh on plan changes. A background link migration does
   # not change the legacy card already on screen, which has no plan proposals.
@@ -1853,6 +1860,24 @@ class PeopleReview:
         'automatic':False,'targetPercent':1,'verification':stats if not remaining else {}}
   return info,remaining[:1]
 
+ def refresh_status(self,db):
+  # Polling a review must not start a job or report activity just because
+  # the previous index is out of date. The worker can be waiting or stopped.
+  try:from . import processing
+  except ImportError:import processing
+  uploads=getattr(self.store,'uploads',None)
+  if getattr(self.store,'recognition_block',None) or not processing.epoch(db):return 'paused'
+  handlers=getattr(uploads,'processing_handlers',{})
+  if getattr(handlers.get('faces'),'reader',None) is None:return 'off'
+  if getattr(uploads,'processing_error',False):return 'retrying'
+  jobs=dict(db.execute("SELECT state,count(*) FROM processing_job WHERE module='faces' AND state IN ('working','queued','failed') GROUP BY state"))
+  if jobs.get('working'):return 'working'
+  if jobs.get('queued'):
+   if 'faces' in processing.progress(db,handlers).get('blockedModules',[]):return 'blocked'
+   return 'queued'
+  if jobs.get('failed'):return 'failed'
+  return 'waiting'
+
  def state(self,view='next',person='',offset=0):
   if not self.available():return {'available':False}
   with self.lock:
@@ -1875,7 +1900,11 @@ class PeopleReview:
     if (view=='guided' and (person or offset)) or (view=='discover' and person):raise ValueError('Invalid request')
     rows=self.cards[view]
     if person:rows=[row for row in rows if row[1]==person]
-   offset=min(offset,max(0,len(rows)-1))
+   # An old generation lacks current proposals. Showing it as an empty
+   # name filter or as thousands of anonymous groups changes the question.
+   waiting=self.refreshing and view in ('next','discover') and offset>=len(rows)
+   if waiting:rows=[]
+   else:offset=min(offset,max(0,len(rows)-1))
    actor=getattr(self.admin.actor,'name','')
    # Undo refers to this administrator's last operation, never an older
    # batch merely because the newer one was reopened or is no longer visible.
@@ -1896,7 +1925,11 @@ class PeopleReview:
     if action=='confirm' and m in stats:stats[m]+=1
    result={'available':True,'revision':self.token,'view':view,'person':person,'offset':offset,'total':len(rows),
            'counts':self.counts,'checks':checks,'waitingIndex':self.waiting_index,'examples':stats,'undo':batch,'card':None,'guided':guided}
-   result['refreshing']=self.refreshing and (view in ('discover','guided') or (view=='focus' and not rows))
+   if self.refreshing:result['counts']=dict(self.counts,next=None)
+   elif view=='next':result['byMember']=self.by_member
+   result['refreshing']=waiting or (self.refreshing and (view=='guided' or (view=='focus' and not rows)))
+   if result['refreshing']:
+    with contextlib.closing(self.store.connect()) as db:result['update']=self.refresh_status(db)
    result['canVerify']=self.second and not self.refreshing and view=='focus'
    if self.pets:
     result['pets']={k:dict(name=m['name'],examples=0) for k,m in self.pets.items()}
@@ -1904,7 +1937,7 @@ class PeopleReview:
      if action=='pet' and m in self.pets:result['pets'][m]['examples']+=1
    if view=='discover':
     start=offset//12*12
-    result['groups']=[{'offset':k,'face':str(row[2][0]),'count':len(row[2]),'events':row[0][0]}
+    result['groups']=[{'offset':k,'face':str(row[2][0]),'count':row[0][0],'events':row[0][1]}
                       for k,row in enumerate(rows[start:start+12],start)]
    if rows:
     _,suggestion,ids,learned=rows[offset]

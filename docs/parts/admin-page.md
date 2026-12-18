@@ -157,7 +157,10 @@ These tools appear only when the optional private face index is installed. Witho
 | Control | What it does | Undo |
 |---|---|---|
 | Tabs "Face checks", "Quick setup", "Find a relative", "All groups", "Later", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
-| "Short rounds for" and the filter by person | Focus on one person. Use "Check accuracy and automatic naming" to check that person without leaving the review. | n/a |
+| "Short rounds for" | Focus on one person. Use "Check accuracy and automatic naming" to check that person without leaving the review. | n/a |
+| "Find a relative" | Page through unnamed groups by photo count. Check how many different photos and events each group covers. Open one to review the examples. | n/a |
+| "Pets · confirmed examples" | Select a pet to see pending suggestions. If there are none, use "Browse unnamed groups" and choose the pet below the examples. Imported photo tags alone do not teach pet recognition. | n/a |
+| "All suggestions" | The list includes unnamed groups. The number beside each name counts questions proposing that name. A selected name filters both the questions and the confirmation count. During an update the page keeps the filter. You can still review follow-ups from Other faces. When no card is open the page checks again automatically. If a job failed, open Training to check it. | n/a |
 | "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
 | "Confirm selected" with a pet under "Pets" | Adds the pet to the selected photos. Only confirmed pet examples inform pet suggestions, which always need a human decision. This uses boxes already found by the face reader and can miss animals. Pet examples do not train human recognition or count toward automatic naming. | "Undo last decision" or reopen under "Reviewed" |
 | "Confirm selected" with a name | Confirms the ticked faces as that person. Adds the name to those photos' people and teaches later suggestions. | "Undo last decision" |

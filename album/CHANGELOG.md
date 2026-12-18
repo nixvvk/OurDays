@@ -86,6 +86,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Astra.
 - **Deployed:** not yet.
 
+## 2026-12-18 — Browse unnamed groups and follow suggestion updates
+- **What:** Find a relative lists unnamed groups by photo count with page controls and single photos last. Pet examples have their own shortcuts. All groups keeps the selected name and waits for current suggestions.
+- **Why:** Sample sizes concealed larger groups. During a refresh, suggestions could appear temporarily unnamed and a filter could look empty.
+- **Checked:** Fictional group sizes, pages, people and pet filters, stale decisions, background states and both languages. No real photos or live reader run.
+- **Requested by:** maintainer. **Done by:** Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Personal rounds and permission before verification
 - **What:** The admin page tracks discovery answers in personal rounds and waits for updated suggestions. In the service, a successful fixed check can apply names with prior permission. New automatic names require a per-person upper error bound of 1% or less.
 - **Why:** The first group could look like the end of training while the reader was still working. A round counter cannot establish accuracy.
