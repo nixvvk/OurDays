@@ -355,7 +355,15 @@ for(const lang of ['en','uk']){
   const grid=nodes.get('#held-unsure').innerHTML;
   assert.ok(grid.includes(lang==='uk'?'Додати до старих фото':'Add to Old photos'));
   assert.equal(nodes.get('[data-print-documents]').disabled,true);
-  ctx.document.querySelector('[data-held="p"] img').naturalWidth=100;
+  const preview=ctx.document.querySelector('[data-held="p"] img');
+  preview.loading='lazy';
+  const card={dataset:{held:'p'},classList:{toggle(){}},querySelectorAll:()=>[],
+   querySelector:k=>k==='img'?preview:{}};
+  ctx.document.querySelectorAll=k=>k==='.held-card'?[card]:[];
+  ctx.updateHeld();
+  assert.equal(preview.loading,'eager');
+  assert.equal(nodes.get('[data-print-documents]').disabled,true);
+  preview.naturalWidth=100;
   ctx.updateHeld();
   assert.equal(nodes.get('[data-print-documents]').disabled,false);
   assert.equal(nodes.get('[data-held-many]').disabled,true);

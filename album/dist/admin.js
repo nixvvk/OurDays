@@ -1099,6 +1099,9 @@ function updateHeld(){
   if(photo?.printProof||photo?.documentPrintProof){
    const image=card.querySelector('img');
    if(!image.complete)image.onload=image.onerror=()=>{if(card.isConnected)updateHeld()};
+   // A selected print below the viewport must finish loading even if
+   // the administrator stays at the bulk controls.
+   if(check&&image.loading==='lazy')image.loading='eager';
    if(photo.documentPrintProof)card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
    else{
     card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
